@@ -911,11 +911,12 @@ Permission: a signed-in caller. The pipeline YAML schema the editor's completion
     "task": ["displayName", "condition", "env", "inputs", "target", "…"]
   },
   "stepKinds": ["script", "bash", "pwsh", "powershell", "publish", "download", "checkout", "task"],
-  "rejected": {"pool.vmImage": "there are no hosted agents; use 'pool.name'"}
+  "rejected": {"pool.vmImage": "there are no hosted agents; use 'pool.name'"},
+  "docs": {"dependsOn": "The stages or jobs that must finish before this one starts. …", "root.trigger": "Which branches, paths and tags start the pipeline on a push. …"}
 }
 ```
 
-`keys` maps each context to the keys it accepts, by the names the editor derives from the YAML tree (`root`, `stage`, `job`, `deployment`, `pool`, `container`, each step kind, and so on); a step kind's list already folds in the common step keys and `target`, as a step takes them. `stepKinds` are the kinds a step may be, offered after `- ` in a `steps` list. `rejected` maps `<context>.<key>` to the reason the validator refuses that key, so hover can explain it. The payload changes only when the server is rebuilt.
+`keys` maps each context to the keys it accepts, by the names the editor derives from the YAML tree (`root`, `stage`, `job`, `deployment`, `pool`, `container`, each step kind, and so on); a step kind's list already folds in the common step keys and `target`, as a step takes them. `stepKinds` are the kinds a step may be, offered after `- ` in a `steps` list. `rejected` maps `<context>.<key>` to the reason the validator refuses that key, so hover can explain it. `docs` maps a key, or `<context>.<key>` for a key whose meaning depends on where it sits, to a one-line description for hover; the editor looks up `<context>.<key>` first, then the bare key. Only common keys are described; hover falls back to naming the key's context for the rest. The payload changes only when the server is rebuilt.
 
 ### GET /api/connection-kinds
 

@@ -447,7 +447,8 @@ func (s *Server) pipelineSchema(c *call) error {
 		Keys      map[string][]string `json:"keys"`
 		StepKinds []string            `json:"stepKinds"`
 		Rejected  map[string]string   `json:"rejected"`
-	}{schema.Keys(), schema.StepKinds(), schema.Rejected()})
+		Docs      map[string]string   `json:"docs"`
+	}{schema.Keys(), schema.StepKinds(), schema.Rejected(), schema.Docs()})
 	return nil
 }
 

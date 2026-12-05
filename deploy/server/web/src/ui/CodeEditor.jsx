@@ -105,6 +105,29 @@ function toPos(doc, line, col) {
   return Math.min(l.from + Math.max(0, (col || 1) - 1), l.to);
 }
 
+// hoverText is the hover doc for the key the pointer is on: the reason the schema rejects it, its
+// one-line doc, or — for an input under a task's inputs: — that input's type, whether it is required,
+// its default and its allowed values. Null when there is nothing useful to say.
+function hoverText(ctx, key, schema, tasks) {
+  if (ctx.kind === 'inputName') {
+    const task = (tasks ?? []).find((t) => t.name === ctx.task);
+    const input = task?.inputs?.find((i) => i.name === key);
+    if (!input) return null;
+    const parts = [input.type || 'string'];
+    if (input.required) parts.push('required');
+    if (input.default != null && input.default !== '') parts.push(`default ${input.default}`);
+    if (input.options?.length) parts.push(`one of: ${input.options.join(', ')}`);
+    return `${key} — ${parts.join(', ')}`;
+  }
+  if (ctx.kind !== 'keys') return null;
+  const reason = schema.rejected?.[`${ctx.context}.${key}`];
+  if (reason) return `${key}: not allowed here — ${reason}`;
+  const doc = schema.docs?.[`${ctx.context}.${key}`] ?? schema.docs?.[key];
+  if (doc) return doc;
+  const known = (schema.keys?.[ctx.context] ?? []).includes(key);
+  return known ? `${key} — valid in a ${ctx.context}` : null;
+}
+
 // --- indent guides ---
 
 const lineDecos = new Map();
@@ -425,10 +448,8 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
             if (pos < from || pos > to) return null;
             const key = m[2];
             const ctx = contextAt(v.state.doc.toString(), from + key.length);
-            if (ctx.kind !== 'keys') return null;
-            const reason = s.rejected?.[`${ctx.context}.${key}`];
-            const known = (s.keys?.[ctx.context] ?? []).includes(key);
-            if (!reason && !known) return null;
+            const text = hoverText(ctx, key, s, props.current.tasks);
+            if (!text) return null;
             return {
               pos: from,
               end: to,
@@ -436,7 +457,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
                 const dom = document.createElement('div');
                 dom.style.padding = '4px 8px'; // element.style is CSSOM, which the CSP allows
                 dom.style.maxWidth = '340px';
-                dom.textContent = reason ? `${key}: not allowed here — ${reason}` : `${key} — valid in a ${ctx.context}`;
+                dom.textContent = text;
                 return { dom };
               },
             };

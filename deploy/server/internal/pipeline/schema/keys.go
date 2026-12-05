@@ -94,6 +94,76 @@ func Keys() map[string][]string {
 	}
 }
 
+// keyDocs is one short line per key for the editor's hover docs (docs/yaml-reference.md). A key that
+// means the same wherever it is reachable is listed bare; a key whose meaning depends on where it
+// sits is listed only as "<context>.<key>", because a bare line would misexplain it somewhere. The
+// web hover looks up "<context>.<key>" first, then the bare key, so a context line always wins. Only
+// contexts the editor's completion can reach are worth an entry; the rest is never shown.
+var keyDocs = map[string]string{
+	// Universal keys (same meaning in every context that accepts them).
+	"displayName":             "A human-readable name shown in the UI instead of the identifier.",
+	"dependsOn":               "The stages or jobs that must finish before this one starts. An empty list removes the default order.",
+	"condition":               "An expression that decides whether this runs. The default is succeeded(), so it runs only when what it depends on passed.",
+	"continueOnError":         "When true, a failure here does not fail the pipeline; the result is shown as succeeded with issues.",
+	"timeoutInMinutes":        "How long this may run before it is cancelled. 0 means the maximum (360 minutes).",
+	"cancelTimeoutInMinutes":  "How long steps that run after a cancel are given before they are killed.",
+	"variables":               "Name/value variables available as $(name) in this scope and the scopes inside it.",
+	"stages":                  "The stages of the pipeline, run in dependsOn order, by default one after another.",
+	"jobs":                    "The jobs of this scope. Jobs with no dependsOn run in parallel.",
+	"steps":                   "The steps run in order on one agent.",
+	"demands":                 "Capabilities an agent must have to run this, such as 'docker' or 'Agent.OS -equals Linux'.",
+	"parameters":              "Runtime parameters the pipeline asks for when it is queued.",
+	"resources":               "External repositories, pipelines and container images this pipeline uses.",
+	"schedules":               "Cron schedules that start the pipeline automatically.",
+	"pr":                      "Which pull-request branches and paths trigger the pipeline.",
+	"matrix":                  "Run the job once per named set of variables.",
+	"maxParallel":             "The most instances to run at the same time.",
+	"env":                     "Environment variables for this step's process.",
+	"inputs":                  "The task's inputs, by name.",
+	"workingDirectory":        "The directory the script runs in.",
+	"failOnStderr":            "When true, any output on stderr fails the step.",
+	"artifact":                "The name of the pipeline artifact to publish or download.",
+	"retryCountOnTaskFailure": "How many times to retry the task if it fails, up to 10.",
+	// pool: a block in root/stage/job, naming the agent pool and its demands.
+	"pool":         "The agent pool this runs on, with optional demands. Use pool.name; there are no hosted agents.",
+	"lockBehavior": "How this competes for the pipeline's exclusive lock: 'sequential' waits, 'runLatest' keeps only the newest.",
+	// Context-specific keys (ambiguous, so never listed bare).
+	"stage.stage":            "The stage's identifier, unique in the pipeline.",
+	"job.job":                "The job's identifier, unique in its stage.",
+	"deployment.deployment":  "The deployment job's identifier, unique in its stage.",
+	"deployment.environment": "The environment this deploys to; its approvals and checks gate the job.",
+	"deployment.strategy":    "How the deployment runs: runOnce or rolling.",
+	"job.strategy":           "How the job runs: a matrix or a parallel count.",
+	"root.trigger":           "Which branches, paths and tags start the pipeline on a push. 'none' disables CI triggers.",
+	"stage.trigger":          "Set to manual to make the stage wait to be started by hand.",
+	"repository.trigger":     "Whether a change in this repository triggers the pipeline.",
+	"pipeline.trigger":       "Whether a run of the source pipeline triggers this one.",
+	"workspace.clean":        "What to delete before the job: outputs, resources or all.",
+	"checkout.clean":         "When true, undo changes and remove untracked files before fetching.",
+	"pool.name":              "The name of the agent pool.",
+	"variable.name":          "The variable's name, used as $(name).",
+	"variable.value":         "The variable's value.",
+	"variable.group":         "A variable group to import, instead of name/value.",
+	"repository.repository":  "The alias this repository is referred to by, such as in checkout.",
+	"pipeline.pipeline":      "The alias this pipeline resource is referred to by.",
+	"container.container":    "The alias this container resource is referred to by.",
+	"container.image":        "The container image, such as 'node:20'.",
+	"pipeline.tags":          "Only consume runs of the source pipeline that carry all these tags.",
+	// Step kinds.
+	"task":       "Run a task by name and version, such as 'task: Docker@1', with its inputs.",
+	"script":     "Run a command line (cmd on Windows, bash on Linux and macOS).",
+	"bash":       "Run a script with bash.",
+	"pwsh":       "Run a script with PowerShell Core.",
+	"powershell": "Run a script with Windows PowerShell.",
+	"publish":    "Publish a path as a pipeline artifact.",
+	"download":   "Download a pipeline artifact.",
+	"checkout":   "Check out a repository. 'self' is the pipeline's own repository.",
+}
+
+// Docs maps a key, or "<context>.<key>", to its one-line hover description, for the YAML editor's
+// hover docs (GET /api/pipeline-schema). Static per build.
+func Docs() map[string]string { return keyDocs }
+
 // StepKinds are the kinds a step may take, offered after "- " in a steps list.
 func StepKinds() []string { return stepKinds }
 
