@@ -2,17 +2,20 @@
 //
 // CopyButton copies text and says "Copied" beside it. Props: text, label (accessible name when
 // "Copy" alone is unclear), primary, icon (a compact copy-glyph button instead of the "Copy" word,
-// for a dense place such as a table cell).
+// for a dense place such as a table cell), row (a square icon button matching IconButton, for a
+// table's row-action column: it flips to a check for a moment instead of growing the cell with text).
 // ShownOnce: a dialog that shows a new secret (registration token, one-time password) with Copy.
 // The value lives only in the caller's dialog state and is gone when the dialog closes.
 // Props: title, message, label (of the value field), value, onClose.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Dialog } from './Dialog.jsx';
 import { Field } from './Field.jsx';
 import { Glyph } from './Glyph.jsx';
+import { Tip } from './Tip.jsx';
 
-export function CopyButton({ text, label, primary = false, icon = false }) {
+export function CopyButton({ text, label, primary = false, icon = false, row = false }) {
   const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
   const copy = async (e) => {
     const at = e.currentTarget.parentNode;
     try {
@@ -28,6 +31,22 @@ export function CopyButton({ text, label, primary = false, icon = false }) {
     }
     setCopied(true);
   };
+  if (row) {
+    // Reset the check after a moment so the button is ready to copy again; the ref clears any
+    // pending reset first so quick repeats do not flip it back early.
+    const flip = (e) => {
+      copy(e);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1200);
+    };
+    return (
+      <Tip label={copied ? 'Copied' : label}>
+        <button type="button" className={`icon h-8 min-h-8 w-8${copied ? ' text-ok' : ''}`} aria-label={label} onClick={flip}>
+          <Glyph name={copied ? 'check' : 'clone'} />
+        </button>
+      </Tip>
+    );
+  }
   if (icon) {
     return (
       <span className="inline-flex items-center gap-1.5">

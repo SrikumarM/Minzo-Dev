@@ -25,6 +25,7 @@ import { H3, Panel } from '../ui/Panel.jsx';
 import { LinkTabs } from '../ui/Tabs.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
+import { Tip } from '../ui/Tip.jsx';
 
 const CODE = 'mb-3 overflow-x-auto rounded-ctl bg-tint px-3.5 py-[11px] font-mono text-sm whitespace-pre';
 const HEADER = 'Agent packages this server offers. Install one on a machine to run jobs on it.';
@@ -78,10 +79,12 @@ export default function Downloads() {
                 </td>
                 <td className="w-px text-right whitespace-nowrap">
                   <span className="inline-flex items-center justify-end gap-1">
-                    <CopyButton text={`${location.origin}/download/${p.name}`} label={`Copy download URL of ${p.name}`} icon />
-                    <a className="icon h-8 min-h-8 w-8" href={'/download/' + p.name} download aria-label={`Download ${p.name}`} title={`Download ${p.name}`}>
-                      <Glyph name="downloads" />
-                    </a>
+                    <CopyButton text={`${location.origin}/download/${p.name}`} label={`Copy download URL of ${p.name}`} row />
+                    <Tip label={`Download ${p.name}`}>
+                      <a className="icon h-8 min-h-8 w-8" href={'/download/' + p.name} download aria-label={`Download ${p.name}`}>
+                        <Glyph name="downloads" />
+                      </a>
+                    </Tip>
                   </span>
                 </td>
               </tr>
