@@ -592,6 +592,7 @@ The pipeline YAML editor and the Templates file editor share one code editor (Co
 - Search and replace (`Ctrl+F`), multiple cursors, undo and redo, `Ctrl+/` toggles comments, `Tab` and `Shift+Tab` indent by two spaces.
 - Lint marks in the gutter and under the text: the YAML parser's errors and warnings as the text changes, and the server's diagnostics after **Validate**.
 - `Shift+Alt+F` formats, `Ctrl+S` opens the save dialog when there is something to save. Read-only without the edit permission.
+- **Full screen:** a toggle above the editor (top right, beside **Show whitespace** and **Keyboard shortcuts**) lifts it to cover the whole viewport for a roomier edit, as the AWS Lambda editor does; the same toggle, or `Esc`, returns it to the page. The Save and Discard dialogs still open over it.
 - It lives in an open shadow root, where it styles itself with constructed style sheets, so the Content-Security-Policy stays `style-src 'self'`.
 
 ### Queue dialog

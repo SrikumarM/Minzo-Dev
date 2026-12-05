@@ -33,6 +33,7 @@ import { boxMove, boxRanges } from '../lib/editorbox.js';
 import { activeGuide, guideLevels } from '../lib/indentguides.js';
 import { format, problems } from '../lib/yamlformat.js';
 import { completionsAt, contextAt } from '../lib/pipelineSchema.js';
+import { Glyph } from './Glyph.jsx';
 
 // Indent guides are drawn as a background on each .cm-line (a class per level count and per active
 // guide, since the CSP refuses style attributes); levels past MAX_GUIDES share the last class.
@@ -327,8 +328,19 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   const schemaOn = useRef(schema !== undefined);
   const editable = useRef(new Compartment());
   const spaces = useRef(new Compartment());
+  const height = useRef(new Compartment());
   const [stat, setStat] = useState({ ln: 1, col: 1, sel: 0, cursors: 1 });
   const [showSpaces, setShowSpaces] = useState(false);
+  const [full, setFull] = useState(false);
+
+  // heightExt sets the editor's size: normally capped at 75vh with the caller's minHeight; full
+  // screen (the overlay below) lets it fill its container (height 100%, no cap) like the AWS Lambda
+  // editor. Held in a compartment so toggling full screen does not rebuild the editor.
+  const heightExt = (on) =>
+    EditorView.theme({
+      '&': { maxHeight: on ? 'none' : '75vh', height: on ? '100%' : 'auto' },
+      '.cm-content, .cm-gutter': { minHeight: on ? '0' : minHeight },
+    });
 
   const runFormat = (v) => {
     const text = v.state.doc.toString();
@@ -454,7 +466,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
           lint,
           lintGutter(),
           theme,
-          EditorView.theme({ '.cm-content, .cm-gutter': { minHeight } }),
+          height.current.of(heightExt(false)),
           EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false' }),
           editable.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
           EditorView.updateListener.of((u) => {
@@ -488,6 +500,21 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
     view.current?.dispatch({ effects: spaces.current.reconfigure(showSpaces ? highlightWhitespace() : []) });
   }, [showSpaces]);
   useEffect(() => {
+    view.current?.dispatch({ effects: height.current.reconfigure(heightExt(full)) });
+    // heightExt closes over minHeight, which never changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [full]);
+  // Escape leaves full screen, but only if nothing in the editor took the key first (closing an open
+  // completion or the search panel), which it marks by preventing the default.
+  useEffect(() => {
+    if (!full) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) setFull(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [full]);
+  useEffect(() => {
     if (view.current) forceLinting(view.current);
   }, [diagnostics]);
 
@@ -508,7 +535,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   );
 
   return (
-    <div>
+    <div className={full ? 'fixed inset-0 z-50 flex flex-col bg-paper p-4' : undefined}>
       <div className="mb-1.5 flex items-center justify-end gap-4 text-sm">
         <button type="button" className="text" aria-pressed={showSpaces} onClick={() => setShowSpaces((s) => !s)}>
           Show whitespace
@@ -516,8 +543,12 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         <a className="text no-underline" href="/shortcuts" target="_blank" rel="noopener noreferrer">
           Keyboard shortcuts
         </a>
+        <button type="button" className="text no-underline" aria-pressed={full} onClick={() => setFull((v) => !v)} title={full ? 'Exit full screen (Esc)' : 'Full screen'}>
+          <Glyph name={full ? 'minimize' : 'maximize'} size={14} />
+          {full ? 'Exit full screen' : 'Full screen'}
+        </button>
       </div>
-      <div ref={host} data-editor="yaml" />
+      <div ref={host} data-editor="yaml" className={full ? 'min-h-0 flex-1' : undefined} />
       <div role="group" aria-label="Editor status" className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-ink-2 tabular-nums">
         <span>
           Ln {stat.ln}, Col {stat.col}
