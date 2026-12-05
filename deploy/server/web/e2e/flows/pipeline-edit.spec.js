@@ -158,6 +158,43 @@ test('indent guides follow the nesting, the status bar shows the caret and the k
   await expect(editor).toBeVisible();
 });
 
+test('full screen fills the viewport, the outline jumps to a line, and Visualize draws a stage arrow', async ({ page }) => {
+  const yaml = `pool: linux
+stages:
+  - stage: build
+    jobs:
+      - job: compile
+        steps:
+          - bash: echo build
+  - stage: ship
+    dependsOn: build
+    jobs:
+      - job: push
+        steps:
+          - bash: echo ship
+`;
+  const { status } = await open(page, yaml);
+
+  // Full screen lifts the editor past 75% of the viewport height; Escape restores it.
+  const vh = page.viewportSize().height;
+  const cm = page.locator('.cm-editor');
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(async () => (await cm.boundingBox()).height).toBeGreaterThan(vh * 0.75);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await cm.boundingBox()).height).toBeLessThan(vh * 0.75);
+
+  // The outline jumps the caret: clicking the second stage moves it to line 8 (the "- stage: ship").
+  await page.getByRole('button', { name: 'Outline', exact: true }).click();
+  await page.locator('aside button[title="Go to line 8"]').click();
+  await expect(status).toContainText('Ln 8');
+
+  // Visualize draws one arrow (build -> ship) once the text compiles.
+  await page.getByRole('button', { name: 'Validate' }).click();
+  await expect(page.getByText('The YAML compiles.')).toBeVisible();
+  await page.getByRole('button', { name: 'Visualize', exact: true }).click();
+  await expect(page.locator('svg [data-edge]')).toHaveCount(1);
+});
+
 test('the run page links back to its pipeline', async ({ page }) => {
   await page.goto(`/runs/${seed().runs.broken.id}`);
   await page.getByRole('link', { name: 'Back to broken' }).click();

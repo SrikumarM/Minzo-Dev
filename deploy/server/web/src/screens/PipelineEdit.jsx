@@ -371,6 +371,7 @@ function Visualize({ graph, stale }) {
             {edges.map((e) => (
               <path
                 key={e.key}
+                data-edge={e.key}
                 d={`M ${e.x1} ${e.y1} C ${e.x1 + 40} ${e.y1}, ${e.x2 - 40} ${e.y2}, ${e.x2} ${e.y2}`}
                 fill="none"
                 stroke="currentColor"
