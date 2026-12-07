@@ -321,12 +321,12 @@ Then:
 
 - Back up `.env`, above all `MZ_MASTER_KEY`: it decrypts every stored secret, and a lost key cannot
   be recovered.
-- Create a named account for each person under **Administration > Users**, and keep the first
+- Create a named account for each person under **User management > Users**, and keep the first
   account for recovery only.
 
 ### 5. Reset a forgotten password
 
-**One user, while an admin can still sign in:** **Administration > Users**, open the user,
+**One user, while an admin can still sign in:** **User management > Users**, open the user,
 **Reset password**. The screen shows a new one-time password once; give it to the user, who must
 choose a new one at the next sign-in. The same screen resets a user's two-step sign-in.
 
@@ -557,19 +557,19 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 | Agents | **Templates** | Template libraries: versioned pipeline templates synced from git, tagged, and shared with chosen projects or all of them. |
 | Agents | **Pools and agents** | Agent pools and their agents: online state, version, capabilities and current job. Enable, disable and delete agents. **Update** moves an agent to the server's own build (self-update). |
 | Agents | **Tokens** | Registration tokens (`mz_...`) that let a new machine join a pool or environment: scope, expiry, use limit, edit, extend, rotate, revoke. |
-| Agents | **Downloads** | Two tabs. **Packages**: the agent binaries this server offers at `/download/...`, their SHA-256, and copy-paste install commands for Linux and Windows. **Versions**: uploaded agent versions with how many agents run each, with upload, per-file delete and rollback. |
+| Agents | **Agent binaries** | Two tabs. **Packages**: the agent binaries this server offers at `/download/...`, their SHA-256, and copy-paste install commands for Linux and Windows. **Versions**: uploaded agent versions with how many agents run each, with upload, per-file delete and rollback. The old **Downloads** paths redirect here. |
 | Project settings | **Connections** | Git hosts (GitHub, GitLab, `ms-git-repos`, generic git), container registries, package feeds, Kubernetes, SSH and generic connections, with their credentials (encrypted, never shown again). Each git connection has a trigger mode: `webhook`, `poll` or `both`. **Test** checks the credentials. |
 | Project settings | **Library** | Variable groups (plain and secret values) and secure files (certificates, keys) that pipelines reference. |
 | Project settings | **Notifications** | Channels to email, Slack, Microsoft Teams, Discord, Google Chat, Telegram or any webhook, and the run, approval, deployment and agent events they receive. Each app gets its own message with the status, branch, who queued the run, duration and a link. URLs and bot tokens are encrypted and never shown again. Email needs the organization's SMTP settings (**Organization preferences > Email**). Set-up of each app: [docs/notifications.md](docs/notifications.md). |
 | Project settings | **Retention** | How many runs and days this project keeps, and its cache limits. Inherits from Retention defaults. |
-| Administration | **Projects** | Create, rename and delete projects. |
-| Administration | **Users** | Tabs Users, MFA and SSO. Users: create users, assign roles globally or per project, disable, delete, reset a password. MFA: each user's two-step sign-in, with resync and reset. SSO: single sign-on (OIDC) providers and the sign-in settings: require SSO for non-admins, require two-step sign-in, link users by verified email, auto-create users, group-to-role mappings. See [Sign-in: SSO and two-step](#sign-in-sso-and-two-step). |
-| Administration | **Roles** | Define roles from the fixed permission catalogue; each grant covers **All** items or the user's **Own**. |
-| Administration | **Audit log** | Every security-relevant action, in a tamper-evident hash chain. Filter by actor, action, target and time, search, see before and after values, export CSV. |
-| Administration | **Retention defaults** | The global retention policy that projects and pipelines inherit. |
-| Administration | **Database backups** | Three tabs. **Overview**: the database size, the PostgreSQL version, the size of every table (data, indexes, estimated rows) and each job's last and next backup. **Jobs**: scheduled backups with a destination, a 5-field cron (UTC), how many to keep and the recipient **public key**; **Run now**, a history (size, duration, status), and **Restore** from a history row. **Destinations**: a **Type** of S3 bucket (name, bucket, optional prefix, endpoint and region, using the artifact store's credentials; the artifact bucket itself is refused) or Local folder (a folder under `MZ_BACKUP_DIR`, on the database's host, so copy it off the host); **Test** writes and deletes a probe object. See [Database backup and restore](#database-backup-and-restore). |
-| (bottom) | **Guide** | The documentation of every task this server has, and the pipeline-writing references, inside the app. |
-| (bottom) | **My account** | Change your password, set up, resync, reset or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation, and **Notifications for runs I queued**: your own email, Slack, Teams, Discord, Google Chat or Telegram destinations, each with the events it gets (a run you queued failed, succeeded, or waits for approval). |
+| User management | **Users** | Create users, assign roles globally or per project, disable, delete, reset a password, and manage each user's two-step sign-in (resync, reset). |
+| User management | **Roles** | Define roles from the fixed permission catalogue; each grant covers **All** items or the user's **Own**. |
+| Organization | **Organization preferences** | The identity and shared defaults of the whole organization, as tabs, each with its own `.view` permission: **Branding** (the selectable brandings, each with its own application name and logo), **Appearance defaults**, **Email** (the outgoing SMTP settings every notification email uses), **Single sign-on** (OpenID Connect and plain OAuth 2.0 providers and the sign-in policy), **MFA** (each user's two-step sign-in), **Security**, and **Housekeeping** (the default retention policy projects and pipelines inherit). See [Sign-in: SSO and two-step](#sign-in-sso-and-two-step). |
+| Organization | **Database backups** | Three tabs. **Overview**: the database size, the PostgreSQL version, the size of every table (data, indexes, estimated rows) and each job's last and next backup. **Jobs**: scheduled backups with a destination, a 5-field cron (UTC), how many to keep and the recipient **public key**; **Run now**, a history (size, duration, status), and **Restore** from a history row. **Destinations**: a **Type** of S3 bucket (name, bucket, optional prefix, endpoint and region, using the artifact store's credentials; the artifact bucket itself is refused) or Local folder (a folder under `MZ_BACKUP_DIR`, on the database's host, so copy it off the host); **Test** writes and deletes a probe object. See [Database backup and restore](#database-backup-and-restore). |
+| Organization | **Projects** | Create, rename and delete projects. |
+| Organization | **Audit log** | Every security-relevant action, in a tamper-evident hash chain. Filter by actor, action, target and time, search, see before and after values, export CSV. |
+| (top bar) | **Guide** | The documentation of every task this server has, and the pipeline-writing references, inside the app. Opens from the book icon in the top bar. |
+| (account menu) | **My account** | The initials button at the top-right. Change your password, set up, resync, reset or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation, and **Notifications for runs I queued**: your own email, Slack, Teams, Discord, Google Chat or Telegram destinations, each with the events it gets (a run you queued failed, succeeded, or waits for approval). |
 
 ### Database backup and restore
 
@@ -586,8 +586,8 @@ Full guide: [docs/backup-and-restore.md](docs/backup-and-restore.md).
    docker run --rm -v "$PWD:/k" minzo-server:local backup keygen --out /k/backup.key
    # prints the public key; backup.key is the private key (mode 0600)
    ```
-2. **Administration > Database backups > Destinations > Add**: an S3 bucket other than `MZ_S3_BUCKET`, or a local folder under `MZ_BACKUP_DIR` (it sits on the same host as the database, so copy it off the host). **Test** it.
-3. **Administration > Database backups > Jobs > Add**: the destination, a cron such as `0 2 * * *` (02:00 UTC every day), keep the last `14`, and paste the public key. Click **Run now** once and check that the history row says succeeded.
+2. **Organization > Database backups > Destinations > Add**: an S3 bucket other than `MZ_S3_BUCKET`, or a local folder under `MZ_BACKUP_DIR` (it sits on the same host as the database, so copy it off the host). **Test** it.
+3. **Organization > Database backups > Jobs > Add**: the destination, a cron such as `0 2 * * *` (02:00 UTC every day), keep the last `14`, and paste the public key. Click **Run now** once and check that the history row says succeeded.
 
 **Restore into a fresh container** (a new server, or disaster recovery). The database must be empty: the command refuses a database that has tables unless `--force` is given.
 
@@ -615,12 +615,12 @@ What happens to the current data: it is **replaced** by the backup's, users and 
 
 Full guide: [docs/sso.md](docs/sso.md).
 
-**Single sign-on (OIDC)** works with Microsoft Entra ID, Keycloak, Okta, Google and any OpenID Connect provider. Add a provider in **Administration > Users > SSO > Add provider**:
+**Single sign-on** works with Microsoft Entra ID, Keycloak, Okta, Google and any OpenID Connect provider, and with a plain OAuth 2.0 provider (you type its authorization, token and userinfo endpoints instead of an issuer). Add a provider in **Organization preferences > Single sign-on > Add provider**:
 
 | Field | Meaning |
 |---|---|
 | Display name, button label | The text of the button on the sign-in page. |
-| Issuer URL | The provider's issuer, `https://` only. **Test** reads its discovery document. |
+| Issuer URL | The provider's issuer, `https://` only. **Test** reads its discovery document. (OpenID Connect only; an OAuth 2.0 provider instead takes its authorization, token and userinfo endpoints, and the userinfo claim names.) |
 | Client ID, client secret | From the app you register at the provider. The secret is encrypted and never shown again. |
 | Redirect URI | Shown on the screen: `<MZ_PUBLIC_URL>/api/auth/oidc/callback`. Register exactly this at the provider. |
 | Scopes | Default `openid email profile`. Add your provider's group scope to use group mappings. |
