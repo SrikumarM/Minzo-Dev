@@ -65,7 +65,7 @@ Keep the private key away from the server:
 
 ## 2. Add a destination
 
-Go to **Administration > Database backups > Destinations > Add destination** and pick a **Type**:
+Go to **Organization > Database backups > Destinations > Add destination** and pick a **Type**:
 **S3 bucket** or **Local folder**.
 
 ### S3 bucket
@@ -109,7 +109,7 @@ there ([TD-284](tech-debt.md#register)).
 
 ## 3. Add a backup job
 
-Go to **Administration > Database backups > Jobs > Add backup job**.
+Go to **Organization > Database backups > Jobs > Add backup job**.
 
 - **Destination**: one of the destinations.
 - **Schedule**: a five-field cron, read in **UTC**. `0 2 * * *` is every day at 02:00 UTC.
@@ -176,7 +176,7 @@ applies this server's migrations, so a backup from an older server works.
 
 ## Restore in the running server
 
-1. Open **Administration > Database backups > Jobs**, click the job, and choose **Restore** on a succeeded row.
+1. Open **Organization > Database backups > Jobs**, click the job, and choose **Restore** on a succeeded row.
 2. Choose the private key file. It is sent to the server for this restore only, held in memory,
    and never stored or logged.
 3. Type the database name to confirm.

@@ -381,7 +381,7 @@ Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-pref
 ### Login rate limit
 
 Every login attempt counts against three limits, shared by all server replicas. Each is a sign-in
-policy setting (Administration > Sign-in > Policy, [ADR 0057](adr/0057-sign-in-screen-and-policy.md));
+policy setting (Organization preferences > Single sign-on, [ADR 0057](adr/0057-sign-in-screen-and-policy.md));
 the defaults are what the server enforced before they were settings, and the ranges are floors a
 holder of `auth.manage` cannot go below:
 
@@ -453,7 +453,7 @@ The command refuses while any enabled global Admin exists. When every admin is l
 
 ### First-run setup
 
-An install with no enabled global Admin mints a **setup token** at start, logs it once, and leaves it in `<MZ_STATE_DIR>/setup-token` (mode `0600`). `/signup` turns that token into the first global Admin, who then adds everyone else from Administration > Users, exactly as before. `minzo-server setup-token` prints the current token and `setup-token --rotate` replaces it ([configuration.md](configuration.md#commands), [ADR 0062](adr/0062-first-run-admin-setup.md)).
+An install with no enabled global Admin mints a **setup token** at start, logs it once, and leaves it in `<MZ_STATE_DIR>/setup-token` (mode `0600`). `/signup` turns that token into the first global Admin, who then adds everyone else from User management > Users, exactly as before. `minzo-server setup-token` prints the current token and `setup-token --rotate` replaces it ([configuration.md](configuration.md#commands), [ADR 0062](adr/0062-first-run-admin-setup.md)).
 
 The three routes it uses (`GET /api/setup`, `POST /api/setup/verify`, `POST /api/setup`) are **outside RBAC by design**: there is no account yet to hold a permission, which is the whole problem they solve. They carry a different guard instead, and only that guard:
 

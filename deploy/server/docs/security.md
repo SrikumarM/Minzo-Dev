@@ -406,7 +406,7 @@ People can sign in through OpenID Connect providers or plain OAuth 2.0 providers
 
 The shortest password allowed, the two session lifetimes, the token lifetimes and the three login
 limits were fixed in the server binary until [ADR 0057](adr/0057-sign-in-screen-and-policy.md). They
-are now one row, edited by a holder of `auth.manage` on Administration > Sign-in under three
+are now one row, edited by a holder of `auth.manage` on Organization preferences > Single sign-on under three
 groups — Password policy, Session policy and API Policies — with the old values as the defaults.
 
 Each one carries the range it may move in, refused by the route with `400` and again by the table's
