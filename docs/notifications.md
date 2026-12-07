@@ -118,8 +118,10 @@ name shows as a `<`.
 
 ## Email
 
-Email needs the server's SMTP settings (`MZ_SMTP_*`, [configuration.md](configuration.md)). Until
-they are set, an email channel shows a warning, and a test send says what to set.
+Email needs the organization's SMTP settings, configured on **Organization preferences > Email**
+(the legacy `MZ_SMTP_*` environment variables seed that row once at first start, see
+[configuration.md](configuration.md)). Until they are set, an email channel shows a warning, and a
+test send says what to set.
 
 ## Generic webhook
 
