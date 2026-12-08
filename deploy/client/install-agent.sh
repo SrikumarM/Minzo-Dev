@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Installs the Minzo Dev agent (minzo-client) on this Linux machine as a systemd service. Run as root,
-# from this folder (it uses minzo-client-linux-amd64 next to it or in dist/, or downloads it from the
-# server):
+# Installs the Minzo Dev agent (minzo-client) on this Linux machine as a systemd service, self-contained
+# in this script's own folder (ADR 0066): the binary, _work and the config all live here, owned by and
+# run as the user who runs the install, exactly like the Azure Pipelines agent. Run as root (sudo), from
+# the folder you want the agent in (it uses minzo-client-linux-amd64 next to this script or in dist/, or
+# downloads it from the server):
 #   sudo ./install-agent.sh https://ci.internal.lan mz_... linux-pool [agent-name]
+# For a second agent on the same machine, put this script in another folder and run it there with a
+# different pool or --name; each folder is its own agent, with its own service minzo.<pool>.<name>.
 # Pass the token as "-" to read it from stdin instead, so it is not in the process arguments or the
 # sudo log (echo "$MZ_TOKEN" | sudo ./install-agent.sh https://ci.internal.lan - linux-pool).
 # Build the binaries first with build-agents.sh in this folder (static, no cgo, version 1.0.0 unless
@@ -36,20 +40,22 @@ fi
 url="${url%/}"
 name="${name:-$(hostname)}"
 { [ -n "$url" ] && [ -n "$token" ] && [ -n "$pool" ]; } || { echo "server url, registration token and pool are required" >&2; exit 2; }
-here="$(cd "$(dirname "$0")" && pwd)"
+
+# The agent folder is this script's own folder, and it belongs to the user who ran sudo (root if the
+# script is run as root directly), the way the Azure agent's folder belongs to its installer.
+install_dir="$(cd "$(dirname "$0")" && pwd)"
+run_user="${SUDO_USER:-root}"
 
 command -v git >/dev/null || echo "warning: git is not installed" >&2
 
 # next to this script, or in dist/ where make cross puts it
 bin=""
-for f in "$here/minzo-client-linux-amd64" "$here/dist/minzo-client-linux-amd64"; do
+for f in "$install_dir/minzo-client-linux-amd64" "$install_dir/dist/minzo-client-linux-amd64"; do
 	[ -f "$f" ] && { bin="$f"; break; }
 done
-install_dir=/opt/minzo
-mkdir -p "$install_dir"
-if [ -n "$bin" ]; then
+if [ -n "$bin" ] && [ "$bin" != "$install_dir/minzo-client" ]; then
 	install -m 0755 "$bin" "$install_dir/minzo-client"
-else
+elif [ -z "$bin" ]; then
 	curl -fsSL "$url/download/minzo-client-linux-amd64" -o "$install_dir/minzo-client"
 	expected="$(curl -fsSL "$url/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
 	actual="$(sha256sum "$install_dir/minzo-client" | awk '{print $1}')"
@@ -57,10 +63,22 @@ else
 	chmod 0755 "$install_dir/minzo-client"
 fi
 
-# MINZO_TOKEN keeps the token out of configure's argv (/proc/<pid>/cmdline is world-readable).
-MINZO_TOKEN="$token" "$install_dir/minzo-client" configure --url "$url" --pool "$pool" --name "$name"
-"$install_dir/minzo-client" service install
-# The service account may replace only this product directory during a verified self-update.
-chown minzo:minzo "$install_dir"
-systemctl enable --now minzo
-systemctl --no-pager status minzo
+# MZ_AGENT_CONFIG_DIR puts agent.json, agent.key and .env in the agent folder, not /etc/minzo, which is
+# what makes the install self-contained and selects the per-agent service. Configure runs as the install
+# user so the files are theirs; MINZO_TOKEN keeps the token out of configure's argv.
+sudo -u "$run_user" env MZ_AGENT_CONFIG_DIR="$install_dir" MINZO_TOKEN="$token" \
+	"$install_dir/minzo-client" configure --url "$url" --pool "$pool" --name "$name" --work "$install_dir/_work"
+
+# service install runs as root (it writes /etc/systemd/system) and, on this self-contained path, writes
+# a unit that runs as $run_user and gives them the folder. It reads the folder from MZ_AGENT_CONFIG_DIR
+# and the user from SUDO_USER.
+MZ_AGENT_CONFIG_DIR="$install_dir" "$install_dir/minzo-client" service install
+
+# The whole folder is the agent's, so a verified self-update can replace the binary in place.
+chown -R "$run_user":"$run_user" "$install_dir"
+
+# The service is named for the pool and agent, the same string minzo-client builds (ADR 0066), so a
+# second agent in another folder has its own service.
+svc="minzo.$pool.$name"
+systemctl enable --now "$svc"
+systemctl --no-pager status "$svc"

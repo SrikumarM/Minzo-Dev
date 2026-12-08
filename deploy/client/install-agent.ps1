@@ -1,9 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Installs the Minzo Dev agent (minzo-client.exe) on this Windows machine as a service. Run it in an
-# elevated PowerShell, from this folder (it uses minzo-client-windows-amd64.exe next to it or in dist\,
-# or downloads it from the server):
+# Installs the Minzo Dev agent (minzo-client.exe) on this Windows machine as a service, self-contained in
+# this script's own folder (ADR 0066): the binary, _work and the config all live under -Dir, which
+# defaults to the folder this script is in. Run it in an elevated PowerShell, from the folder you want
+# the agent in (it uses minzo-client-windows-amd64.exe next to this script or in dist\, or downloads it
+# from the server):
 #   .\install-agent.ps1 -Url https://ci.internal.lan -Token mz_... -Pool windows
+# For a second agent on the same machine, put this script in another folder (or pass -Dir) and run it
+# with a different pool or -Name; each folder is its own agent, with its own service minzo.<pool>.<name>.
+# The service account stays LocalSystem, which IIS management needs; LocalSystem reads the per-agent
+# folder, so several agents coexist.
 # Set $env:MINZO_TOKEN instead of -Token to keep the token out of the command line.
 # Build the binaries first with build-agents.sh, as the top of install-agent.sh shows (it writes
 # minzo-client-linux-amd64 and minzo-client-windows-amd64.exe next to go.mod).
@@ -15,7 +21,8 @@ param(
     [string]$Token = $env:MINZO_TOKEN,
     [string]$Pool,
     [string]$Name = $env:COMPUTERNAME,
-    [string]$Work = 'C:\ProgramData\minzo\work',
+    [string]$Dir = $PSScriptRoot,
+    [string]$Work = '',
     [string]$Environment = '',
     [string]$Tags = '',
     [switch]$InsecureDev
@@ -45,38 +52,47 @@ if ((-not $Url) -or (-not $Pool) -or (-not $Token)) {
 if (-not $Url)   { throw 'Pass -Url with the server URL.' }
 if (-not $Pool)  { throw 'Pass -Pool with the pool name.' }
 if (-not $Token) { throw 'Pass -Token or set $env:MINZO_TOKEN with the registration token.' }
+if (-not $Dir)   { throw 'Pass -Dir with the agent folder (it defaults to this script''s folder).' }
 $Url = $Url.TrimEnd('/')
+if (-not $Work) { $Work = Join-Path $Dir '_work' }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Host 'No git on PATH; the agent will use its bundled MinGit for checkout. Install Git for Windows 2.31+ only for BashScript@1.' }
 
-# Only Administrators can write under Program Files, so no other user can replace the binary the
-# LocalSystem service runs.
-$dir = 'C:\Program Files\Minzo'
+# The agent folder holds the binary, the config and _work; it belongs to the installer, so a verified
+# self-update can replace the binary in place.
+$dir = $Dir
 $exe = Join-Path $dir 'minzo-client.exe'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 # next to this script, or in dist\ where make cross puts it
 $local = @((Join-Path $PSScriptRoot 'minzo-client-windows-amd64.exe'), (Join-Path $PSScriptRoot 'dist\minzo-client-windows-amd64.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($local) { Copy-Item $local $exe -Force }
-else {
+if ($local -and ((Resolve-Path $local).Path -ne (Join-Path $dir 'minzo-client.exe'))) { Copy-Item $local $exe -Force }
+elseif (-not $local) {
     Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client-windows-amd64.exe" -OutFile $exe
     $expected = ((Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client-windows-amd64.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
     if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'Minzo Dev download checksum mismatch.' }
 }
 
-# MINZO_TOKEN keeps the token out of configure's command line; clear it again when configure returns.
+# MZ_AGENT_CONFIG_DIR puts the config in the agent folder, which makes the install self-contained and
+# selects the per-agent service; the service bakes the folder in as run --config-dir. MINZO_TOKEN keeps
+# the token out of configure's command line; clear both again when configure returns.
 $cfg = @('configure', '--url', $Url, '--pool', $Pool, '--name', $Name, '--work', $Work)
 if ($Environment) { $cfg += @('--environment', $Environment) }
 if ($Tags) { $cfg += @('--tags', $Tags) }
 if ($InsecureDev) { $cfg += '--insecure-dev' }
 try {
     $env:MINZO_TOKEN = $Token
+    $env:MZ_AGENT_CONFIG_DIR = $dir
     & $exe @cfg
+    if ($LASTEXITCODE -ne 0) { throw "minzo-client configure failed ($LASTEXITCODE)" }
+    & $exe service install
+    if ($LASTEXITCODE -ne 0) { throw "minzo-client service install failed ($LASTEXITCODE)" }
 } finally {
     Remove-Item Env:MINZO_TOKEN -ErrorAction SilentlyContinue
+    Remove-Item Env:MZ_AGENT_CONFIG_DIR -ErrorAction SilentlyContinue
 }
-if ($LASTEXITCODE -ne 0) { throw "minzo-client configure failed ($LASTEXITCODE)" }
 
-& $exe service install
-if ($LASTEXITCODE -ne 0) { throw "minzo-client service install failed ($LASTEXITCODE)" }
-Start-Service minzo
-Get-Service minzo
+# The service is named for the pool and agent, the same string minzo-client builds (ADR 0066), so a
+# second agent in another folder has its own service.
+$svc = "minzo.$Pool.$Name"
+Start-Service $svc
+Get-Service $svc
