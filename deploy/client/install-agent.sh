@@ -3,7 +3,7 @@
 #
 # Installs the Minzo Dev agent (minzo-client) on this Linux machine as a systemd service, self-contained
 # in this script's own folder (ADR 0066): the binary, _work and the config all live here, owned by and
-# run as the user who runs the install, exactly like the Azure Pipelines agent. Run as root (sudo), from
+# run as the user who runs the install, the way the Azure agent installs. Run as root (sudo), from
 # the folder you want the agent in (it uses minzo-client-linux-amd64 next to this script or in dist/, or
 # downloads it from the server):
 #   sudo ./install-agent.sh https://ci.internal.lan mz_... linux-pool [agent-name]
@@ -23,7 +23,7 @@ token="${2-}"
 pool="${3-}"
 name="${4-}"
 
-# Azure-DevOps-style fallback: with a required value missing on a terminal, prompt for it; with no
+# Interactive fallback: with a required value missing on a terminal, prompt for it; with no
 # terminal (cloud-init/user-data) fail as before, so an unattended install never hangs on a prompt.
 if { [ -z "$url" ] || [ -z "$token" ] || [ -z "$pool" ]; } && [ ! -t 0 ]; then
 	echo "usage: $0 <server url> <registration token> <pool> [agent name]" >&2

@@ -33,7 +33,7 @@ $ErrorActionPreference = 'Stop'
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'Run this script in an elevated PowerShell (Run as administrator).' }
 
-# Azure-DevOps-style fallback: prompt for a missing required value on an interactive console; with no
+# Interactive fallback: prompt for a missing required value on an interactive console; with no
 # console (unattended/user-data) the throws below keep the current behaviour, so it never hangs.
 if ((-not $Url) -or (-not $Pool) -or (-not $Token)) {
     if ([Environment]::UserInteractive) {
