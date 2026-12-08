@@ -9,10 +9,11 @@
 # minzo-client-linux-amd64 and minzo-client-windows-amd64.exe next to go.mod).
 # The agent embeds MinGit, so checkout works with no Git install. Install Git for Windows 2.31+ only
 # if you want BashScript@1 (its bash), or to use your own git instead of the bundled one.
+[CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$Url,
+    [string]$Url,
     [string]$Token = $env:MINZO_TOKEN,
-    [Parameter(Mandatory)][string]$Pool,
+    [string]$Pool,
     [string]$Name = $env:COMPUTERNAME,
     [string]$Work = 'C:\ProgramData\minzo\work',
     [string]$Environment = '',
@@ -24,7 +25,27 @@ $ErrorActionPreference = 'Stop'
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'Run this script in an elevated PowerShell (Run as administrator).' }
+
+# Azure-DevOps-style fallback: prompt for a missing required value on an interactive console; with no
+# console (unattended/user-data) the throws below keep the current behaviour, so it never hangs.
+if ((-not $Url) -or (-not $Pool) -or (-not $Token)) {
+    if ([Environment]::UserInteractive) {
+        if (-not $Url)  { $Url  = Read-Host 'Server URL' }
+        if (-not $Pool) { $Pool = Read-Host 'Pool' }
+        if (-not $PSBoundParameters.ContainsKey('Name')) {
+            $answer = Read-Host "Agent name [$Name]"
+            if ($answer) { $Name = $answer }
+        }
+        if (-not $Token) {
+            $sec = Read-Host 'Registration token' -AsSecureString   # hidden, never on the command line
+            $Token = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+        }
+    }
+}
+if (-not $Url)   { throw 'Pass -Url with the server URL.' }
+if (-not $Pool)  { throw 'Pass -Pool with the pool name.' }
 if (-not $Token) { throw 'Pass -Token or set $env:MINZO_TOKEN with the registration token.' }
+$Url = $Url.TrimEnd('/')
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Host 'No git on PATH; the agent will use its bundled MinGit for checkout. Install Git for Windows 2.31+ only for BashScript@1.' }
 
 # Only Administrators can write under Program Files, so no other user can replace the binary the

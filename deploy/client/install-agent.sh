@@ -14,13 +14,28 @@
 # the server repository's agents/ folder.
 # Needs git 2.31 or later and bash; python on PATH for PythonRun@1; docker for container jobs.
 set -euo pipefail
-[ "$#" -ge 3 ] || { echo "usage: $0 <server url> <registration token> <pool> [agent name]" >&2; exit 2; }
+url="${1-}"
+token="${2-}"
+pool="${3-}"
+name="${4-}"
+
+# Azure-DevOps-style fallback: with a required value missing on a terminal, prompt for it; with no
+# terminal (cloud-init/user-data) fail as before, so an unattended install never hangs on a prompt.
+if { [ -z "$url" ] || [ -z "$token" ] || [ -z "$pool" ]; } && [ ! -t 0 ]; then
+	echo "usage: $0 <server url> <registration token> <pool> [agent name]" >&2
+	exit 2
+fi
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
-url="${1%/}"
-token="$2"
 [ "$token" = - ] && IFS= read -r token   # read the token from stdin: keep it out of argv and sudo logs
-pool="$3"
-name="${4:-$(hostname)}"
+if [ -z "$url" ] || [ -z "$token" ] || [ -z "$pool" ]; then
+	[ -n "$url" ]  || read -rp "Server URL: " url
+	[ -n "$pool" ] || read -rp "Pool: " pool
+	[ "$#" -ge 4 ] || read -rp "Agent name [$(hostname)]: " name
+	[ -n "$token" ] || { read -rsp "Registration token: " token; echo; }   # hidden, never on the command line
+fi
+url="${url%/}"
+name="${name:-$(hostname)}"
+{ [ -n "$url" ] && [ -n "$token" ] && [ -n "$pool" ]; } || { echo "server url, registration token and pool are required" >&2; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 
 command -v git >/dev/null || echo "warning: git is not installed" >&2
