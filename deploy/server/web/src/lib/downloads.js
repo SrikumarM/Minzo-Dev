@@ -29,15 +29,16 @@ export function sizeText(n) {
   return v.toFixed(v < 10 ? 1 : 0) + ' ' + units[i];
 }
 
-// installCommands are the documented install flow with <TOKEN> and <POOL> left for the user. base is
-// the server's configured public URL, else the page's origin; a trailing slash is dropped.
+// installCommands are the documented install flow with only the server address on the command line;
+// the script prompts for the pool and the registration token (hidden, kept out of shell history).
+// base is the server's configured public URL, else the page's origin; a trailing slash is dropped.
 export function installCommands(base) {
   const url = String(base).replace(/\/+$/, '');
   return {
-    linux: [`curl -fsSL ${url}/download/install-agent.sh -o install-agent.sh`, `sudo bash install-agent.sh ${url} <TOKEN> <POOL>`].join('\n'),
+    linux: [`curl -fsSL ${url}/download/install-agent.sh -o install-agent.sh`, `sudo bash install-agent.sh ${url}`].join('\n'),
     windows: [
       `Invoke-WebRequest -UseBasicParsing ${url}/download/install-agent.ps1 -OutFile install-agent.ps1`,
-      `.\\install-agent.ps1 -Url ${url} -Token <TOKEN> -Pool <POOL>`,
+      `.\\install-agent.ps1 -Url ${url}`,
     ].join('\n'),
   };
 }

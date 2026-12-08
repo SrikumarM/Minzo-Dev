@@ -35,14 +35,16 @@ test('sizeText uses binary units', () => {
   assert.equal(sizeText(5.5 * 1024 * 1024), '5.5 MiB');
 });
 
-test('installCommands fill the server address, drop a trailing slash and keep the placeholders', () => {
+test('installCommands fill the server address, drop a trailing slash and pass only the URL (script prompts for the rest)', () => {
   const c = installCommands('https://ci.example.test/');
   assert.equal(c.linux.split('\n')[0], 'curl -fsSL https://ci.example.test/download/install-agent.sh -o install-agent.sh');
-  assert.equal(c.linux.split('\n')[1], 'sudo bash install-agent.sh https://ci.example.test <TOKEN> <POOL>');
-  assert.match(c.windows, /-Url https:\/\/ci\.example\.test -Token <TOKEN> -Pool <POOL>$/);
+  assert.equal(c.linux.split('\n')[1], 'sudo bash install-agent.sh https://ci.example.test');
+  assert.match(c.windows, /-Url https:\/\/ci\.example\.test$/);
   assert.match(c.windows, /download\/install-agent\.ps1 -OutFile/);
   // The run line must keep the .\ prefix so PowerShell runs it from the current directory.
-  assert.equal(c.windows.split('\n')[1], '.\\install-agent.ps1 -Url https://ci.example.test -Token <TOKEN> -Pool <POOL>');
+  assert.equal(c.windows.split('\n')[1], '.\\install-agent.ps1 -Url https://ci.example.test');
+  // The token and pool must not appear on the command line: the script prompts for them.
+  assert.doesNotMatch(c.linux + c.windows, /<TOKEN>|<POOL>/);
 });
 
 test('the route is /agents/binaries', () => {
