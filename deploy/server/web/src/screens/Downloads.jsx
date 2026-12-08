@@ -116,8 +116,8 @@ export function QuickInstall() {
       ) : (
         <>
       <p className="mb-3 max-w-[72ch] text-ink-2">
-        Replace &lt;TOKEN&gt; with a registration token from <a href="/agents/tokens">Tokens</a> and &lt;POOL&gt; with the pool it allows. The script
-        downloads the agent from this server and checks its SHA-256.
+        The command downloads the agent from this server, checks its SHA-256, then prompts for the pool and a registration token
+        (create one on <a href="/agents/tokens">Tokens</a>). The token is read hidden, so it never lands in your shell history.
       </p>
       {[['Linux (run as root)', cmds.linux], ['Windows (elevated PowerShell)', cmds.windows]].map(([title, text]) => (
         <div key={title}>
