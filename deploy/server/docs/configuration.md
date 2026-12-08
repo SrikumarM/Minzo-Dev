@@ -501,7 +501,7 @@ Behaviour:
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `MZ_AGENT_CONFIG_DIR` | `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. |
+| `MZ_AGENT_CONFIG_DIR` | `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. Setting it to a folder you chose selects a self-contained install — binary, `_work` and config in that folder, a per-agent service `minzo.<pool>.<name>` — so one host can run several agents, which is what the install scripts do ([agents.md](agents.md#self-contained-install-several-agents-on-one-host)). |
 
 `minzo-client` reads no other `MZ_` variable.
 
@@ -520,7 +520,7 @@ line. The cloud-init example deletes its env file after `configure`. See [agents
 | `env.json` | PATH plus repeatable `--env NAME` selections | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
 | `<work>/` | Job workspaces and the task cache | Linux: owned by `minzo`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
 
-These files live in `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows and `~/minzo` on macOS, or in `MZ_AGENT_CONFIG_DIR`.
+These files live in `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows and `~/minzo` on macOS, or in `MZ_AGENT_CONFIG_DIR` — which, set to a folder you chose, makes a self-contained install owned by the installing user ([agents.md](agents.md#self-contained-install-several-agents-on-one-host)).
 
 Work folder layout:
 

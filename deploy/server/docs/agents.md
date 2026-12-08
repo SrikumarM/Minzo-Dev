@@ -15,6 +15,7 @@ Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-p
 - [Linux install](#linux-install)
 - [Windows install](#windows-install)
 - [macOS install](#macos-install)
+- [Self-contained install (several agents on one host)](#self-contained-install-several-agents-on-one-host)
 - [Credentials storage](#credentials-storage)
 - [Building and publishing agent binaries](#building-and-publishing-agent-binaries)
 - [Updating agents from the dashboard](#updating-agents-from-the-dashboard)
@@ -334,7 +335,7 @@ sudo journalctl -u minzo -f
 sudo systemctl restart minzo
 ```
 
-Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` does these steps in one run, run as root: `install-agent.sh <server url> <registration token> <pool> [agent name]`. Pass the token as `-` to read it from stdin instead of argv (`echo "$MZ_TOKEN" | sudo ./install-agent.sh <server url> - <pool>`); `install-agent.ps1` reads `$env:MINZO_TOKEN` when `-Token` is omitted. Run `install-agent.sh` on an interactive terminal with only the server URL, or with no arguments, and it prompts for whatever is missing — server URL, pool, agent name (default the host name), then the registration token (hidden, never in argv). Passing all the arguments stays the non-interactive path. With a required value missing and no terminal attached, it prints the usage line and exits `2` instead of prompting, so cloud-init and user-data never hang.
+Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` instead does a **self-contained** install in one run, run as root (the binary, `_work` and the config all land in the script's own folder, owned by and run as the user who runs the install — see [Self-contained install](#self-contained-install-several-agents-on-one-host)): `install-agent.sh <server url> <registration token> <pool> [agent name]`. Pass the token as `-` to read it from stdin instead of argv (`echo "$MZ_TOKEN" | sudo ./install-agent.sh <server url> - <pool>`); `install-agent.ps1` reads `$env:MINZO_TOKEN` when `-Token` is omitted. Run `install-agent.sh` on an interactive terminal with only the server URL, or with no arguments, and it prompts for whatever is missing — server URL, pool, agent name (default the host name), then the registration token (hidden, never in argv). Passing all the arguments stays the non-interactive path. With a required value missing and no terminal attached, it prints the usage line and exits `2` instead of prompting, so cloud-init and user-data never hang.
 
 Linux prerequisites:
 
@@ -400,7 +401,7 @@ Restart-Service minzo
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='minzo'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\Minzo`: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` does these steps from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). Run it on an interactive console with only `-Url`, or with no parameters, and it prompts for whatever is missing — a missing `-Url` or `-Pool`, the agent name (default the computer name), then `-Token` read as a secure string; in a non-interactive session a missing required value throws instead of prompting. The Windows binary **embeds MinGit** ([ADR 0034](adr/0034-agent-self-update.md), [TD-101](tech-debt.md#register)): when no `git` is on `PATH`, the agent unpacks the bundled git under `<work>/_externals` and puts it on `PATH` at startup, so checkout works with no Git install. A `git` already on `PATH` wins. The bundled git supplies no `bash`, so install Git for Windows 2.31 or later (2.35 for a sparse checkout) only to run `BashScript@1`, whose bash the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\Minzo` for the fleet install above: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` instead does a **self-contained** install under `-Dir` (default the script's own folder), with the config and `_work` there and a per-agent service named `minzo.<pool>.<name>` (see [Self-contained install](#self-contained-install-several-agents-on-one-host)), from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Dir`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). Run it on an interactive console with only `-Url`, or with no parameters, and it prompts for whatever is missing — a missing `-Url` or `-Pool`, the agent name (default the computer name), then `-Token` read as a secure string; in a non-interactive session a missing required value throws instead of prompting. The Windows binary **embeds MinGit** ([ADR 0034](adr/0034-agent-self-update.md), [TD-101](tech-debt.md#register)): when no `git` is on `PATH`, the agent unpacks the bundled git under `<work>/_externals` and puts it on `PATH` at startup, so checkout works with no Git install. A `git` already on `PATH` wins. The bundled git supplies no `bash`, so install Git for Windows 2.31 or later (2.35 for a sparse checkout) only to run `BashScript@1`, whose bash the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
@@ -448,6 +449,66 @@ macOS prerequisites:
 - Xcode for the Apple tasks, selected with `sudo xcode-select -s /Applications/Xcode.app`. `XcodeBuild@1` picks another installed Xcode by version from `XCODE_<version>_DEVELOPER_DIR`, an agent environment variable or a pipeline variable, or by path with `xcodeVersion: specifyPath`.
 
 On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `InstallDocker@1`, `InstallHelm@1` and `InstallKubectl@1` download macOS builds. `InstallPython@1` downloads PyPy but not CPython, whose macOS builds install system-wide with `sudo`; it takes CPython only from the tool cache ([TD-213](tech-debt.md#register)). `ImageSign@1` refuses macOS. The tasks whose pages list only Linux and Windows have not been checked on macOS, and none of the tasks was run on a real Mac.
+
+## Self-contained install (several agents on one host)
+
+By default a host runs one agent at fixed, shared paths: the `minzo` systemd unit under the `minzo`
+system user, the one `minzo` Windows service, the OS default config folder. That is the right posture
+for an unattended fleet VM, and it is unchanged. But to run **several agents on one build box** — say
+one per pool — use the **self-contained** install instead, which is what `install-agent.sh` and
+`install-agent.ps1` now do ([ADR 0066](adr/0066-multi-agent-per-server.md)). It installs the way the
+Azure agent does: the binary, `_work` and the config all live under one folder you pick, owned by and
+(on Linux and macOS) run as the user who installs it. Put the script in another folder for another
+agent.
+
+Which install you get is decided by one fact: **is the config folder the OS default, or a folder you
+chose?** A chosen folder — `MZ_AGENT_CONFIG_DIR` set, which the scripts do — selects the self-contained
+shape. Nothing about a default-folder install changes.
+
+| | Default (fleet) install | Self-contained install |
+|---|---|---|
+| Config folder | `/etc/minzo`, `%ProgramData%\minzo`, `~/minzo` | the folder you install into |
+| Service name | `minzo` | `minzo.<pool>.<name>` |
+| Linux run-as | `minzo` system user, hardened unit | the installing user (`$SUDO_USER`), no hardening so a step can `sudo` |
+| Windows account | LocalSystem | LocalSystem (a service cannot run as a user without that user's password; the name and folder are per-agent) |
+| macOS | the build user's LaunchAgent | unchanged, one LaunchAgent label per agent |
+| Several per host | no | yes — one folder per agent |
+
+```bash
+# two Linux agents on one box, in two pools
+mkdir ~/agent-linux   && cd ~/agent-linux   && curl -fsSL https://ci.example.internal/download/install-agent.sh -o install-agent.sh && sudo bash install-agent.sh https://ci.example.internal mz_... linux
+mkdir ~/agent-docker  && cd ~/agent-docker  && curl -fsSL https://ci.example.internal/download/install-agent.sh -o install-agent.sh && sudo bash install-agent.sh https://ci.example.internal mz_... docker
+```
+
+```powershell
+# two Windows agents on one box
+.\install-agent.ps1 -Url https://ci.example.internal -Token mz_... -Pool windows -Dir C:\agents\win-a
+.\install-agent.ps1 -Url https://ci.example.internal -Token mz_... -Pool iis     -Dir C:\agents\iis-b
+```
+
+The service is named `minzo.<pool>.<name>` — the pool and agent name from `agent.json`, both already
+limited to `A-Za-z0-9._-`, so manage it the usual way:
+
+```bash
+sudo systemctl status minzo.linux.web-01
+sudo journalctl -u minzo.linux.web-01 -f
+```
+
+```powershell
+Get-Service minzo.windows.web-01
+Restart-Service minzo.windows.web-01
+```
+
+On Linux `minzo-client service install` runs as root (it writes `/etc/systemd/system`) but writes a unit
+that runs as `$SUDO_USER`, and gives that user the folder so the service can read its own key; it
+creates no `minzo` system account and drops `NoNewPrivileges`/`ProtectSystem`, so a pipeline step can
+`sudo`. The folder (`--config-dir`) is baked into the unit's `ExecStart` and into the Windows service's
+command line, because neither inherits the install-time environment; the macOS plist keeps setting
+`MZ_AGENT_CONFIG_DIR`.
+
+> **Uninstall before you rename.** `service uninstall` reads the service name back from `agent.json`. If
+> you reconfigure an agent to a new pool or name and then uninstall, it removes the unit for the *new*
+> name and leaves the old one. Uninstall first, then reconfigure.
 
 ## Credentials storage
 
@@ -558,8 +619,11 @@ The old executable is kept as `.old` until the agent next starts, which removes 
 other step fails, the old binary stays in place, keeps running and the failure shows on the
 Agents page. A pending update keeps the agent from taking jobs until it updates or reports a
 failure; an agent built before this feature ignores the request, so it stays drained (there is no
-cancel; delete and re-register it, or update it by hand). Linux installations made by `install-agent.sh` use
-`/opt/minzo`, which is writable only by the `minzo` service account for this purpose.
+cancel; delete and re-register it, or update it by hand). A self-contained install made by
+`install-agent.sh` or `install-agent.ps1` ([Self-contained install](#self-contained-install-several-agents-on-one-host))
+owns its whole folder as the installing user, so the running agent can replace its own binary there; the
+hardened fleet install keeps its product folder (`/opt/minzo`, `C:\Program Files\Minzo`) writable only by
+the service account for this purpose.
 
 Example contents:
 
