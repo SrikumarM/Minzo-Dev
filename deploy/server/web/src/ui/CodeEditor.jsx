@@ -7,7 +7,8 @@
 // plain Alt-drag, and plain Alt no longer turns the pointer into a "+"). This file adds column (box)
 // selection on the keyboard and the mouse (Alt+Shift drag or click), Tab to accept a completion, the
 // VS Code and Notepad++ line keys, indent
-// guides, a visible-whitespace toggle, a status bar and a link to the keyboard-shortcuts page
+// guides, a visible-whitespace toggle, an editor-local text-size zoom (the toolbar buttons, Ctrl +/-/0
+// or Ctrl+wheel; saved per browser so it zooms the code, not the page), a status bar and a link to the keyboard-shortcuts page
 // (/shortcuts, lib/editorkeys.js lists every binding). Lint marks are the YAML parser's errors as the
 // text changes, plus the server's diagnostics for this file after Validate. Ctrl+S calls onSave;
 // Shift+Alt+F formats the document (one undo reverts it). Esc then Tab leaves the editor, since Tab
@@ -33,6 +34,7 @@ import { boxMove, boxRanges } from '../lib/editorbox.js';
 import { activeGuide, guideLevels } from '../lib/indentguides.js';
 import { format, problems } from '../lib/yamlformat.js';
 import { completionsAt, contextAt } from '../lib/pipelineSchema.js';
+import { loadZoom, saveZoom, stepZoom, ZOOM_DEFAULT } from '../lib/editorzoom.js';
 import { Glyph } from './Glyph.jsx';
 
 // Indent guides are drawn as a background on each .cm-line (a class per level count and per active
@@ -48,9 +50,11 @@ for (let i = 1; i <= MAX_GUIDES; i++) {
 const theme = EditorView.theme({
   // No maxHeight here: the height compartment (heightExt) sets it in both modes and is added after
   // this theme, where an equal-specificity rule here would otherwise win and cap full screen at 75vh.
-  '&': { backgroundColor: 'var(--panel)', color: 'var(--ink)', fontSize: '12.5px', border: '1px solid var(--edge)', borderRadius: '6px' },
+  // fontSize follows --cm-font-size (set on the host element from the zoom state below), so the editor
+  // zooms on its own; the line height is relative, so it tracks the font. 12.5px is the fallback.
+  '&': { backgroundColor: 'var(--panel)', color: 'var(--ink)', fontSize: 'var(--cm-font-size, 12.5px)', border: '1px solid var(--edge)', borderRadius: '6px' },
   '&.cm-focused': { outline: '2px solid var(--live)', outlineOffset: '1px' },
-  '.cm-scroller': { overflow: 'auto', fontFamily: "'JetBrains Mono Variable', ui-monospace, monospace", lineHeight: '20px' },
+  '.cm-scroller': { overflow: 'auto', fontFamily: "'JetBrains Mono Variable', ui-monospace, monospace", lineHeight: '1.6em' },
   '.cm-content': { caretColor: 'var(--ink)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ink)' },
   '.cm-gutters': { backgroundColor: 'var(--paper)', color: 'var(--ink-2)', borderRight: '1px solid var(--rule)' },
@@ -345,9 +349,17 @@ const setup = [
 export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = '60vh', schema, tasks }) {
   const host = useRef(null);
   const view = useRef(null);
+  // Editor text size in px (zoom), a per-browser preference. bumpZoom(+1/-1) steps, bumpZoom(0) resets.
+  const [zoom, setZoom] = useState(loadZoom);
+  const bumpZoom = (dir) =>
+    setZoom((z) => {
+      const n = dir === 0 ? ZOOM_DEFAULT : stepZoom(z, dir);
+      saveZoom(n);
+      return n;
+    });
   // The latest props, read by the editor's callbacks, which are made once.
   const props = useRef({});
-  props.current = { onChange, onSave, onFormatError, diagnostics, schema, tasks };
+  props.current = { onChange, onSave, onFormatError, diagnostics, schema, tasks, bumpZoom };
   // Whether this editor opted into schema completion and hover, fixed at mount: the pipeline editor
   // passes a schema prop (null until it loads), the template editor passes none.
   const schemaOn = useRef(schema !== undefined);
@@ -399,6 +411,12 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         { key: 'Tab', run: acceptCompletion },
         // One box-selection trigger, Alt+Shift+Arrow, matching the Alt+Shift mouse box (no second combo).
         ...['Left', 'Right', 'Up', 'Down'].map((d) => ({ key: `Shift-Alt-Arrow${d}`, run: (v) => columnSelect(v, d), preventDefault: true })),
+        // Editor-local zoom. These take over the browser's own Ctrl +/-/0 while the editor has focus,
+        // so you zoom the code, not the whole page; Ctrl+wheel is handled on the host element below.
+        { key: 'Mod-=', preventDefault: true, run: () => (props.current.bumpZoom(1), true) },
+        { key: 'Mod-+', preventDefault: true, run: () => (props.current.bumpZoom(1), true) },
+        { key: 'Mod--', preventDefault: true, run: () => (props.current.bumpZoom(-1), true) },
+        { key: 'Mod-0', preventDefault: true, run: () => (props.current.bumpZoom(0), true) },
         { key: 'Mod-s', preventDefault: true, run: () => (props.current.onSave?.(), true) },
         { key: 'Shift-Alt-f', preventDefault: true, run: (ev) => !ev.state.readOnly && runFormat(ev) },
         { key: 'Mod-Shift-f', preventDefault: true, run: indentSelection },
@@ -542,6 +560,22 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   useEffect(() => {
     if (view.current) forceLinting(view.current);
   }, [diagnostics]);
+  // The zoom drives --cm-font-size on the host, which the editor (in its shadow root) inherits.
+  useEffect(() => {
+    host.current?.style.setProperty('--cm-font-size', `${zoom}px`); // CSSOM, which the CSP allows
+  }, [zoom]);
+  // Ctrl+wheel zooms the editor instead of the page. A non-passive listener so preventDefault works.
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      props.current.bumpZoom(e.deltaY < 0 ? 1 : -1);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   useImperativeHandle(
     ref,
@@ -571,6 +605,17 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   return (
     <div className={full ? 'fixed inset-0 z-[55] flex flex-col bg-paper p-4' : undefined}>
       <div className="mb-1.5 flex items-center justify-end gap-4 text-sm">
+        <div role="group" aria-label="Editor text size" className="mr-auto flex items-center gap-1 tabular-nums">
+          <button type="button" className="text no-underline" onClick={() => bumpZoom(-1)} aria-label="Zoom out" title="Zoom out (Ctrl+-)">
+            &#8722;
+          </button>
+          <button type="button" className="text no-underline" onClick={() => bumpZoom(0)} aria-label="Reset text size" title="Reset text size (Ctrl+0)">
+            {Math.round(zoom)}px
+          </button>
+          <button type="button" className="text no-underline" onClick={() => bumpZoom(1)} aria-label="Zoom in" title="Zoom in (Ctrl+=)">
+            +
+          </button>
+        </div>
         <button type="button" className="text" aria-pressed={showSpaces} onClick={() => setShowSpaces((s) => !s)}>
           Show whitespace
         </button>
