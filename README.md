@@ -109,6 +109,25 @@ sudo minzo-client run     # foreground; use "minzo-client service install" for a
 
 The agent appears as **online** under **Pools and agents** within one heartbeat (10 s).
 
+For a permanent service — and to run **several agents on one machine** — use the install script
+instead of the manual steps, from the folder you want the agent in ([ADR 0066](docs/adr/0066-multi-agent-per-server.md)):
+
+```sh
+# download install-agent.sh from the server (or the GitHub release), then, from its folder:
+sudo ./install-agent.sh https://localhost:8443 mz_xxx linux-docker-builds [agent-name]
+# or run it with no arguments on a terminal and it prompts for each value (token hidden)
+```
+
+```powershell
+.\install-agent.ps1 -Url https://localhost:8443 -Token mz_xxx -Pool windows   # or no params to be prompted
+```
+
+It installs self-contained: the binary, `_work` and the config all live in that folder, and the
+service is named `minzo.<pool>.<name>`. Put the script in another folder for another agent. On Linux
+and macOS it runs as the installing user, the way the Azure agent does. Full detail, including the
+default single-agent fleet install, is in
+[docs/agents.md](docs/agents.md#self-contained-install-several-agents-on-one-host).
+
 > The agent refuses `http://` URLs unless configured with `--insecure-dev`, which is for local
 > development only.
 
@@ -493,7 +512,7 @@ markers, or pruned and swept objects keep using space.
 |---|---|
 | `minzo-client configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator; on macOS as the build user. |
 | `minzo-client run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
-| `minzo-client service install` | Creates or updates the `minzo` service, gives its account the work folder and `agent.key`, and configures restart after an update handoff. See [agents.md](docs/agents.md#linux-install). |
+| `minzo-client service install` | Creates or updates the agent's service and configures restart after an update handoff. With the OS default config folder it is the `minzo` service under the `minzo` account (the fleet install); with a chosen `MZ_AGENT_CONFIG_DIR` it is the self-contained per-agent service `minzo.<pool>.<name>`, run as the installing user on Linux and macOS ([ADR 0066](docs/adr/0066-multi-agent-per-server.md)). See [agents.md](docs/agents.md#self-contained-install-several-agents-on-one-host). |
 | `minzo-client service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
 | `minzo-client version` | Print the agent version. |
 
@@ -527,7 +546,7 @@ minzo-client configure --url https://ci.example --token mz_xxx --pool windows-ii
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `MZ_AGENT_CONFIG_DIR` | `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. |
+| `MZ_AGENT_CONFIG_DIR` | `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. A folder other than the OS default selects a **self-contained** install: the config, binary and `_work` live there and the service is the per-agent `minzo.<pool>.<name>`, so several agents run on one host ([ADR 0066](docs/adr/0066-multi-agent-per-server.md)). The install scripts set it for you. |
 
 `minzo-client` reads no other `MZ_` variable.
 
