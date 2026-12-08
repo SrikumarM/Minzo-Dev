@@ -84,7 +84,7 @@ credentials.
 pool, then install an agent. The install script does a **self-contained** install in the folder you
 run it from — the binary, `_work` and config all live there — and names the service
 `minzo.<pool>.<name>`, so **several agents run on one host**: put the script in another folder for
-another agent ([ADR 0066](docs/adr/0066-multi-agent-per-server.md)).
+another agent.
 
 ```sh
 # Linux, from the folder you want the agent in (or run with no arguments to be prompted):
@@ -289,8 +289,7 @@ limits under **Retention**; read the audit log under **Audit log**. See
 can read the server and queue, cancel or rerun work.
 
 **How it works.** It takes an **API token** only (never a browser session) and is on by default;
-`MZ_MCP_ENABLED=false` makes it answer `404`. See [docs/api/mcp.md](docs/api/mcp.md) and
-[ADR 0059](docs/adr/0059-mcp-endpoint.md).
+`MZ_MCP_ENABLED=false` makes it answer `404`. See [docs/api/mcp.md](docs/api/mcp.md).
 
 ### Safety (cross-cutting)
 
@@ -606,5 +605,3 @@ Issues and pull requests are welcome. Before you send code:
   them.
 - Put an SPDX header (`SPDX-License-Identifier: Apache-2.0`) on every source file.
 - Use only dependencies under Apache-2.0, MIT, BSD or ISC licenses.
-
-Design decisions are recorded as ADRs under [docs/adr/](docs/adr/).
