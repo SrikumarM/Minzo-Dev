@@ -124,6 +124,11 @@ function PreferencesForm({ session, data }) {
             ['montserrat', 'Montserrat'],
             ['system', 'System sans'],
           ], { org: true })}
+          {choice('textSize', 'Text size', [
+            ['compact', 'Compact'],
+            ['default', 'Default'],
+            ['large', 'Large'],
+          ], { org: true })}
           <Choice
             label="Animation"
             hint="Windows with Show animations turned off asks browsers for reduced motion. Choose On to see the running spinner anyway."

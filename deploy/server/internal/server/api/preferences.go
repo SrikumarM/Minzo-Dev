@@ -22,6 +22,7 @@ import (
 type preferences struct {
 	Theme            string `json:"theme"`       // org, system, light or dark
 	Font             string `json:"font"`        // org, geist, montserrat or system
+	TextSize         string `json:"textSize"`    // org, compact, default or large
 	Motion           string `json:"motion"`      // system, reduce (animation off) or full (animation on)
 	TimeZone         string `json:"timeZone"`    // "": follow org, else an IANA name
 	TimeFormat       string `json:"timeFormat"`  // auto, 12h or 24h
@@ -39,7 +40,7 @@ type preferences struct {
 
 func defaultPreferences() preferences {
 	// PageSize 0 is the "follow the organization default" sentinel, like "org" for the string fields.
-	return preferences{Theme: "org", Font: "org", Motion: "system", TimeFormat: "auto", Timestamps: "relative", DateFormat: "medium",
+	return preferences{Theme: "org", Font: "org", TextSize: "org", Motion: "system", TimeFormat: "auto", Timestamps: "relative", DateFormat: "medium",
 		LandingPage: "org", LogWrap: true, LogFontSize: "normal", PageSize: 0}
 }
 
@@ -48,6 +49,7 @@ func defaultPreferences() preferences {
 type orgDefaults struct {
 	Theme       string `json:"theme"`
 	Font        string `json:"font"`
+	TextSize    string `json:"textSize"`
 	LandingPage string `json:"landingPage"`
 	TimeZone    string `json:"timeZone"`
 	TimeFormat  string `json:"timeFormat"`
@@ -58,7 +60,7 @@ type orgDefaults struct {
 
 // overridable are the fields a user may set for themselves when the org leaves them unlocked; the
 // rest of the appearance/regional set is org-only. Each maps to its "follow org" sentinel.
-var overridable = map[string]string{"theme": "org", "font": "org", "landingPage": "org"}
+var overridable = map[string]string{"theme": "org", "font": "org", "textSize": "org", "landingPage": "org"}
 
 // resolve returns the effective preferences (org defaults under the user's own overrides, honouring
 // the locks) and the lock map the account screen shows. Locked fields always take the org value.
@@ -72,6 +74,7 @@ func resolve(user preferences, def orgDefaults, locks map[string]bool) (preferen
 	}
 	eff.Theme = pick("theme", user.Theme, orDefault(def.Theme, "system"), "org")
 	eff.Font = pick("font", user.Font, orDefault(def.Font, "org"), "org")
+	eff.TextSize = pick("textSize", user.TextSize, orDefault(def.TextSize, "default"), "org")
 	eff.LandingPage = pick("landingPage", user.LandingPage, orDefault(def.LandingPage, "dashboard"), "org")
 	eff.TimeZone = pick("timeZone", user.TimeZone, def.TimeZone, "")
 	eff.TimeFormat = pick("timeFormat", user.TimeFormat, orDefault(def.TimeFormat, "auto"), "")
@@ -84,7 +87,7 @@ func resolve(user preferences, def orgDefaults, locks map[string]bool) (preferen
 		eff.PageSize = user.PageSize
 	}
 	lockMap := map[string]bool{}
-	for _, f := range []string{"theme", "font", "landingPage", "timeZone", "timeFormat", "dateFormat", "timestamps", "pageSize"} {
+	for _, f := range []string{"theme", "font", "textSize", "landingPage", "timeZone", "timeFormat", "dateFormat", "timestamps", "pageSize"} {
 		lockMap[f] = locks[f]
 	}
 	return eff, lockMap
@@ -134,6 +137,7 @@ func (p preferences) check() error {
 		want []string
 	}{
 		"theme": {p.Theme, []string{"org", "system", "light", "dark"}}, "font": {p.Font, []string{"org", "geist", "montserrat", "system"}},
+		"textSize":   {p.TextSize, []string{"org", "compact", "default", "large"}},
 		"motion":     {p.Motion, []string{"system", "reduce", "full"}},
 		"timeFormat": {p.TimeFormat, []string{"auto", "12h", "24h"}}, "timestamps": {p.Timestamps, []string{"relative", "absolute"}},
 		"dateFormat": {p.DateFormat, []string{"medium", "iso", "dmy", "mdy"}}, "landingPage": {p.LandingPage, []string{"org", "dashboard", "pipelines", "overview"}},
@@ -209,6 +213,8 @@ func (s *Server) setMyPreferences(c *call) error {
 				p.Theme = sentinel
 			case "font":
 				p.Font = sentinel
+			case "textSize":
+				p.TextSize = sentinel
 			case "landingPage":
 				p.LandingPage = sentinel
 			}

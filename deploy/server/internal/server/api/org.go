@@ -490,8 +490,8 @@ func checkDefaults(raw json.RawMessage) error {
 		return badRequest("defaults must be an object")
 	}
 	var d struct {
-		Theme, Font, LandingPage, TimeFormat, DateFormat, Timestamps, TimeZone string
-		PageSize                                                               int
+		Theme, Font, TextSize, LandingPage, TimeFormat, DateFormat, Timestamps, TimeZone string
+		PageSize                                                                         int
 	}
 	_ = json.Unmarshal(raw, &d)
 	enum := map[string]struct {
@@ -499,6 +499,7 @@ func checkDefaults(raw json.RawMessage) error {
 		want []string
 	}{
 		"theme": {d.Theme, []string{"system", "light", "dark"}}, "font": {d.Font, []string{"org", "geist", "montserrat", "system"}},
+		"textSize":    {d.TextSize, []string{"compact", "default", "large"}},
 		"landingPage": {d.LandingPage, []string{"dashboard", "pipelines", "overview"}}, "timeFormat": {d.TimeFormat, []string{"auto", "12h", "24h"}},
 		"dateFormat": {d.DateFormat, []string{"medium", "iso", "dmy", "mdy"}}, "timestamps": {d.Timestamps, []string{"relative", "absolute"}},
 	}

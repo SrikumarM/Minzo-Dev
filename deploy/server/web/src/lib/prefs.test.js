@@ -21,6 +21,13 @@ test('normalize keeps good values and defaults a missing, mistyped or unknown on
   for (const [k, list] of Object.entries(CHOICES)) assert.ok(list.includes(DEFAULTS[k]), `${k} default is a choice`);
 });
 
+test('textSize is a concrete scale: the server resolves the org sentinel away', () => {
+  assert.equal(normalize({}).textSize, 'default');
+  assert.equal(normalize({ textSize: 'compact' }).textSize, 'compact');
+  assert.equal(normalize({ textSize: 'org' }).textSize, 'default'); // 'org' is not an effective value here
+  assert.equal(normalize({ textSize: 'huge' }).textSize, 'default');
+});
+
 test('the root attributes leave system choices to the operating system', () => {
   assert.deepEqual(attrs(normalize({})), { 'data-theme': null, 'data-motion': null });
   assert.deepEqual(attrs(normalize({ theme: 'light', motion: 'full' })), { 'data-theme': 'light', 'data-motion': 'full' });

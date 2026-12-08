@@ -27,6 +27,7 @@ import SignIn, { SignInPolicy, SignInTwoStep } from './SignIn.jsx';
 const THEMES = [['system', 'Follow the system'], ['light', 'Light'], ['dark', 'Dark']];
 const FONTS = [['org', 'Branding font'], ['geist', 'Geist'], ['montserrat', 'Montserrat'], ['system', 'System sans']];
 const LANDINGS = [['dashboard', 'Dashboard'], ['pipelines', 'Pipelines'], ['overview', 'All projects overview']];
+const TEXT_SIZES = [['compact', 'Compact'], ['default', 'Default'], ['large', 'Large']];
 const TIME_FORMATS = [['auto', 'Automatic'], ['12h', '12-hour'], ['24h', '24-hour']];
 const DATE_FORMATS = [['medium', '15 Oct 2026'], ['iso', '2026-10-15'], ['dmy', '15/10/2026'], ['mdy', '10/15/2026']];
 const TIMESTAMPS = [['relative', 'Relative (2 hours ago)'], ['absolute', 'Absolute']];
@@ -111,7 +112,9 @@ const putSettings = (d, patch) =>
   });
 
 function Appearance({ d, manage, reload }) {
-  const [def, setDef] = useState(d.defaults);
+  // Seed textSize so a settings row saved before this field existed shows the shipped default
+  // (scale 1), not the first option (compact), in the picker.
+  const [def, setDef] = useState({ textSize: 'default', ...d.defaults });
   const [locks, setLocks] = useState(d.locks);
   const act = useAction();
   const toast = useToast();
@@ -146,6 +149,7 @@ function Appearance({ d, manage, reload }) {
       <p className="mb-4 max-w-[72ch] text-sm text-ink-2">The starting look for everyone. Where you allow it, a user can override the value on their own account; where you do not, it stays the organization's.</p>
       {row('theme', 'Default theme', THEMES)}
       {row('font', 'Default font', FONTS)}
+      {row('textSize', 'Default text size', TEXT_SIZES)}
       {row('landingPage', 'First landing page', LANDINGS)}
       <div className="mb-4">
         <Field label="Rows per page in lists">

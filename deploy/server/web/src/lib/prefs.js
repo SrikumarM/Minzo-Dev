@@ -9,6 +9,7 @@ import { fontFamily } from './branding.js';
 export const DEFAULTS = {
   theme: 'system',
   font: 'org',
+  textSize: 'default',
   motion: 'system',
   timeZone: '',
   timeFormat: 'auto',
@@ -27,6 +28,9 @@ export const DEFAULTS = {
 export const CHOICES = {
   theme: ['system', 'light', 'dark'],
   font: ['org', 'geist', 'montserrat', 'system'],
+  // The effective value is resolved against the org default on the server, so it is always concrete
+  // here (no 'org' sentinel), like theme.
+  textSize: ['compact', 'default', 'large'],
   motion: ['system', 'reduce', 'full'],
   timeFormat: ['auto', '12h', '24h'],
   timestamps: ['relative', 'absolute'],
@@ -37,6 +41,7 @@ export const CHOICES = {
 };
 
 const LOG_PX = { small: '11.5px', normal: '12.5px', large: '14.5px' };
+const UI_SCALE = { compact: '0.9', default: '1', large: '1.1' };
 const KEY = 'ci.prefs';
 
 // normalize returns raw as a complete preferences object: a missing, mistyped or unknown value is
@@ -88,6 +93,7 @@ function apply(p) {
     else root.removeAttribute(k);
   }
   root.style.setProperty('--log-size', LOG_PX[p.logFontSize]);
+  root.style.setProperty('--ui-scale', UI_SCALE[p.textSize] || '1');
   // A personal font overrides the branding's; "org" (the default) leaves the branding font in place.
   const fam = p.font && p.font !== 'org' ? fontFamily(p.font) : null;
   if (fam) root.style.setProperty('--font-sans', fam);
