@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Builds the agent binaries minzo-client-linux-amd64 and minzo-client-windows-amd64.exe, their
-# .sha256 and .version files and the Linux package minzo-client-linux-amd64.tar.gz into this folder,
-# plus versioned copies (…-<VERSION>) of each binary, the package and the two install scripts, for a
-# GitHub release and for the dashboard upload.
+# .sha256 and .version files and the Linux package minzo-client-linux-amd64.tar.gz into the dist/
+# subfolder (wiped and recreated each run), plus versioned copies (…-<VERSION>) of each binary, the
+# package and the two install scripts, for a GitHub release and for the dashboard upload.
 # The Windows one carries its version details (cmd/minzo-client/versioninfo.rc.in) and, when
 # cmd/minzo-client/minzo.ico exists, its icon. Run it in the golang:1.27 image from this folder:
 #   docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
@@ -21,6 +21,12 @@ case "$VERSION" in '' | *[!0-9A-Za-z.+-]*)
 	exit 2
 	;;
 esac
+# All build output goes into dist/, so the client folder itself stays clean. src keeps the paths of
+# the committed scripts and the systemd unit, which stay where they are.
+src="$PWD"
+out="$PWD/dist"
+rm -rf "$out"
+mkdir -p "$out"
 if ! command -v x86_64-w64-mingw32-windres >/dev/null; then
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get update -qq && apt-get install -y -qq --no-install-recommends binutils-mingw-w64-x86-64 >/dev/null
@@ -55,11 +61,14 @@ sed -e "s|@VERSION@|$VERSION|g" -e "s|@FILEVERSION@|$1,$2,$3,$4|g" -e "s|@ICON@|
 x86_64-w64-mingw32-windres --preprocessor=cpp -O coff -i "$rc" -o "$syso"
 
 ldflags="-s -w -X minzo.dev/minzo/internal/version.Version=$VERSION"
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o minzo-client-linux-amd64 ./cmd/minzo-client
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags mingit -trimpath -ldflags "$ldflags" -o minzo-client-windows-amd64.exe ./cmd/minzo-client
-test "$(./minzo-client-linux-amd64 version)" = "minzo-client $VERSION"
-x86_64-w64-mingw32-objdump -x minzo-client-windows-amd64.exe | grep -q '\.rsrc'
-strings -el minzo-client-windows-amd64.exe | grep -q 'Minzo Dev'
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o "$out/minzo-client-linux-amd64" ./cmd/minzo-client
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags mingit -trimpath -ldflags "$ldflags" -o "$out/minzo-client-windows-amd64.exe" ./cmd/minzo-client
+test "$("$out/minzo-client-linux-amd64" version)" = "minzo-client $VERSION"
+x86_64-w64-mingw32-objdump -x "$out/minzo-client-windows-amd64.exe" | grep -q '\.rsrc'
+strings -el "$out/minzo-client-windows-amd64.exe" | grep -q 'Minzo Dev'
+# The rest of the files are made inside dist/, so run from there and keep the sidecar contents as
+# bare names; the committed scripts and the unit come from the client folder ($src).
+cd "$out"
 # Sidecars for the server's agents/ folder: the checksum, and the version the server offers
 # agents as an update (docs/agents.md, ADR 0034).
 for f in minzo-client-linux-amd64 minzo-client-windows-amd64.exe; do
@@ -69,8 +78,8 @@ done
 # The Linux package: the binary, its systemd unit and the install script, in one folder.
 pkg="$(mktemp -d)/minzo-client"
 mkdir -p "$pkg"
-cp minzo-client-linux-amd64 install-agent.sh "$pkg/"
-cp minzo.service "$pkg/"
+cp minzo-client-linux-amd64 "$src/install-agent.sh" "$pkg/"
+cp "$src/minzo.service" "$pkg/"
 tar -czf minzo-client-linux-amd64.tar.gz -C "$(dirname "$pkg")" minzo-client
 rm -rf "$(dirname "$pkg")"
 # Versioned copies carrying the version in the name, for a GitHub release and for the dashboard
@@ -79,8 +88,8 @@ rm -rf "$(dirname "$pkg")"
 cp minzo-client-linux-amd64 "minzo-client-linux-amd64-$VERSION"
 cp minzo-client-windows-amd64.exe "minzo-client-windows-amd64-$VERSION.exe"
 cp minzo-client-linux-amd64.tar.gz "minzo-client-linux-amd64-$VERSION.tar.gz"
-cp install-agent.sh "install-agent-$VERSION.sh"
-cp install-agent.ps1 "install-agent-$VERSION.ps1"
-echo "built version $VERSION:"
+cp "$src/install-agent.sh" "install-agent-$VERSION.sh"
+cp "$src/install-agent.ps1" "install-agent-$VERSION.ps1"
+echo "built version $VERSION into dist/:"
 echo "  unversioned (server image agents/ folder): minzo-client-linux-amd64, minzo-client-windows-amd64.exe, minzo-client-linux-amd64.tar.gz"
 echo "  versioned (GitHub release / dashboard upload): minzo-client-linux-amd64-$VERSION, minzo-client-windows-amd64-$VERSION.exe, minzo-client-linux-amd64-$VERSION.tar.gz, install-agent-$VERSION.sh, install-agent-$VERSION.ps1"

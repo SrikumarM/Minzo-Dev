@@ -533,7 +533,7 @@ On Linux, `configure` run as root gives `agent.key` to `minzo` when that user ex
 docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
 ```
 
-It writes these files into `deploy/client`:
+It writes these files into `deploy/client/dist/` (wiped and recreated each run, so the client folder itself stays clean):
 
 | File | What it is |
 |---|---|
@@ -589,10 +589,10 @@ deleted version keep running; they simply cannot be sent back to it.
 ### Publishing a build through the server image
 
 Still supported, and the only way before the first upload. Copy the two binaries and their
-`.version` files into the server's `agents/` folder (`deploy/server/agents/` in the repository).
-For the Downloads page and `/download/`, copy `minzo-client-linux-amd64.tar.gz`,
-`install-agent.sh` and `install-agent.ps1` (all from `deploy/client`) there too; the image build
-cannot reach `deploy/client`. The server offers the version in `<file>.version`, or its own
+`.version` files from `deploy/client/dist/` into the server's `agents/` folder
+(`deploy/server/agents/` in the repository). For the Downloads page and `/download/`, copy
+`minzo-client-linux-amd64.tar.gz` (from `dist/`) and `install-agent.sh` and `install-agent.ps1`
+(from `deploy/client`) there too; the image build cannot reach `deploy/client`. The server offers the version in `<file>.version`, or its own
 version when that file is missing, so copy the `.version` files too. The server re-reads a file's
 SHA-256 when its size or modification time changes, so a replaced file does not need a restart.
 The server image copies `agents/` in when it is built, so rebuild the image as well.
