@@ -708,3 +708,32 @@ func TestMigrateEnvironmentsEditGrant(t *testing.T) {
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
+
+// TestMigrateEnvironmentsDeleteGrant covers migration 0061's grant path: environments.delete goes
+// to every role that holds environments.edit, at the same scope, because whoever may edit a
+// project's environments may also remove one. A role that only creates environments gets nothing.
+// Admin needs no row; it holds the whole catalogue.
+func TestMigrateEnvironmentsDeleteGrant(t *testing.T) {
+	pool, _ := migratedBefore(t, "0061")
+	if _, err := pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('editor', 'Editor'), ('creator', 'Creator');
+		INSERT INTO role_grants VALUES ('editor', 'environments.edit', 'own'),
+			('creator', 'environments.create', 'all')`); err != nil {
+		t.Fatal(err)
+	}
+	var before int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&before)
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, `SELECT role_id || ' ' || scope FROM role_grants
+		WHERE permission = 'environments.delete' ORDER BY role_id`)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || strings.Join(got, ", ") != "editor own" {
+		t.Errorf("environments.delete grants %q, %v; want only editor own", got, err)
+	}
+	var after int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
+	if after != before+1 { // only 0061 runs after 0060
+		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
+	}
+}
