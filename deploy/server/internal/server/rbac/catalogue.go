@@ -33,6 +33,7 @@ const (
 	EnvironmentsEdit          Permission = "environments.edit"
 	EnvironmentsChecksEdit    Permission = "environments.checks.edit"
 	EnvironmentsResourcesEdit Permission = "environments.resources.edit"
+	EnvironmentsDelete        Permission = "environments.delete"
 	TemplatesView             Permission = "templates.view"
 	TemplatesCreate           Permission = "templates.create"
 	TemplatesEdit             Permission = "templates.edit"
@@ -189,6 +190,7 @@ var Catalogue = []Entry{
 	{EnvironmentsEdit, "Environments", "Environments", "Reorder the delivery path, set the production flag, and remove environments with a project", Project, true},
 	{EnvironmentsChecksEdit, "Environments", "Environments", "Edit approvals and checks", Project, true},
 	{EnvironmentsResourcesEdit, "Environments", "Environments", "Edit and remove resources", Project, true},
+	{EnvironmentsDelete, "Environments", "Environments", "Delete an environment, and with force detach its resources", Project, true},
 	{TemplatesView, "Templates", "Templates", "View template libraries and their history", Global, true},
 	{TemplatesCreate, "Templates", "Templates", "Create template libraries", Global, true},
 	{TemplatesEdit, "Templates", "Templates", "Change template files, tags and the projects a library applies to, restore versions, and sync with git", Global, true},

@@ -74,6 +74,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `environments.edit` | Environments | Reorder the delivery path, set the production flag, set an environment's keep-releases count, and remove environments with a project | Project | yes | All |  |  |  |  |  |
 | `environments.checks.edit` | Environments | Edit approvals and checks | Project | yes | All |  |  |  |  |  |
 | `environments.resources.edit` | Environments | Edit and remove resources | Project | yes | All |  |  |  |  |  |
+| `environments.delete` | Environments | Delete an environment, and with force detach its resources | Project | yes | All |  |  |  |  |  |
 | `templates.view` | Templates | View template libraries and their history | Global | yes | All | All | All | Own | All | All |
 | `templates.create` | Templates | Create template libraries | Global | yes | All | All |  | Own |  | All |
 | `templates.edit` | Templates | Change template files, tags and the projects a library applies to, restore versions, and sync with git | Global | yes | All | All |  | Own |  | All |

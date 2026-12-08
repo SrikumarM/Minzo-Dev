@@ -763,12 +763,13 @@ There is no Approvals menu or inbox: since M14b approvals are decided on the run
 
 Route `/p/{project}/environments`. Permission: `environments.view`.
 
-- **Table:** name (opening the environment page); last deployment, as the latest deployment's result lamp and label with "`<build number>` on `<pipeline>`", or "Never deployed"; when it was deployed; and the number of resources. A search box filters by name.
+- **Table:** name (opening the environment page); last deployment, as the latest deployment's result lamp and label with "`<build number>` on `<pipeline>`", or "Never deployed"; when it was deployed; and the number of resources. A search box filters by name. A caller with `environments.delete` also gets a per-row overflow menu with **Delete**.
 - **Data:** every page of `GET /api/environments?project={p}`, whose items carry `lastDeployment` ([api/rest.md](api/rest.md#get-apienvironments)), polled every 15 s ([TD-95](tech-debt.md#register)).
 
 | Action | Permission | Calls |
 |---|---|---|
 | **New environment** (dialog: name) | `environments.create` | `POST /api/environments`. A `409` means the name exists in the project, in any case. |
+| **Delete** (row overflow) | `environments.delete` | `DELETE /api/environments/{id}`. An environment with resources opens the danger dialog that asks for its name and sends `?force=true` to detach them; an empty one gets a plain confirm. The server refuses an environment with a live deployment or approval history, whose `409` message the dialog shows ([api/rest.md](api/rest.md#delete-apienvironmentsid)). |
 
 ### Environment page
 

@@ -7,10 +7,13 @@ import { api } from '../lib/api.js';
 import { projectPath } from '../lib/router.js';
 import { statusOf } from '../lib/status.js';
 import { useAction, usePoll } from '../hooks.js';
+import { Confirm } from '../ui/Confirm.jsx';
+import { DangerDelete } from '../ui/DangerDelete.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Icon } from '../ui/Icon.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -24,8 +27,18 @@ import { NAME_HINT } from '../lib/names.js';
 export default function Environments({ project, session }) {
   const list = usePoll(() => everyPage(`/api/environments?project=${encodeURIComponent(project)}`), 15000, [project]);
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState(null);
   const [search, setSearch] = useState('');
   const toast = useToast();
+  const canDelete = session.can('environments.delete', project);
+  const deleted = (ok) => {
+    const name = removing?.name;
+    setRemoving(null);
+    if (ok) {
+      toast(`Environment ${name} deleted`);
+      list.reload();
+    }
+  };
   const add = session.can('environments.create', project) && (
     <button type="button" className="primary" onClick={() => setCreating(true)}>
       New environment
@@ -46,7 +59,7 @@ export default function Environments({ project, session }) {
             <Toolbar searchLabel="Search environments" search={search} onSearch={setSearch} count={`${shown(d).length} of ${d.items.length}`} />
             <Pager items={shown(d)} pkey="environments">
               {(rows) => (
-            <Table label="Environments" head={['Name', 'Last deployment', 'Deployed', { label: 'Resources', num: true }]}>
+            <Table label="Environments" head={['Name', 'Last deployment', 'Deployed', { label: 'Resources', num: true }, ...(canDelete ? [''] : [])]}>
               {rows.map((e) => (
                 <tr key={e.id}>
                   <td>
@@ -61,6 +74,11 @@ export default function Environments({ project, session }) {
                     <Time iso={e.lastDeployment?.finishedAt ?? e.lastDeployment?.startedAt} />
                   </td>
                   <td className="num">{e.resources}</td>
+                  {canDelete && (
+                    <td className="w-px text-right">
+                      <OverflowMenu label={`More actions for ${e.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => setRemoving(e) }]} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </Table>
@@ -82,6 +100,28 @@ export default function Environments({ project, session }) {
           }}
         />
       )}
+      {removing &&
+        (removing.resources > 0 ? (
+          <DangerDelete
+            title={`Delete environment ${removing.name}?`}
+            name={removing.name}
+            items={[
+              `${removing.resources} ${removing.resources === 1 ? 'resource is' : 'resources are'} detached — their agents stay in their pools`,
+              'The environment and its checks are removed',
+            ]}
+            path={`/api/environments/${removing.id}`}
+            label="Delete environment"
+            onClose={deleted}
+          />
+        ) : (
+          <Confirm
+            title={`Delete environment ${removing.name}?`}
+            label="Delete environment"
+            path={`/api/environments/${removing.id}`}
+            text={`The environment ${removing.name} and its checks are removed. Past deployments stay in the run history.`}
+            onClose={deleted}
+          />
+        ))}
     </>
   );
 }

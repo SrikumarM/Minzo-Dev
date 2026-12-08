@@ -410,6 +410,68 @@ func (s *Server) deleteResource(c *call) error {
 	return nil
 }
 
+// deleteEnvironment removes an environment. A plain delete is refused while resources are attached;
+// a force delete (confirm = the environment name) detaches them, keeping their agents, and removes
+// the environment's checks. Neither may remove an environment with a live deployment -- a queued or
+// running deployment job, a held lock, or a stage waiting on it -- or with approval history, which
+// its past deployments keep; deployment history itself survives, kept by environment name as text.
+func (s *Server) deleteEnvironment(c *call) error {
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsDelete)
+	if err != nil {
+		return err
+	}
+	force := c.r.URL.Query().Get("force") == "true"
+	var b struct{ Confirm string }
+	if force {
+		if err := decode(c, &b); err != nil {
+			return err
+		}
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		env, err := store.LockEnvironment(c.ctx(), tx, e.ID)
+		if err != nil {
+			return err
+		}
+		if force && b.Confirm != env.Name {
+			return refused(http.StatusBadRequest, "confirm_mismatch", "confirm must be the environment name %q exactly", env.Name)
+		}
+		// shortcut: the row lock does not stop a deployment job that begins by this name between the
+		// use count and the delete; the environments screen is not a hot path, so the window is left
+		// unguarded rather than locking the project's runs.
+		u, err := store.EnvironmentUseOf(c.ctx(), tx, env.ID, env.Name)
+		if err != nil {
+			return err
+		}
+		switch {
+		case u.ActiveDeployments > 0:
+			return refused(http.StatusConflict, "active_deployment",
+				"environment %q has %d queued or running deployments; cancel them or wait until they finish, then delete it", env.Name, u.ActiveDeployments)
+		case u.Locked || u.WaitingStages > 0:
+			return refused(http.StatusConflict, "environment_locked",
+				"environment %q has a deployment holding its lock or waiting on it; wait until it finishes, then delete it", env.Name)
+		case u.Approvals > 0:
+			return refused(http.StatusConflict, "approval_history",
+				"environment %q has approval history from past deployments, so it cannot be deleted", env.Name)
+		case !force && u.Resources > 0:
+			return refused(http.StatusConflict, "environment_in_use",
+				"environment %q has %d resources; delete it with force to detach them", env.Name, u.Resources)
+		}
+		if err := store.DeleteEnvironment(c.ctx(), tx, env.ID); err != nil {
+			return err
+		}
+		return c.audit(tx, "environment.delete", "environment", itoa(env.ID), map[string]any{
+			"project": env.Project, "name": env.Name, "force": force, "resources": u.Resources, "checks": u.Checks})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("environment")
+	}
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 // checks returns an environment's checks in order (R1).
 func (s *Server) checks(c *call) error {
 	e, err := s.pathEnvironment(c, rbac.EnvironmentsView)

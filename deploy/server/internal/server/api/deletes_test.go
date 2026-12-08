@@ -506,6 +506,109 @@ func TestPoolDelete(t *testing.T) {
 	e.do(req{method: "DELETE", path: "/api/pools/" + itoa(p.ID), bearer: dev}).want(http.StatusForbidden)
 }
 
+// TestEnvironmentDelete: an empty environment goes with a plain delete; one with resources is
+// refused until a force delete names it, which detaches the resources (their agents stay) and
+// removes its checks; an environment with a live deployment (a held lock) or with approval history
+// is refused even with force, and the run history is left intact; the action is Admin-only by
+// default and audited.
+func TestEnvironmentDelete(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	app, err := store.PipelineByName(ctx, e.pool, "platform", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An empty environment: a plain delete removes it, and a second is 404.
+	empty, err := store.CreateEnvironment(ctx, e.pool, "platform", "sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.call("DELETE", "/api/environments/"+itoa(empty.ID), nil).want(http.StatusNoContent)
+	e.call("DELETE", "/api/environments/"+itoa(empty.ID), nil).want(http.StatusNotFound)
+
+	// An environment with a resource and a check: a plain delete is refused, a force delete needs
+	// the exact name, then detaches the resource and drops the check.
+	staging, err := store.CreateEnvironment(ctx, e.pool, "platform", "staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var agent int64
+	if err := e.pool.QueryRow(ctx, `INSERT INTO agents (pool_id, name, enabled, secret_hash)
+		SELECT id, 'stg-01', true, '\x00'::bytea FROM pools WHERE name = 'linux' RETURNING id`).Scan(&agent); err != nil {
+		t.Fatal(err)
+	}
+	e.pool.Exec(ctx, `INSERT INTO environment_resources (environment_id, agent_id, name) VALUES ($1, $2, 'stg-01')`, staging.ID, agent)
+	e.pool.Exec(ctx, `INSERT INTO environment_checks (environment_id, ordinal, kind, config) VALUES ($1, 1, 'approval', '{}')`, staging.ID)
+
+	base := "/api/environments/" + itoa(staging.ID)
+	if r := e.call("DELETE", base, nil).want(http.StatusConflict); r.code() != "environment_in_use" || !strings.Contains(r.Body.String(), "1 resources") {
+		t.Errorf("plain delete: %s", r.Body)
+	}
+	for _, confirm := range []string{"", "STAGING", "staging "} {
+		if c := e.call("DELETE", base+"?force=true", map[string]string{"confirm": confirm}).want(http.StatusBadRequest).code(); c != "confirm_mismatch" {
+			t.Errorf("confirm %q: code %q", confirm, c)
+		}
+	}
+	e.call("DELETE", base+"?force=true", map[string]string{"confirm": "staging"}).want(http.StatusNoContent)
+	if n := e.count("SELECT count(*) FROM environments WHERE id = $1", staging.ID) +
+		e.count("SELECT count(*) FROM environment_resources WHERE environment_id = $1", staging.ID) +
+		e.count("SELECT count(*) FROM environment_checks WHERE environment_id = $1", staging.ID); n != 0 {
+		t.Errorf("%d environment, resource or check rows remain", n)
+	}
+	if n := e.count("SELECT count(*) FROM agents WHERE id = $1", agent); n != 1 {
+		t.Error("the detached resource's agent was deleted")
+	}
+
+	// An environment with a past deployment that holds its lock and left an approval: a force delete
+	// is refused, and the run keeps every one of its rows.
+	prod, err := store.CreateEnvironment(ctx, e.pool, "platform", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, dispatch := richRun(t, e, app.ID, prod.ID, "production")
+	pbase := "/api/environments/" + itoa(prod.ID)
+	if c := e.call("DELETE", pbase+"?force=true", map[string]string{"confirm": "production"}).want(http.StatusConflict).code(); c != "environment_locked" {
+		t.Errorf("held lock: code %q", c)
+	}
+	// With the lock gone the approval history still refuses it.
+	e.pool.Exec(ctx, "DELETE FROM environment_locks WHERE environment_id = $1", prod.ID)
+	if c := e.call("DELETE", pbase+"?force=true", map[string]string{"confirm": "production"}).want(http.StatusConflict).code(); c != "approval_history" {
+		t.Errorf("approval history: code %q", c)
+	}
+	if n := e.count("SELECT count(*) FROM runs WHERE id = $1", run) + e.count("SELECT count(*) FROM approvals WHERE run_id = $1", run); n != 2 {
+		t.Errorf("the refused delete lost run or approval rows: %d of 2 remain", n)
+	}
+	_ = dispatch
+
+	// An environment with a queued or running deployment job is refused even with force.
+	qa, err := store.CreateEnvironment(ctx, e.pool, "platform", "qa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := createRun(t, e.pool, app.ID, nil, true)
+	if err := store.CreateStages(ctx, e.pool, active.ID, []string{"Deploy"}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.StagesOfRun(ctx, e.pool, active.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.pool.Exec(ctx, `INSERT INTO run_jobs (run_id, stage_id, name, position, total, kind, environment, status)
+		VALUES ($1, $2, 'Web', 1, 1, 'deployment', 'qa', 'running')`, active.ID, st[0].ID)
+	if c := e.call("DELETE", "/api/environments/"+itoa(qa.ID)+"?force=true", map[string]string{"confirm": "qa"}).want(http.StatusConflict).code(); c != "active_deployment" {
+		t.Errorf("running deployment: code %q", c)
+	}
+
+	// environments.delete is Admin only by default; a developer in the project is refused.
+	dev := e.token(e.user("e.dev", store.Assignment{Role: "developer", Project: "platform"}))
+	e.do(req{method: "DELETE", path: pbase, bearer: dev}).want(http.StatusForbidden)
+
+	a := e.audits("environment.delete")
+	if len(a) != 2 || a[1].Data["force"] != true || a[1].Data["resources"] != float64(1) || a[1].Data["name"] != "staging" {
+		t.Errorf("audit %+v", a)
+	}
+}
+
 // TestProjectDelete: the preview counts one of every child a project can hold; a plain delete of a
 // project that holds anything is refused with what it holds; a force delete needs the exact name,
 // the permission that guards each kind of child at All in that project, and no unfinished or

@@ -350,6 +350,11 @@ func matrixRows() []matrixRow {
 			_, env := f.agent()
 			return "/api/environments/" + itoa(env), map[string]any{"production": true}
 		}},
+		{"DELETE", "/api/environments/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+			f.agent() // creates project matrix
+			env, _ := store.CreateEnvironment(ctx, f.e.pool, "matrix", "del"+f.next())
+			return "/api/environments/" + itoa(env.ID), nil
+		}},
 		{"PUT", "/api/projects/{p}/environments/order", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/projects/matrix/environments/order", map[string]any{"ids": f.environmentIDs()}
 		}},

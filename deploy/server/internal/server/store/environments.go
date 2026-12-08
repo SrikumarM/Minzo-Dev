@@ -187,6 +187,66 @@ func EnvironmentExists(ctx context.Context, db DB, project, name string) (bool, 
 	return ok, err
 }
 
+// LockEnvironment locks environment id until tx ends and returns it, so its resources, checks and
+// in-flight deployments do not change while a delete decides whether it may proceed. ErrNotFound:
+// no such environment.
+func LockEnvironment(ctx context.Context, tx pgx.Tx, id int64) (Environment, error) {
+	var one int
+	if err := tx.QueryRow(ctx, "SELECT 1 FROM environments WHERE id = $1 FOR UPDATE", id).Scan(&one); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Environment{}, ErrNotFound
+		}
+		return Environment{}, err
+	}
+	return EnvironmentByID(ctx, tx, id)
+}
+
+// EnvironmentUse is what refers to an environment and so bears on deleting it. Resources and Checks
+// are the environment's own rows, which a force delete removes (the resources' agents stay in their
+// pools). The rest are references a delete may not remove: ActiveDeployments, Locked and
+// WaitingStages are live deployments, and Approvals is the approval history its past deployments
+// keep.
+type EnvironmentUse struct {
+	Resources         int
+	Checks            int
+	ActiveDeployments int
+	Approvals         int
+	WaitingStages     int
+	Locked            bool
+}
+
+// EnvironmentUseOf counts what refers to environment id, named name in its project. A deployment job
+// records its environment by name as text, so the active-deployment count matches on name within
+// the environment's project, as the deployment history does.
+func EnvironmentUseOf(ctx context.Context, db DB, id int64, name string) (EnvironmentUse, error) {
+	var u EnvironmentUse
+	err := db.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM environment_resources WHERE environment_id = $1),
+		(SELECT count(*) FROM environment_checks WHERE environment_id = $1),
+		(SELECT count(*) FROM approvals WHERE environment_id = $1),
+		(SELECT count(*) FROM run_stages WHERE waiting_environment_id = $1),
+		EXISTS (SELECT 1 FROM environment_locks WHERE environment_id = $1),
+		(SELECT count(*) FROM run_jobs j JOIN runs r ON r.id = j.run_id JOIN pipelines pl ON pl.id = r.pipeline_id
+			WHERE pl.project_id = (SELECT project_id FROM environments WHERE id = $1)
+			AND j.environment = $2 AND j.kind = 'deployment' AND j.status IN ('pending', 'running'))`,
+		id, name).Scan(&u.Resources, &u.Checks, &u.Approvals, &u.WaitingStages, &u.Locked, &u.ActiveDeployments)
+	return u, err
+}
+
+// DeleteEnvironment deletes environment id, which the caller locked (LockEnvironment) and found
+// without a live deployment or approval history (EnvironmentUseOf). Its resources are detached, so
+// their agents stay in their pools, and its checks go with it. Deployment history, which run_jobs
+// keep by the environment's name as text, is untouched.
+func DeleteEnvironment(ctx context.Context, tx pgx.Tx, id int64) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM environment_resources WHERE environment_id = $1", id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM environment_checks WHERE environment_id = $1", id); err != nil {
+		return err
+	}
+	return affected(tx.Exec(ctx, "DELETE FROM environments WHERE id = $1", id))
+}
+
 // Resource is an agent's membership in an environment.
 type Resource struct {
 	ID          int64

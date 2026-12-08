@@ -287,6 +287,7 @@ func (s *Server) table() []route {
 		project(r("GET", "/api/environments", rbac.EnvironmentsView, s.environments)),
 		project(r("POST", "/api/environments", rbac.EnvironmentsCreate, s.createEnvironment)),
 		project(r("PATCH", "/api/environments/{id}", rbac.EnvironmentsEdit, s.updateEnvironment)),
+		project(r("DELETE", "/api/environments/{id}", rbac.EnvironmentsDelete, s.deleteEnvironment)),
 		project(r("PUT", "/api/projects/{p}/environments/order", rbac.EnvironmentsEdit, s.setEnvironmentOrder)),
 		project(r("GET", "/api/environments/{id}/checks", rbac.EnvironmentsView, s.checks)),
 		project(r("POST", "/api/environments/{id}/checks", rbac.EnvironmentsChecksEdit, s.replaceChecks)),

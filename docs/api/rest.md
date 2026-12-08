@@ -1947,6 +1947,30 @@ Permission: `environments.edit` in the environment's project (since 2026-11-23);
 
 Response `200 OK` with the environment as [GET /api/environments](#get-apienvironments) returns it, `lastDeployment` `null`. Errors: `400 bad_request`, `403 forbidden`, `404 not_found` (no such environment, or one the caller cannot see). Audited as `environment.update`, whose details carry `project`, `name` and `production`.
 
+### DELETE /api/environments/{id}
+
+Permission: `environments.delete` in the environment's project (since 2026-12-08); at Own, only on an environment the caller created (else `403 own_scope`). Removes the environment.
+
+A plain delete removes an environment that has no resources. One that still has resources is refused with `409 environment_in_use`, naming the count; delete it with `?force=true` and a body that names it to detach them:
+
+```json
+{"confirm": "staging"}
+```
+
+`confirm` must equal the environment name exactly, or the request is `400 confirm_mismatch`. A force delete detaches the environment's resources — each agent stays in its pool and rejoins only when it re-registers with the environment — and removes the environment's checks.
+
+Neither a plain nor a force delete removes an environment with a **live deployment** or with **approval history**; these are reported even with `force`:
+
+| Code | Status | Meaning |
+|---|---|---|
+| `active_deployment` | 409 | A queued or running deployment job targets it; cancel it or wait until it finishes, then delete it |
+| `environment_locked` | 409 | A deployment holds its exclusive lock or waits on it; wait until it finishes |
+| `approval_history` | 409 | A past deployment left an approval record, which pins the environment, so it cannot be deleted |
+
+Deployment history itself survives: a run records its environment by name as text, so past runs and the deployments views read the same after the environment is gone, and a new environment of the same name inherits that history.
+
+Response `204 No Content`. Errors: `400` (`bad_request`, `confirm_mismatch`), `403 forbidden` (`own_scope` included), `404 not_found` (no such environment, or one the caller cannot see), `409` (the codes above and `environment_in_use`). Audited as `environment.delete`, whose details carry `project`, `name`, `force` and the `resources` and `checks` counts.
+
 ### PUT /api/projects/{p}/environments/order
 
 Permission: `environments.edit` in project `{p}` (since 2026-11-23). Renumbers the project's delivery path: the environments take `position` 1, 2, 3… in the order their ids are listed. One transaction applies the whole list, so no reader ever sees half a reorder. At Own the reorder is refused with `403 own_scope`: the whole path moves at once, so there is no single environment to own.
