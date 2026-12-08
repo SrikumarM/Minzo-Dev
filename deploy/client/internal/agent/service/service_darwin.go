@@ -14,8 +14,9 @@ import (
 // errRoot explains that the macOS service belongs to a user's session.
 var errRoot = errors.New("run service install as the user the agent runs as, not as root: on macOS it is a LaunchAgent of that user")
 
-// Install installs and starts the LaunchAgent for the binary at exe.
-func Install(exe, work, config string) error {
+// Install installs and starts the LaunchAgent for the binary at exe, with the plist label name
+// (empty for the default). user is ignored: on macOS the agent always runs as the current user.
+func Install(exe, work, config, name, user string) error {
 	if os.Geteuid() == 0 {
 		return errRoot
 	}
@@ -23,30 +24,34 @@ func Install(exe, work, config string) error {
 	if err != nil {
 		return err
 	}
-	l, err := system(exe, config)
+	l, err := system(exe, config, name)
 	if err != nil {
 		return err
 	}
 	return l.Install()
 }
 
-// Uninstall stops and removes the LaunchAgent.
-func Uninstall() error {
-	l, err := system("", "")
+// Uninstall stops and removes the LaunchAgent named name (empty for the default).
+func Uninstall(config, name string) error {
+	l, err := system("", config, name)
 	if err != nil {
 		return err
 	}
 	return l.Uninstall()
 }
 
-func system(exe, config string) (Launchd, error) {
+func system(exe, config, name string) (Launchd, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return Launchd{}, err
 	}
-	return Launchd{Exe: exe, Config: config, Path: os.Getenv("PATH"),
-		PlistPath: filepath.Join(home, "Library", "LaunchAgents", Name+".plist"),
-		Log:       filepath.Join(home, "Library", "Logs", Name+".log"),
+	label := name
+	if label == "" {
+		label = Name
+	}
+	return Launchd{Exe: exe, Config: config, Name: name, Path: os.Getenv("PATH"),
+		PlistPath: filepath.Join(home, "Library", "LaunchAgents", label+".plist"),
+		Log:       filepath.Join(home, "Library", "Logs", label+".log"),
 		Domain:    "gui/" + strconv.Itoa(os.Getuid()),
 		Command: func(name string, args ...string) error {
 			cmd := exec.Command(name, args...)
@@ -59,4 +64,4 @@ func system(exe, config string) (Launchd, error) {
 func IsService() bool { return false }
 
 // RunService runs fn as a Windows service; it is not used on macOS.
-func RunService(func(<-chan Signal, *slog.Logger) int) int { return 1 }
+func RunService(string, func(<-chan Signal, *slog.Logger) int) int { return 1 }

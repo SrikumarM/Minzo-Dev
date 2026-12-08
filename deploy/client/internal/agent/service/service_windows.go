@@ -17,9 +17,20 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
-// Install creates or updates the SCM service for the binary at exe, with its recovery actions
-// and its Event Log source. The folders were protected by configure.
-func Install(exe, work, config string) error {
+// Install creates or updates the SCM service for the binary at exe, named name and with its Event
+// Log source (both empty for the default install; name set for a self-contained install, ADR 0066,
+// which also bakes --config-dir into the launch command). user is ignored: the Windows service
+// stays LocalSystem. The folders were protected by configure.
+func Install(exe, work, config, name, user string) error {
+	svcName := name
+	if svcName == "" {
+		svcName = Name
+	}
+	args := Windows.Args
+	if name != "" && name != Name {
+		// A Windows service carries no environment, so thread the config folder on the command line.
+		args = []string{"run", "--config-dir", config}
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("connect to the service manager (run as Administrator): %w", err)
@@ -28,7 +39,7 @@ func Install(exe, work, config string) error {
 	w := Windows
 	cfg := mgr.Config{DisplayName: w.DisplayName, Description: w.Description, StartType: mgr.StartAutomatic,
 		DelayedAutoStart: w.DelayedAutoStart, ServiceStartName: w.Account}
-	s, err := m.OpenService(Name)
+	s, err := m.OpenService(svcName)
 	if err == nil {
 		cur, err := s.Config()
 		if err != nil {
@@ -36,13 +47,13 @@ func Install(exe, work, config string) error {
 			return err
 		}
 		cfg.ServiceType, cfg.ErrorControl = cur.ServiceType, cur.ErrorControl
-		cfg.BinaryPathName = windows.EscapeArg(exe) + " " + strings.Join(w.Args, " ")
+		cfg.BinaryPathName = binaryPath(exe, args)
 		err = s.UpdateConfig(cfg)
 		if err != nil {
 			s.Close()
 			return err
 		}
-	} else if s, err = m.CreateService(Name, exe, cfg, w.Args...); err != nil {
+	} else if s, err = m.CreateService(svcName, exe, cfg, args...); err != nil {
 		return err
 	}
 	defer s.Close()
@@ -56,21 +67,37 @@ func Install(exe, work, config string) error {
 	if err := s.SetRecoveryActionsOnNonCrashFailures(false); err != nil {
 		return err
 	}
-	if err := eventlog.InstallAsEventCreate(w.EventSource, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil &&
+	if err := eventlog.InstallAsEventCreate(svcName, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil &&
 		!strings.Contains(err.Error(), "registry key already exists") {
 		return err
 	}
 	return nil
 }
 
-// Uninstall stops and deletes the service. A missing service is not an error.
-func Uninstall() error {
+// binaryPath is the service's BinaryPathName: the exe and each argument escaped, so a space in the
+// config folder passed to --config-dir does not split into two arguments.
+func binaryPath(exe string, args []string) string {
+	parts := make([]string, 0, len(args)+1)
+	parts = append(parts, windows.EscapeArg(exe))
+	for _, a := range args {
+		parts = append(parts, windows.EscapeArg(a))
+	}
+	return strings.Join(parts, " ")
+}
+
+// Uninstall stops and deletes the service named name (empty for the default). A missing service is
+// not an error.
+func Uninstall(config, name string) error {
+	svcName := name
+	if svcName == "" {
+		svcName = Name
+	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("connect to the service manager (run as Administrator): %w", err)
 	}
 	defer m.Disconnect()
-	s, err := m.OpenService(Name)
+	s, err := m.OpenService(svcName)
 	if err != nil {
 		return nil
 	}
@@ -79,7 +106,7 @@ func Uninstall() error {
 	if err := s.Delete(); err != nil {
 		return err
 	}
-	eventlog.Remove(Windows.EventSource) //nolint:errcheck // the source may be missing
+	eventlog.Remove(svcName) //nolint:errcheck // the source may be missing
 	return nil
 }
 
@@ -91,14 +118,17 @@ func IsService() bool {
 
 // RunService runs fn under the service manager, logging to the Event Log, and returns fn's exit
 // code. A Stop request is SignalStop on fn's channel and Shutdown is SignalKill (KTD18).
-func RunService(fn func(<-chan Signal, *slog.Logger) int) int {
-	el, err := eventlog.Open(Windows.EventSource)
+func RunService(name string, fn func(<-chan Signal, *slog.Logger) int) int {
+	if name == "" {
+		name = Name
+	}
+	el, err := eventlog.Open(name)
 	if err != nil {
 		return 1
 	}
 	defer el.Close()
 	h := &handler{fn: fn, log: slog.New(newEventHandler(el))}
-	if err := svc.Run(Name, h); err != nil {
+	if err := svc.Run(name, h); err != nil {
 		el.Error(1, "service: "+err.Error())
 		return 1
 	}

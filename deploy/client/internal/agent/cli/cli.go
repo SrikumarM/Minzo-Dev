@@ -55,9 +55,14 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return exitOK
 	case cmd == "configure":
 		return configure(rest, stdout, stderr, getenv)
-	case cmd == "run" && len(rest) == 0:
+	case cmd == "run":
+		dir, ok := runDir(rest, getenv)
+		if !ok {
+			break
+		}
+		name := serviceName(dir, getenv)
 		if service.IsService() {
-			return service.RunService(func(sig <-chan service.Signal, log *slog.Logger) int { return runAgent(sig, log, getenv) })
+			return service.RunService(name, func(sig <-chan service.Signal, log *slog.Logger) int { return runAgent(dir, sig, log) })
 		}
 		osig := make(chan os.Signal, 2)
 		signal.Notify(osig, os.Interrupt, syscall.SIGTERM)
@@ -68,7 +73,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 				sig <- service.SignalStop
 			}
 		}()
-		return runAgent(sig, slog.New(slog.NewTextHandler(stderr, nil)), getenv)
+		return runAgent(dir, sig, slog.New(slog.NewTextHandler(stderr, nil)))
 	case cmd == "service" && len(rest) == 1 && (rest[0] == "install" || rest[0] == "uninstall"):
 		return serviceCmd(rest[0], stdout, stderr, getenv)
 	}
@@ -76,9 +81,9 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	return exitUsage
 }
 
-// runAgent runs the agent until a stop signal ends it or its secret is refused.
-func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) string) int {
-	dir := agent.ConfigDir(getenv)
+// runAgent runs the agent, reading its config from dir, until a stop signal ends it or its secret
+// is refused.
+func runAgent(dir string, sig <-chan service.Signal, log *slog.Logger) int {
 	if err := agent.ApplyEnv(dir); err != nil {
 		log.Error("cannot apply saved environment", "err", err)
 		return exitFailed
@@ -194,8 +199,9 @@ func seconds(n, def int) time.Duration {
 
 func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) string) int {
 	dir := agent.ConfigDir(getenv)
+	name := serviceName(dir, getenv)
 	if action == "uninstall" {
-		if err := service.Uninstall(); err != nil {
+		if err := service.Uninstall(dir, name); err != nil {
 			fmt.Fprintln(stderr, "minzo-client: service uninstall:", err)
 			return exitFailed
 		}
@@ -215,10 +221,61 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 		fmt.Fprintln(stderr, "minzo-client: service install:", err)
 		return exitFailed
 	}
-	if err := service.Install(exe, c.Work, dir); err != nil {
+	// A self-contained install (ADR 0066), chosen by a non-default config folder, runs as the
+	// installing human on Linux; the default install runs as the minzo service account (user empty).
+	user := ""
+	if !sameDir(dir, defaultConfigDir(getenv)) {
+		user = installUser(getenv)
+	}
+	if err := service.Install(exe, c.Work, dir, name, user); err != nil {
 		fmt.Fprintln(stderr, "minzo-client: service install:", err)
 		return exitFailed
 	}
-	fmt.Fprintln(stdout, "service installed; start it with systemctl enable --now minzo or Start-Service minzo (on macOS launchd has started it)")
+	fmt.Fprintf(stdout, "service installed; start it with systemctl enable --now %s or Start-Service %s (on macOS launchd has started it)\n", name, name)
 	return exitOK
+}
+
+// runDir is the config folder for `run`: --config-dir if given, else MZ_AGENT_CONFIG_DIR or the OS
+// default. ok is false for any other arguments, which are a usage error.
+func runDir(rest []string, getenv func(string) string) (dir string, ok bool) {
+	switch {
+	case len(rest) == 0:
+		return agent.ConfigDir(getenv), true
+	case len(rest) == 2 && rest[0] == "--config-dir":
+		return rest[1], true
+	}
+	return "", false
+}
+
+// serviceName is "minzo" for a default install (the OS default config folder) and the per-agent
+// minzo.<pool>.<name> for a self-contained install (ADR 0066), read from agent.json in dir.
+func serviceName(dir string, getenv func(string) string) string {
+	if sameDir(dir, defaultConfigDir(getenv)) {
+		return service.Name
+	}
+	if c, _, err := agent.Load(dir); err == nil {
+		return service.InstanceName(c.Pool, c.Name)
+	}
+	return service.Name
+}
+
+// defaultConfigDir is the OS default config folder, ignoring MZ_AGENT_CONFIG_DIR.
+func defaultConfigDir(getenv func(string) string) string {
+	return agent.ConfigDir(func(k string) string {
+		if k == "MZ_AGENT_CONFIG_DIR" {
+			return ""
+		}
+		return getenv(k)
+	})
+}
+
+func sameDir(a, b string) bool { return filepath.Clean(a) == filepath.Clean(b) }
+
+// installUser is the human a self-contained Linux service runs as: the one who ran sudo, else the
+// current user. Ignored on Windows (LocalSystem) and macOS (the current user).
+func installUser(getenv func(string) string) string {
+	if u := getenv("SUDO_USER"); u != "" {
+		return u
+	}
+	return getenv("USER")
 }

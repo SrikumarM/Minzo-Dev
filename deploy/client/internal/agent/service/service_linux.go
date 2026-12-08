@@ -10,14 +10,22 @@ import (
 	"minzo.dev/minzo/internal/agent"
 )
 
-// Install installs the service for the binary at exe.
-func Install(exe, work, config string) error { return system(exe, work, config).Install() }
+// Install installs the service for the binary at exe, named name and running as user (both empty
+// for the hardened default install; set for a self-contained install, ADR 0066).
+func Install(exe, work, config, name, user string) error {
+	return system(exe, work, config, name, user).Install()
+}
 
-// Uninstall removes the service.
-func Uninstall() error { return system("", "", "").Uninstall() }
+// Uninstall removes the service named name (empty for the default).
+func Uninstall(config, name string) error { return system("", "", config, name, "").Uninstall() }
 
-func system(exe, work, config string) Systemd {
-	return Systemd{Exe: exe, Work: work, Config: config, UnitPath: "/etc/systemd/system/" + Name + ".service",
+func system(exe, work, config, name, user string) Systemd {
+	unitName := name
+	if unitName == "" {
+		unitName = Name
+	}
+	return Systemd{Exe: exe, Work: work, Config: config, User: user, SvcName: name,
+		UnitPath: "/etc/systemd/system/" + unitName + ".service",
 		Command: func(name string, args ...string) error {
 			cmd := exec.Command(name, args...)
 			cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
@@ -31,4 +39,4 @@ func system(exe, work, config string) Systemd {
 func IsService() bool { return false }
 
 // RunService runs fn as a Windows service; it is not used on Linux.
-func RunService(func(<-chan Signal, *slog.Logger) int) int { return 1 }
+func RunService(string, func(<-chan Signal, *slog.Logger) int) int { return 1 }

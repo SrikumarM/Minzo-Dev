@@ -17,8 +17,14 @@ import (
 	"time"
 )
 
-// Name is the service name on both systems, and the Windows Event Log source.
+// Name is the default service name on every system, and the Windows Event Log source.
 const Name = "minzo"
+
+// InstanceName is the service name of a self-contained install (ADR 0066): minzo.<pool>.<name>.
+// Pool and agent names are already restricted to [A-Za-z0-9._-] by the registration rules, so the
+// join is a legal systemd unit name, launchd label and Windows service name with no escaping, and
+// the install scripts build the same string the same way.
+func InstanceName(pool, name string) string { return Name + "." + pool + "." + name }
 
 // Signal is a request to the running agent from its console or its service manager (KTD18).
 type Signal int
@@ -53,10 +59,24 @@ var Windows = struct {
 	EventSource:      Name,
 }
 
-// Unit returns the systemd unit for the binary at exe with the given work folder.
+// Unit returns the hardened default systemd unit for the binary at exe with the given work folder.
 // deploy/client/minzo.service is this text for the defaults. Exit 3 means the secret was refused, so
 // systemd does not restart it. The config folder stays read-only to the service.
-func Unit(exe, work string) string {
+func Unit(exe, work string) string { return unit(exe, work, "", "") }
+
+// unit builds the systemd unit. With user empty it is the hardened default above: the minzo service
+// account and filesystem hardening, reading the OS default config folder. With user set it is a
+// self-contained install (ADR 0066): it runs as that user, drops the hardening so a step can sudo,
+// and reads config from configDir, as the Azure unit does.
+func unit(exe, work, user, configDir string) string {
+	account := "User=minzo\nGroup=minzo"
+	exec := exe + " run"
+	hardening := "NoNewPrivileges=true\nProtectSystem=full\nReadWritePaths=" + work + " " + filepath.Dir(exe)
+	if user != "" {
+		account = "User=" + user
+		exec = exe + " run --config-dir " + configDir
+		hardening = "WorkingDirectory=" + work
+	}
 	return `# SPDX-License-Identifier: Apache-2.0
 #
 # minzo systemd unit, as written by ` + "`minzo-client service install`" + `.
@@ -67,9 +87,8 @@ After=network-online.target docker.service
 
 [Service]
 Type=simple
-User=minzo
-Group=minzo
-ExecStart=` + exe + ` run
+` + account + `
+ExecStart=` + exec + `
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=3
@@ -77,9 +96,7 @@ RestartPreventExitStatus=3
 KillMode=mixed
 KillSignal=SIGTERM
 TimeoutStopSec=300
-NoNewPrivileges=true
-ProtectSystem=full
-ReadWritePaths=` + work + ` ` + filepath.Dir(exe) + `
+` + hardening + `
 
 [Install]
 WantedBy=multi-user.target
@@ -90,12 +107,24 @@ WantedBy=multi-user.target
 // temporary folders and fake commands.
 type Systemd struct {
 	Exe, Work, Config string
+	// User is the account the self-contained install (ADR 0066) runs as; empty is the hardened
+	// default, which creates and runs as the minzo system user.
+	User string
+	// SvcName is the unit name without .service; empty means the default Name.
+	SvcName string
 	// UnitPath is where the unit is written, normally /etc/systemd/system/minzo.service.
 	UnitPath string
 	// Command runs a program and returns its error.
 	Command func(name string, args ...string) error
 	// Lookup returns the uid and gid of a user, or an error when it does not exist.
 	Lookup func(name string) (uid, gid int, err error)
+}
+
+func (s Systemd) svcName() string {
+	if s.SvcName != "" {
+		return s.SvcName
+	}
+	return Name
 }
 
 // errNoSystemd explains what to do on a host without systemd.
@@ -118,6 +147,9 @@ func (s Systemd) run(name string, args ...string) error {
 // root and reads the work path from agent.json, so the service account must not be able to change
 // it.
 func (s Systemd) Install() error {
+	if s.User != "" {
+		return s.installSelfContained()
+	}
 	if _, _, err := s.Lookup(Name); err != nil {
 		if err := s.run("useradd", "--system", "--home-dir", s.Work, "--no-create-home", "--shell", "/usr/sbin/nologin", Name); err != nil {
 			return err
@@ -142,12 +174,35 @@ func (s Systemd) Install() error {
 	return s.run("systemctl", "daemon-reload")
 }
 
+// installSelfContained writes a unit that runs as the installing user (ADR 0066). The whole folder
+// is the user's, so it creates no system account; it gives the user the work folder and the config
+// files, in case configure ran as root, then writes the unit and reloads. Lchown: a planted link is
+// changed itself, never its target.
+func (s Systemd) installSelfContained() error {
+	uid, gid, err := s.Lookup(s.User)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.Work, 0o750); err != nil {
+		return err
+	}
+	for _, p := range []string{s.Work, s.Config, filepath.Join(s.Config, "agent.json"), filepath.Join(s.Config, "credentials.json"), filepath.Join(s.Config, "agent.key"), filepath.Join(s.Config, "env.json"), filepath.Join(s.Config, ".env")} {
+		if err := os.Lchown(p, uid, gid); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if err := os.WriteFile(s.UnitPath, []byte(unit(s.Exe, s.Work, s.User, s.Config)), 0o644); err != nil {
+		return err
+	}
+	return s.run("systemctl", "daemon-reload")
+}
+
 // Uninstall stops and removes the unit. A missing unit is not an error.
 func (s Systemd) Uninstall() error {
 	if _, err := os.Stat(s.UnitPath); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err := s.run("systemctl", "disable", "--now", Name); err != nil {
+	if err := s.run("systemctl", "disable", "--now", s.svcName()); err != nil {
 		return err
 	}
 	if err := os.Remove(s.UnitPath); err != nil {
@@ -163,14 +218,18 @@ func (s Systemd) Uninstall() error {
 // shortcut: launchd cannot spare one exit code, so exit 3 (secret refused) restarts the agent once a
 // minute instead of stopping it; wrap run in a script that sleeps on exit 3 if the server's log
 // fills (TD-210)
-func Plist(exe, config, path, log string) string {
+func Plist(exe, config, path, log string) string { return plist(exe, config, path, log, Name) }
+
+// plist builds the launchd property list with the given label; Plist uses the default Name, a
+// self-contained install (ADR 0066) its per-agent InstanceName.
+func plist(exe, config, path, log, label string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- SPDX-License-Identifier: Apache-2.0. minzo launchd agent, as written by ` + "`minzo-client service install`" + `. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>` + Name + `</string>
+	<string>` + xmlText(label) + `</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>` + xmlText(exe) + `</string>
@@ -214,6 +273,8 @@ func xmlText(s string) string {
 // so tests can use temporary folders and fake commands.
 type Launchd struct {
 	Exe, Config, Path string
+	// Name is the plist Label and the launchd service name; empty means the default Name.
+	Name string
 	// PlistPath is where the plist is written, normally ~/Library/LaunchAgents/minzo.plist,
 	// and Log the agent's log, normally ~/Library/Logs/minzo.log.
 	PlistPath, Log string
@@ -223,16 +284,23 @@ type Launchd struct {
 	Command func(name string, args ...string) error
 }
 
+func (l Launchd) label() string {
+	if l.Name != "" {
+		return l.Name
+	}
+	return Name
+}
+
 // Install writes the plist and loads it, which starts the agent. Running it again replaces a
 // loaded agent: launchctl bootstrap refuses a label that is loaded, so it is booted out first.
 func (l Launchd) Install() error {
 	if err := os.MkdirAll(filepath.Dir(l.PlistPath), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(l.PlistPath, []byte(Plist(l.Exe, l.Config, l.Path, l.Log)), 0o644); err != nil {
+	if err := os.WriteFile(l.PlistPath, []byte(plist(l.Exe, l.Config, l.Path, l.Log, l.label())), 0o644); err != nil {
 		return err
 	}
-	_ = l.Command("launchctl", "bootout", l.Domain+"/"+Name) // fails when it is not loaded
+	_ = l.Command("launchctl", "bootout", l.Domain+"/"+l.label()) // fails when it is not loaded
 	if err := l.Command("launchctl", "bootstrap", l.Domain, l.PlistPath); err != nil {
 		return fmt.Errorf("launchctl bootstrap %s %s: %w", l.Domain, l.PlistPath, err)
 	}
@@ -244,6 +312,6 @@ func (l Launchd) Uninstall() error {
 	if _, err := os.Stat(l.PlistPath); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	_ = l.Command("launchctl", "bootout", l.Domain+"/"+Name) // fails when it is not loaded
+	_ = l.Command("launchctl", "bootout", l.Domain+"/"+l.label()) // fails when it is not loaded
 	return os.Remove(l.PlistPath)
 }

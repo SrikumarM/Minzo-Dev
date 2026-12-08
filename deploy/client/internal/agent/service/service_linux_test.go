@@ -68,3 +68,45 @@ func TestSystemdInstall(t *testing.T) {
 		t.Fatal("install followed a link and gave its target to minzo")
 	}
 }
+
+// TestSystemdInstallSelfContained covers the self-contained install (ADR 0066): no system account
+// is created, the installing user owns the work folder and credentials, and the unit runs as that
+// user with no hardening.
+func TestSystemdInstallSelfContained(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("changing owners needs root; the test image runs as root")
+	}
+	s, cmds := fakeSystem(t)
+	s.User = "ci"
+	s.SvcName = "minzo.linux.web-01"
+	s.Lookup = func(string) (int, int, error) { return 4242, 4242, nil }
+	if err := s.Install(); err != nil {
+		t.Fatal(err)
+	}
+	if len(*cmds) != 1 || (*cmds)[0] != "systemctl daemon-reload" {
+		t.Fatalf("self-contained install must not run useradd; commands %q", *cmds)
+	}
+	unit, _ := os.ReadFile(s.UnitPath)
+	for _, want := range []string{"User=ci\n", "ExecStart=/usr/local/bin/minzo-client run --config-dir " + s.Config + "\n"} {
+		if !strings.Contains(string(unit), want) {
+			t.Fatalf("unit lacks %q:\n%s", want, unit)
+		}
+	}
+	for _, no := range []string{"Group=", "NoNewPrivileges", "ProtectSystem"} {
+		if strings.Contains(string(unit), no) {
+			t.Fatalf("self-contained unit still has %q:\n%s", no, unit)
+		}
+	}
+	owner := func(p string) uint32 {
+		st, err := os.Lstat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Sys().(*syscall.Stat_t).Uid
+	}
+	for _, p := range []string{s.Work, s.Config, filepath.Join(s.Config, "agent.json"), filepath.Join(s.Config, "credentials.json")} {
+		if owner(p) != 4242 {
+			t.Errorf("%s not owned by the installing user", p)
+		}
+	}
+}
