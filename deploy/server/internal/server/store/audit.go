@@ -302,6 +302,31 @@ func AuditChain(ctx context.Context, db DB, fn func(ChainRow) bool) error {
 	return rows.Err()
 }
 
+// AuditSegment calls fn with each sealed row whose sequence is from..to, in sequence order, on one
+// snapshot, with the actor's current username ("" for none or a deleted user) for display. The
+// sealer commits each batch of sequences at once, so every sequence up to the head is present.
+func AuditSegment(ctx context.Context, db DB, from, to int64, fn func(ChainRow, string) error) error {
+	rows, err := db.Query(ctx, `SELECT a.id, a.at, coalesce(a.actor_user_id, 0), a.action, a.target_type, a.target_id, a.data::text,
+		a.seq, a.prev_hash, a.hash, coalesce(u.username, '')
+		FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id
+		WHERE a.seq BETWEEN $1 AND $2 ORDER BY a.seq`, from, to)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r ChainRow
+		var actor string
+		if err := rows.Scan(&r.ID, &r.At, &r.ActorID, &r.Action, &r.TargetType, &r.TargetID, &r.Data, &r.Seq, &r.PrevHash, &r.Hash, &actor); err != nil {
+			return err
+		}
+		if err := fn(r, actor); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // UnsealedAuditStats returns how many rows are not yet sealed and the time of the oldest, nil
 // when none (plan R45).
 func UnsealedAuditStats(ctx context.Context, db DB) (n int64, oldest *time.Time, err error) {

@@ -24,6 +24,9 @@ var ErrMasterKey = errors.New("this backup was made with a different MZ_MASTER_K
 // Check refuses a backup this server cannot restore: one with a newer schema, or, unless
 // acknowledged, one made under another master key. masterKey empty skips the master key check.
 func Check(h Header, masterKey string, acknowledged bool) error {
+	if h.Kind == KindAudit {
+		return errors.New("this is an audit log backup: it cannot be restored, only viewed with Load on the Audit log")
+	}
 	if n := Migrations(); h.SchemaVersion > n {
 		return fmt.Errorf("the backup has schema version %d (%s), newer than this server's %d; restore it with minzo-server %s or newer",
 			h.SchemaVersion, h.SchemaName, n, h.ServerVersion)

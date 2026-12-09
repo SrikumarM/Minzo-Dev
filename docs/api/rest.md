@@ -3125,6 +3125,8 @@ Permission: `retention.view`. The dry run for one pipeline, as the project route
 
 Since 2026-11-05 ([ADR 0047](../adr/0047-database-backup-and-restore.md)). The server backs up its own database to S3 destinations on a schedule, encrypted to a public key whose private half it never holds. The operator guide is [../backup-and-restore.md](../backup-and-restore.md). Every route is global and needs `backups.view`, `backups.manage` or `backups.restore`; only Admin holds them by default ([../rbac.md](../rbac.md)). Every change writes an audit row: `backup.destination.create`, `.update`, `.delete`, `.test`, `backup.job.create`, `.update`, `.delete`, `.run`, `backup.restore_start`, then `backup.restore` or `backup.restore_failed`.
 
+A job is of one **kind**, fixed when it is created (since 2026-12-09, migration 0064). `database` is the encrypted `pg_dump` backup described here. `audit` backs up the audit log **incrementally**: each run writes only the sealed rows added since the job's last successful run, as JSON lines encrypted the same way, into a file of its own named `<prefix>/<job>/<UTC time>-<run>-seq<from>-<to>.minzo-audit`. A run that finds no new rows succeeds and stores no file. An audit job never deletes its files (its `keepLast` is ignored), because each file holds only its own rows. An audit backup cannot be restored; it is viewed with [Load](#audit-log-backups-load) on the Audit log. After a database restore, the audit log and each audit job's history go back to the backup's point, so the next audit run exports sequences again that an earlier file already holds; the new file has a new name and overwrites nothing.
+
 While a restore runs, every API call answers `503` with code `maintenance` until the server restarts.
 
 ### GET /api/backups/destinations
@@ -3149,7 +3151,7 @@ Permission: `backups.manage`. Writes and deletes the object `<prefix>/.minzo-pro
 
 ### GET /api/backups/jobs
 
-Permission: `backups.view`. `{"items": [...], "database": "ci"}`. Each item is `{"id", "name", "destinationId", "destination", "cron", "keepLast", "enabled", "publicKey", "keyFingerprint", "updatedAt", "lastRun", "nextRun"}`; `lastRun` is the newest history row or `null`. `nextRun` is when the schedule next fires (UTC), or `null` for a disabled job or a schedule that does not fire within a year. `database` is the name a restore must be confirmed with.
+Permission: `backups.view`. `{"items": [...], "database": "ci"}`. Each item is `{"id", "name", "kind", "destinationId", "destination", "cron", "keepLast", "enabled", "publicKey", "keyFingerprint", "updatedAt", "lastRun", "nextRun"}`; `kind` is `database` or `audit`; `lastRun` is the newest history row or `null`. `nextRun` is when the schedule next fires (UTC), or `null` for a disabled job or a schedule that does not fire within a year. `database` is the name a restore must be confirmed with.
 
 ### GET /api/backups/database
 
@@ -3164,11 +3166,11 @@ Permission: `backups.view`. Read-only: the database's size and every table of th
 
 ### POST /api/backups/jobs
 
-Permission: `backups.manage`. Body `{"name", "destinationId", "cron", "keepLast", "enabled", "publicKey"}`. `cron` has five fields and is read in UTC. `keepLast`, 1 to 1000, is how many succeeded backups the job keeps; older ones are deleted from the bucket after each success. `enabled` defaults to `true`. `publicKey` is the line `minzo-server backup keygen` prints. `400 bad_request` for any of them out of shape, `404 not_found` for an unknown destination, `409 conflict` for a taken name. Answers `201` with the job.
+Permission: `backups.manage`. Body `{"name", "kind", "destinationId", "cron", "keepLast", "enabled", "publicKey"}`. `kind` is `database` (the default) or `audit`. `cron` has five fields and is read in UTC. `keepLast`, 1 to 1000, is how many succeeded backups the job keeps; older ones are deleted from the bucket after each success. `enabled` defaults to `true`. `publicKey` is the line `minzo-server backup keygen` prints. `400 bad_request` for any of them out of shape, `404 not_found` for an unknown destination, `409 conflict` for a taken name. Answers `201` with the job.
 
 ### PUT /api/backups/jobs/{id}
 
-Permission: `backups.manage`. Replaces the job with the body, checked as on create. Answers `200`.
+Permission: `backups.manage`. Replaces the job with the body, checked as on create. The job keeps its kind: `kind` in the body is ignored. Answers `200`.
 
 ### DELETE /api/backups/jobs/{id}
 
@@ -3180,7 +3182,7 @@ Permission: `backups.manage`. Queues a backup now; the leader runs one backup at
 
 ### GET /api/backups/jobs/{id}/runs
 
-Permission: `backups.view`. The newest 100 history rows: `{"items": [{"id", "jobId", "trigger", "status", "queuedAt", "startedAt", "finishedAt", "sizeBytes", "objectKey", "error"}]}`. `trigger` is `schedule`, `manual` or `safety` (taken before a live restore); `status` is `queued`, `running`, `succeeded` or `failed`.
+Permission: `backups.view`. The newest 100 history rows: `{"items": [{"id", "jobId", "trigger", "status", "queuedAt", "startedAt", "finishedAt", "sizeBytes", "objectKey", "error", "auditFromSeq", "auditToSeq"}]}`. `auditFromSeq` and `auditToSeq` are the audit chain sequences an audit run's file holds, `null` on a database run and on an audit run that found no new rows (whose `objectKey` is `null` too). `trigger` is `schedule`, `manual` or `safety` (taken before a live restore); `status` is `queued`, `running`, `succeeded` or `failed`.
 
 ### POST /api/backups/runs/{id}/restore
 
@@ -3189,12 +3191,37 @@ Permission: `backups.restore`. Replaces the whole database with a succeeded back
 | Refusal | Answer |
 |---|---|
 | `confirm` is not the database name (`GET /api/backups/jobs` `database`) | `400 confirm_mismatch` |
-| The row did not succeed | `409 not_restorable` |
+| The row did not succeed, or it is an audit log backup | `409 not_restorable` |
 | The key is not a private key, is not the job's key, or the backup does not decrypt | `400 bad_request` |
 | The backup's schema is newer than this server | `400 bad_request` |
 | The backup was made under another `MZ_MASTER_KEY`, and `acknowledgeMasterKey` is not `true` | `409 master_key_mismatch` |
 
 Otherwise it answers `202 {"status": "restoring", "backup": {header}}`. The server enters maintenance mode, stops its background work, takes a safety backup to the job's destination, restores in one transaction, migrates and exits so its restart policy starts it again. A failed restore leaves the data as it was; the server restarts either way.
+
+### Audit log backups: Load
+
+The Audit log's **Load** views an audit backup without importing it: the server decrypts the file with a private key the caller pastes, checks its chain on its own, and answers the rows; nothing is written to the live audit log. The three routes need `audit.view` over every row (a caller limited to their own rows is refused with `403 forbidden`, reason `audit_export`, because a file holds everyone's) and `backups.view`; only Admin holds both by default. The private key is used in the request only, never stored, logged or audited. Each view writes `audit.export_view`, with the run id or the file name, the sequences, the row count and whether the chain held.
+
+#### GET /api/audit/exports
+
+The newest 500 audit runs that stored a file: `{"items": [{"runId", "job", "finishedAt", "sizeBytes", "objectKey", "fromSeq", "toSeq"}]}`, newest first.
+
+#### POST /api/audit/exports/{id}/load
+
+Body `{"privateKey": "<the key file's text>"}`. `{id}` is a run id from the list above. `400 bad_request` for a key that is not a private key or does not decrypt the file, `409 not_viewable` for a run that is not a succeeded audit backup with a file. Answers `200`:
+
+```json
+{"source": "backup", "name": "audit/daily/20261209T030000Z-17-seq101-250.minzo-audit",
+ "createdAt": "2026-12-09T03:00:01Z", "serverVersion": "1.4.0", "fromSeq": 101, "toSeq": 250,
+ "chain": {"ok": true},
+ "items": [{"id", "at", "actor", "action", "targetType", "targetId", "data", "seq"}, …]}
+```
+
+`items` are newest first, in the shape of [GET /api/audit](#get-apiaudit) plus `seq`; `actor` is the username when the file was written. `chain.ok` is `false` when a row's hash does not match its content or does not link to the row before, with `breakKind` (`hash mismatch`, `previous-hash mismatch` or `sequence gap`) and `breakSeq`. The check covers the file on its own, not its link to the live log.
+
+#### POST /api/audit/exports/upload
+
+The same view of a file from the caller's computer, sent as `multipart/form-data` with the fields `privateKey` and `file`. A file over 64 MiB, or one that decrypts to more, is `413 too_large`. A database backup is refused with `400 bad_request`.
 
 ## Single sign-on and second factor
 

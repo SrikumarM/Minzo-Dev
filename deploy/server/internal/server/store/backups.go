@@ -3,6 +3,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"time"
@@ -86,6 +87,7 @@ func DeleteBackupDestination(ctx context.Context, db DB, id int64) error {
 type BackupJob struct {
 	ID            int64      `json:"id"`
 	Name          string     `json:"name"`
+	Kind          string     `json:"kind"` // database or audit; fixed when the job is created
 	DestinationID int64      `json:"destinationId"`
 	Destination   string     `json:"destination"`
 	Cron          string     `json:"cron"`
@@ -96,10 +98,10 @@ type BackupJob struct {
 	Last          *BackupRun `json:"lastRun"`
 }
 
-const backupJobCols = `j.id, j.name, j.destination_id, d.name, j.cron, j.keep_last, j.enabled, j.public_key, j.updated_at`
+const backupJobCols = `j.id, j.name, j.kind, j.destination_id, d.name, j.cron, j.keep_last, j.enabled, j.public_key, j.updated_at`
 
 func scanBackupJob(r pgx.Row) (j BackupJob, err error) {
-	err = r.Scan(&j.ID, &j.Name, &j.DestinationID, &j.Destination, &j.Cron, &j.KeepLast, &j.Enabled, &j.PublicKey, &j.Updated)
+	err = r.Scan(&j.ID, &j.Name, &j.Kind, &j.DestinationID, &j.Destination, &j.Cron, &j.KeepLast, &j.Enabled, &j.PublicKey, &j.Updated)
 	return j, err
 }
 
@@ -132,7 +134,8 @@ func GetBackupJob(ctx context.Context, db DB, id int64) (BackupJob, error) {
 }
 
 // SaveBackupJob inserts j when j.ID is 0, else updates it, and returns its id. ErrConflict: the
-// name is taken; ErrNotFound: no job j.ID or no destination j.DestinationID.
+// name is taken; ErrNotFound: no job j.ID or no destination j.DestinationID. An update keeps the
+// job's kind: an audit job's history is its export watermark, so it cannot become a database job.
 func SaveBackupJob(ctx context.Context, db DB, j BackupJob) (int64, error) {
 	var ok bool
 	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM backup_destinations WHERE id = $1)", j.DestinationID).Scan(&ok); err != nil {
@@ -142,8 +145,8 @@ func SaveBackupJob(ctx context.Context, db DB, j BackupJob) (int64, error) {
 		return 0, ErrNotFound
 	}
 	if j.ID == 0 {
-		err := db.QueryRow(ctx, `INSERT INTO backup_jobs (name, destination_id, cron, keep_last, enabled, public_key)
-			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, j.Name, j.DestinationID, j.Cron, j.KeepLast, j.Enabled, j.PublicKey).Scan(&j.ID)
+		err := db.QueryRow(ctx, `INSERT INTO backup_jobs (name, destination_id, cron, keep_last, enabled, public_key, kind)
+			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, j.Name, j.DestinationID, j.Cron, j.KeepLast, j.Enabled, j.PublicKey, cmp.Or(j.Kind, "database")).Scan(&j.ID)
 		return j.ID, conflict(err)
 	}
 	tag, err := db.Exec(ctx, `UPDATE backup_jobs SET name = $2, destination_id = $3, cron = $4, keep_last = $5, enabled = $6,
@@ -175,12 +178,16 @@ type BackupRun struct {
 	Size       *int64     `json:"sizeBytes"`
 	ObjectKey  *string    `json:"objectKey"`
 	Error      *string    `json:"error"`
+	// AuditFrom and AuditTo are the chain sequences an audit run's file holds; nil on a database run
+	// and on an audit run that found no new rows.
+	AuditFrom *int64 `json:"auditFromSeq"`
+	AuditTo   *int64 `json:"auditToSeq"`
 }
 
-const backupRunCols = `id, job_id, trigger, status, queued_at, started_at, finished_at, size_bytes, object_key, error`
+const backupRunCols = `id, job_id, trigger, status, queued_at, started_at, finished_at, size_bytes, object_key, error, audit_from_seq, audit_to_seq`
 
 func scanBackupRun(r pgx.Row) (b BackupRun, err error) {
-	err = r.Scan(&b.ID, &b.JobID, &b.Trigger, &b.Status, &b.QueuedAt, &b.StartedAt, &b.FinishedAt, &b.Size, &b.ObjectKey, &b.Error)
+	err = r.Scan(&b.ID, &b.JobID, &b.Trigger, &b.Status, &b.QueuedAt, &b.StartedAt, &b.FinishedAt, &b.Size, &b.ObjectKey, &b.Error, &b.AuditFrom, &b.AuditTo)
 	return b, err
 }
 
@@ -224,8 +231,12 @@ func StartBackup(ctx context.Context, db DB, job int64, trigger string) (BackupR
 }
 
 // FinishBackup records the end of run id: succeeded with its object and size, or failed with msg.
+// key "" on success is an audit run that found no new rows, so wrote no object.
 func FinishBackup(ctx context.Context, db DB, id int64, key string, size int64, msg string) error {
 	status, k, s, e := "succeeded", &key, &size, (*string)(nil)
+	if key == "" {
+		k = nil
+	}
 	if msg != "" {
 		status, k, s, e = "failed", nil, nil, &msg
 	}
@@ -249,6 +260,47 @@ func ExpiredBackups(ctx context.Context, db DB, job int64, keep int) ([]BackupRu
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (BackupRun, error) { return scanBackupRun(r) })
+}
+
+// AuditWatermark returns the highest chain sequence audit job has stored in a succeeded run, 0 when
+// none: its next run exports the sealed rows after it. Taken over every succeeded run, not the last,
+// so a failed run or one that found nothing does not move it back.
+func AuditWatermark(ctx context.Context, db DB, job int64) (int64, error) {
+	var seq int64
+	err := db.QueryRow(ctx, `SELECT coalesce(max(audit_to_seq), 0) FROM backup_runs WHERE job_id = $1 AND status = 'succeeded'`, job).Scan(&seq)
+	return seq, err
+}
+
+// SetBackupAuditRange records the chain sequences from..to that audit run id's file holds.
+func SetBackupAuditRange(ctx context.Context, db DB, id, from, to int64) error {
+	return affected(db.Exec(ctx, `UPDATE backup_runs SET audit_from_seq = $2, audit_to_seq = $3 WHERE id = $1`, id, from, to))
+}
+
+// AuditExport is a succeeded audit run with a file, as the Audit log's Load lists it.
+type AuditExport struct {
+	RunID      int64     `json:"runId,string"`
+	Job        string    `json:"job"`
+	FinishedAt time.Time `json:"finishedAt"`
+	Size       int64     `json:"sizeBytes"`
+	ObjectKey  string    `json:"objectKey"`
+	From       int64     `json:"fromSeq"`
+	To         int64     `json:"toSeq"`
+}
+
+// ListAuditExports returns the newest limit audit runs that stored a file, newest first.
+func ListAuditExports(ctx context.Context, db DB, limit int) ([]AuditExport, error) {
+	rows, err := db.Query(ctx, `SELECT r.id, j.name, r.finished_at, r.size_bytes, r.object_key, r.audit_from_seq, r.audit_to_seq
+		FROM backup_runs r JOIN backup_jobs j ON j.id = r.job_id
+		WHERE j.kind = 'audit' AND r.status = 'succeeded' AND r.object_key IS NOT NULL AND r.audit_from_seq IS NOT NULL
+		ORDER BY r.id DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AuditExport, error) {
+		var e AuditExport
+		err := r.Scan(&e.RunID, &e.Job, &e.FinishedAt, &e.Size, &e.ObjectKey, &e.From, &e.To)
+		return e, err
+	})
 }
 
 // DeleteBackupRun deletes the history row of run id.

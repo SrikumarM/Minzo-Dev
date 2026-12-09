@@ -3,6 +3,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
@@ -286,6 +287,7 @@ func (s *Server) backupJobs(c *call) error {
 func (s *Server) saveBackupJob(c *call) error {
 	var b struct {
 		Name          string `json:"name"`
+		Kind          string `json:"kind"`
 		DestinationID int64  `json:"destinationId"`
 		Cron          string `json:"cron"`
 		KeepLast      int    `json:"keepLast"`
@@ -295,10 +297,14 @@ func (s *Server) saveBackupJob(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	j := store.BackupJob{Name: strings.TrimSpace(b.Name), DestinationID: b.DestinationID, Cron: strings.TrimSpace(b.Cron),
+	j := store.BackupJob{Name: strings.TrimSpace(b.Name), Kind: cmp.Or(b.Kind, "database"), DestinationID: b.DestinationID, Cron: strings.TrimSpace(b.Cron),
 		KeepLast: b.KeepLast, Enabled: b.Enabled == nil || *b.Enabled, PublicKey: strings.TrimSpace(b.PublicKey)}
 	if j.Name == "" || len(j.Name) > 100 {
 		return badRequest("name must be 1 to 100 characters")
+	}
+	// An update keeps the stored kind (store.SaveBackupJob), so kind matters only on create.
+	if j.Kind != "database" && j.Kind != backup.KindAudit {
+		return badRequest("kind must be database or audit")
 	}
 	if _, err := cronrunner.Parse(j.Cron); err != nil {
 		return badRequest("cron: %v", err)
@@ -323,7 +329,7 @@ func (s *Server) saveBackupJob(c *call) error {
 			return err
 		}
 		j.ID = id
-		return c.audit(tx, action, "backup_job", itoa(id), map[string]any{"name": j.Name, "destinationId": j.DestinationID,
+		return c.audit(tx, action, "backup_job", itoa(id), map[string]any{"name": j.Name, "kind": j.Kind, "destinationId": j.DestinationID,
 			"cron": j.Cron, "keepLast": j.KeepLast, "enabled": j.Enabled, "keyFingerprint": jobJSON(j).KeyFingerprint})
 	})
 	switch {
@@ -444,6 +450,12 @@ func (s *Server) restoreBackup(c *call) error {
 	}
 	if run.Status != "succeeded" || run.ObjectKey == nil {
 		return refused(http.StatusConflict, "not_restorable", "only a succeeded backup can be restored")
+	}
+	// Refused before Prepare reads the file, and before Start would take a safety backup.
+	if j, err := store.GetBackupJob(c.ctx(), s.pool, run.JobID); err != nil {
+		return err
+	} else if j.Kind == backup.KindAudit {
+		return refused(http.StatusConflict, "not_restorable", "an audit log backup cannot be restored; view it with Load on the Audit log")
 	}
 	key, err := backup.ParsePrivate(b.PrivateKey)
 	if err != nil {

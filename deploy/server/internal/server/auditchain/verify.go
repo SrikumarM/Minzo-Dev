@@ -100,3 +100,28 @@ func Verify(ctx context.Context, db store.DB, anchor *Anchor) (Report, error) {
 	}
 	return rep, store.SaveChainState(ctx, db, rep.ChainState)
 }
+
+// VerifySegment checks rows taken out of the chain, such as an audit log backup file: consecutive
+// sequences, each previous hash the hash of the row before it, and each hash recomputed. The first
+// row's previous hash is taken as given, so it proves the segment is intact, not that it links to
+// the live log. It returns the first break, kind "" when there is none.
+func VerifySegment(rows []store.ChainRow) (kind string, seq int64, err error) {
+	for i, r := range rows {
+		if i > 0 {
+			switch p := rows[i-1]; {
+			case r.Seq != p.Seq+1:
+				return SequenceGap, p.Seq + 1, nil
+			case !bytes.Equal(r.PrevHash, p.Hash):
+				return PrevHashMismatch, r.Seq, nil
+			}
+		}
+		h, err := hash(r.PrevHash, r)
+		if err != nil {
+			return "", 0, err
+		}
+		if !bytes.Equal(h, r.Hash) {
+			return HashMismatch, r.Seq, nil
+		}
+	}
+	return "", 0, nil
+}

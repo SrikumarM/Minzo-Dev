@@ -245,6 +245,10 @@ func matrixRows() []matrixRow {
 			return "/api/users/" + itoa(f.target.ID) + "/tokens/" + itoa(t.ID), nil
 		}},
 		{"GET", "/api/audit", "yyyynnyn", static("/api/audit", nil)},
+		// Load needs audit.view at All and backups.view: admin alone. A bad key is 400 past the gates.
+		{"GET", "/api/audit/exports", "ynnnnnnn", static("/api/audit/exports", nil)},
+		{"POST", "/api/audit/exports/{id}/load", "vnnnnnnn", static("/api/audit/exports/1/load", map[string]string{"privateKey": "not a key"})},
+		{"POST", "/api/audit/exports/upload", "vnnnnnnn", static("/api/audit/exports/upload", map[string]string{"not": "multipart"})},
 		{"GET", "/api/regtokens", "ynnnnnnn", static("/api/regtokens", nil)},
 		{"POST", "/api/regtokens", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			f.agent() // creates pool matrix

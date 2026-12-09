@@ -19,6 +19,7 @@ rather than guessing.
 - [3. Add a backup job](#3-add-a-backup-job)
 - [Restore into a fresh container](#restore-into-a-fresh-container)
 - [Restore in the running server](#restore-in-the-running-server)
+- [Audit log backups](#audit-log-backups)
 - [The master key](#the-master-key)
 - [Troubleshooting](#troubleshooting)
 
@@ -199,6 +200,26 @@ What happens to current data: everything written after the backup was taken is g
 restore the safety backup again. Sessions and API tokens are the backup's, so everyone who signed
 in later signs in again. Agents registered after the backup must be registered again. Runs that
 were running are as the backup recorded them, and their agents' reports are refused.
+
+## Audit log backups
+
+**Backups › Audit log backups** keeps a copy of the audit log outside the database. It uses the same
+destinations and the same kind of key pair as a database backup. Make a job there with a schedule
+and a public key.
+
+- **Incremental.** Each run exports only the audit rows sealed since the job's last successful run.
+  The first run of a job exports the whole log. A run with nothing new succeeds and writes no file.
+- **One file per run.** Files are never appended to or overwritten. Each name holds the run's UTC
+  time, its run number and the chain sequences inside, for example
+  `audit/daily/20261209T030000Z-17-seq101-250.minzo-audit`.
+- **Kept.** An audit job never deletes old files, because each holds only its own rows. Delete files
+  from the bucket or folder yourself when you no longer need them.
+- **Not restorable.** To read a file, open **Audit log › Load backup**. Pick a stored backup, or
+  upload a `.minzo-audit` file from your computer, and paste the private key. The rows show in a
+  read-only view with a check of the file's hash chain. Nothing is imported into the live log.
+  Loading needs `audit.view` over every row and `backups.view`.
+- **After a database restore** the audit log and the job's history go back to the backup's point.
+  The next audit run then exports some sequences again, into a file with a new name.
 
 ## The master key
 

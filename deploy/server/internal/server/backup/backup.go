@@ -226,7 +226,8 @@ func (s *Service) runOne(ctx context.Context, run store.BackupRun) (key string, 
 		if ferr := store.FinishBackup(context.WithoutCancel(ctx), s.Pool, run.ID, key, size, msg); ferr != nil && err == nil {
 			err = ferr
 		}
-		if err == nil && run.Trigger != "safety" {
+		// An audit job keeps every file: each holds only the rows added since the one before.
+		if err == nil && run.Trigger != "safety" && job.Kind != KindAudit {
 			s.prune(ctx, job, b)
 		}
 	}()
@@ -240,8 +241,15 @@ func (s *Service) runOne(ctx context.Context, run store.BackupRun) (key string, 
 	if b, err = s.Target(ctx, dest); err != nil {
 		return "", 0, err
 	}
+	if job.Kind == KindAudit {
+		return s.auditBackup(ctx, run, job, dest, b)
+	}
 	key = ObjectKey(dest.Prefix, job.Name, time.Now(), run.ID)
-	if size, err = s.backup(ctx, job, b, key); err != nil {
+	h, err := s.header(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	if size, err = s.upload(ctx, job, b, key, h, s.dump); err != nil {
 		return "", 0, err
 	}
 	s.Log.Info("backup stored", "job", job.Name, "type", dest.Type, "bucket", dest.Bucket, "path", dest.Path, "key", key, "bytes", size)
@@ -270,22 +278,21 @@ var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 // Nothing reads a destination by this suffix: a backup is found through the key its history row
 // records, so the suffix is a label for an operator listing a bucket, not an index.
 func ObjectKey(prefix, job string, at time.Time, run int64) string {
+	return objectKey(prefix, job, fmt.Sprintf("%s-%d.minzo-backup", at.UTC().Format("20060102T150405Z"), run))
+}
+
+func objectKey(prefix, job, file string) string {
 	name := unsafeKey.ReplaceAllString(job, "-")
 	if name == "." || name == ".." { // would leave the prefix
 		name = "-"
 	}
-	return path.Join(strings.Trim(prefix, "/"), name,
-		fmt.Sprintf("%s-%d.minzo-backup", at.UTC().Format("20060102T150405Z"), run))
+	return path.Join(strings.Trim(prefix, "/"), name, file)
 }
 
-// backup streams pg_dump through Encrypt to key in b. The upload completes only when pg_dump exited
-// 0 and the final chunk is written; any error aborts it.
-func (s *Service) backup(ctx context.Context, job store.BackupJob, b Target, key string) (int64, error) {
+// upload streams what write writes through Encrypt, under header h, to key in b. The upload
+// completes only when write returned nil and the final chunk is written; any error aborts it.
+func (s *Service) upload(ctx context.Context, job store.BackupJob, b Target, key string, h Header, write func(context.Context, io.Writer) error) (int64, error) {
 	pub, err := ParsePublic(job.PublicKey)
-	if err != nil {
-		return 0, err
-	}
-	h, err := s.header(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -294,7 +301,7 @@ func (s *Service) backup(ctx context.Context, job store.BackupJob, b Target, key
 	go func() {
 		enc, err := Encrypt(pw, pub, h)
 		if err == nil {
-			err = s.dump(ctx, enc)
+			err = write(ctx, enc)
 		}
 		if err == nil {
 			err = enc.Close()

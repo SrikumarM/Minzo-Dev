@@ -54,6 +54,11 @@ type Header struct {
 	SchemaName           string    `json:"schemaName"`
 	MasterKeyFingerprint string    `json:"masterKeyFingerprint"`
 	CreatedAt            time.Time `json:"createdAt"`
+	// Kind is "audit" for an audit log backup, whose body is JSON lines of AuditRecord holding the
+	// chain sequences FromSeq..ToSeq; empty is a database backup, a pg_dump archive.
+	Kind    string `json:"kind,omitempty"`
+	FromSeq int64  `json:"fromSeq,omitempty"`
+	ToSeq   int64  `json:"toSeq,omitempty"`
 }
 
 var (

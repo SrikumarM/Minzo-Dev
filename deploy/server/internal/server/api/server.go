@@ -330,7 +330,7 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.setupRoutes(), s.roleRoutes(), s.regTokenRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
 		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.myNotificationRoutes(), s.retentionRoutes(),
-		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes(), s.orgRoutes())
+		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes(), s.orgRoutes(), s.auditExportRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {
