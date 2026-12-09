@@ -33,3 +33,10 @@ export function cssRect(el) {
   const r = el.getBoundingClientRect();
   return { top: r.top / z, bottom: r.bottom / z, left: r.left / z, right: r.right / z, width: r.width / z, height: r.height / z };
 }
+
+// cssViewport is the window's size, less a scrollbar, in the CSS px of el. documentElement.clientWidth
+// is not used: under root zoom Chrome answers it in screen px on some pages and CSS px on others.
+export function cssViewport(el, doc = document, height = innerHeight) {
+  const z = el.currentCSSZoom || 1;
+  return { width: doc.documentElement.getBoundingClientRect().width / z, height: height / z };
+}

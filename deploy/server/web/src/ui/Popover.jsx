@@ -12,7 +12,7 @@
 // (after it is placed), className, and any other attribute for the panel (id, role, aria-*, handlers).
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useDismiss } from '../hooks.js';
-import { cssRect, place } from '../lib/place.js';
+import { cssRect, cssViewport, place } from '../lib/place.js';
 
 export function Popover({ open, anchor, onClose, matchWidth = false, align = 'start', limit = 256, onOpen, className = '', children, ...rest }) {
   const panel = useRef(null);
@@ -43,7 +43,7 @@ export function Popover({ open, anchor, onClose, matchWidth = false, align = 'st
         anchor: a,
         // the natural size: scrollHeight is the whole content whatever maxHeight was set before
         panel: { width: p.offsetWidth, height: p.scrollHeight + p.offsetHeight - p.clientHeight },
-        viewport: { width: document.documentElement.clientWidth, height: innerHeight / (p.currentCSSZoom || 1) },
+        viewport: cssViewport(p),
         align,
         matchWidth,
         limit,

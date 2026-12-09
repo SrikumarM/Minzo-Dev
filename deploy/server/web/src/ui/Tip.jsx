@@ -7,12 +7,12 @@
 // which the CSP allows. title stays for touch and screen readers. Props: label, children (one
 // element that takes data attributes and handlers: an anchor or a button).
 import { cloneElement } from 'react';
-import { cssRect } from '../lib/place.js';
+import { cssRect, cssViewport } from '../lib/place.js';
 
 function aim(e) {
   const el = e.currentTarget;
   const r = cssRect(el);
-  const left = r.right + 240 > document.documentElement.clientWidth;
+  const left = r.right + 240 > cssViewport(el).width;
   el.style.setProperty('--tip-x', `${left ? r.left - 8 : r.right + 8}px`);
   el.style.setProperty('--tip-shift', left ? '-100%' : '0');
   el.style.setProperty('--tip-y', `${r.top + r.height / 2}px`);

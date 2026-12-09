@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cssRect, place } from './place.js';
+import { cssRect, cssViewport, place } from './place.js';
 
 const vp = { width: 1280, height: 800 };
 const anchor = (top, left = 100, width = 300, height = 36) => ({ top, bottom: top + height, left, right: left + width, width });
@@ -64,4 +64,10 @@ test('cssRect turns the screen px of a zoomed page back into CSS px', () => {
   const el = (currentCSSZoom) => ({ currentCSSZoom, getBoundingClientRect: () => ({ top: 75, bottom: 150, left: 30, right: 105, width: 75, height: 75 }) });
   assert.deepEqual(cssRect(el(0.75)), { top: 100, bottom: 200, left: 40, right: 140, width: 100, height: 100 });
   assert.equal(cssRect(el(undefined)).top, 75); // no zoom support: unchanged
+});
+
+test('cssViewport is the window in CSS px under zoom, from screen-px measures', () => {
+  const doc = { documentElement: { getBoundingClientRect: () => ({ width: 1650 }) } };
+  const v = cssViewport({ currentCSSZoom: 0.5 }, doc, 550);
+  assert.deepEqual(v, { width: 3300, height: 1100 });
 });
