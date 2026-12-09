@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Database backups (ADR 0047, ADR 0049): Administration > Database backups, with three tabs.
+// Database backups (ADR 0047, ADR 0049): Backups > Database backups, with three tabs. Backups >
+// Audit log backups reuses the same screens for the incremental audit log jobs (kind audit), with
+// tabs Jobs and Destinations; its runs are viewed with Load on the Audit log, never restored.
 // Overview shows the database's size, its table sizes and each job's last and next backup;
 // Destinations lists the S3 buckets and local folders (ADR 0050) backups go to, with Test; Jobs lists the scheduled jobs, each
 // with Run now and its history, from which a backup can be restored. Design: the Tokens and Notifications pattern, nothing new: a page
@@ -29,7 +31,30 @@ const WARN_BOX = 'mb-4 max-w-[72ch] rounded-ctl bg-warn-tint px-3.5 py-[11px] te
 const dash = <span className="text-ink-2">-</span>;
 const TYPES = { s3: 'S3 bucket', local: 'Local folder' };
 
-export function BackupDestinations({ session }) {
+// KINDS are the two backup screens: their title and tabs. Destinations are shared by both.
+const KINDS = {
+  database: {
+    title: 'Database backups',
+    tabs: [
+      { id: 'overview', label: 'Overview', href: '/organization/backups' },
+      { id: 'jobs', label: 'Jobs', href: '/organization/backups/jobs' },
+      { id: 'destinations', label: 'Destinations', href: '/organization/backups/destinations' },
+    ],
+  },
+  audit: {
+    title: 'Audit log backups',
+    tabs: [
+      { id: 'jobs', label: 'Jobs', href: '/organization/audit-backups' },
+      { id: 'destinations', label: 'Destinations', href: '/organization/audit-backups/destinations' },
+    ],
+  },
+};
+const kindOf = (j) => j.kind ?? 'database';
+
+export const AuditBackupDestinations = (props) => <BackupDestinations {...props} kind="audit" />;
+export const AuditBackupJobs = (props) => <BackupJobs {...props} kind="audit" />;
+
+export function BackupDestinations({ session, kind = 'database' }) {
   const list = usePoll(() => api('/api/backups/destinations'), 30000);
   const [editing, setEditing] = useState(null); // {} for a new one
   const [deleting, setDeleting] = useState(null);
@@ -51,11 +76,11 @@ export function BackupDestinations({ session }) {
   return (
     <>
       <PageHeader
-        title="Database backups"
-        description="S3 buckets or server folders that database backups go to. Buckets use the artifact store's credentials, so none are entered here."
+        title={KINDS[kind].title}
+        description="S3 buckets or server folders that database and audit log backups go to. Buckets use the artifact store's credentials, so none are entered here."
         actions={create}
       />
-      <BackupTabs current="destinations" />
+      <BackupTabs kind={kind} current="destinations" />
       <Panel poll={list} empty={(d) => d.items.length === 0} emptyText="No destinations. Add a bucket or folder for backups first, then a backup job.">
         {(d) => (
           <Table label="Backup destinations" head={['Name', 'Type', 'Location', 'Prefix', 'Region', 'Endpoint', { label: 'Jobs', num: true }, ...(manage ? [''] : [])]}>
@@ -169,15 +194,10 @@ function DestinationForm({ dest, onClose }) {
 const STATUS = { queued: ['queued', 'Queued'], running: ['running', 'Running'], succeeded: ['succeeded', 'Succeeded'], failed: ['failed', 'Failed'] };
 const RunChip = ({ run }) => (run ? <Chip lamp={STATUS[run.status][0]}>{STATUS[run.status][1]}</Chip> : <span className="text-ink-2">Never run</span>);
 
-// BackupTabs are the three tabs of Database backups; each is its own address, so the old
+// BackupTabs are the tabs of a backup screen; each is its own address, so the old
 // /organization/backups/jobs and /organization/backups/destinations links land on their tab.
-function BackupTabs({ current }) {
-  const tabs = [
-    { id: 'overview', label: 'Overview', href: '/organization/backups' },
-    { id: 'jobs', label: 'Jobs', href: '/organization/backups/jobs' },
-    { id: 'destinations', label: 'Destinations', href: '/organization/backups/destinations' },
-  ];
-  return <LinkTabs label="Database backups" tabs={tabs} value={current} />;
+function BackupTabs({ kind = 'database', current }) {
+  return <LinkTabs label={KINDS[kind].title} tabs={KINDS[kind].tabs} value={current} />;
 }
 
 const FACT = 'grid gap-0.5';
@@ -192,7 +212,7 @@ export function BackupOverview() {
   return (
     <>
       <PageHeader title="Database backups" description="How large the database is, which tables make it large, and how its backups are doing." />
-      <BackupTabs current="overview" />
+      <BackupTabs kind="database" current="overview" />
       <div className="grid gap-9">
         <Panel poll={db}>
           {(d) => {
@@ -247,13 +267,13 @@ export function BackupOverview() {
         <Panel
           title="Backup jobs"
           poll={jobs}
-          empty={(d) => d.items.length === 0}
+          empty={(d) => !d.items.some((j) => kindOf(j) === 'database')}
           emptyText="No backup jobs yet. Add a destination, then a job, to back the database up on a schedule."
           emptyAction={<a href="/organization/backups/jobs">Open Jobs</a>}
         >
           {(d) => (
             <Table label="Last and next backups" head={['Job', 'Last backup', { label: 'Size', num: true }, 'Next run (UTC)']}>
-              {d.items.map((j) => (
+              {d.items.filter((j) => kindOf(j) === 'database').map((j) => (
                 <tr key={j.id}>
                   <td className="font-semibold">{j.name}</td>
                   <td className="text-sm whitespace-nowrap">
@@ -271,7 +291,8 @@ export function BackupOverview() {
   );
 }
 
-export default function BackupJobs({ session }) {
+export default function BackupJobs({ session, kind = 'database' }) {
+  const audit = kind === 'audit';
   const jobs = usePoll(() => api('/api/backups/jobs'), 10000);
   const dests = usePoll(() => api('/api/backups/destinations'), 60000);
   const [editing, setEditing] = useState(null);
@@ -283,7 +304,7 @@ export default function BackupJobs({ session }) {
   const run = async (j) => {
     try {
       await api(`/api/backups/jobs/${j.id}/run`, { method: 'POST' });
-      toast(`Backup of ${j.name} queued`);
+      toast(`${audit ? 'Audit log backup' : 'Backup'} of ${j.name} queued`);
       jobs.reload();
     } catch (e) {
       toast(e.message);
@@ -295,22 +316,33 @@ export default function BackupJobs({ session }) {
     </button>
   );
   const shown = jobs.data?.items.find((j) => j.id === history);
+  const mine = (d) => d.items.filter((j) => kindOf(j) === kind);
   return (
     <>
       <PageHeader
-        title="Database backups"
-        description="Scheduled, encrypted backups of the database. Each is encrypted to the job's public key; restoring needs the private key, which the server never keeps."
+        title={KINDS[kind].title}
+        description={
+          audit
+            ? "Scheduled, encrypted copies of the audit log. Each run saves only the entries added since the last one, in a new file named with its time and range. Open a file with Load on the Audit log."
+            : "Scheduled, encrypted backups of the database. Each is encrypted to the job's public key; restoring needs the private key, which the server never keeps."
+        }
         actions={create}
       />
-      <BackupTabs current="jobs" />
+      <BackupTabs kind={kind} current="jobs" />
       <Panel
         poll={jobs}
-        empty={(d) => d.items.length === 0}
-        emptyText={dests.data?.items.length === 0 ? 'No backup jobs. Add a backup destination first.' : 'No backup jobs. Add one to back up the database on a schedule.'}
+        empty={(d) => mine(d).length === 0}
+        emptyText={
+          dests.data?.items.length === 0
+            ? 'No backup jobs. Add a backup destination first.'
+            : audit
+              ? 'No audit log backup jobs. Add one to copy the audit log out of the database on a schedule.'
+              : 'No backup jobs. Add one to back up the database on a schedule.'
+        }
       >
         {(d) => (
-          <Table label="Backup jobs" head={['Name', 'Destination', 'Schedule (UTC)', { label: 'Keep', num: true }, 'State', 'Last backup', '']}>
-            {d.items.map((j) => (
+          <Table label="Backup jobs" head={['Name', 'Destination', 'Schedule (UTC)', ...(audit ? [] : [{ label: 'Keep', num: true }]), 'State', 'Last backup', '']}>
+            {mine(d).map((j) => (
               <tr key={j.id}>
                 <td>
                   <button type="button" className="text no-underline hover:underline" onClick={() => setHistory(j.id)}>
@@ -321,7 +353,7 @@ export default function BackupJobs({ session }) {
                 <td>
                   <code>{j.cron}</code>
                 </td>
-                <td className="num">{j.keepLast}</td>
+                {!audit && <td className="num">{j.keepLast}</td>}
                 <td>{j.enabled ? <Chip lamp="idle">Enabled</Chip> : <Chip lamp="disabled">Disabled</Chip>}</td>
                 <td className="text-sm whitespace-nowrap">
                   <RunChip run={j.lastRun} /> {j.lastRun && <Time iso={j.lastRun.queuedAt} />}
@@ -346,6 +378,7 @@ export default function BackupJobs({ session }) {
       {editing && (
         <JobForm
           job={editing}
+          kind={kind}
           destinations={dests.data?.items ?? []}
           onClose={(saved) => {
             setEditing(null);
@@ -372,14 +405,15 @@ export default function BackupJobs({ session }) {
           }}
         />
       )}
-      {shown && !restoring && <History job={shown} session={session} onRun={() => run(shown)} onRestore={setRestoring} onClose={() => setHistory(null)} />}
+      {shown && !restoring && <History job={shown} audit={audit} session={session} onRun={() => run(shown)} onRestore={setRestoring} onClose={() => setHistory(null)} />}
       {/* a sibling, not inside History: a dialog's form cannot hold another's */}
       {shown && restoring && <Restore run={restoring} job={shown} database={jobs.data.database} onClose={() => setRestoring(null)} />}
     </>
   );
 }
 
-function JobForm({ job, destinations, onClose }) {
+function JobForm({ job, kind, destinations, onClose }) {
+  const audit = kind === 'audit';
   const [form, setForm] = useState({
     name: job.name ?? '',
     destinationId: String(job.destinationId ?? destinations[0]?.id ?? ''),
@@ -391,12 +425,12 @@ function JobForm({ job, destinations, onClose }) {
   const act = useAction();
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const submit = async () => {
-    const body = { ...form, destinationId: Number(form.destinationId), keepLast: Number(form.keepLast) };
+    const body = { ...form, kind, destinationId: Number(form.destinationId), keepLast: Number(form.keepLast) };
     const call = job.id ? api(`/api/backups/jobs/${job.id}`, { method: 'PUT', body }) : api('/api/backups/jobs', { method: 'POST', body });
     if (await act.run(() => call)) onClose(true);
   };
   return (
-    <Dialog title={job.id ? `Edit ${job.name}` : 'Add backup job'} onClose={() => onClose(false)} onSubmit={submit} submitLabel={job.id ? 'Save backup job' : 'Add backup job'} busy={act.busy} error={act.error}>
+    <Dialog title={job.id ? `Edit ${job.name}` : audit ? 'Add audit log backup job' : 'Add backup job'} onClose={() => onClose(false)} onSubmit={submit} submitLabel={job.id ? 'Save backup job' : 'Add backup job'} busy={act.busy} error={act.error}>
       <Field label="Name">
         <input required maxLength={100} value={form.name} onChange={set('name')} />
       </Field>
@@ -412,23 +446,27 @@ function JobForm({ job, destinations, onClose }) {
       <Field label="Schedule" hint="Five-field cron, read in UTC. 0 2 * * * is every day at 02:00 UTC.">
         <input required spellCheck={false} value={form.cron} onChange={set('cron')} />
       </Field>
-      <Field label="Keep the newest backups" hint="Older successful backups of this job are deleted from its destination after each new one.">
-        <input type="number" min={1} max={1000} required value={form.keepLast} onChange={set('keepLast')} />
-      </Field>
+      {audit ? (
+        <p className="mb-4 max-w-[72ch] text-sm text-ink-2">Every file is kept: each holds only the entries added since the one before, so deleting one would leave a gap.</p>
+      ) : (
+        <Field label="Keep the newest backups" hint="Older successful backups of this job are deleted from its destination after each new one.">
+          <input type="number" min={1} max={1000} required value={form.keepLast} onChange={set('keepLast')} />
+        </Field>
+      )}
       <label className={CHECK}>
         <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
         Run on the schedule
       </label>
-      <Field label="Public key" hint="The line minzo-server backup keygen printed. Keep its private key offline: it is the only way to restore.">
+      <Field label="Public key" hint={audit ? 'The line minzo-server backup keygen printed. Keep its private key offline: it is the only way to open the files.' : 'The line minzo-server backup keygen printed. Keep its private key offline: it is the only way to restore.'}>
         <textarea required rows={2} spellCheck={false} value={form.publicKey} onChange={set('publicKey')} />
       </Field>
     </Dialog>
   );
 }
 
-function History({ job, session, onRun, onRestore, onClose }) {
+function History({ job, audit, session, onRun, onRestore, onClose }) {
   const runs = usePoll(() => api(`/api/backups/jobs/${job.id}/runs`), 5000, [job.id]);
-  const restore = session.can('backups.restore');
+  const restore = !audit && session.can('backups.restore');
   return (
     <Dialog title={`${job.name} history`} size="lg" onClose={onClose}>
       <p className="mb-3 text-sm text-ink-2">
@@ -441,15 +479,18 @@ function History({ job, session, onRun, onRestore, onClose }) {
       )}
       <Panel poll={runs} empty={(d) => d.items.length === 0} emptyText="No backups yet.">
         {(d) => (
-          <Table label="Backup history" head={['Started', 'Duration', { label: 'Size', num: true }, 'Object key', 'Status', ...(restore ? [''] : [])]}>
+          <Table label="Backup history" head={['Started', 'Duration', { label: 'Size', num: true }, ...(audit ? ['Entries'] : []), 'Object key', 'Status', ...(restore ? [''] : [])]}>
             {d.items.map((r) => (
               <tr key={r.id}>
                 <td className="text-sm whitespace-nowrap">
                   <Time iso={r.startedAt ?? r.queuedAt} />
                 </td>
                 <td className="text-sm whitespace-nowrap">{r.startedAt ? elapsed(r.startedAt, r.finishedAt) : dash}</td>
-                <td className="num">{r.sizeBytes != null ? bytes(r.sizeBytes) : dash}</td>
-                <td className="text-sm [overflow-wrap:anywhere]">{r.objectKey ?? (r.error ? <span className="text-bad">{r.error}</span> : dash)}</td>
+                <td className="num">{r.sizeBytes != null && r.objectKey ? bytes(r.sizeBytes) : dash}</td>
+                {audit && <td className="text-sm whitespace-nowrap">{r.auditFromSeq != null ? `${r.auditFromSeq.toLocaleString()} to ${r.auditToSeq.toLocaleString()}` : dash}</td>}
+                <td className="text-sm [overflow-wrap:anywhere]">
+                  {r.objectKey ?? (r.error ? <span className="text-bad">{r.error}</span> : audit && r.status === 'succeeded' ? <span className="text-ink-2">No new entries</span> : dash)}
+                </td>
                 <td>
                   <RunChip run={r} />
                   {r.trigger === 'safety' && <span className="ml-1.5 text-sm text-ink-2">Safety</span>}

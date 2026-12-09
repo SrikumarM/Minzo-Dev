@@ -225,3 +225,12 @@ test('can judges a permission like the server: project role first, global-only o
   assert.equal(can(cat, { global: {}, projects: { web: { 'users.create': 'all' } } }, 'users.create'), false);
   assert.equal(can(cat, effective, 'no.such'), false);
 });
+
+test('backups.view shows the Backups group last, with Database backups and Audit log backups', () => {
+  const cat = [...CATALOGUE, { id: 'backups.view', screen: 'Backups', judged: 'global' }];
+  const nav = sidebar(cat, { global: all([...VIEWS, 'backups.view']), projects: {} }, 'web');
+  const last = nav.groups.at(-1);
+  assert.deepEqual([last.id, last.label], ['backups', 'Backups']);
+  assert.deepEqual(last.items.map((i) => [i.label, i.href]), [['Database backups', '/organization/backups'], ['Audit log backups', '/organization/audit-backups']]);
+  assert.equal(nav.groups.some((g) => g.id === 'organization' && g.items.some((i) => i.label === 'Database backups')), false, 'no longer under Organization');
+});

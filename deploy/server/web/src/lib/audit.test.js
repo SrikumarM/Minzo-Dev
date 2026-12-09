@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { auditCsv, auditDetails, flatten, localInput, pageList } from './audit.js';
+import { auditCsv, auditDetails, flatten, localInput, matches, pageList } from './audit.js';
 
 const ev = (over = {}) => ({ id: 7, at: '2026-11-02T09:05:00Z', actor: 'dev.tan', action: 'pipeline.update', targetType: 'pipeline', targetId: '12', data: { project: 'web' }, ...over });
 
@@ -59,4 +59,11 @@ test('CSV quotes what needs it, neutralises formulas and writes system for no ac
   assert.equal(lines[2], "8,2026-11-02T09:05:00Z,'=cmd|x,pipeline.update,pipeline,12,");
   assert.equal(lines[3], "9,2026-11-02T09:05:00Z,system,pipeline.update,pipeline,'-1,\"{\"\"a\"\":1}\"");
   assert.equal(csv.endsWith('\r\n'), true);
+});
+
+test('matches needs every word somewhere in actor, action or target, ignoring case', () => {
+  assert.equal(matches(ev(), 'DEV pipeline'), true);
+  assert.equal(matches(ev(), 'dev role'), false);
+  assert.equal(matches(ev({ actor: null }), 'system 12'), true);
+  assert.equal(matches(ev(), '  '), true);
 });

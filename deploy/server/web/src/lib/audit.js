@@ -90,3 +90,15 @@ export function auditCsv(events) {
   const lines = events.map((e) => [e.id, e.at, e.actor ?? 'system', e.action, e.targetType, e.targetId, e.data ? JSON.stringify(e.data) : ''].map(cell).join(','));
   return [COLUMNS.join(','), ...lines].join('\r\n') + '\r\n';
 }
+
+// matches keeps an event whose actor, action, target type or target id holds every word of q,
+// without regard to case, as the live log's search does. The Audit log's Load view filters a
+// backup's rows with it in the browser.
+export function matches(e, q) {
+  const hay = [e.actor ?? 'system', e.action, e.targetType, e.targetId].join(' ').toLowerCase();
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w));
+}

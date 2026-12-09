@@ -44,6 +44,8 @@ const ROUTES = {
   backups: '/organization/backups',
   'backup-destinations': '/organization/backups/destinations',
   'backup-jobs': '/organization/backups/jobs',
+  'audit-backups': '/organization/audit-backups',
+  'audit-backup-destinations': '/organization/audit-backups/destinations',
   guide: '/guide',
   guidePage: '/guide/:page',
   // The kinds reference the Connections dialog opens in a new tab: a reference, so it is global

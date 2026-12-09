@@ -66,11 +66,20 @@ const GROUPS = [
       // so those permissions stay grantable in the role editor and any of their views opens the item.
       // The sign-in and retention routes stay mounted as a fallback and keep this item current.
       { screen: 'Organization preferences', also: ['Sign-in', 'Retention defaults'], icon: 'organization', path: '/organization', routes: ['organization', 'sign-in', 'sign-in-two-step', 'sign-in-policy', 'retention-default'] },
-      // Database backups (ADR 0047, ADR 0049): one screen, tabs Overview, Jobs and Destinations, for a holder of backups.view.
-      { screen: 'Database backups', icon: 'backups', path: '/organization/backups', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
       // Projects (list and New project) is reachable with no project at all, which the switcher is not.
       { screen: 'Projects', icon: 'projects', path: '/organization/projects', routes: ['projects'] },
       { screen: 'Audit log', icon: 'audit', path: '/organization/audit', routes: ['audit'] },
+    ],
+  },
+  {
+    // Backups (2026-12-09): the database backups (ADR 0047, ADR 0049; tabs Overview, Jobs and
+    // Destinations) and the incremental audit log backups (tabs Jobs and Destinations), both for a
+    // holder of backups.view. The destinations are shared; each screen shows them under its own tabs.
+    id: 'backups',
+    label: 'Backups',
+    items: [
+      { screen: 'Database backups', icon: 'backups', path: '/organization/backups', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
+      { screen: 'Audit log backups', icon: 'audit', path: '/organization/audit-backups', perm: 'backups.view', routes: ['audit-backups', 'audit-backup-destinations'] },
     ],
   },
 ];

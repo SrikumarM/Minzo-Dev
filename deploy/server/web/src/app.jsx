@@ -42,7 +42,7 @@ import Shortcuts from './screens/Shortcuts.jsx';
 import Library from './screens/Library.jsx';
 import Notifications from './screens/Notifications.jsx';
 import Retention, { RetentionDefault } from './screens/Retention.jsx';
-import BackupJobs, { BackupDestinations, BackupOverview } from './screens/Backups.jsx';
+import BackupJobs, { AuditBackupDestinations, AuditBackupJobs, BackupDestinations, BackupOverview } from './screens/Backups.jsx';
 import SignIn, { SignInPolicy, SignInTwoStep } from './screens/SignIn.jsx';
 import Users from './screens/Users.jsx';
 import OrgPreferences from './screens/OrgPreferences.jsx';
@@ -97,6 +97,8 @@ const SCREENS = {
   backups: BackupOverview,
   'backup-destinations': BackupDestinations,
   'backup-jobs': BackupJobs,
+  'audit-backups': AuditBackupJobs,
+  'audit-backup-destinations': AuditBackupDestinations,
   users: Users,
   organization: OrgPreferences,
   'sign-in': SignIn,

@@ -8,7 +8,8 @@
 // each field and the search as a case-insensitive substring (trigram-indexed). A page is stabilised
 // by an anchor (the newest id when paging began) so new events do not shift rows between pages; the
 // "new events" link jumps back to the newest. /organization/audit?row=<id> opens the page that holds
-// that row, the chain's first broken row.
+// that row, the chain's first broken row. Load backup opens an audit log backup in a read-only view
+// in place of the live log (audit/Loaded.jsx).
 import { Fragment, useEffect, useId, useState } from 'react';
 import { api } from '../lib/api.js';
 import { auditRows } from '../lib/admin.js';
@@ -29,6 +30,7 @@ import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { Details } from './audit/Details.jsx';
+import { LoadDialog, LoadedView } from './audit/Loaded.jsx';
 
 const SIZES = [10, 50, 100];
 
@@ -161,6 +163,8 @@ export default function Audit({ session, query: params }) {
   const [jumpRow, setJumpRow] = useState(row); // open the page that holds this row, then clear
   const [open, setOpen] = useState(() => new Set());
   const [exported, setExported] = useState(null); // rows read so far while an export runs
+  const [loading, setLoading] = useState(false); // the Load dialog is open
+  const [loaded, setLoaded] = useState(null); // a backup's rows, shown in place of the live log
   const base = useId();
 
   const qs = pageQuery(applied, q, { page: pageNum, size, anchor, row: jumpRow });
@@ -257,9 +261,43 @@ export default function Audit({ session, query: params }) {
       {verify.busy ? 'Verifying' : 'Verify'}
     </button>
   );
+  // The server also needs audit.view over every row; a caller without it gets its refusal.
+  const loadButton = session.can('backups.view') && (
+    <button type="button" onClick={() => setLoading(true)}>
+      Load backup
+    </button>
+  );
+  const loadDialog = loading && (
+    <LoadDialog
+      onClose={() => setLoading(false)}
+      onLoaded={(d) => {
+        setLoading(false);
+        setLoaded(d);
+      }}
+    />
+  );
+  if (loaded) {
+    return (
+      <>
+        <PageHeader title="Audit log" description="A backup, read-only." actions={loadButton} />
+        <LoadedView data={loaded} onClose={() => setLoaded(null)} />
+        {loadDialog}
+      </>
+    );
+  }
   return (
     <>
-      <PageHeader title="Audit log" description={<Chain chain={chain} />} actions={verifyButton} />
+      <PageHeader
+        title="Audit log"
+        description={<Chain chain={chain} />}
+        actions={
+          <>
+            {loadButton}
+            {verifyButton}
+          </>
+        }
+      />
+      {loadDialog}
       <Diagnostics error={verify.error} />
       <FilterBar
         searchLabel="Search events"
