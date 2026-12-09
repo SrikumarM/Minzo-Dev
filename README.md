@@ -444,7 +444,7 @@ and [docs/sso.md](docs/sso.md).
 ## Build and release the agent
 
 The server hands machines the agent binaries it was built with; you build them and choose how to
-distribute them (bake into the server image, upload in the dashboard, or publish a GitHub release).
+distribute them: bake into the server image, or upload in the dashboard.
 
 ### 1. Build the binaries
 
@@ -456,6 +456,13 @@ cd deploy/client
 docker run --rm -e VERSION=1.2.0 -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
 ```
 
+On Windows Git Bash, stop the path mangling of `/src` and `-w` with `MSYS_NO_PATHCONV=1` and a
+Windows-style volume path:
+
+```sh
+MSYS_NO_PATHCONV=1 docker run --rm -e VERSION=1.2.0 -v "$(pwd -W):/src" -w /src golang:1.27 sh build-agents.sh
+```
+
 The Windows binary embeds MinGit, so a Windows agent runs `checkout` with no separate Git install (the
 build verifies MinGit's SHA-256 and needs outbound HTTPS). It writes two sets of files into
 `deploy/client/dist/` (wiped and recreated each run, so the client folder itself stays clean):
@@ -463,15 +470,16 @@ build verifies MinGit's SHA-256 and needs outbound HTTPS). It writes two sets of
 | Set | Files | Use |
 |---|---|---|
 | Unversioned | `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, plus `.sha256` and `.version` sidecars | Copy from `dist/` into the server image's `agents/` folder, or keep as the `MZ_AGENT_DIR` fallback |
-| Versioned | `minzo-client-…-<VERSION>` binaries and `.tar.gz`, `install-agent-<VERSION>.sh/.ps1` | A GitHub release, or **Agent binaries > Versions** in the dashboard |
+| Versioned | `minzo-client-…-<VERSION>` binaries and `.tar.gz`, `install-agent-<VERSION>.sh/.ps1` | Upload on **Agent binaries > Versions** in the dashboard |
 
 ### 2. Distribute
 
-- **GitHub release:** `gh release create v1.2.0 dist/<versioned files> …`. Users download the binary,
-  make it executable, and run `minzo-client configure`; the `.sha256` sidecars let them verify.
-- **Through the server:** copy the unversioned files from `dist/` into `deploy/server/agents/` and
-  rebuild the image, or upload the versioned files on **Agent binaries > Versions** (no rebuild,
-  supports rollback).
+- **Upload in the dashboard (recommended):** on **Agent binaries > Versions**, drop in the versioned
+  files from `dist/`. No server rebuild, and it supports rollback. Re-uploading a version that already
+  exists is refused (`409`), so bump `VERSION` for each build.
+- **Through the server image:** copy the unversioned files from `dist/` into `deploy/server/agents/`
+  and rebuild the image. This is only the `MZ_AGENT_DIR` fallback, used until something is uploaded
+  under the same name.
 
 See [docs/agents.md](docs/agents.md#building-and-publishing-agent-binaries).
 

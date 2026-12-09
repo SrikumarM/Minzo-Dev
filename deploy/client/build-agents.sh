@@ -4,7 +4,7 @@
 # Builds the agent binaries minzo-client-linux-amd64 and minzo-client-windows-amd64.exe, their
 # .sha256 and .version files and the Linux package minzo-client-linux-amd64.tar.gz into the dist/
 # subfolder (wiped and recreated each run), plus versioned copies (…-<VERSION>) of each binary, the
-# package and the two install scripts, for a GitHub release and for the dashboard upload.
+# package and the two install scripts, for the dashboard upload (Agent binaries > Versions).
 # The Windows one carries its version details (cmd/minzo-client/versioninfo.rc.in) and, when
 # cmd/minzo-client/minzo.ico exists, its icon. Run it in the golang:1.27 image from this folder:
 #   docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
@@ -82,9 +82,9 @@ cp minzo-client-linux-amd64 "$src/install-agent.sh" "$pkg/"
 cp "$src/minzo.service" "$pkg/"
 tar -czf minzo-client-linux-amd64.tar.gz -C "$(dirname "$pkg")" minzo-client
 rm -rf "$(dirname "$pkg")"
-# Versioned copies carrying the version in the name, for a GitHub release and for the dashboard
-# upload (docs/agents.md). The server parses the version out of these names and serves each file
-# under both its versioned and its unversioned name.
+# Versioned copies carrying the version in the name, for the dashboard upload (docs/agents.md). The
+# server parses the version out of these names and serves each file under both its versioned and its
+# unversioned name.
 cp minzo-client-linux-amd64 "minzo-client-linux-amd64-$VERSION"
 cp minzo-client-windows-amd64.exe "minzo-client-windows-amd64-$VERSION.exe"
 cp minzo-client-linux-amd64.tar.gz "minzo-client-linux-amd64-$VERSION.tar.gz"
@@ -92,4 +92,4 @@ cp "$src/install-agent.sh" "install-agent-$VERSION.sh"
 cp "$src/install-agent.ps1" "install-agent-$VERSION.ps1"
 echo "built version $VERSION into dist/:"
 echo "  unversioned (server image agents/ folder): minzo-client-linux-amd64, minzo-client-windows-amd64.exe, minzo-client-linux-amd64.tar.gz"
-echo "  versioned (GitHub release / dashboard upload): minzo-client-linux-amd64-$VERSION, minzo-client-windows-amd64-$VERSION.exe, minzo-client-linux-amd64-$VERSION.tar.gz, install-agent-$VERSION.sh, install-agent-$VERSION.ps1"
+echo "  versioned (dashboard upload, Agent binaries > Versions): minzo-client-linux-amd64-$VERSION, minzo-client-windows-amd64-$VERSION.exe, minzo-client-linux-amd64-$VERSION.tar.gz, install-agent-$VERSION.sh, install-agent-$VERSION.ps1"
