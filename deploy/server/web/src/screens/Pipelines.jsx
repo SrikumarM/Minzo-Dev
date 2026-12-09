@@ -668,7 +668,7 @@ function RunRow({ run: r, names, cols, pinned, items }) {
             <span className="font-mono">{shortSha(r.sourceSha)}</span>
           </span>
           {pinned && (
-            <span className="ml-1 flex items-center" title="Retained">
+            <span className="ml-1 flex items-center text-pin" title="Retained">
               <PipeGlyph name="pin" size={14} />
               <span className="sr-only">Retained</span>
             </span>

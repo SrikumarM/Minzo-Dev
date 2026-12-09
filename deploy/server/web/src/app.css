@@ -37,6 +37,7 @@
   --bad: #c42a40;
   --wait: #7048c6; /* waiting for a person or a lock */
   --warn: #9a6200; /* succeeded with issues */
+  --pin: #c2610c; /* a retained (pinned) run */
   --idle: #636f7d; /* queued, canceled, skipped */
   --live-tint: #e7edfc;
   --ok-tint: #e3f3ea;
@@ -70,6 +71,7 @@
     --bad: #ff7a8a;
     --wait: #b49cff;
     --warn: #e3b04b;
+    --pin: #f5a524;
     --idle: #9aa6b4;
     --live-tint: #1b2a52;
     --ok-tint: #123326;
@@ -105,6 +107,7 @@
   --bad: #ff7a8a;
   --wait: #b49cff;
   --warn: #e3b04b;
+  --pin: #f5a524;
   --idle: #9aa6b4;
   --live-tint: #1b2a52;
   --ok-tint: #123326;
@@ -139,6 +142,7 @@
   --color-bad: var(--bad);
   --color-wait: var(--wait);
   --color-warn: var(--warn);
+  --color-pin: var(--pin);
   --color-idle: var(--idle);
   --color-live-tint: var(--live-tint);
   --color-ok-tint: var(--ok-tint);
