@@ -9,14 +9,15 @@
 // Props: label (the button's accessible name, "More actions for <object>"), items
 // ([{label, onSelect} or {label, href, newTab?}; danger: true for a destructive one; disabled: true with
 // a title for one that cannot run now, which stays focusable and says why]), trigger (node shown
-// in the button instead of the "more" glyph, such as the user row), className (of the button).
+// in the button instead of the "more" glyph, such as the user row), className (of the button), anchor (a
+// ref the menu opens under instead of the button, as wide as it: a split button's whole group).
 import { useId, useRef, useState } from 'react';
 import { Glyph } from './Glyph.jsx';
 import { Popover } from './Popover.jsx';
 
 const ITEM = 'flex min-h-9 w-full items-center justify-start rounded-chip border-0 px-3 text-left font-medium no-underline hover:bg-tint focus-visible:bg-tint';
 
-export function OverflowMenu({ label, items, trigger, className = 'icon' }) {
+export function OverflowMenu({ label, items, trigger, className = 'icon', anchor }) {
   const id = useId();
   const button = useRef(null);
   const [open, setOpen] = useState(false);
@@ -48,7 +49,8 @@ export function OverflowMenu({ label, items, trigger, className = 'icon' }) {
         role="menu"
         aria-label={label}
         open={open}
-        anchor={button}
+        anchor={anchor ?? button}
+        matchWidth={!!anchor}
         onClose={close}
         align="end"
         className="min-w-44 p-1"

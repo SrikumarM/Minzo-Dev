@@ -256,19 +256,7 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
         {buttons.length > 0 && (
           <div className="mt-3 grid gap-2">
             {buttons.map((b) => (
-              <div key={b.mode} className="flex">
-                <button type="button" className={`min-w-0 flex-1 ${b.more ? 'rounded-r-none' : ''}`} disabled={!!b.blocked} title={b.blocked} onClick={() => ask(b)}>
-                  {b.label}
-                </button>
-                {b.more && (
-                  <OverflowMenu
-                    label={`More rerun options for ${named(p.name)}`}
-                    className="-ml-px w-9 shrink-0 rounded-l-none px-0"
-                    trigger={<Glyph name="chevron" />}
-                    items={b.more.map((m) => ({ label: m.label, onSelect: () => ask(m) }))}
-                  />
-                )}
-              </div>
+              <RerunButton key={b.mode} b={b} ask={ask} label={`More rerun options for ${named(p.name)}`} />
             ))}
           </div>
         )}
@@ -285,5 +273,27 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
         />
       )}
     </li>
+  );
+}
+
+// RerunButton is one rerun action; with more options it is a split button whose menu opens under
+// the whole group, as wide as it, so the menu reads as part of the button.
+function RerunButton({ b, ask, label }) {
+  const group = useRef(null);
+  return (
+    <div ref={group} className="flex">
+      <button type="button" className={`min-w-0 flex-1 ${b.more ? 'rounded-r-none' : ''}`} disabled={!!b.blocked} title={b.blocked} onClick={() => ask(b)}>
+        {b.label}
+      </button>
+      {b.more && (
+        <OverflowMenu
+          label={label}
+          anchor={group}
+          className="-ml-px w-9 shrink-0 rounded-l-none px-0"
+          trigger={<Glyph name="chevron" />}
+          items={b.more.map((m) => ({ label: m.label, onSelect: () => ask(m) }))}
+        />
+      )}
+    </div>
   );
 }
