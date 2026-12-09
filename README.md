@@ -96,6 +96,30 @@ sudo ./install-agent.sh https://ci.example.internal mz_xxx linux-pool [agent-nam
 .\install-agent.ps1 -Url https://ci.example.internal -Token mz_xxx -Pool windows
 ```
 
+**Environment tags.** Tags belong to an agent's **environment resource**, not to the agent: an agent
+gets tags only when it joins an environment (`configure --environment <project/env> --tags a,b`).
+`install-agent.sh` has no environment or tags option; `install-agent.ps1` takes `-Environment` and
+`-Tags` but does not prompt for them. To add them after the install:
+
+- **The agent is already in the environment:** Environments → the environment → **Resources** →
+  **Edit tags** (`environments.resources.edit`). The change applies to jobs that start after it.
+- **The agent never joined one:** there is no "Add resource" in the UI, so re-register it with the
+  same pool and name. It keeps its id and history and gets a new secret; this spends one token use.
+  The token must allow that environment, and if it is marked **Only its own agents** it must be the
+  token that registered this agent. From the agent's folder, as the user who installed it (not with
+  `sudo`: the service runs as that user and must be able to read the new key):
+
+  ```sh
+  sudo systemctl stop minzo.<pool>.<name>
+  MZ_AGENT_CONFIG_DIR="$PWD" MINZO_TOKEN=mz_xxx ./minzo-client configure \
+    --url https://ci.example.internal --pool <pool> --name <name> --work "$PWD/_work" \
+    --environment <project/env> --tags web,api
+  sudo systemctl start minzo.<pool>.<name>
+  ```
+
+Labels a job's `demands:` match are **capabilities**, not tags: an admin edits them at any time in
+**Pools and agents**, with no re-registration.
+
 The default single-agent fleet install (fixed paths, the `minzo` service, cloud-init / user-data) is
 unchanged. See [docs/agents.md](docs/agents.md).
 
