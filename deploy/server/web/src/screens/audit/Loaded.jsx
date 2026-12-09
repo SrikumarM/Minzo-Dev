@@ -184,7 +184,7 @@ export function LoadedView({ data, onClose }) {
                     </td>
                     <td>{e.actor ?? <span className="text-ink-2">system</span>}</td>
                     <td>
-                      <span className="font-mono text-code">{e.action}</span>
+                      <span className="font-mono text-[12.5px]">{e.action}</span>
                       {!data.chain.ok && e.seq === data.chain.breakSeq && (
                         <>
                           {' '}

@@ -107,7 +107,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
           )}
         </div>
         <Panel poll={existing ? undefined : starter}>
-          {() => (editing ? <textarea aria-label="YAML" spellCheck={false} wrap="off" className="min-h-[360px] font-mono text-code leading-5 max-sm:min-h-[300px]" value={text} onChange={(e) => edit(e.target.value)} /> : <Lines text={text} />)}
+          {() => (editing ? <textarea aria-label="YAML" spellCheck={false} wrap="off" className="min-h-[360px] font-mono text-[12.5px] leading-5 max-sm:min-h-[300px]" value={text} onChange={(e) => edit(e.target.value)} /> : <Lines text={text} />)}
         </Panel>
         {check?.truncated && <p className="mt-2 text-sm text-ink-2">The file is longer than 256 KiB, so only its start is shown.</p>}
         <p className="mt-2 text-sm text-ink-2">Edits stay in this browser. Commit the file to your repository yourself.</p>
@@ -181,7 +181,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
 // Lines: the YAML read-only with line numbers; the numbers are not part of a selection.
 function Lines({ text }) {
   return (
-    <pre tabIndex={0} aria-label="YAML" className="max-h-[70vh] min-h-24 overflow-auto rounded-ctl border border-edge bg-panel py-2 leading-5 max-sm:max-h-[55vh]">
+    <pre tabIndex={0} aria-label="YAML" className="max-h-[calc(70vh/var(--zoom))] min-h-24 overflow-auto rounded-ctl border border-edge bg-panel py-2 leading-5 max-sm:max-h-[calc(55vh/var(--zoom))]">
       <code className="block w-max min-w-full">
         {numbered(text).map((l) => (
           <span key={l.n} className="flex">

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { place } from './place.js';
+import { cssRect, place } from './place.js';
 
 const vp = { width: 1280, height: 800 };
 const anchor = (top, left = 100, width = 300, height = 36) => ({ top, bottom: top + height, left, right: left + width, width });
@@ -58,4 +58,10 @@ test('an anchor partly off screen still gives a rect inside the margins', () => 
   assert.ok(r.top >= 8 && r.top + 120 <= 800 - 8);
   const low = place({ anchor: anchor(790), panel: panel(120), viewport: vp });
   assert.ok(low.top >= 8 && low.top + 120 <= 800 - 8);
+});
+
+test('cssRect turns the screen px of a zoomed page back into CSS px', () => {
+  const el = (currentCSSZoom) => ({ currentCSSZoom, getBoundingClientRect: () => ({ top: 75, bottom: 150, left: 30, right: 105, width: 75, height: 75 }) });
+  assert.deepEqual(cssRect(el(0.75)), { top: 100, bottom: 200, left: 40, right: 140, width: 100, height: 100 });
+  assert.equal(cssRect(el(undefined)).top, 75); // no zoom support: unchanged
 });

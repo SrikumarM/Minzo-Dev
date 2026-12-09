@@ -269,7 +269,7 @@ function NavLink({ item, rail, route, count }) {
           <a href={item.href} aria-current={current} aria-label={item.label + waiting} className={ROW_RAIL}>
             <Glyph name={item.icon} size={18} />
             {badge && (
-              <span aria-hidden="true" className="absolute -top-1 -right-1 rounded-chip bg-wait px-1 py-0.5 text-[length:calc(10px*var(--ui-scale))] leading-none font-bold text-on-ink tabular-nums">
+              <span aria-hidden="true" className="absolute -top-1 -right-1 rounded-chip bg-wait px-1 py-0.5 text-[10px] leading-none font-bold text-on-ink tabular-nums">
                 {count}
               </span>
             )}
@@ -322,7 +322,7 @@ function NavGroup({ group, rail, first, open, onToggle, route, count }) {
             aria-expanded={open}
             aria-controls={`nav-${group.id}`}
             onClick={() => onToggle(group.id)}
-            className="w-full min-h-0 justify-between border-transparent px-2.5 pb-1.5 text-[length:calc(11px*var(--ui-scale))] leading-5 font-semibold tracking-[0.06em] text-ink-3 uppercase hover:border-transparent hover:bg-transparent hover:text-ink max-sm:min-h-11"
+            className="w-full min-h-0 justify-between border-transparent px-2.5 pb-1.5 text-[11px] leading-5 font-semibold tracking-[0.06em] text-ink-3 uppercase hover:border-transparent hover:bg-transparent hover:text-ink max-sm:min-h-11"
           >
             {group.label}
             <span className={`inline-flex transition-transform ${open ? '' : '-rotate-90'}`}>
@@ -430,7 +430,7 @@ function Shell({ route, session, onSignedOut, children }) {
 
   return (
     <ApprovalsContext.Provider value={approvals}>
-    <div className={`min-h-dvh shell:grid ${rail ? 'shell:grid-cols-[56px_minmax(0,1fr)]' : 'shell:grid-cols-[248px_minmax(0,1fr)]'}`}>
+    <div className={`min-h-[calc(100dvh/var(--zoom))] shell:grid ${rail ? 'shell:grid-cols-[56px_minmax(0,1fr)]' : 'shell:grid-cols-[248px_minmax(0,1fr)]'}`}>
       {/* the phone's top bar: board 04's height, rule and canvas background, at the page's own gutter */}
       <header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b border-rule bg-paper px-4 shell:hidden">
         <button ref={menuRef} type="button" className="icon" aria-label="Menu" aria-expanded={navOpen} aria-controls="nav" onClick={() => setNavOpen(true)}>
@@ -446,7 +446,7 @@ function Shell({ route, session, onSignedOut, children }) {
       {navOpen && <div className="fixed inset-0 z-40 bg-scrim shell:hidden" onClick={closeNav} />}
       <nav
         id="nav"
-        className={`flex-col overflow-hidden bg-fog shell:sticky shell:top-0 shell:flex shell:h-dvh shell:border-r shell:border-rule ${rail ? 'gap-2 px-2 py-3' : 'gap-3 px-3.5 py-4'} ${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[min(300px,86vw)] shadow-float' : 'hidden'}`}
+        className={`flex-col overflow-hidden bg-fog shell:sticky shell:top-0 shell:flex shell:h-[calc(100dvh/var(--zoom))] shell:border-r shell:border-rule ${rail ? 'gap-2 px-2 py-3' : 'gap-3 px-3.5 py-4'} ${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[min(300px,calc(86vw/var(--zoom)))] shadow-float' : 'hidden'}`}
         aria-label="Main"
         onClick={(e) => {
           // A link to the page already open changes no route, so the route effect would not close the drawer.

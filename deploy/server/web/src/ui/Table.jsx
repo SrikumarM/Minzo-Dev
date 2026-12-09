@@ -25,7 +25,7 @@ export function Table({ label, head, children, scroll = true }) {
   // second scroller, which would stop it sticking) with a capped height and an opaque head, which
   // keeps the column labels in view on a long table. scroll={false} lets the table grow unbounded.
   const wrap = scroll
-    ? 'max-h-[70vh] overflow-auto overscroll-contain [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[1] [&_thead_th]:bg-panel'
+    ? 'max-h-[calc(70vh/var(--zoom))] overflow-auto overscroll-contain [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[1] [&_thead_th]:bg-panel'
     : 'overflow-x-auto';
   return (
     <div className={wrap} role="region" aria-label={label} tabIndex={0}>

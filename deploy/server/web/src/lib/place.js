@@ -25,3 +25,11 @@ export function place({ anchor, panel, viewport, gap = 4, margin = 8, align = 's
     side: below ? 'below' : 'above',
   };
 }
+
+// cssRect is el's getBoundingClientRect in the CSS px that style and SVG coordinates use: the Text
+// size preference zooms the page (prefs.js), and the rect answers in screen px.
+export function cssRect(el) {
+  const z = el.currentCSSZoom || 1;
+  const r = el.getBoundingClientRect();
+  return { top: r.top / z, bottom: r.bottom / z, left: r.left / z, right: r.right / z, width: r.width / z, height: r.height / z };
+}

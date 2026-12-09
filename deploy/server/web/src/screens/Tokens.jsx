@@ -127,11 +127,11 @@ export default function Tokens({ session }) {
                       <button type="button" className="text font-semibold no-underline hover:underline" onClick={() => setOpen(t.id)}>
                         {t.name}
                       </button>
-                      {notes && <div className="text-code text-ink-2">{notes}</div>}
+                      {notes && <div className="text-[12.5px] text-ink-2">{notes}</div>}
                     </td>
                     <td className="whitespace-nowrap">
                       <Chip lamp={lamp}>{label}</Chip>
-                      {soon && <span className="ml-1.5 text-code font-semibold text-warn">{SOON}</span>}
+                      {soon && <span className="ml-1.5 text-[12.5px] font-semibold text-warn">{SOON}</span>}
                     </td>
                     <td>{listed(t.allowedPools)}</td>
                     <td>{listed(t.allowedEnvironments)}</td>

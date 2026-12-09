@@ -26,11 +26,11 @@ const FRAME = 'm-auto max-h-none max-w-none overflow-hidden bg-panel p-0 text-in
 // form fills the screen. The dialog still auto-sizes to its content until the grip is used.
 const RESIZE = 'resize min-w-[340px] min-h-[220px] max-sm:resize-none max-sm:min-w-0 max-sm:min-h-0';
 const SIZES = {
-  sm: 'w-[min(440px,calc(100vw-32px))] rounded-panel',
-  md: `w-[min(560px,calc(100vw-32px))] rounded-panel ${RESIZE} max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:rounded-none`,
-  lg: `w-[min(720px,calc(100vw-32px))] rounded-panel ${RESIZE} max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:rounded-none`,
+  sm: 'w-[min(440px,calc(calc(100vw/var(--zoom))-32px))] rounded-panel',
+  md: `w-[min(560px,calc(calc(100vw/var(--zoom))-32px))] rounded-panel ${RESIZE} max-sm:h-[calc(100dvh/var(--zoom))] max-sm:max-h-[calc(100dvh/var(--zoom))] max-sm:w-[calc(100vw/var(--zoom))] max-sm:rounded-none`,
+  lg: `w-[min(720px,calc(calc(100vw/var(--zoom))-32px))] rounded-panel ${RESIZE} max-sm:h-[calc(100dvh/var(--zoom))] max-sm:max-h-[calc(100dvh/var(--zoom))] max-sm:w-[calc(100vw/var(--zoom))] max-sm:rounded-none`,
   // full fills the viewport but for a 24px margin, for a page-sized popup such as My account.
-  full: `h-[calc(100dvh-48px)] w-[calc(100vw-48px)] rounded-panel ${RESIZE} max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:rounded-none`,
+  full: `h-[calc(calc(100dvh/var(--zoom))-48px)] w-[calc(calc(100vw/var(--zoom))-48px)] rounded-panel ${RESIZE} max-sm:h-[calc(100dvh/var(--zoom))] max-sm:max-h-[calc(100dvh/var(--zoom))] max-sm:w-[calc(100vw/var(--zoom))] max-sm:rounded-none`,
 };
 
 export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, submitDisabled = false, error, danger = false, size = 'md', plain = false, children }) {
@@ -63,7 +63,7 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
   };
 
   // Non-sm forms fill the dialog box (h-full) so dragging the grip taller reveals body space, not a gap.
-  const cls = `flex max-h-[calc(100dvh-32px)] flex-col ${size === 'sm' ? '' : 'h-full max-sm:max-h-none'}`;
+  const cls = `flex max-h-[calc(calc(100dvh/var(--zoom))-32px)] flex-col ${size === 'sm' ? '' : 'h-full max-sm:max-h-none'}`;
   const inner = (
     <>
       <header className="flex items-center justify-between gap-3 border-b border-rule px-[22px] pt-5 pb-3">

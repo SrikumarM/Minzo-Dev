@@ -81,8 +81,8 @@ export default function Roles({ session }) {
                       <span className="font-mono text-xs text-ink-2">{r.id}</span>
                       {locked && <Chip lamp="disabled">Locked</Chip>}
                     </span>
-                    {r.description && <span className="mt-0.5 block max-w-[72ch] text-code text-ink-2">{r.description}</span>}
-                    {locked && <span className="mt-0.5 block max-w-[72ch] text-code text-ink-2">{LOCKED}</span>}
+                    {r.description && <span className="mt-0.5 block max-w-[72ch] text-[12.5px] text-ink-2">{r.description}</span>}
+                    {locked && <span className="mt-0.5 block max-w-[72ch] text-[12.5px] text-ink-2">{LOCKED}</span>}
                   </td>
                   <td className="num">{locked ? 'All' : Object.keys(r.grants ?? {}).length}</td>
                   <td className="num">{r.holders?.length ?? 0}</td>
@@ -194,7 +194,7 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
                       <span className="text-ink-2">
                         <Glyph name={s.icon} />
                       </span>
-                      <span className="text-[length:calc(15px*var(--ui-scale))] font-bold font-stretch-[108%]">{s.screen}</span>
+                      <span className="text-[15px] font-bold font-stretch-[108%]">{s.screen}</span>
                       <span className="ml-auto flex items-center gap-2.5 text-xs text-ink-2">
                         <span className="tabular-nums">
                           {heldCount(f.grants, sids)}/{sids.length}

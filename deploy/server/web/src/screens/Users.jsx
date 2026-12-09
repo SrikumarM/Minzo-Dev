@@ -120,7 +120,7 @@ export default function Users({ session }) {
                 <tr key={u.id}>
                   <td>
                     <span className="block font-semibold">{u.username}</span>
-                    <span className="block text-code text-ink-2">{[u.displayName, u.email].filter(Boolean).join(', ') || 'No name or email'}</span>
+                    <span className="block text-[12.5px] text-ink-2">{[u.displayName, u.email].filter(Boolean).join(', ') || 'No name or email'}</span>
                   </td>
                   <td>
                     {u.roles.length === 0 && <span className="text-ink-2">No role</span>}

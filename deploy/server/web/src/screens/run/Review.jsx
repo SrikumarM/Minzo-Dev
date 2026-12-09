@@ -58,7 +58,7 @@ export function Review({ project, approvals, onClose, onDecided }) {
       ))}
       {decided.length > 0 && (
         <section aria-labelledby="decided-approvals">
-          <h3 id="decided-approvals" className="mb-2 text-card font-bold">
+          <h3 id="decided-approvals" className="mb-2 text-[14.5px] font-bold">
             Decided
           </h3>
           <ul className="border-t border-rule" aria-label="Decided approvals">
@@ -91,7 +91,7 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
   };
   return (
     <article className="border-b border-rule py-3.5" aria-label={`Approval for ${where(a)}`}>
-      <h3 className="flex flex-wrap items-center gap-x-2 text-card font-bold">
+      <h3 className="flex flex-wrap items-center gap-x-2 text-[14.5px] font-bold">
         <Icon name="held" />
         {words.title}
         <span className="font-semibold">{target}</span>

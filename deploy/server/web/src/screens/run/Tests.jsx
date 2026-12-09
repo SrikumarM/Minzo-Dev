@@ -145,14 +145,14 @@ function Failures({ runId, r }) {
                   </summary>
                   <div className="px-1.5 pb-3">
                     {c.message ? (
-                      <pre className="font-mono text-code leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">{c.message}</pre>
+                      <pre className="font-mono text-[12.5px] leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">{c.message}</pre>
                     ) : (
                       <p className="text-sm text-ink-2">No message.</p>
                     )}
                     {c.stack && (
                       <>
                         <h3 className="mt-3 mb-1 text-xs font-semibold text-ink-2">Stack trace</h3>
-                        <pre className="max-h-80 overflow-auto rounded-ctl bg-tint px-3 py-2 font-mono text-[length:calc(12px*var(--ui-scale))] leading-5">{c.stack}</pre>
+                        <pre className="max-h-80 overflow-auto rounded-ctl bg-tint px-3 py-2 font-mono text-[12px] leading-5">{c.stack}</pre>
                       </>
                     )}
                   </div>

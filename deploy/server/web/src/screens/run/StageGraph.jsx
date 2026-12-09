@@ -21,6 +21,7 @@ import {
   approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, firstLog, isLastStage, jobName, named, passedLine, rerunButtons, shownAttempt, stageColumns, stageLog,
 } from '../../lib/run.js';
 import { edgeTone } from '../../lib/graph.js';
+import { cssRect } from '../../lib/place.js';
 import { statusOf } from '../../lib/status.js';
 import { Chip } from '../../ui/Chip.jsx';
 import { Glyph } from '../../ui/Glyph.jsx';
@@ -52,7 +53,7 @@ export function StageGraph({ plan, timeline, history, focus, approvals, artifact
   useLayoutEffect(() => {
     const el = box.current;
     const draw = () => {
-      const o = el.getBoundingClientRect();
+      const o = cssRect(el);
       const at = (name) => el.querySelector(`[data-stage="${CSS.escape(key(name))}"]`);
       const out = [];
       for (const p of plan.stages) {
@@ -60,8 +61,8 @@ export function StageGraph({ plan, timeline, history, focus, approvals, artifact
         for (const dep of p.dependsOn ?? []) {
           const from = at(dep);
           if (!from || !to) continue;
-          const a = from.getBoundingClientRect();
-          const b = to.getBoundingClientRect();
+          const a = cssRect(from);
+          const b = cssRect(to);
           let d;
           let dots;
           if (Math.abs(a.left - b.left) < 4) {
@@ -72,8 +73,8 @@ export function StageGraph({ plan, timeline, history, focus, approvals, artifact
             d = `M${x} ${y1}V${y2}`;
             dots = [[x, y1], [x, y2]];
           } else {
-            const ha = from.querySelector('[data-head]').getBoundingClientRect();
-            const hb = to.querySelector('[data-head]').getBoundingClientRect();
+            const ha = cssRect(from.querySelector('[data-head]'));
+            const hb = cssRect(to.querySelector('[data-head]'));
             const [x1, x2] = [a.right - o.left, b.left - o.left];
             const [y1, y2] = [ha.top + ha.height / 2 - o.top, hb.top + hb.height / 2 - o.top];
             const mid = x1 + (x2 - x1) / 2;
@@ -189,7 +190,7 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
           <ChevronsUpDown size={16} strokeWidth={1.5} aria-hidden="true" />
         </button>
       </div>
-      <div className="grid gap-1.5 px-3.5 pb-3 text-code text-ink-2">
+      <div className="grid gap-1.5 px-3.5 pb-3 text-[12.5px] text-ink-2">
         {p.dependsOn?.length > 0 && <p className="sr-only">After {p.dependsOn.join(', ')}</p>}
         <p className={`${LINE} justify-between`}>
           <span>{cardLine(s, p.jobs.length)}</span>
@@ -204,7 +205,7 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
             <Chip lamp="held">Waiting</Chip>
             {checks}
             {reviewable && (
-              <button type="button" className="text text-code" onClick={onReview}>
+              <button type="button" className="text text-[12.5px]" onClick={onReview}>
                 Review approval
               </button>
             )}
@@ -227,14 +228,14 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
         {skipReason && <p>{skipReason}</p>}
       </div>
       <div id={id} hidden={!open} className="border-t border-rule px-3.5 py-3">
-        <ul className="grid gap-1.5 text-code" aria-label={`Jobs of ${named(p.name)}`}>
+        <ul className="grid gap-1.5 text-[12.5px]" aria-label={`Jobs of ${named(p.name)}`}>
           {jobs.map((j, i) => {
             const log = j.id && firstLog(j);
             return (
               <li key={j.id ?? i} className="flex items-center gap-2">
                 <Icon name={statusOf(j).lamp} size={16} />
                 {log ? (
-                  <button type="button" className="text min-w-0 flex-1 justify-start text-left text-code font-normal whitespace-normal no-underline hover:underline [overflow-wrap:anywhere]" onClick={() => onJob(log)}>
+                  <button type="button" className="text min-w-0 flex-1 justify-start text-left text-[12.5px] font-normal whitespace-normal no-underline hover:underline [overflow-wrap:anywhere]" onClick={() => onJob(log)}>
                     {jobName(j)}
                   </button>
                 ) : (

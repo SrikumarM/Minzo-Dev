@@ -72,7 +72,7 @@ export function ProjectSwitch({ project }) {
         anchor={button}
         onClose={close}
         limit={400}
-        className="w-auto min-w-[240px] max-w-[calc(100vw-32px)] p-1"
+        className="w-auto min-w-[240px] max-w-[calc(calc(100vw/var(--zoom))-32px)] p-1"
         onKeyDown={arrows}
         onOpen={(p) => (p.querySelector('input') ?? p.querySelector('a[aria-current]') ?? p.querySelector('a[href]'))?.focus()}
       >

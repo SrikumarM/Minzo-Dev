@@ -192,7 +192,7 @@ function Stages({ base }) {
                   </td>
                   <td>
                     <a href={`/runs/${s.run.id}`}>{runTitle(s.run)}</a>
-                    <span className="block text-code text-ink-2">
+                    <span className="block text-[12.5px] text-ink-2">
                       {s.run.requestedBy ? `${s.run.requestedBy}, ` : ''}
                       {shortBranch(s.run.sourceBranch)}
                     </span>
@@ -275,7 +275,7 @@ function Branches({ base }) {
   );
 }
 
-const FIGURE = 'mt-1 text-[length:calc(34px*var(--ui-scale))] leading-tight font-extrabold tabular-nums font-stretch-[112%]';
+const FIGURE = 'mt-1 text-[34px] leading-tight font-extrabold tabular-nums font-stretch-[112%]';
 const runs = (n) => `${n} ${n === 1 ? 'run' : 'runs'}`;
 
 // Analytics: pass rate and average duration of the latest 50 completed runs, each with the runs it covers (R70).

@@ -46,7 +46,7 @@ const POINTS = [
 export function Page({ title, children }) {
   const { appName, logoUrl } = useIdentity();
   return (
-    <main className="grid min-h-dvh place-items-center bg-fog px-4 py-10">
+    <main className="grid min-h-[calc(100dvh/var(--zoom))] place-items-center bg-fog px-4 py-10">
       <div className="grid w-full max-w-[1040px] overflow-hidden rounded-[22px] border border-rule bg-panel shadow-toast shell:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <section className="flex flex-col justify-center px-7 py-10 sm:px-12 sm:py-14 [&_form>button]:mt-1 [&_form>button]:w-full [&>p]:mb-4 [&>p]:text-ink-2">
           <p className={`${BRAND} mb-8 !px-0`}>

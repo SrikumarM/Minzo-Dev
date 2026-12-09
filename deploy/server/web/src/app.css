@@ -156,28 +156,21 @@
   --font-sans: 'Geist Variable', system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, Consolas, monospace;
 
-  /* --ui-scale multiplies every text size (body, figure, display, buttons, fields and code) for the Text size preference
-     (prefs.js sets it inline: xsmall 0.8, small 0.85, compact 0.9, default 1, large 1.1). 1 here keeps first paint and no-JS
-     at the shipped size. */
-  --ui-scale: 1;
   --text-*: initial;
-  --text-xs: calc(12px * var(--ui-scale));
+  --text-xs: 12px;
   --text-xs--line-height: 16px;
-  --text-sm: calc(13px * var(--ui-scale));
+  --text-sm: 13px;
   --text-sm--line-height: 18px;
-  --text-base: calc(14px * var(--ui-scale));
+  --text-base: 14px;
   --text-base--line-height: 21px;
-  --text-lg: calc(15px * var(--ui-scale));
+  --text-lg: 15px;
   --text-lg--line-height: 21px;
-  --text-xl: calc(17px * var(--ui-scale));
+  --text-xl: 17px;
   --text-xl--line-height: 23px;
-  --text-figure: calc(clamp(19px, 1.6vw, 22px) * var(--ui-scale)); /* the figure of a stat tile */
+  --text-figure: clamp(19px, 1.6vw, 22px); /* the figure of a stat tile */
   --text-figure--line-height: 1.2;
-  --text-display: calc(clamp(19px, 1.6vw, 23px) * var(--ui-scale));
+  --text-display: clamp(19px, 1.6vw, 23px);
   --text-display--line-height: 1.2;
-  /* text-code: monospace names (actions, ids, keys) in running text; text-card: card headings. */
-  --text-code: calc(12.5px * var(--ui-scale));
-  --text-card: calc(14.5px * var(--ui-scale));
 
   --radius-*: initial;
   --radius-chip: 3px;
@@ -198,12 +191,15 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    /* The Text size preference zooms the page (prefs.js sets zoom and --zoom). Viewport units are
+       zoomed too, so a full-height or full-width size divides by --zoom to still fill the window. */
+    --zoom: 1;
   }
   body {
     margin: 0;
     background: var(--paper);
     color: var(--ink);
-    font: 400 calc(14px * var(--ui-scale))/1.45 var(--font-sans);
+    font: 400 14px/1.45 var(--font-sans);
     font-stretch: 100%;
   }
   h1,
@@ -240,7 +236,7 @@
   code,
   pre {
     font-family: var(--font-mono);
-    font-size: calc(12.5px * var(--ui-scale));
+    font-size: 12.5px;
   }
   input[type='checkbox'],
   input[type='radio'] {
@@ -291,7 +287,7 @@
     border-radius: var(--radius-ctl);
     background: transparent;
     color: var(--ink);
-    font: 600 calc(13px * var(--ui-scale))/1.2 var(--font-sans);
+    font: 600 13px/1.2 var(--font-sans);
     white-space: nowrap;
     cursor: pointer;
     text-decoration: none;
@@ -354,7 +350,7 @@
     border-radius: var(--radius-ctl);
     background: var(--panel);
     color: var(--ink);
-    font: 400 calc(13px * var(--ui-scale))/1.4 var(--font-sans);
+    font: 400 13px/1.4 var(--font-sans);
   }
   textarea {
     min-height: 64px;
@@ -373,7 +369,7 @@
   input[readonly] {
     background: var(--tint);
     font-family: var(--font-mono);
-    font-size: calc(12.5px * var(--ui-scale));
+    font-size: 12.5px;
   }
   @media (max-width: 639.98px) {
     a.button,
@@ -427,7 +423,7 @@
     border-radius: var(--radius-chip);
     background: var(--ink);
     color: var(--on-ink);
-    font: 600 calc(12px * var(--ui-scale))/16px var(--font-sans);
+    font: 600 12px/16px var(--font-sans);
     white-space: nowrap;
     pointer-events: none;
   }
@@ -477,7 +473,7 @@
     position: absolute;
     right: 0;
     bottom: 4px;
-    font-size: calc(11px * var(--ui-scale));
+    font-size: 11px;
     font-weight: 600;
     color: var(--ink-3);
     font-variant-numeric: tabular-nums;
@@ -588,7 +584,7 @@
     background: var(--panel);
     border: 1px solid var(--edge);
     box-shadow: var(--shadow-float);
-    font-size: calc(12px * var(--ui-scale));
+    font-size: 12px;
     color: var(--ink-2);
     text-align: left;
     white-space: nowrap;

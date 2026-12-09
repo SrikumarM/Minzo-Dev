@@ -10,6 +10,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { outline } from '../lib/outline.js';
+import { cssRect } from '../lib/place.js';
 import { projectPath } from '../lib/router.js';
 import { failure } from '../lib/wizard.js';
 import { useAction, usePoll } from '../hooks.js';
@@ -327,15 +328,15 @@ function Visualize({ graph, stale }) {
     const el = inner.current;
     if (!el) return undefined;
     const measure = () => {
-      const base = el.getBoundingClientRect();
+      const base = cssRect(el);
       const next = [];
       for (const s of stages) {
         for (const dep of s.dependsOn ?? []) {
           const a = cards.current[dep];
           const b = cards.current[s.name];
           if (!a || !b) continue; // a dependency on a stage not in the graph: no arrow
-          const ra = a.getBoundingClientRect();
-          const rb = b.getBoundingClientRect();
+          const ra = cssRect(a);
+          const rb = cssRect(b);
           next.push({
             key: `${dep}->${s.name}`,
             x1: ra.right - base.left,
@@ -434,7 +435,7 @@ function TaskAssistant({ tasks, onInsert, onClose }) {
       <div className="p-3">
         <input type="search" placeholder="Search tasks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tasks" className="w-full" />
       </div>
-      <div className="max-h-[60vh] overflow-auto px-3 pb-3">
+      <div className="max-h-[calc(60vh/var(--zoom))] overflow-auto px-3 pb-3">
         {Object.keys(groups)
           .sort()
           .map((cat) => (
@@ -470,7 +471,7 @@ function OutlinePanel({ text, onGoto, onClose }) {
           <Glyph name="close" />
         </button>
       </div>
-      <div className="max-h-[60vh] overflow-auto p-2">
+      <div className="max-h-[calc(60vh/var(--zoom))] overflow-auto p-2">
         {tree.length === 0 ? (
           <p className="px-1 py-2 text-sm text-ink-2">No stages, jobs or steps yet. The outline fills in as you add them.</p>
         ) : (

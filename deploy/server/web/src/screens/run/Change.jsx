@@ -44,7 +44,7 @@ export function ChangeDialog({ runId, onClose }) {
             {c.parent ? c.parent.slice(0, c.shortSha.length) : <span className="font-sans text-sm text-ink-2">None, this is the first commit</span>}
           </dd>
         </dl>
-        <h3 className="mt-5 mb-2 text-card font-bold">Changed files{c.totalPaths > 0 && <span className="ml-2 font-semibold text-ink-2 tabular-nums">{c.totalPaths}</span>}</h3>
+        <h3 className="mt-5 mb-2 text-[14.5px] font-bold">Changed files{c.totalPaths > 0 && <span className="ml-2 font-semibold text-ink-2 tabular-nums">{c.totalPaths}</span>}</h3>
         {c.paths.length === 0 ? (
           <p className="text-ink-2">This commit changed no files.</p>
         ) : (

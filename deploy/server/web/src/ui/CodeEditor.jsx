@@ -346,7 +346,7 @@ const setup = [
   keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...lintKeymap]),
 ];
 
-export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = '60vh', schema, tasks }) {
+export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = 'calc(60vh/var(--zoom))', schema, tasks }) {
   const host = useRef(null);
   const view = useRef(null);
   // Editor text size in px (zoom), a per-browser preference. bumpZoom(+1/-1) steps, bumpZoom(0) resets.
@@ -375,7 +375,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   // editor. Held in a compartment so toggling full screen does not rebuild the editor.
   const heightExt = (on) =>
     EditorView.theme({
-      '&': { maxHeight: on ? 'none' : '75vh', height: on ? '100%' : 'auto' },
+      '&': { maxHeight: on ? 'none' : 'calc(75vh/var(--zoom))', height: on ? '100%' : 'auto' },
       '.cm-content, .cm-gutter': { minHeight: on ? '0' : minHeight },
     });
 

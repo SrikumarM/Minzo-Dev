@@ -91,11 +91,11 @@ export default function Connections({ project, session }) {
                 <tr key={c.id}>
                   <td>
                     <span className="font-semibold">{c.name}</span>
-                    <span className="block text-code break-all text-ink-2">{c.url}</span>
+                    <span className="block text-[12.5px] break-all text-ink-2">{c.url}</span>
                   </td>
                   <td>
                     {kindOf(kinds, c.kind).label}
-                    {c.provider && <span className="block text-code text-ink-2">{providerLabel(c.provider)}</span>}
+                    {c.provider && <span className="block text-[12.5px] text-ink-2">{providerLabel(c.provider)}</span>}
                   </td>
                   <td>
                     <span className="inline-flex items-center gap-1.5">

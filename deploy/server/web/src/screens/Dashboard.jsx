@@ -306,7 +306,7 @@ function PathCards({ cards, project }) {
       {cards.map((c) => (
         <li key={c.id} className="flex min-w-0 flex-col gap-2 rounded-panel border border-rule p-3.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="min-w-0 flex-1 text-card font-bold">
+            <h3 className="min-w-0 flex-1 text-[14.5px] font-bold">
               <a className="no-underline hover:underline" href={projectPath(project, `/environments/${c.id}`)}>
                 {c.name}
               </a>
@@ -472,7 +472,7 @@ function FailureBars({ rows }) {
 
 // The stacked items of the reviews and failing pipelines, and the ruled rows of the other lists.
 const ITEM = 'border-b border-rule py-3.5';
-const TITLE = 'flex min-w-0 items-center gap-2 text-card font-bold';
+const TITLE = 'flex min-w-0 items-center gap-2 text-[14.5px] font-bold';
 const META = 'mt-0.5 text-sm text-ink-2';
 
 function Failing({ poll }) {
@@ -647,7 +647,7 @@ export function RunList({ runs, showProject = false }) {
             <a className="block truncate font-semibold no-underline hover:underline" href={`/runs/${r.id}`}>
               {runTitle(r)}
             </a>
-            <span className="block truncate text-code text-ink-2">
+            <span className="block truncate text-[12.5px] text-ink-2">
               {showProject && `${r.project}, `}
               {r.pipeline}, {shortBranch(r.sourceBranch)}, {r.reason}
               {r.requestedBy && ` by ${r.requestedBy}`}

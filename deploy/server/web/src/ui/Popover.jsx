@@ -12,7 +12,7 @@
 // (after it is placed), className, and any other attribute for the panel (id, role, aria-*, handlers).
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useDismiss } from '../hooks.js';
-import { place } from '../lib/place.js';
+import { cssRect, place } from '../lib/place.js';
 
 export function Popover({ open, anchor, onClose, matchWidth = false, align = 'start', limit = 256, onOpen, className = '', children, ...rest }) {
   const panel = useRef(null);
@@ -36,14 +36,14 @@ export function Popover({ open, anchor, onClose, matchWidth = false, align = 'st
     }
     if (!p.matches(':popover-open')) p.showPopover();
     const put = () => {
-      const a = anchor.current.getBoundingClientRect();
+      const a = cssRect(anchor.current);
       p.style.left = '0px';
       p.style.width = matchWidth ? `${a.width}px` : '';
       const r = place({
         anchor: a,
         // the natural size: scrollHeight is the whole content whatever maxHeight was set before
         panel: { width: p.offsetWidth, height: p.scrollHeight + p.offsetHeight - p.clientHeight },
-        viewport: { width: document.documentElement.clientWidth, height: innerHeight },
+        viewport: { width: document.documentElement.clientWidth, height: innerHeight / (p.currentCSSZoom || 1) },
         align,
         matchWidth,
         limit,

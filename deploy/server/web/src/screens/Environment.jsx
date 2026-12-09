@@ -136,22 +136,22 @@ function Board({ label, pages }) {
               <Status status={r.status} result={r.result} />
             </td>
             <td>
-              <a className="font-mono text-code font-semibold no-underline hover:underline" href={`/runs/${r.runId}`}>
+              <a className="font-mono text-[12.5px] font-semibold no-underline hover:underline" href={`/runs/${r.runId}`}>
                 {r.buildNumber}
               </a>
-              {r.redeployOfRunId && <span className="block text-code text-ink-2">Redeploy of run {r.redeployOfRunId}</span>}
-              {r.sourceMessage && <span className="block max-w-[40ch] truncate text-code text-ink-2">{r.sourceMessage}</span>}
+              {r.redeployOfRunId && <span className="block text-[12.5px] text-ink-2">Redeploy of run {r.redeployOfRunId}</span>}
+              {r.sourceMessage && <span className="block max-w-[40ch] truncate text-[12.5px] text-ink-2">{r.sourceMessage}</span>}
             </td>
             <td>{r.pipeline}</td>
             <td>
               {r.stage}
-              <span className="block text-code text-ink-2">{r.job}</span>
+              <span className="block text-[12.5px] text-ink-2">{r.job}</span>
             </td>
             <td>{r.requestedBy ?? dash}</td>
             <td>{r.approvers?.length ? r.approvers.join(', ') : dash}</td>
             <td>
-              {r.sourceSha ? <span className="font-mono text-code">{shortSha(r.sourceSha)}</span> : dash}
-              {r.sourceBranch && <span className="block text-code text-ink-2">{shortBranch(r.sourceBranch)}</span>}
+              {r.sourceSha ? <span className="font-mono text-[12.5px]">{shortSha(r.sourceSha)}</span> : dash}
+              {r.sourceBranch && <span className="block text-[12.5px] text-ink-2">{shortBranch(r.sourceBranch)}</span>}
             </td>
             <td className="text-sm">{list(r.artifacts)}</td>
             <td className="text-sm whitespace-nowrap text-ink-2">
@@ -196,19 +196,19 @@ function Deployments({ id, env }) {
               <tr key={i.pipelineId}>
                 <th scope="row">{i.pipeline}</th>
                 <td>
-                  <a className="font-mono text-code font-semibold no-underline hover:underline" href={`/runs/${i.live.runId}`}>
+                  <a className="font-mono text-[12.5px] font-semibold no-underline hover:underline" href={`/runs/${i.live.runId}`}>
                     {i.live.buildNumber}
                   </a>
-                  {i.live.isRedeploy && <span className="block text-code text-ink-2">Redeploy of {i.live.redeployOfBuildNumber}</span>}
+                  {i.live.isRedeploy && <span className="block text-[12.5px] text-ink-2">Redeploy of {i.live.redeployOfBuildNumber}</span>}
                   {i.mixed && (
-                    <a className="block text-code" href={`/runs/${i.mixed.runId}`}>
+                    <a className="block text-[12.5px]" href={`/runs/${i.mixed.runId}`}>
                       Mixed: {i.mixed.count} of {i.mixed.total} targets on {i.mixed.buildNumber}
                     </a>
                   )}
                 </td>
                 <td>
-                  <span className="font-mono text-code">{shortSha(i.live.sourceSha)}</span>
-                  <span className="block text-code text-ink-2">{shortBranch(i.live.sourceBranch)}</span>
+                  <span className="font-mono text-[12.5px]">{shortSha(i.live.sourceSha)}</span>
+                  <span className="block text-[12.5px] text-ink-2">{shortBranch(i.live.sourceBranch)}</span>
                 </td>
                 <td className="text-sm">{list(i.artifacts)}</td>
                 <td className="text-sm">{list(i.approvers)}</td>

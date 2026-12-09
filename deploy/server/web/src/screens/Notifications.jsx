@@ -23,7 +23,7 @@ import { useToast } from '../ui/Toast.jsx';
 // sendsTo is where a channel's messages go, without its secret.
 export const sendsTo = (c) => (c.kind === 'email' ? c.recipients.join(', ') : c.kind === 'telegram' ? `Chat ${c.chatId}, bot token: Set` : 'Webhook URL: Set');
 
-const SUB = 'block text-code text-ink-2';
+const SUB = 'block text-[12.5px] text-ink-2';
 const WARN = 'mb-3.5 rounded-ctl bg-warn-tint px-3 py-2 text-sm text-warn';
 
 export default function Notifications({ project, session }) {

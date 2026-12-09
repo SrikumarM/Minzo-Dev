@@ -336,7 +336,7 @@ export function SignInTwoStep({ session, embedded }) {
               <tr key={u.id}>
                 <td>
                   <span className="block font-semibold">{u.username}</span>
-                  {u.displayName && <span className="block text-code text-ink-2">{u.displayName}</span>}
+                  {u.displayName && <span className="block text-[12.5px] text-ink-2">{u.displayName}</span>}
                 </td>
                 <td>{u.mfaEnabled ? <Chip lamp="succeeded">On</Chip> : <Chip lamp="disabled">Off</Chip>}</td>
                 <td className="text-sm text-ink-2">{u.mfaEnrolledAt ? <Time iso={u.mfaEnrolledAt} /> : '-'}</td>
@@ -348,7 +348,7 @@ export function SignInTwoStep({ session, embedded }) {
                       <IconButton icon="mfa-off" label={`Reset two-step sign-in of ${u.username}`} danger onClick={() => setOpen({ kind: 'mfa', user: u })} />
                     </span>
                   )}
-                  {u.mfaEnabled && u.id === session.me.id && <span className="text-code whitespace-nowrap text-ink-2">On My account</span>}
+                  {u.mfaEnabled && u.id === session.me.id && <span className="text-[12.5px] whitespace-nowrap text-ink-2">On My account</span>}
                 </td>
               </tr>
             ))}

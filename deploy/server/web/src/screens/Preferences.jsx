@@ -280,7 +280,7 @@ export function PersonalNotifications() {
                   <tr key={c.id}>
                     <td>
                       <span className="font-semibold">{c.name}</span>
-                      <span className="block text-code text-ink-2">{kindLabel(c.kind)}</span>
+                      <span className="block text-[12.5px] text-ink-2">{kindLabel(c.kind)}</span>
                     </td>
                     <td className="max-w-[28ch] break-words">{sendsTo(c)}</td>
                     <td className="text-sm">{c.events.map((e) => PERSONAL_EVENTS.find((x) => x.id === e)?.label ?? e).join(', ')}</td>

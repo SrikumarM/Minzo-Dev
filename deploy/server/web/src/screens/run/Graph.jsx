@@ -59,7 +59,7 @@ export function PipelineGraph({ plan, timeline, onJob }) {
             <section key={st.key} data-stage={st.key} data-lamp={lamp} className="absolute rounded-ctl border border-rule bg-panel" style={{ left: st.x, top: st.y, width: st.w, height: st.h }}>
               <header className="flex items-center gap-2 px-3" style={{ height: SIZE.head }}>
                 <Icon name={lamp} size={18} />
-                <h3 className="min-w-0 flex-1 truncate text-[length:calc(13.5px*var(--ui-scale))] font-bold" title={named(st.name)}>
+                <h3 className="min-w-0 flex-1 truncate text-[13.5px] font-bold" title={named(st.name)}>
                   {named(st.name)}
                 </h3>
                 <span className="shrink-0 text-xs text-ink-2">{label}</span>
@@ -91,7 +91,7 @@ export function PipelineGraph({ plan, timeline, onJob }) {
                     style={{ left: n.x, top: n.y, width: n.w, height: n.h }}
                   >
                     <Icon name={js.lamp} size={16} />
-                    <span className="grid min-w-0 flex-1 text-code leading-snug">
+                    <span className="grid min-w-0 flex-1 text-[12.5px] leading-snug">
                       <span className="truncate font-semibold">{named(pj.name)}</span>
                       <span className="truncate text-ink-2">
                         {js.label}

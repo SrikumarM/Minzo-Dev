@@ -41,7 +41,9 @@ export const CHOICES = {
 };
 
 const LOG_PX = { small: '11.5px', normal: '12.5px', large: '14.5px' };
-const UI_SCALE = { xsmall: '0.8', small: '0.85', compact: '0.9', default: '1', large: '1.1' };
+// Text size zooms the whole page (text, spacing, fields, icons) like the browser's own zoom, on
+// its steps: Small looks like the browser at 75%.
+const UI_ZOOM = { xsmall: '0.67', small: '0.75', compact: '0.9', default: '1', large: '1.1' };
 const KEY = 'ci.prefs';
 
 // normalize returns raw as a complete preferences object: a missing, mistyped or unknown value is
@@ -93,7 +95,9 @@ function apply(p) {
     else root.removeAttribute(k);
   }
   root.style.setProperty('--log-size', LOG_PX[p.logFontSize]);
-  root.style.setProperty('--ui-scale', UI_SCALE[p.textSize] || '1');
+  const zoom = UI_ZOOM[p.textSize] || '1';
+  root.style.zoom = zoom;
+  root.style.setProperty('--zoom', zoom);
   // A personal font overrides the branding's; "org" (the default) leaves the branding font in place.
   const fam = p.font && p.font !== 'org' ? fontFamily(p.font) : null;
   if (fam) root.style.setProperty('--font-sans', fam);

@@ -112,7 +112,7 @@ function Chain({ chain }) {
           <Chip lamp="succeeded">Verified</Chip> {n(c.count)} sealed rows
           {c.head && (
             <>
-              , head {n(c.head.seq)} <span className="font-mono text-code text-ink">{c.head.hash.slice(0, 12)}</span> sealed <Time iso={c.head.at} />
+              , head {n(c.head.seq)} <span className="font-mono text-[12.5px] text-ink">{c.head.hash.slice(0, 12)}</span> sealed <Time iso={c.head.at} />
             </>
           )}
           . Checked <Time iso={c.checkedAt} />.
@@ -423,7 +423,7 @@ export default function Audit({ session, query: params }) {
                       </td>
                       <td>{e.actor ?? <span className="text-ink-2">system</span>}</td>
                       <td>
-                        <span className="font-mono text-code">{e.action}</span>
+                        <span className="font-mono text-[12.5px]">{e.action}</span>
                         {e.id === chain.data?.break?.rowId && (
                           <>
                             {' '}

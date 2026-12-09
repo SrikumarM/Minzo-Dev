@@ -274,7 +274,7 @@ function Blocks({ blocks = [] }) {
 // Each block keeps its own space above it, except the first in its list or list item; prose keeps
 // a readable measure, and headings take the wide face of the screen's own headings.
 const FLOW = 'mt-3 first:mt-0';
-const MINOR = 'mt-6 first:mt-0 scroll-mt-16 text-[length:calc(15px*var(--ui-scale))] font-bold font-stretch-[108%] focus:outline-none';
+const MINOR = 'mt-6 first:mt-0 scroll-mt-16 text-[15px] font-bold font-stretch-[108%] focus:outline-none';
 const HEADING = {
   h2: `mt-8 first:mt-0 scroll-mt-16 ${H2} focus:outline-none`,
   h3: MINOR,
@@ -357,7 +357,7 @@ function Inline({ node: n }) {
     case 'text':
       return n.text ?? '';
     case 'code':
-      return <code className="rounded-chip bg-tint px-1 text-[length:calc(13px*var(--ui-scale))]">{n.text ?? ''}</code>;
+      return <code className="rounded-chip bg-tint px-1 text-[13px]">{n.text ?? ''}</code>;
     case 'em':
       return (
         <em>

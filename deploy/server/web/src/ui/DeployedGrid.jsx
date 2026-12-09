@@ -37,7 +37,7 @@ function Cell({ cell }) {
   return (
     <div className="flex flex-col gap-0.5">
       <p className="flex flex-wrap items-baseline gap-x-2">
-        <a href={`/runs/${live.runId}`} className="font-mono text-code font-semibold no-underline hover:underline">
+        <a href={`/runs/${live.runId}`} className="font-mono text-[12.5px] font-semibold no-underline hover:underline">
           {live.buildNumber}
         </a>
         <span className="font-mono text-xs text-ink-2">{live.sourceSha.slice(0, 7)}</span>
