@@ -16,9 +16,16 @@ const KINDS = new Set(['error', 'warning', 'section', 'command', 'debug', 'group
 // the line the agent writes when a dispatch reaches its line cap (protocol.MaxDispatchLines)
 const CAP = /^\[the log ends here: /;
 
+// Terminal escape sequences test runners and build tools colour their output with (CSI such as
+// ESC[90m and ESC[22m, and OSC titles and links): the log view shows the text without them; View raw
+// log keeps them. shortcut: colours are dropped, not rendered; render SGR colours if people miss them.
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
+
 // lineKind picks a line's class from its ##[kind] prefix and drops the prefix; the cap marker is
-// 'cap'; others are plain.
-export function lineKind(text) {
+// 'cap'; others are plain. Terminal escape sequences are removed first.
+export function lineKind(raw) {
+  const text = raw.replace(ANSI, '');
   const m = /^##\[([a-z]+)\]/.exec(text);
   if (m && KINDS.has(m[1])) return { kind: m[1], text: text.slice(m[0].length) };
   return { kind: CAP.test(text) ? 'cap' : 'plain', text };

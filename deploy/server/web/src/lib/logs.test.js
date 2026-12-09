@@ -157,3 +157,10 @@ test('pageGate fetches each cursor once and frees it on release, first page key 
   g.release(2, null);
   assert.equal(g.take(2, undefined), true, 'released, so a retry of the first page runs');
 });
+
+test('lineKind drops terminal colour codes, so vitest output reads as text', () => {
+  const line = '\x1b[90mstderr\x1b[2m | src/profile.test.tsx\x1b[2m > \x1b[22m\x1b[2mmasked fields\x1b[22m\x1b[39m';
+  assert.deepEqual(lineKind(line), { kind: 'plain', text: 'stderr | src/profile.test.tsx > masked fields' });
+  assert.deepEqual(lineKind('\x1b[31m##[error]boom\x1b[0m'), { kind: 'error', text: 'boom' });
+  assert.equal(lineKind('\x1b]8;;https://x.test\x07link\x1b]8;;\x07').text, 'link');
+});
