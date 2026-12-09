@@ -837,11 +837,14 @@ PNG: [flowcharts-detailed-07b-deployment-batches-loss-redeploy.png](diagrams/flo
 Shows how a deployment job rolls out. A deployment without virtual machine resources runs one
 lifecycle dispatch in its pool. A virtual machine deployment snapshots its targets, then creates
 dispatches batch by batch, each pinned to a target's agent. A failed batch halts the rollout, and
-the watchdog turns a lost agent into the same failure. The lower part is a redeploy, which runs
-only the deployment jobs of an old run on its stored Plan. Follows
+the watchdog turns a lost agent into the same failure. Follows
 `internal/server/scheduler/deploy.go`, `internal/server/watchdog/watchdog.go`,
-`internal/server/store/agents.go`, `internal/server/runs/redeploy.go` and
-`internal/server/api/artifacts.go`.
+`internal/server/store/agents.go` and `internal/server/api/artifacts.go`.
+
+Redeploy was removed on 2026-12-09, and `internal/server/runs/redeploy.go` no longer exists, so
+the chart no longer has its redeploy part. To deploy an earlier build again, rerun its deploy stage
+([8. Attempts and rerun](#8-attempts-and-rerun)). The PNG still shows the redeploy part until it is
+made again from this source.
 
 ```mermaid
 flowchart TD
@@ -873,15 +876,6 @@ flowchart TD
         W4 --> W5["FlagTimedOut: past timeout_at, cancel flagged.<br/>FailCancelTimedOut: past the cancel grace, TimedOut"]
     end
     W2 -. "same failure, so the halt rule applies" .-> B5
-
-    subgraph RD["Redeploy"]
-        R1["POST /api/runs/id/redeploy needs runs.redeploy"] --> R2{"Source run: Succeeded, not a PR run,<br/>not itself a redeploy, Plan version known,<br/>artifacts not pruned?"}
-        R2 -- "no" --> R3(["409 not redeployable"])
-        R2 -- "yes" --> R4["RewriteForRedeploy: keep deployment jobs only,<br/>drop checkout of self"]
-        R4 --> R5["ensureCheckouts: pinned SHAs of other repositories<br/>still fetchable"]
-        R5 --> R6["CreateRedeploy: Reason Redeploy,<br/>redeploy_of_run_id set, new run queued"]
-        R6 --> R7["Gate, batches and hooks run as above.<br/>ArtifactDownload reads the source run's artifacts.<br/>Nothing deployed: run Failed"]
-    end
 ```
 
 ## 8. Attempts and rerun
@@ -995,9 +989,9 @@ flowchart TD
 
 PNG: [flowcharts-detailed-09c-artifacts-resolve.png](diagrams/flowcharts-detailed-09c-artifacts-resolve.png)
 
-Shows how a download step picks the run it reads. A redeploy run may only read pinned bytes: its
-source run, a pipeline resource, or a run id. Follows `internal/server/api/artifacts.go`
-(`resolveArtifacts`, `pickRun`) and `internal/server/runs/redeploy.go`.
+Shows how a download step picks the run it reads. A redeploy run, made before redeploy was removed
+on 2026-12-09, may only read pinned bytes: its source run, a pipeline resource, or a run id. Follows
+`internal/server/api/artifacts.go` (`resolveArtifacts`, `pickRun`).
 
 ```mermaid
 flowchart TD
@@ -1368,7 +1362,7 @@ flowchart LR
 
     Pls --> A1["GET /api/projects/p/pipelines<br/>GET /api/projects/p/folders<br/>PATCH /api/projects/p/pipelines/id (move)<br/>PUT and DELETE .../pipelines/id/favourite<br/>GET /api/runs and GET /api/runs/facets<br/>POST /api/runs/id/leases<br/>DELETE /api/runs/id/leases/leaseId"]
     Pl --> A2["GET /api/projects/p/pipelines/id/stages<br/>GET .../branches and .../analytics<br/>GET /api/runs?pipelineId=<br/>POST .../pipelines/id/runs<br/>GET .../pipelines/id/parameters"]
-    Run --> A3["GET /api/runs/id (every 3 s)<br/>GET /api/runs/id/timeline<br/>GET /api/approvals?runId=<br/>GET /api/runs/id/leases<br/>GET /api/runs/id/change<br/>GET /api/projects/p/deployments/current<br/>POST /api/runs/id/cancel, redeploy<br/>POST /api/runs/id/stages/name/rerun"]
+    Run --> A3["GET /api/runs/id (every 3 s)<br/>GET /api/runs/id/timeline<br/>GET /api/approvals?runId=<br/>GET /api/runs/id/leases<br/>GET /api/runs/id/change<br/>GET /api/projects/p/deployments/current<br/>POST /api/runs/id/cancel<br/>POST /api/runs/id/stages/name/rerun"]
     Jobs --> A4["GET /api/dispatches/id/logs<br/>(EventSource with stream=1, paged, search with q)"]
     Rev --> A5["POST /api/approvals/id/approve<br/>POST /api/approvals/id/reject"]
     Envs --> A6["GET /api/environments and .../resources<br/>GET /api/environments/id/deployments<br/>GET and POST /api/environments/id/checks<br/>PATCH and DELETE .../resources/resourceId"]

@@ -541,7 +541,7 @@ func TestMigrateAttempts(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != version+14 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059 and 0061 each bump it
+	if after != version+15 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059, 0061 and 0062 each bump it
 		t.Errorf("rbac_state version %d, was %d", after, version)
 	}
 }
@@ -647,7 +647,7 @@ func TestMigrateTokensMerge(t *testing.T) {
 	var audits int
 	pool.QueryRow(ctx, `SELECT (SELECT version FROM rbac_state),
 		(SELECT count(*) FROM audit_log WHERE action = 'robot.create' AND target_type = 'robot')`).Scan(&after, &audits)
-	if after != version+7 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059 and 0061 each bump it
+	if after != version+8 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059, 0061 and 0062 each bump it
 		t.Errorf("rbac_state version %d, was %d; %d robot.create rows kept", after, version, audits)
 	}
 }
@@ -675,7 +675,7 @@ func TestMigrateAgentVersionsGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+6 { // 0037, 0041, 0055, 0057, 0059 and 0061 each bump it
+	if after != before+7 { // 0037, 0041, 0055, 0057, 0059, 0061 and 0062 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -704,7 +704,7 @@ func TestMigrateEnvironmentsEditGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+5 { // 0041, 0055, 0057, 0059 and 0061 each bump it
+	if after != before+6 { // 0041, 0055, 0057, 0059, 0061 and 0062 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -733,7 +733,34 @@ func TestMigrateEnvironmentsDeleteGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+1 { // only 0061 runs after 0060
+	if after != before+2 { // 0061 and 0062 run after 0060
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
+	}
+}
+
+// TestMigrateDropRunsRedeploy covers migration 0062: the runs.redeploy grants go with the
+// permission, so a role that held it saves again in the role editor, and the version bumps so
+// replicas reload. Other grants of the role stay.
+func TestMigrateDropRunsRedeploy(t *testing.T) {
+	pool, _ := migratedBefore(t, "0062")
+	if _, err := pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('deployer', 'Deployer');
+		INSERT INTO role_grants VALUES ('deployer', 'runs.redeploy', 'own'), ('deployer', 'runs.rerun', 'own')`); err != nil {
+		t.Fatal(err)
+	}
+	var before int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&before)
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, `SELECT role_id || ' ' || permission FROM role_grants
+		WHERE role_id = 'deployer' ORDER BY permission`)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || strings.Join(got, ", ") != "deployer runs.rerun" {
+		t.Errorf("grants %q, %v; want only deployer runs.rerun", got, err)
+	}
+	var after int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
+	if after != before+1 {
+		t.Errorf("rbac_state version %d, was %d; want one bump", after, before)
 	}
 }

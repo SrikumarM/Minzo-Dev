@@ -97,7 +97,7 @@ How the platform reacts to a lost agent:
 
 4. **Bring the fleet to one version.** Choose one:
    - **Fix forward:** once the cause is fixed, rerun the failed stage from the run page (`Rerun failed jobs` or `Rerun all jobs`, which needs `runs.rerun`), or queue a new run. A rerun of a deployment stage asks its environment's approval and lock checks again ([../environments-and-approvals.md](../environments-and-approvals.md#reruns)).
-   - **Roll back the fleet:** redeploy the last good build with [redeploy-previous-build.md](redeploy-previous-build.md).
+   - **Roll back the fleet:** rerun the deploy stage of the last good run with [redeploy-previous-build.md](redeploy-previous-build.md).
 
 5. **Find the cause.** Common causes:
    - the host rebooted during the deployment (for example the deploy script or an OS update rebooted it)
@@ -110,7 +110,7 @@ How the platform reacts to a lost agent:
 
 - The agent is online, with status `idle` or `busy`, and its `lastHeartbeatAt` is less than 10 s old (or the resource was removed on purpose, case C).
 - The target serves the expected version (health check URL).
-- The fix-forward run or the redeploy is `Succeeded` on every target, with no `target offline` error.
+- The fix-forward run or the rerun deploy stage is `Succeeded` on every target, with no `target offline` error.
 - The audit log shows any resource or agent changes you made (`environment.resource.remove`, `agent.update`).
 
 ## Rollback

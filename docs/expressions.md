@@ -329,8 +329,8 @@ reader's `dependsOn`. A job or stage that only a dependency depends on is not th
 | Job condition or job variable, later stage | `stageDependencies.<stage>.<job>.result` | Result of `<job>` in `<stage>`. `<stage>` must be a direct dependency of the job's stage. |
 | Job condition or job variable, later stage | `stageDependencies.<stage>.<job>.outputs['<step>.<var>']` | Output variable from a job of another stage. |
 
-In a redeploy run (since M9) the build stages and jobs are removed from the Plan
-([artifacts-and-redeploy.md](artifacts-and-redeploy.md#plan-rewrite-rules)). Their results and
+In a redeploy run, made from M9 until redeploy was removed on 2026-12-09, the build stages and
+jobs are removed from the Plan ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)). Their results and
 outputs read as `''`, and a status function that names one, such as `succeeded('Build')`, is
 `false`, not an error.
 
@@ -480,7 +480,9 @@ steps:
 
 `Build.IsRedeploy` is always `False` at compile time, because a redeploy reuses the stored Plan
 and does not compile again. Branch on it in a runtime condition, as the second step does.
-`Build.RedeployOfBuildId` is empty in a run that is not a redeploy.
+`Build.RedeployOfBuildId` is empty in a run that is not a redeploy. Redeploy was removed on
+2026-12-09, so every new run gets `False` and an empty id, and the second step runs only in older
+redeploy runs.
 
 `${{ variables.x }}` returns `''` when `x` is defined with a `$[ ]` value, because that value
 exists only at runtime. A variable defined later in the file, or in a variable group, also reads
@@ -497,8 +499,8 @@ as `''`.
   the next number; every other job and matrix leg of that run reads the same number.
 - `counter()` is allowed only as the whole `$[ ]` value of a variable. It is not allowed in
   `${{ }}` or in conditions.
-- A redeploy is a new run, so it evaluates the counter again and takes the next number (since
-  M9). A rerun of a stage (since M14e) stays in the same run, so its jobs read the number the run already took and none is taken.
+- A redeploy run (M9 until 2026-12-09) was a new run, so it evaluated the counter again and took
+  the next number. A rerun of a stage (since M14e) stays in the same run, so its jobs read the number the run already took and none is taken.
 
 ```yaml
 variables:

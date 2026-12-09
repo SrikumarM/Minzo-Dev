@@ -218,11 +218,6 @@ func TestPipelineForceDelete(t *testing.T) {
 	if len(a) != 1 || a[0].Data["force"] != true || a[0].Data["runs"] != float64(4) || a[0].Data["artifacts"] != float64(2) {
 		t.Errorf("audit %+v", a)
 	}
-	// The consumer and its run stay; its redeploy now fails cleanly.
-	r := e.call("POST", fmt.Sprintf("/api/runs/%d/redeploy", down), nil).want(http.StatusConflict)
-	if !strings.Contains(r.Body.String(), fmt.Sprintf("run %d, which its pipeline resources pinned, was deleted with its pipeline", r1)) {
-		t.Errorf("downstream redeploy: %s", r.Body)
-	}
 }
 
 // TestRunDelete: the preview names its artifacts, deployments (current or not) and downstream
@@ -327,10 +322,6 @@ func TestRunDelete(t *testing.T) {
 	if len(a) != 1 || a[0].TargetID != itoa(newer) || a[0].Data["pipeline"] != "app" || a[0].Data["artifacts"] != float64(1) {
 		t.Errorf("audit %+v", a)
 	}
-	r := e.call("POST", fmt.Sprintf("/api/runs/%d/redeploy", down), nil).want(http.StatusConflict)
-	if !strings.Contains(r.Body.String(), "was deleted") {
-		t.Errorf("downstream redeploy: %s", r.Body)
-	}
 	e.call("DELETE", path(newer), nil).want(http.StatusNotFound)
 
 	// runs.delete is the admin's only by default; at Own a run the caller requested goes and
@@ -346,7 +337,7 @@ func TestRunDelete(t *testing.T) {
 	e.do(req{method: "DELETE", path: path(other), bearer: tok}).want(http.StatusNotFound)
 }
 
-// TestPipelineDisable: a disabled pipeline refuses a queue and a redeploy with 409
+// TestPipelineDisable: a disabled pipeline refuses a queue with 409
 // pipeline_disabled, still reruns an existing run, and queues again once resumed; both actions are
 // idempotent and audited once per change; Own reaches only the caller's pipelines.
 func TestPipelineDisable(t *testing.T) {
@@ -356,7 +347,6 @@ func TestPipelineDisable(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := "/api/projects/platform/pipelines/" + itoa(app.ID)
-	src := redeploySource(t, e.pool, app.ID)
 	failed := finishedRun(t, e.pool, app.ID, 0, "Failed", "Skipped", "Failed", nil)
 
 	if got := e.call("POST", base+"/disable", nil).want(http.StatusOK).json(); got["enabled"] != false {
@@ -369,9 +359,6 @@ func TestPipelineDisable(t *testing.T) {
 	r := e.call("POST", queue, map[string]any{}).want(http.StatusConflict)
 	if r.code() != "pipeline_disabled" || !strings.Contains(r.Body.String(), "pipeline app is disabled; resume it to queue runs") {
 		t.Errorf("queue: %s", r.Body)
-	}
-	if c := e.call("POST", fmt.Sprintf("/api/runs/%d/redeploy", src), nil).want(http.StatusConflict).code(); c != "pipeline_disabled" {
-		t.Errorf("redeploy: %q", c)
 	}
 	e.call("POST", rerunPath(failed, "Build"), nil).want(http.StatusAccepted)
 

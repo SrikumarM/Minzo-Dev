@@ -41,7 +41,7 @@ func TestAccess(t *testing.T) {
 	}{
 		{"AE1: own, run not owned", devTan, rbac.RunsView, false, http.StatusNotFound, "not_found"},
 		{"own, run owned", devTan, rbac.RunsCancel, true, 0, ""},
-		{"own, no runs.redeploy", devTan, rbac.RunsRedeploy, true, http.StatusForbidden, "forbidden"},
+		{"own, no runs.delete", devTan, rbac.RunsDelete, true, http.StatusForbidden, "forbidden"},
 		{"AE3: cancel at own, not owned", opsWong, rbac.RunsCancel, false, http.StatusForbidden, "own_scope"},
 		{"cancel at own, owned", opsWong, rbac.RunsCancel, true, 0, ""},
 	} {

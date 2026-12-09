@@ -95,7 +95,7 @@ Every error has the same body:
 | 409 | `pool_in_use`, `active_dispatches` | A pool delete while agents, tokens or jobs use the pool ([DELETE /api/pools/{id}](#delete-apipoolsid)) |
 | 409 | `project_in_use` | A project delete, without force, while anything at all is inside the project ([DELETE /api/projects/{id}](#delete-apiprojectsid)) |
 | 409 | `downstream_active`, `run_finishing` | A run, pipeline or project force delete while a run elsewhere still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid), [DELETE /api/projects/{id}](#delete-apiprojectsid)) |
-| 409 | `pipeline_disabled` | A queue or redeploy on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
+| 409 | `pipeline_disabled` | A queue on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
 | 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)), a secure file over 1 MiB ([/api/secure-files](#apisecure-files)) |
 | 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config, a secure file name that is not a valid file name or is all digits |
 | 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)), or the repository list limit of the New pipeline wizard ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)), which the Branch control picker shares ([GET /api/environments/{id}/repositories](#get-apienvironmentsidrepositories)) |
@@ -243,7 +243,7 @@ Permission: a signed-in caller, session or token. Works while a one-time passwor
   "effective": {
     "global": {"dashboard.view": "all", "pipelines.view": "all", "runs.view": "all", "guide.view": "all"},
     "projects": {
-      "platform": {"dashboard.view": "all", "pipelines.view": "all", "runs.view": "all", "runs.redeploy": "all", "approvals.decide": "all", "guide.view": "all"}
+      "platform": {"dashboard.view": "all", "pipelines.view": "all", "runs.view": "all", "runs.rerun": "all", "approvals.decide": "all", "guide.view": "all"}
     }
   }
 }
@@ -574,7 +574,7 @@ Errors as for the delete: `403`, `404`.
 
 Permission: `pipelines.edit`; at Own, only on a pipeline the caller created (since 2026-10-30). Disables the pipeline; [POST …/resume](#post-apiprojectsppipelinesidresume) enables it again. Request body: none. Response `200 OK` with the pipeline, as in the list without `lastRun`. Both are idempotent: a call that changes nothing still answers `200` and writes no audit row. Audited as `pipeline.disable` and `pipeline.resume`, with the project and the name.
 
-While a pipeline is disabled it starts no run. Every trigger is ignored: a push, a pull request, a schedule, a repository resource trigger and a pipeline-completion trigger; the trigger queue handles the event without an error and without a retry. A queue ([POST …/runs](#post-apiprojectsppipelinesidruns), the wizard's Save and run included) and a [redeploy](#post-apirunsidredeploy), which is a new run, answer `409 pipeline_disabled`, `pipeline orders-api is disabled; resume it to queue runs`. Runs already queued or running continue; a rerun of an existing run's stages and jobs, and the approvals of existing runs, still work. Resume does not replay the triggers it missed: a schedule fires at its next time and a push builds when the next one comes. A pull request pushed while the pipeline is disabled gets no run and no status, so a required check for it stays pending until the pipeline is resumed and a new push arrives.
+While a pipeline is disabled it starts no run. Every trigger is ignored: a push, a pull request, a schedule, a repository resource trigger and a pipeline-completion trigger; the trigger queue handles the event without an error and without a retry. A queue ([POST …/runs](#post-apiprojectsppipelinesidruns), the wizard's Save and run included) answers `409 pipeline_disabled`, `pipeline orders-api is disabled; resume it to queue runs`. Runs already queued or running continue; a rerun of an existing run's stages and jobs, and the approvals of existing runs, still work. Resume does not replay the triggers it missed: a schedule fires at its next time and a push builds when the next one comes. A pull request pushed while the pipeline is disabled gets no run and no status, so a required check for it stays pending until the pipeline is resumed and a new push arrives.
 
 Errors: `403 forbidden` (no `pipelines.edit`), `403 own_scope`, `404 not_found`.
 
@@ -1060,7 +1060,7 @@ Results are `Succeeded`, `SucceededWithIssues`, `Failed`, `Canceled` and `Skippe
 
 **Attempts (since M14e).** A [rerun](#post-apirunsidstagesnamererun) gives one stage a new attempt inside the same run and reopens the run: its `status` goes back to `running`, its `result` and `finishedAt` to `null`, and its `attempt` rises by one. A stage and each of its job instances carry their own `attempt`, from 1. Only the current attempt of a stage counts toward the stage and run results and appears in the lists; the timeline shows the earlier ones with `?attempts=all`. A job instance a rerun kept (`carried`) shows the dispatches of the instance it was carried from.
 
-The run object in every run answer (queue, list, `GET`, cancel, authorize, stage start, redeploy) carries `project`, the name of the run's project (since M14); `waitingReason`, left out when empty; `cancelRequested`, `true` once a user or an auto-cancel asked the run to cancel; and `sourceMessage` (since M14b), the first line of the commit message that the run's `name` carries, or `""` when the name carries none. Runs created before M14b take it from their display name. Since M14e it also carries `requestedFor`, the same text as `requestedBy` under the name the Runs filter uses (the host user of a CI run, else the user who queued it), and `attempt`, 1 until a rerun reopens the run.
+The run object in every run answer (queue, list, `GET`, cancel, authorize, stage start) carries `project`, the name of the run's project (since M14); `waitingReason`, left out when empty; `cancelRequested`, `true` once a user or an auto-cancel asked the run to cancel; and `sourceMessage` (since M14b), the first line of the commit message that the run's `name` carries, or `""` when the name carries none. Runs created before M14b take it from their display name. Since M14e it also carries `requestedFor`, the same text as `requestedBy` under the name the Runs filter uses (the host user of a CI run, else the user who queued it), and `attempt`, 1 until a rerun reopens the run.
 
 A run is the caller's own when they requested it or created its pipeline. At `runs.view` Own, other runs do not exist for the caller (`404 not_found`); an action held only at Own on a visible run that is not theirs is `403 own_scope`.
 
@@ -1245,7 +1245,7 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
 | `firstFinishedAt`, `attemptStartedAt` | Since M14e. A rerun clears `finishedAt` and reopens the run, so the run's own times no longer time its current attempt. `firstFinishedAt` is when the run first completed (`finishedAt` until a rerun); `attemptStartedAt` is when the current attempt began, the last time a rerun replaced a stage, and `null` on the first attempt. The Summary card times the current attempt from `attemptStartedAt`, else `startedAt`, to `finishedAt` |
 | `cancelRequested` | `true` once the run was asked to cancel. Its work then stops, and the run completes `Canceled` once all of it is final |
 | `reason` | `Build.Reason`: `Manual`, `IndividualCI`, `BatchedCI`, `Schedule`, `PullRequest`, `ResourceTrigger` or `Redeploy` ([../variables.md](../variables.md#buildreason-values)) |
-| `isRedeploy`, `redeployOfRunId` | `true` and the source run's id for a redeploy run ([POST /api/runs/{id}/redeploy](#post-apirunsidredeploy)); `false` and `null` for every other run |
+| `isRedeploy`, `redeployOfRunId` | `true` and the source run's id for a redeploy run, made before redeploy was removed on 2026-12-09; `false` and `null` for every other run. To deploy an earlier run again, [rerun](#post-apirunsidstagesnamererun) its deploy stage |
 | `sourceBranch`, `sourceSha` | The ref and commit the run builds. A pull request run builds `refs/pull/<n>/head` on every host; a tag run builds `refs/tags/<name>` at the tag's commit |
 | `requestedBy` | The queuing user's display name for a manual run; the author of the built commit for every other run |
 | `resources` | The pinned repositories and pipeline runs, by alias. A repository entry has the server's `repository` id, the pinned `sha` (40 hex characters) and the full `ref` it was pinned from, which is absent when the YAML gave a SHA. A repository-resource trigger records the triggering ref. A pipeline entry has the source `pipeline` id and the pinned `run` id, absent when no run was pinned |
@@ -1414,59 +1414,6 @@ Permission: `runs.stage.start` in the run's project. Starts a waiting `trigger: 
 | The stage is not waiting for a manual start (`waitingReason: manual`), or a user already started it. A stage that waits for an approval or a lock cannot be started this way | `409 conflict` |
 
 Audited as `run.stage.start`, with the project, pipeline, run number and stage.
-
-### POST /api/runs/{id}/redeploy
-
-Permission: `runs.redeploy` in the run's project (Release Manager, Admin). A caller who cannot see the run gets `404 not_found`; a caller who sees it without `runs.redeploy`, such as a Developer, gets `403 forbidden`, and one who holds it only at Own on a run that is not theirs gets `403 own_scope`. Creates and queues a new run that deploys the source run's artifacts again. No build, no `checkout: self`. See [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#part-2-redeploy).
-
-Request body: none. There is no idempotency key: two requests make two runs, and both can be canceled.
-
-Response `201 Created` with the new run:
-
-```json
-{
-  "id": 1240,
-  "project": "platform",
-  "pipelineId": 12,
-  "number": 9,
-  "buildNumber": "20261022.4",
-  "name": "20261022.4 Fix login redirect",
-  "status": "queued",
-  "result": null,
-  "reason": "Redeploy",
-  "sourceBranch": "refs/heads/main",
-  "sourceSha": "9f1c2e7…",
-  "isRedeploy": true,
-  "redeployOfRunId": 1180,
-  "requestedBy": "Lee Release",
-  "createdAt": "2026-10-22T09:12:00Z",
-  "cancelRequested": false
-}
-```
-
-The new run gets its own `number` and its own `buildNumber`, from the stored `name` format evaluated again. `requestedBy` is the caller. Audited as `run.redeploy`, with the project, pipeline, number, build number and `redeployOfRunId`.
-
-`409 conflict` names the rule the source run breaks. No run is created. The messages:
-
-| Rule | Message |
-|---|---|
-| The source run ended `Succeeded` | `run 1177 cannot be redeployed: result is Failed (Succeeded required)` |
-| The source run has finished | `run 1201 cannot be redeployed: it has not finished (Succeeded required)` |
-| The source run is not a redeploy | `run 1240 cannot be redeployed: it is a redeploy of run 1180; redeploy run 1180` |
-| The source run is not a pull request run | `run 1190 cannot be redeployed: it is a pull request run` |
-| It, or a run its pipeline resources pinned, has an artifact | `run 1102 cannot be redeployed: it has no artifacts, and neither have the runs its pipeline resources pinned` |
-| None of those artifacts was pruned | `run 1020 cannot be redeployed: artifact 'drop' of run 1020 was pruned by retention` |
-| This server can rewrite the stored Plan | `run 1180 cannot be redeployed: its Plan has version 0, which this server cannot rewrite` |
-| The Plan has a deployment job | `run 1170 cannot be redeployed: it has no deployment job` |
-| Each pinned commit the deployment hooks check out can still be fetched | `run 1180 cannot be redeployed: the commit a41d03b… of repository 'templates' can no longer be fetched: <error>` |
-| Each repository the deployment hooks check out was pinned | `run 1180 cannot be redeployed: repository 'tools' was not pinned by the run` |
-| Each run its pipeline resources pinned still exists | `run 1180 cannot be redeployed: run 1102, which its pipeline resources pinned, was deleted with its pipeline` |
-
-A redeploy on a [disabled](#post-apiprojectsppipelinesiddisable) pipeline is `409 pipeline_disabled` instead.
-
-```json
-{"error": {"code": "conflict", "message": "run 1177 cannot be redeployed: result is Failed (Succeeded required)"}}
-```
 
 ### POST /api/runs/{id}/stages/{name}/rerun
 
@@ -2117,10 +2064,8 @@ Permission: `environments.view` in the environment's project (since the deployme
      "live": {"runId": 1250, "buildNumber": "20261023.5", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…",
               "requestedBy": "Ana Lim", "startedAt": "2026-10-23T09:02:11Z", "finishedAt": "2026-10-23T09:09:40Z",
               "isRedeploy": true, "redeployOfBuildNumber": "20261023.3"},
-     "sourceRunId": 1241,
      "artifacts": ["drop"], "approvers": ["lee.release"],
-     "mixed": null,
-     "rollbackTo": {"runId": 1180, "buildNumber": "20261018.1", "sourceSha": "a41d03b…", "finishedAt": "2026-10-18T14:21:30Z"}}
+     "mixed": null}
   ]
 }
 ```
@@ -2128,33 +2073,12 @@ Permission: `environments.view` in the environment's project (since the deployme
 | Field | Meaning |
 |---|---|
 | `live` | The live run, as in `deployments/current` |
-| `sourceRunId` | The run a redeploy of the live version starts from: the live run, or its source when the live run is a redeploy |
 | `artifacts`, `approvers` | The artifact names the live run deployed (its source's for a redeploy), and who approved the environment check on the live run |
 | `mixed` | For a VM environment whose targets run different builds: `{count, total, runId, buildNumber}`; else `null` |
-| `rollbackTo` | The run [`POST /api/environments/{id}/rollback`](#post-apienvironmentsidrollback) would redeploy by default: the newest earlier successful deployment of the pipeline to the environment. `null` when there is none, or the caller does not see it |
 
 ### GET /api/environments/{id}/resources/{resourceId}/deployments
 
 Permission: `environments.view` in the environment's project. The deployments that reached one resource, newest first: its started `lifecycle` dispatches, of the runs the caller sees under `runs.view`. Paginated (`limit`, `cursor`, 50 a page). The items have the shape of [`GET /api/environments/{id}/deployments`](#get-apienvironmentsiddeployments), except that `id` is the dispatch id, `status` is `completed` once the dispatch finished and `result` is that target's own. A resource that is not in the environment has an empty page; a malformed `resourceId` is `404 not_found`.
-
-### POST /api/environments/{id}/rollback
-
-Permission: `runs.redeploy` in the environment's project, and the environment must be visible (`environments.view`). At Own, only to a run the caller owns (`403 own_scope`). Rolls back one pipeline in the environment: it redeploys, through the redeploy path and its guard ([POST /api/runs/{id}/redeploy](#post-apirunsidredeploy)), an earlier successful deployment of the pipeline to this environment ([ADR 0039](../adr/0039-environment-rollback.md)).
-
-```json
-{"pipelineId": 12, "runId": 1180}
-```
-
-`pipelineId` is required. `runId` is optional: omitted, the target is `rollbackTo` of the current version. Response `201 Created` with the new run, as the redeploy route answers.
-
-| Status | When |
-|---|---|
-| `404 not_found` | The environment, or the target run for a caller who cannot see it |
-| `403 forbidden`, `403 own_scope` | The caller lacks `runs.redeploy`, or holds it only at Own and does not own the target |
-| `409 conflict` | The pipeline has nothing live in the environment, no earlier successful deployment, or `runId` is the live version; or the redeploy guard refuses the target (pruned artifacts, a pull request run, a disabled pipeline) with the redeploy route's message |
-| `422 unprocessable` | `runId` did not deploy successfully to this environment |
-
-Audited as `environment.rollback` (target the environment) beside the `run.redeploy` row of the new run. Its data: `project`, `environment`, `pipeline`, `fromRunId` and `fromBuildNumber` (the live version), `toRunId` and `toBuildNumber` (the run redeployed), `runId` and `buildNumber` (the new run).
 
 ### GET /api/projects/{p}/deployments/current
 
@@ -2868,8 +2792,8 @@ Without `roles.view`, each item has only `id`, `name` and `description`, so the 
 
 ```json
 POST /api/roles
-{"id": "deployer", "name": "Deployer", "description": "Queues and redeploys runs in one project.",
- "grants": {"pipelines.view": "all", "runs.view": "all", "runs.queue": "all", "runs.redeploy": "own"}}
+{"id": "deployer", "name": "Deployer", "description": "Queues and reruns runs in one project.",
+ "grants": {"pipelines.view": "all", "runs.view": "all", "runs.queue": "all", "runs.rerun": "own"}}
 ```
 
 The answer is the role with `id`, `name`, `description` and `grants`, without `holders`.

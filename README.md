@@ -43,7 +43,7 @@ The binaries are `minzo-server`, `minzo-client` and `minzo-migrate`; the Go modu
 | Pipeline logic copied into every app repo drifts. | App repos stay thin and `extends` a central template repo through `resources.repositories`, pinned to a tag or SHA. Scripts (`.ps1`/`.sh`) live in git. |
 | A YAML edit can remove a production gate. | Approvals, branch control, required templates and locks are configured on the **environment**, never in YAML. |
 | Fleet deploys break everything at once. | `rolling` deployments with `maxParallel` as a count or a percentage. Rolling halts on the first failed batch and runs the `on.failure` rollback hook. |
-| Rebuilding to roll back gives a different binary. | Artifacts are immutable. A redeploy of a historic run never builds or checks out app source; it deploys the stored package. |
+| Rebuilding to roll back gives a different binary. | Artifacts are immutable. Rerunning the deploy stage of a historic run never rebuilds; it deploys the stored package. |
 
 ## Features
 
@@ -151,18 +151,18 @@ See [docs/environments-and-approvals.md](docs/environments-and-approvals.md).
 **How to use it.** Set `strategy:` on the deployment job. See
 [docs/deployment-strategies.md](docs/deployment-strategies.md).
 
-### Immutable artifacts and redeploy
+### Immutable artifacts
 
-**What it is.** Build outputs stored once and never rewritten, plus a redeploy that ships a historic
-build without rebuilding it.
+**What it is.** Build outputs stored once and never rewritten, so a historic build can be deployed
+again without rebuilding it.
 
 **How it works.** Artifacts go to S3-compatible storage through presigned URLs; the database row is
-insert-only. A redeploy of a past run never checks out app source or rebuilds — it deploys the stored
-package — and the run is flagged `isRedeploy`. Retention keeps recent and pinned runs
+insert-only. Rerunning the deploy stage of a past run does not rebuild — it deploys the stored
+package again, in the same run. Retention keeps recent and pinned runs
 ([retention leases](docs/artifacts-and-redeploy.md#retention-leases)).
 
 **How to use it.** Publish with `ArtifactPublish@1`. To deploy a past build again, use **Rerun** on its
-deploy stage (same run, new attempt) or **Roll back** on the Environment page (a new redeploy run). See
+deploy stage (same run, new attempt); pin release runs you may go back to. See
 [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md).
 
 ### Tasks and the plugin SDK

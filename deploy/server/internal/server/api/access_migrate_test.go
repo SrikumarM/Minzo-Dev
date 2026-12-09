@@ -78,7 +78,6 @@ var m14Routes = []struct {
 	{"GET", "/api/runs/{id}", "*.read", true},
 	{"GET", "/api/runs/{id}/timeline", "*.read", true},
 	{"POST", "/api/runs/{id}/cancel", "runs.cancel", true},
-	{"POST", "/api/runs/{id}/redeploy", "runs.redeploy", true},
 	{"POST", "/api/runs/{id}/authorize", "runs.queue", true},
 	{"POST", "/api/runs/{id}/stages/{name}/start", "runs.queue", true},
 	{"GET", "/api/dispatches/{id}/logs", "*.read", true},

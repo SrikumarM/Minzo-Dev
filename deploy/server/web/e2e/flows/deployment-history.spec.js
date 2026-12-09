@@ -58,10 +58,9 @@ test('a resource opens the history of the deployments that reached it', async ({
 test.describe('as viewer', () => {
   test.use({ storageState: as('viewer') });
 
-  test('a viewer sees the history but no Roll back', async ({ page }) => {
+  test('a viewer sees the history', async ({ page }) => {
     const { runs } = seed();
     await page.goto(production());
     await expect(run(current(page), runs.redeploy.id)).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Roll back/ })).toHaveCount(0);
   });
 });

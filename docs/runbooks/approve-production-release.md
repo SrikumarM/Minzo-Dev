@@ -15,7 +15,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
 - The `approvals.decide` permission, and `approvals.view` to see the approval: Release Manager or Admin, globally or in this project.
 - Your role in this project (your project role, else your global role) is listed in the check's `approverRoles`, or your username in `approverUsers`.
-- You did **not** queue this run, or ask for this redeploy, yourself, unless the check sets `allowRequester: true`. A run started by a push or another trigger has no requester, so the server cannot refuse you there: do not approve the release of your own push.
+- You did **not** queue this run, or rerun it, yourself, unless the check sets `allowRequester: true`. A run started by a push or another trigger has no requester, so the server cannot refuse you there: do not approve the release of your own push. A rerun keeps the run's original requester, so the server cannot refuse the user who clicked Rerun either: do not approve a rerun you started.
 - Access to the change record that the check's instructions ask for (for example the CAB ticket).
 
 ## Steps
@@ -30,7 +30,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
    | Changes since the last production release are the expected ones | Git host compare view between the two commits |
    | The build stage `Succeeded` and the artifacts are present | Stage graph (artifact count), Summary, Artifacts |
    | Staging finished and `Succeeded`. In the example pipelines, staging and production both depend only on the build, so staging can still be running | Stage graph |
-   | For a redeploy, "Redeploy of" names the source build you intend | Run header |
+   | For a rerun (**Attempt N** in the header), the run is the build you intend to deploy again | Run header |
    | The change window is open and the ticket is approved | Change system |
    | Every production target agent is online (status `idle` or `busy`). An `offline` one fails the job at once | Environments, production, Resources tab; the Dashboard's Agents panel |
    | Another deployment holds the environment lock. After approval this run waits for it | Environments, production, Deployments tab |
@@ -74,7 +74,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
   ```
 
 - **During deployment:** cancel the run the same way. Running dispatches receive the cancel flag in their next heartbeat. Check the dispatch grid afterwards: whether `on.failure` runs after a cancel is not yet decided.
-- **After a bad release:** redeploy the previous good build with [redeploy-previous-build.md](redeploy-previous-build.md).
+- **After a bad release:** rerun the deploy stage of the last good run with [redeploy-previous-build.md](redeploy-previous-build.md).
 - An approval cannot be withdrawn once given.
 
 ## Escalation
@@ -83,6 +83,6 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 |---|---|
 | `403 forbidden`: you are not an approver for this environment | Another listed approver. Admins manage approver lists |
 | `409 conflict`: you requested this run, you already decided, or the approval is no longer pending (for example "approval 512 is approved") | Another approver; check the approval's `status` in the panel's decided list |
-| The approval is close to expiry and no approver is available | Release Manager on duty, or an Admin. After expiry the stage is skipped and a new run or a redeploy is needed |
+| The approval is close to expiry and no approver is available | Release Manager on duty, or an Admin. After expiry the stage is skipped, cannot be rerun, and a new run is needed |
 | You suspect an approval was given without authority | Security team; start from the audit log |
 | Contacts | TBD |

@@ -420,55 +420,6 @@ func (s *Server) runRepositories(c *call, r store.Run) ([]repositoryJSON, error)
 	return out, nil
 }
 
-// redeployRun queues a redeploy of a Succeeded run (R18, KTD9): its stored Plan, rewritten to its
-// deployment jobs, against its artifacts and pinned commits. The git work runs before the
-// transaction; runs.CreateRedeploy writes the run.redeploy audit row.
-func (s *Server) redeployRun(c *call) error {
-	src, err := s.pathRun(c, rbac.RunsRedeploy)
-	if err != nil {
-		return err
-	}
-	run, err := s.redeploy(c, src, nil)
-	if err != nil {
-		return err
-	}
-	writeJSON(c.w, http.StatusCreated, toRun(run))
-	return nil
-}
-
-// redeploy queues the redeploy of src for the caller and, when after is set, runs it in the same
-// transaction as the run's creation (the rollback's audit row).
-func (s *Server) redeploy(c *call, src store.Run, after func(tx pgx.Tx, run store.Run) error) (store.Run, error) {
-	// A redeploy is a new run, so a disabled pipeline refuses it too.
-	if pl, err := store.PipelineByID(c.ctx(), s.pool, src.PipelineID); err != nil {
-		return store.Run{}, err
-	} else if !pl.Enabled {
-		return store.Run{}, pipelineDisabled(pl.Name)
-	}
-	prep, err := s.opts.Runs.PrepareRedeploy(c.ctx(), src, &c.p.User)
-	var nr *runs.NotRedeployable
-	if errors.As(err, &nr) {
-		return store.Run{}, conflictErr("%s", nr.Error())
-	}
-	if err != nil {
-		return store.Run{}, err
-	}
-	var run store.Run
-	err = s.tx(c, func(tx pgx.Tx) (err error) {
-		if run, err = runs.CreateRedeploy(c.ctx(), tx, prep); err != nil || after == nil {
-			return err
-		}
-		return after(tx, run)
-	})
-	if errors.As(err, &nr) {
-		return run, conflictErr("%s", nr.Error())
-	}
-	if errors.Is(err, store.ErrPipelineDisabled) {
-		return run, pipelineDisabled(src.Pipeline)
-	}
-	return run, err
-}
-
 // changeRun runs fn in one transaction on the path's run, locked FOR UPDATE before fn checks its
 // state (KTD19), for a caller with perm in its project, and returns the run as fn left it.
 func (s *Server) changeRun(c *call, perm rbac.Permission, fn func(tx pgx.Tx, r store.Run) error) (store.Run, error) {

@@ -61,7 +61,6 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `runs.view` | Runs | View runs, their timeline, logs and current deployments | Project | yes | All | All | All | Own | All | All |
 | `runs.queue` | Runs | Queue runs and read their parameters | Project | yes | All | All |  | Own | All | All |
 | `runs.cancel` | Runs | Cancel runs | Project | yes | All | All |  | Own | All | All |
-| `runs.redeploy` | Runs | Redeploy runs | Project | yes | All |  |  |  | All |  |
 | `runs.authorize` | Runs | Authorize runs from forks | Project | yes | All | All |  |  | All | All |
 | `runs.stage.start` | Runs | Start manual stages | Project | yes | All | All |  | Own | All | All |
 | `runs.rerun` | Runs | Rerun stages and jobs of finished runs | Project | yes | All | All |  | Own | All | All |
@@ -292,7 +291,6 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/projects/{p}/pipelines/{id}/runs`, `GET …/parameters` | `runs.queue`; the parameters read may fetch from the git host |
 | `GET /api/runs…`, `GET /api/projects/{p}/deployments/current`, `GET /api/dispatches/{id}/logs` | `runs.view`, in the run's project |
 | `POST /api/runs/{id}/cancel` | `runs.cancel` |
-| `POST /api/runs/{id}/redeploy` | `runs.redeploy` |
 | `POST /api/runs/{id}/authorize` | `runs.authorize` |
 | `POST /api/runs/{id}/stages/{name}/start` | `runs.stage.start` |
 | `POST /api/runs/{id}/stages/{name}/rerun` | `runs.rerun`; at Own only a run that is the caller's own by the Runs row above, else `403 own_scope`. A stage that deploys follows its environment's checks again, not an extra permission |
@@ -334,6 +332,8 @@ Migration `0011_access.sql` keeps `admin`, `release_manager`, `developer` and `v
 | `runs.redeploy` | `runs.redeploy` |
 
 Admin needs no rows: it holds every catalogue permission.
+
+`runs.redeploy` left the catalogue on 2026-12-09 with its two routes, run redeploy and environment rollback (migration 0062 deletes its grants). Rerun the deploy stage of the earlier run instead (`runs.rerun`).
 
 `environments.edit` came later than this table (migration 0041) and is granted to every role that holds `environments.create`, at the same scope, so a role that once held `environments.manage` can reorder a delivery path and set the production flag as well. Of the built-in roles only Admin is affected.
 

@@ -27,13 +27,6 @@ func environmentMatrixRows() []matrixRow {
 		{"GET", "/api/environments/{id}/resources/{resourceId}/deployments", "yyyynhyn", func(f *fixtures, _ store.User) (string, any) {
 			return f.resource() + "/deployments", nil
 		}},
-		{"POST", "/api/environments/{id}/rollback", "yynnnhnn", func(f *fixtures, _ store.User) (string, any) {
-			_, env := f.agent()
-			p := f.app().ID
-			historyRun(f.e.t, f.e.pool, p, "20261022."+f.next(), "production", env, 0, 0)
-			historyRun(f.e.t, f.e.pool, p, "20261023."+f.next(), "production", env, 0, 0)
-			return "/api/environments/" + itoa(env) + "/rollback", map[string]any{"pipelineId": p}
-		}},
 	}
 }
 

@@ -192,7 +192,7 @@ History is kept per attempt:
 - Deployments keep one record per attempt that deployed, with the `attempt` on it ([api/rest.md](api/rest.md#get-apienvironmentsiddeployments)). A deployment of an attempt that a rerun replaced still counts while it succeeded, so the environment keeps naming what was deployed while the rerun waits for its approval or runs.
 - A stage whose approval expired is `Skipped`, and a `Skipped` stage cannot be rerun. A stage whose approval was rejected is `Failed` and can be: rerunning it asks for approval again, and a new rejection is a new decision with its own audit row.
 
-A rerun needs `runs.rerun`, not an approval permission, and it does not need `runs.redeploy`: that permission starts a new run from old artifacts ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-redeploy)). A rerun of a stage that deploys to an environment with checks always passes through them.
+A rerun needs `runs.rerun`, not an approval permission. Since redeploy was removed on 2026-12-09, a rerun of an earlier run's deploy stage is also how to go back to that build ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-deploying-an-earlier-build-again)). A rerun of a stage that deploys to an environment with checks always passes through them.
 
 ### branch_control
 
@@ -224,7 +224,7 @@ Example:
 | pending | n/a | n/a |
 | expired | n/a | n/a |
 
-A stored config that no longer decodes fails the check: the gate fails closed. On a redeploy, the branch is the source run's branch. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md#what-still-runs).
+A stored config that no longer decodes fails the check: the gate fails closed.
 
 ### required_template
 
@@ -416,7 +416,7 @@ A `ManualPause@1` step's approval (after v1) skips rule 3 and rule 4: it has no 
 
 Project-scoped roles override global roles. A user who is a Release Manager in project `platform` can approve `platform` releases even if their global role is Developer. See [rbac.md](rbac.md#project-scoped-vs-global-roles).
 
-The requester is the user who queued the run by hand. For a redeploy, it is the user who clicked Redeploy: the redeploy run's `requestedBy` and `Build.RequestedFor` name that user. The approval runs again; a previous approval of the source run does not carry over. A run started by a push, pull request, schedule or pipeline trigger has no requester, because git identities are not mapped to users, so the self-approval rule refuses nobody for it (TD-59 in [tech-debt.md](tech-debt.md)). Queue protected releases by hand, or list approvers who do not push to the branch.
+The requester is the user who queued the run by hand. For a redeploy run, made before redeploy was removed on 2026-12-09, it is the user who clicked Redeploy. A rerun keeps the run's original requester, so the rule does not refuse the user who clicked Rerun ([Reruns](#reruns)). A run started by a push, pull request, schedule or pipeline trigger has no requester, because git identities are not mapped to users, so the self-approval rule refuses nobody for it (TD-59 in [tech-debt.md](tech-debt.md)). Queue protected releases by hand, or list approvers who do not push to the branch.
 
 ## 6. Reject and timeout
 
@@ -429,7 +429,7 @@ curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
   -d '{"comment": "CAB-2291 not approved yet."}'
 ```
 
-**Timeout.** The leader's reconcile looks at every run that waits for approval on its 2 s tick. An approval past `expires_at` becomes `expired`, and the stage becomes `skipped`; its jobs carry the warning `environment '<name>': approval <id> expired`. Stages that depend on it are skipped by the default `succeeded()` condition. A pull request run in which an approval expired posts failure with `Approval expired` when it completes. To release later, queue a new run, or redeploy the run. See [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
+**Timeout.** The leader's reconcile looks at every run that waits for approval on its 2 s tick. An approval past `expires_at` becomes `expired`, and the stage becomes `skipped`; its jobs carry the warning `environment '<name>': approval <id> expired`. Stages that depend on it are skipped by the default `succeeded()` condition. A pull request run in which an approval expired posts failure with `Approval expired` when it completes. A skipped stage cannot be rerun, so to release later, queue a new run.
 
 `timeoutMinutes` is separate from `ManualApproval@1` and `ManualPause@1`. Those tasks pause a `pool: server` job, are written in YAML, and have their own `onTimeout` input. See [tasks/ManualApproval.md](tasks/ManualApproval.md) and [tasks/ManualPause.md](tasks/ManualPause.md).
 
@@ -480,9 +480,9 @@ Every decision writes an `approval.approve` or `approval.reject` row in `audit_l
 
 Changes to checks and resources are audited too: who changed which check of which environment, with the old and new config.
 
-## 8a. Deployment history and rollback
+## 8a. Deployment history
 
-The Environment page's Deployments tab shows the version live per pipeline (build, commit, artifacts, approvers) above a timeline of every deployment with its result, approvers and duration, and each VM resource opens the history of the deployments that reached it. All of it is derived from `run_jobs`, `approvals` and `dispatches` at read time ([ADR 0038](adr/0038-deployment-history.md), [API](api/rest.md#get-apienvironmentsidcurrent)). **Roll back** redeploys an earlier successful deployment of a pipeline through the redeploy path, so the environment's checks and approvals run again for the new run; it needs `runs.redeploy` and is audited as `environment.rollback` ([ADR 0039](adr/0039-environment-rollback.md), [API](api/rest.md#post-apienvironmentsidrollback)).
+The Environment page's Deployments tab shows the version live per pipeline (build, commit, artifacts, approvers) above a timeline of every deployment with its result, approvers and duration, and each VM resource opens the history of the deployments that reached it. All of it is derived from `run_jobs`, `approvals` and `dispatches` at read time ([ADR 0038](adr/0038-deployment-history.md), [API](api/rest.md#get-apienvironmentsidcurrent)). **Roll back** and its route were removed on 2026-12-09 ([ADR 0039](adr/0039-environment-rollback.md)); earlier `environment.rollback` audit rows stay. To go back to an earlier deployment, open its run and rerun the deploy stage ([Reruns](#reruns), [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md)).
 
 ## 9. Why checks are never in YAML
 
@@ -491,7 +491,7 @@ Checks live on the environment, in server configuration (ADR 0004, see [adr/](ad
 - **A YAML edit cannot remove the gate.** If the approval lived in `pipeline.yml`, anyone who can push a branch could delete it and deploy. Environment checks apply whatever the YAML says.
 - **Branch control stops unreviewed code.** A feature branch that edits the deploy stage still fails `branch_control` before it reaches production.
 - **Required template stops custom deploy logic.** Teams cannot replace the vetted template with their own steps and still deploy to production.
-- **The redeploy guard is server-side too.** Redeploys go through the same checks. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md).
+- **Reruns pass the same checks.** A rerun of a deploying stage asks the environment's checks again. See [Reruns](#reruns).
 
 `ManualApproval@1` and `ManualPause@1` are YAML tasks. They are useful for a pause in an agentless job, but they are not a control: whoever edits the YAML can remove it. Use the environment `approval` check for production gates.
 

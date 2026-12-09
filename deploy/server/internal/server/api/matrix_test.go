@@ -495,9 +495,6 @@ func matrixRows() []matrixRow {
 		{"POST", "/api/runs/{id}/cancel", "yyynnhyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/runs/" + itoa(f.run(nil, true)) + "/cancel", nil
 		}},
-		{"POST", "/api/runs/{id}/redeploy", "yynnnhnn", func(f *fixtures, _ store.User) (string, any) {
-			return "/api/runs/" + itoa(redeploySource(f.e.t, f.e.pool, f.app().ID)) + "/redeploy", nil
-		}},
 		{"POST", "/api/runs/{id}/authorize", "yyynnhyn", func(f *fixtures, _ store.User) (string, any) {
 			id := f.run(forkPR, false)
 			if err := store.SetRunWaiting(ctx, f.e.pool, id, "fork"); err != nil {

@@ -549,7 +549,5 @@ func (s *Server) environmentRoutes() []route {
 		{Route: rbac.Route{Method: "GET", Pattern: "/api/environments/{id}/current", Perm: rbac.EnvironmentsView,
 			Judged: rbac.Project}, h: s.environmentCurrent},
 		{Route: rbac.Route{Method: "GET", Pattern: "/api/environments/{id}/resources/{resourceId}/deployments", Perm: rbac.EnvironmentsView,
-			Judged: rbac.Project}, h: s.resourceDeployments},
-		{Route: rbac.Route{Method: "POST", Pattern: "/api/environments/{id}/rollback", Perm: rbac.RunsRedeploy,
-			Judged: rbac.Project}, h: s.rollbackEnvironment}}
+			Judged: rbac.Project}, h: s.resourceDeployments}}
 }

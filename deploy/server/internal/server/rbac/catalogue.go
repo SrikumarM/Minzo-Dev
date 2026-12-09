@@ -20,7 +20,6 @@ const (
 	RunsView                  Permission = "runs.view"
 	RunsQueue                 Permission = "runs.queue"
 	RunsCancel                Permission = "runs.cancel"
-	RunsRedeploy              Permission = "runs.redeploy"
 	RunsAuthorize             Permission = "runs.authorize"
 	RunsStageStart            Permission = "runs.stage.start"
 	RunsRerun                 Permission = "runs.rerun"
@@ -177,7 +176,6 @@ var Catalogue = []Entry{
 	{RunsView, "Runs", "Pipelines", "View runs, their timeline, logs and current deployments", Project, true},
 	{RunsQueue, "Runs", "Pipelines", "Queue runs and read their parameters", Project, true},
 	{RunsCancel, "Runs", "Pipelines", "Cancel runs", Project, true},
-	{RunsRedeploy, "Runs", "Pipelines", "Redeploy runs", Project, true},
 	{RunsAuthorize, "Runs", "Pipelines", "Authorize runs from forks", Project, true},
 	{RunsStageStart, "Runs", "Pipelines", "Start manual stages", Project, true},
 	{RunsRerun, "Runs", "Pipelines", "Rerun stages and jobs of finished runs", Project, true},

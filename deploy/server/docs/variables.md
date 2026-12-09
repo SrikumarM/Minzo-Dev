@@ -81,8 +81,8 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 
 | Name | Example value | Compile time | Description |
 |---|---|---|---|
-| `Build.BuildId` | `1234` | no | Run id. Unique across the server. In a redeploy run, the new run's id; the source run's id is `Build.RedeployOfBuildId`. |
-| `Build.BuildNumber` | `20261020.3` | no | Run number from root `name`. A step can change it with `build.updatebuildnumber`. A redeploy run gets its own build number: the stored `name` format evaluated again, so `$(Rev:r)` counts on. To name the deployed build, use `Build.RedeployOfBuildId` or read it from the artifact. |
+| `Build.BuildId` | `1234` | no | Run id. Unique across the server. In a redeploy run (made before redeploy was removed on 2026-12-09), the redeploy run's own id; the source run's id is `Build.RedeployOfBuildId`. A rerun keeps the run's id. |
+| `Build.BuildNumber` | `20261020.3` | no | Run number from root `name`. A step can change it with `build.updatebuildnumber`. A redeploy run, made before 2026-12-09, got its own build number; to name the build it deployed, use `Build.RedeployOfBuildId` or read it from the artifact. A rerun keeps the run's build number. |
 | `Build.DefinitionName` | `orders-api` | yes | Pipeline name. |
 | `Build.Reason` | `IndividualCI` | yes | Why the run started. See [Build.Reason values](#buildreason-values). |
 | `Build.RequestedFor` | `Jane Doe` | yes | Person the run is for. For a manual run, the user who queued it, and for a redeploy run, the user who redeployed it: their display name, else their username. For every other run, the author name of the built commit. |
@@ -100,8 +100,8 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `Build.ArtifactStagingDirectory` | `D:\ci\_work\7\a` | no | Staging folder `a/`, recreated for every job. Same as `Build.StagingDirectory`. |
 | `Build.StagingDirectory` | `D:\ci\_work\7\a` | no | Same folder as `Build.ArtifactStagingDirectory`. |
 | `Build.BinariesDirectory` | `D:\ci\_work\7\b` | no | Binaries folder `b/`. |
-| `Build.IsRedeploy` | `False` | yes | `True` when the run is a redeploy of an older run, else `False` (since M9). Always `False` at compile time, because a redeploy reuses the stored Plan; test it in a runtime condition. |
-| `Build.RedeployOfBuildId` | `1201` | yes (always empty) | Run id of the source run of a redeploy (since M9). Defined in every run: empty in a run that is not a redeploy. |
+| `Build.IsRedeploy` | `False` | yes | `True` only in a redeploy run made before redeploy was removed on 2026-12-09 (redeploy came in M9); every new run gets `False`. Always `False` at compile time, because a redeploy reused the stored Plan. |
+| `Build.RedeployOfBuildId` | `1201` | yes (always empty) | Run id of the source run of a redeploy run made before 2026-12-09. Defined in every run: empty in every new run. |
 
 #### Build.Reason values
 
@@ -113,13 +113,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `Schedule` | A `schedules` entry fired. |
 | `PullRequest` | A pull request matched `pr`. |
 | `ResourceTrigger` | A push to a repository resource matched its `trigger`, or a pipeline resource's run succeeded (see [yaml-reference.md](yaml-reference.md#resources)). |
-| `Redeploy` | A user redeployed an older successful run with `POST /api/runs/{id}/redeploy` (since M9, see [artifacts-and-redeploy.md](artifacts-and-redeploy.md)). |
-
-```yaml
-- stage: Build
-  # the server's redeploy guard removes this stage anyway; the condition documents intent
-  condition: and(succeeded(), ne(variables['Build.IsRedeploy'], 'True'))
-```
+| `Redeploy` | A user redeployed an older successful run, from M9 until redeploy was removed on 2026-12-09. No new run gets this reason; to deploy an earlier run again, rerun its deploy stage (see [artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-deploying-an-earlier-build-again)). |
 
 ### Pipeline
 
@@ -467,7 +461,7 @@ variables:
 - A run is refused when the pipeline's project has no group of that name, compared in any
   letter case, with a diagnostic that names it. A group of another project cannot be used.
 - Plain values join the job's variables when the job starts; secret values are added when an
-  agent claims it. A redeploy therefore uses the group's current values. A group deleted after
+  agent claims it. A rerun therefore uses the group's current values. A group deleted after
   the run started fails each job that names it and has not started yet, with an issue naming the
   group.
 - Secret values in a group follow the [secret rules](#secret-variables).

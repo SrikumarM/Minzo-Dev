@@ -4,7 +4,7 @@
 
 This document explains how the platform turns a `deployment` job into dispatches. It covers which targets a job selects, how targets are batched, the order lifecycle hooks run in, and what happens when a target fails (the halt rule).
 
-Related: [yaml-reference.md](yaml-reference.md) (keys), [environments-and-approvals.md](environments-and-approvals.md) (checks and locks), [agents.md](agents.md) (how VMs join an environment), [artifacts-and-redeploy.md](artifacts-and-redeploy.md) (artifact download and redeploy), [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) (how the scheduler carries it out).
+Related: [yaml-reference.md](yaml-reference.md) (keys), [environments-and-approvals.md](environments-and-approvals.md) (checks and locks), [agents.md](agents.md) (how VMs join an environment), [artifacts-and-redeploy.md](artifacts-and-redeploy.md) (artifact download and deploying an earlier build again), [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) (how the scheduler carries it out).
 
 ## Contents
 
@@ -47,7 +47,7 @@ Both shapes share these rules:
 
 - The environment checks run before the stage starts, for every environment its deployment jobs name: branch control, required template, approval, exclusive lock, in each environment's stored order. See [environments-and-approvals.md](environments-and-approvals.md#3-checks). A stage whose environments have no checks starts at once.
 - `checkout` is implicitly `none`. Add `checkout: self` or `checkout: <alias>` to a hook when you need sources.
-- Since M9 the `deploy` hook starts with a visible step, "Download artifacts", that downloads every artifact of the run into `$(Pipeline.Workspace)/<artifact>`. A run without artifacts makes that step succeed with nothing downloaded. In a redeploy it downloads the source run's artifacts. Put `download: none` in the hook to opt out. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md#download).
+- Since M9 the `deploy` hook starts with a visible step, "Download artifacts", that downloads every artifact of the run into `$(Pipeline.Workspace)/<artifact>`. A run without artifacts makes that step succeed with nothing downloaded. In a redeploy run (made before redeploy was removed on 2026-12-09) it downloads the source run's artifacts. Put `download: none` in the hook to opt out. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md#download).
 - Steps can read `Environment.Name`, `Environment.ResourceName`, `Environment.ResourceId`, `Strategy.Name` and `Strategy.CycleName`. `Environment.Id` is not set yet. See [variables.md](variables.md#environment).
 - Every dispatch of the job takes the job's `timeoutInMinutes` (`0` gives 360) and `cancelTimeoutInMinutes` (`0` gives 60). Each counts for one dispatch from its claim, not for the whole rollout.
 - When the job starts, the scheduler checks the connections that the steps of all its hooks name, as for any job ([git-hosts.md](git-hosts.md#71-tokens)).
@@ -285,7 +285,7 @@ Example: three targets, `maxParallel: 1`, the deploy script fails on `web-02`.
 
 Job result: `Failed`. Run result: `Failed`.
 
-After a halt the fleet runs mixed versions. Fix forward with a new run, or bring every target back to one version with a redeploy of the last good build. See [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
+After a halt the fleet runs mixed versions. Fix forward with a new run, or bring every target back to one version by rerunning the deploy stage of the last good run. See [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
 
 ### A canceled run
 

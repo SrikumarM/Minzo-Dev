@@ -1,8 +1,8 @@
-# Artifacts and redeploy
+# Artifacts and deploying an earlier build
 
-> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Since M10 a redeploy passes the environment checks like any run. A person downloads an artifact from the run page, which links to `GET /api/runs/{id}/artifacts/{name}/download` ([api/rest.md](api/rest.md#get-apirunsidartifactsnamedownload)). Since M14e artifacts belong to a stage attempt, and retention names the reasons a run is kept as leases ([Attempts](#attempts), [Retention leases](#retention-leases)).
+> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Redeploy and rollback were removed on 2026-12-09: rerun the deploy stage instead ([Part 2](#part-2-deploying-an-earlier-build-again)). A person downloads an artifact from the run page, which links to `GET /api/runs/{id}/artifacts/{name}/download` ([api/rest.md](api/rest.md#get-apirunsidartifactsnamedownload)). Since M14e artifacts belong to a stage attempt, and retention names the reasons a run is kept as leases ([Attempts](#attempts), [Retention leases](#retention-leases)).
 
-This document describes how build artifacts are stored, verified and kept immutable in S3-compatible object storage. It also covers the redeploy guard, which deploys a historic build's exact artifacts without rebuilding or checking out the app source.
+This document describes how build artifacts are stored, verified and kept immutable in S3-compatible object storage. It also covers how to deploy an earlier build's exact artifacts again, without rebuilding, by rerunning its deploy stage.
 
 Related: [deployment-strategies.md](deployment-strategies.md), [environments-and-approvals.md](environments-and-approvals.md), [api/agent-protocol.md](api/agent-protocol.md), [tasks/ArtifactPublish.md](tasks/ArtifactPublish.md), [tasks/ArtifactDownload.md](tasks/ArtifactDownload.md), [configuration.md](configuration.md), [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
 
@@ -18,12 +18,7 @@ Related: [deployment-strategies.md](deployment-strategies.md), [environments-and
   - [Retention](#retention)
   - [Retention leases](#retention-leases)
   - [Storage configuration](#storage-configuration)
-- [Part 2: Redeploy](#part-2-redeploy)
-  - [Preconditions](#preconditions)
-  - [Plan rewrite rules](#plan-rewrite-rules)
-  - [What still runs](#what-still-runs)
-  - [Variables](#variables)
-  - [Before and after](#before-and-after)
+- [Part 2: Deploying an earlier build again](#part-2-deploying-an-earlier-build-again)
 - [Open items](#open-items)
 
 # Part 1: Artifacts
@@ -203,7 +198,7 @@ An artifact never changes after commit:
 - **Unique per run, name and attempt.** A unique index on `(run_id, lower(name), attempt)`. A second publish of `drop` or `Drop` in run 1234 fails inside one attempt. A rerun is a new attempt, so it can publish `drop` again, and the earlier row stays.
 - **Insert-only rows.** A database trigger rejects every `UPDATE`, `DELETE` and `TRUNCATE` on `artifacts`. Two paths are allowed: the `admin_prune` function may set `pruned_at` once, and change nothing else; and since 2026-10-30 the `admin_delete_artifacts` function deletes the rows of runs that a run delete or a pipeline force delete removes ([api/rest.md](api/rest.md#delete-apirunsid)).
 - **One key per dispatch.** A PUT URL writes only its dispatch's own key, and signs the size.
-- **Verified on every download.** The sha256 recorded at commit is checked on every download, including downloads in a redeploy months later.
+- **Verified on every download.** The sha256 recorded at commit is checked on every download, including a rerun's downloads months later.
 - **Bucket protection (recommended).** Turn on bucket versioning and object lock so that nobody can overwrite or delete an object outside the platform either. On a versioned bucket, add a lifecycle rule that expires noncurrent versions and delete markers; otherwise pruned objects keep using space. See [security.md](security.md#hardening-checklist-for-operators).
 
 ## Attempts
@@ -211,7 +206,7 @@ An artifact never changes after commit:
 A rerun ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) gives a stage a new attempt inside the same run. Artifacts follow the attempt of the stage whose job publishes them:
 
 - **One row per attempt.** `artifacts` has an `attempt` column, the attempt of the publishing job's stage, and the unique key is `(run_id, lower(name), attempt)`. The conflict checks at presign and commit look inside the publishing attempt only, so a rerun Build can publish `drop` again. Rows stay insert-only, and the object key still holds the dispatch id, so the two archives never share a key.
-- **The newest attempt wins by name.** The run's artifact list, a download by name, `resolve` and a redeploy take, for each name, the row of the newest attempt. The older row stays in the database, with its object, until retention prunes the run. A name that only an earlier attempt published is still listed and still downloadable.
+- **The newest attempt wins by name.** The run's artifact list, a download by name, and `resolve` take, for each name, the row of the newest attempt. The older row stays in the database, with its object, until retention prunes the run. A name that only an earlier attempt published is still listed and still downloadable.
 - **A carried job publishes nothing.** A `failed` rerun keeps the job instances that passed. They do not run again, so their artifacts stay those of the earlier attempt, and the newest-attempt rule finds them there.
 - **Retention prunes every attempt of a run together.** A run is pruned or kept as a whole ([Retention](#retention)); there is no pruning of one attempt.
 - **A rerun of an old run is refused when its inputs are gone.** When a stage the rerun reads from, one it does not re-attempt, has a dispatch whose logs and variables retention purged (purging deletes the dispatch's run variables with its logs), or an artifact retention pruned, the rerun is `409 inputs_gone` and the stage card shows its Rerun buttons disabled, with the reason as the tooltip. The check is per stage, not per artifact the rerun reads ([TD-118](tech-debt.md#register)).
@@ -229,9 +224,9 @@ Once a day, and at the start of each leader term, the leader prunes artifacts:
   - the next newest such runs of an environment, up to its configured **keep releases** count (ADR 0061);
   - runs a person retained with a pin.
 - It never prunes a run that has not completed. A run that a rerun reopened keeps its artifacts while it runs.
-- It prunes the others. Pruning sets `pruned_at` and schedules the object for deletion. A pruned artifact cannot be downloaded, and its run cannot be redeployed.
+- It prunes the others. Pruning sets `pruned_at` and schedules the object for deletion. A pruned artifact cannot be downloaded, and a rerun that reads it is refused (`409 inputs_gone`).
 
-Each run is pruned in its own transaction, under the run's row lock, which a redeploy also takes on its source. A redeploy therefore never starts from artifacts that are being pruned.
+Each run is pruned in its own transaction, under the run's row lock.
 
 The same daily pass deletes objects from the bucket. The `object_deletions` table lists each key with the time it is due:
 
@@ -265,11 +260,11 @@ The list is in that priority order, with `pin` first, then `environment`, `envir
 - `POST /api/runs/{id}/leases` retains a finished run with an optional note of up to 200 characters. Each user has one pin per run, a repeat changes nothing, and a pipeline holds at most 100 pins at once (`409 too_many_pins`; the count and the insert run under a lock of the pipeline).
 - A pin never expires. `DELETE /api/runs/{id}/leases/{leaseId}` releases it. Its creator and a holder of `runs.retain` at All may release it ([rbac.md](rbac.md#retention-pins)). Releasing a pin prunes nothing at once: the run is then kept or pruned by its other leases and its age.
 - A pin keeps the run's artifacts and its logs. The prune pass leaves a pinned run alone, and the log purge by dispatch age skips the dispatches of a pinned run. The derived kinds keep artifacts only: the logs of a run that is kept by a derived lease still go `MZ_LOG_RETENTION_DAYS` after its dispatches finished.
-- The prune pass checks for a pin again under the run's row lock, as it does for a redeploy, so a pin made while the pass runs keeps the run.
+- The prune pass checks for a pin again under the run's row lock, so a pin made while the pass runs keeps the run.
 
 **The keep rule is per pipeline, not per branch.** The reference keeps recent runs for each branch. Here one number bounds storage for a pipeline, so one-off pull request branches cannot multiply it ([TD-128](tech-debt.md#register)).
 
-Rollback reach is `MZ_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `MZ_ARTIFACT_KEEP_RUNS` extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to.
+Rollback reach is `MZ_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `MZ_ARTIFACT_KEEP_RUNS` extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to. A rerun also needs the logs of the stages it reads from, which only a pin keeps past `MZ_LOG_RETENTION_DAYS` ([Part 2](#part-2-deploying-an-earlier-build-again)).
 
 Log retention is a separate setting (`MZ_LOG_RETENTION_DAYS`, see [configuration.md](configuration.md)).
 
@@ -308,205 +303,29 @@ AWS_SECRET_ACCESS_KEY=…            # server only; MZ_S3_SECRET in the compose 
 
 On a cloud VM with an instance role, leave the key variables unset. See [configuration.md](configuration.md).
 
-# Part 2: Redeploy
+# Part 2: Deploying an earlier build again
 
-A redeploy takes a historic successful run and deploys **its** artifacts again. It never builds and never checks out the app source. The server does this by rewriting the stored Plan ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)), so a template cannot bypass it.
+Redeploy and the Environment page's **Roll back** were removed on 2026-12-09, with `POST /api/runs/{id}/redeploy`, `POST /api/environments/{id}/rollback` and the `runs.redeploy` permission. Each redeploy made a new run with a new id. A rerun of the deploy stage does the same job inside the original run.
 
-```http
-POST /api/runs/1180/redeploy
-Authorization: Bearer <api token>
-X-Requested-With: minzo
-```
+To put an environment back on an earlier build, open that build's run and rerun its deploy stage ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), permission `runs.rerun`). On the run page, expand the stage card and click **Rerun Stage**, or **Rerun just this stage** when another stage depends on it. The steps are in [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
 
-Required permission: `runs.redeploy` in the run's project (Admin, Release Manager). The request has no body. It answers `201 Created` with the new run, queued:
+- **Same run, new attempt.** The run keeps its id and build number, and its `attempt` rises by one. The environment's deployment history records the new attempt ([Attempts](#attempts)).
+- **Same bytes.** The deploy hook's `current` download reads the run's own artifacts and checks each against its sha256 ([Immutability](#immutability)). Checkouts use the commits the run pinned. Nothing is built, and the stored Plan is not compiled again. Variable groups are read when the jobs start, so the rerun gets their current values, not the old ones.
+- **Gates run again.** The environment's checks and approvals apply to the new attempt ([environments-and-approvals.md](environments-and-approvals.md#reruns)). The approval's requester is the run's original requester, not the user who clicked Rerun.
+- **No plan rewrite.** The stage runs as the Plan wrote it. A `checkout: self` in a deploy hook checks out the pinned commit. A download that picks its run by rule (`latest`, `latestFromBranch`) picks today's newest run, not the run you rerun, so deploy from `current`, a pipeline resource or a run id.
+- **The inputs must still exist.** When retention pruned an artifact the stage reads, or purged the logs and variables of a stage it reads from, the rerun answers `409 inputs_gone` and the Rerun buttons are disabled ([Attempts](#attempts)). Derived leases keep artifacts only, and logs go `MZ_LOG_RETENTION_DAYS` after their dispatches finished. Pin a release run you may want to go back to ([Retention leases](#retention-leases)): a pin keeps both.
+- **The current version may not follow.** In an environment without VM resources, the Deployments tab's **Current version** and the `environment` lease take the newest run by id whose deployment passed. After a rerun of an older run they can keep naming the newer run, and the older run may lose its derived leases. Pin the run you went back to.
 
-```json
-{
-  "id": 1240,
-  "pipelineId": 12,
-  "buildNumber": "20261022.4",
-  "status": "queued",
-  "reason": "Redeploy",
-  "isRedeploy": true,
-  "redeployOfRunId": 1180,
-  "sourceBranch": "refs/heads/main",
-  "sourceSha": "9f1c2e7…",
-  "requestedBy": "Lee Release"
-}
-```
-
-Each request makes a new run: there is no idempotency key, and two redeploys of one environment are serialised only by an `exclusive_lock` check on it. Each redeploy is audited as `run.redeploy`, with the new run as target and `redeployOfRunId` naming the source.
-
-## Preconditions
-
-| Rule | Failure |
-|---|---|
-| Caller can read the run's project | `404 not_found` |
-| Caller has `runs.redeploy` there | `403 forbidden` |
-| Source run exists | `404 not_found` |
-| The source run has finished with result `Succeeded`. `SucceededWithIssues` is refused | `409 conflict` |
-| It is not a pull request run. Its deployment hooks hold YAML from the pull request's branch, possibly a fork | `409 conflict` |
-| It is not itself a redeploy. The message names the original run to redeploy instead | `409 conflict` |
-| It has at least one artifact, or the runs its pipeline resources pinned do | `409 conflict` |
-| None of those artifacts was pruned | `409 conflict` |
-| Its Plan has a version this server can rewrite | `409 conflict` |
-| Its Plan has a deployment job | `409 conflict` |
-| Each repository its deployment hooks check out was pinned, and the pinned commit is on the mirror or can still be fetched from the git host | `409 conflict` |
-
-The exact messages are in [api/rest.md](api/rest.md#post-apirunsidredeploy). A redeploy run normally publishes no artifacts of its own, and it can never be a redeploy source. To roll back again, redeploy the original build.
-
-## Plan rewrite rules
-
-The server builds the new run from the source run:
-
-```
-src := run(id); require src is a Succeeded build run with artifacts, none pruned
-new := copy(src.plan, src.resources, src.parameters, src.queueVariables, src.branch, src.commit)
-new.redeploy_of_run_id = src.id; new.reason = Redeploy
-for stage in new.plan.stages:
-    stage.jobs := [j for j in stage.jobs if j.kind == deployment]
-    for j in stage.jobs: for hook in j.hooks:
-        hook.steps := [s for s in hook.steps if !(s.kind == checkout && s.repository == "self")]
-    for j in stage.jobs: j.dependsOn := remaining jobs that j.dependsOn reaches, through removed ones
-new.plan.stages := [s for s in stages if s.jobs ≠ ∅]
-for s in stages: s.dependsOn := remaining stages that s.dependsOn reaches, through removed ones
-every checkout in the hooks  ->  src.resources[alias].sha, fetched onto the mirror first
-resolve(current) in new      ->  src.id
-```
-
-The rules as a list:
-
-1. **Copy, do not recompile.** The new run copies the source run's stored Plan, pinned resources, parameters, queue-time variables, source branch and commit. `pipeline.yml` is not fetched or compiled again, so later YAML changes have no effect. Variable groups load at run time, so a redeploy uses their current values.
-2. **Flag the run.** `redeploy_of_run_id = src.id`, `reason = Redeploy`. The API shows `isRedeploy: true` and `redeployOfRunId`.
-3. **Keep only deployment jobs.** Every `job` and `server` job is removed from every stage.
-4. **Drop `checkout: self`.** Every `checkout: self` step is removed from every hook. App source is never checked out.
-5. **Drop empty stages.** A stage with no deployment job left is removed. The build stage disappears.
-6. **Prune `dependsOn`.** Each stage's and each job's `dependsOn` keeps only stages and jobs that still exist. A dependency on a removed one is replaced by what that one depended on, so the order stays: a deploy stage that depended on `Build` now has no dependency, and `Prod` that depended on a removed `Smoke` stage after `Staging` now depends on `Staging`. This stops `succeeded()` from skipping a stage because `Build` never ran, without letting `Prod` start beside `Staging`.
-7. **Send `current` downloads to the source run.** The server resolves `current` to the source run for every download of the redeploy, the deploy-hook auto-download and `ArtifactDownload@1` alike. No download step is rewritten; neither YAML nor the agent can change this. Artifacts the redeploy run publishes are recorded under its own id.
-8. **Keep pipeline resource pins.** A download from a pipeline resource takes the run the source run pinned.
-9. **Refuse rule-based downloads.** A download that picks its run by rule (`latest`, `latestFromBranch`, or `specificBuildWithTriggering` without a pin) fails with "a redeploy deploys only pinned bytes". `current`, a pipeline resource or an explicit `pipelineId` work.
-10. **Pin template checkouts.** `checkout: <alias>` of a template repository uses the source run's pinned commit. Before the run is created, the server makes sure each of these commits is on its mirror, and fetches it from the host when needed. When the host no longer has it, the request fails with `409 conflict`. The deploy and rollback scripts are the exact versions that deployed the original build.
-11. **Name and count like a new run.** The build number comes from the stored `name` format, evaluated again, so `$(Rev:r)` counts on. `counter()` is evaluated again too.
-12. **Leave git alone.** A redeploy reports no status to the git host, does not take over the status of its commit, and starts no pipeline-resource triggers. A failed rollback does not turn a released commit red.
-13. **Fail an empty redeploy.** When every deployment job of the redeploy was skipped, the run ends `Failed` with the issue "nothing was deployed: every deployment job was skipped".
-
-The rewrite is a pure function on a copy of the stored Plan. Unit tests (`TestRewriteForRedeploy` in `internal/server/runs`) check that a redeploy Plan has no non-deployment job, no `checkout: self`, no empty stage, and no `dependsOn` on a removed stage or job.
-
-The YAML belt in the example build stage is optional:
-
-```yaml
-condition: and(succeeded(), ne(variables['Build.IsRedeploy'], 'True'))
-```
-
-The server removes the build stage anyway. The condition only documents intent.
-
-## What still runs
-
-| Item | On redeploy |
-|---|---|
-| Build stages and jobs | Removed |
-| `checkout: self` | Removed |
-| Deployment jobs and their hooks | Run, with the same strategy and `maxParallel` |
-| Template repo checkout (`checkout: templates`) | Runs at the source run's pinned commit (open item O3, settled in M9) |
-| Artifact download | Source run's artifacts, sha256 verified |
-| Outputs and results of removed stages and jobs | Read as `''`. A status function that names one, such as `succeeded('Build')`, is `false`, not an error |
-| `branch_control` | Runs, against the **source run's branch** |
-| `required_template` | Runs against the copied `templatesUsed` |
-| `approval` | Runs again. A new approval is needed, and the user who asked for the redeploy is its requester |
-| `exclusive_lock` | Runs |
-| Target selection, offline rule, halt rule, `on.failure` | Unchanged. See [deployment-strategies.md](deployment-strategies.md) |
-| Git status and pipeline triggers | None |
-
-Deploy stages should take their inputs from the artifact or from parameters, never from build-stage outputs. A condition such as `eq(dependencies.Build.result, 'Succeeded')` on a deploy stage is false in a redeploy, so the stage is skipped and the redeploy fails.
-
-## Variables
-
-| Variable | Fresh run | Redeploy |
-|---|---|---|
-| `Build.IsRedeploy` | `False` | `True` |
-| `Build.Reason` | `IndividualCI`, `Manual`, … | `Redeploy` |
-| `Build.RedeployOfBuildId` | empty | Source run id, for example `1180` |
-| `Build.BuildId`, `Build.BuildNumber` | This run's | The new run's own id and build number |
-| `Build.RequestedFor` | The queuing user or the commit author | The user who redeployed |
-| `Build.SourceBranch`, `Build.SourceVersion` | This run's | Copied from the source run |
-
-A step that names the deployed build must use `Build.RedeployOfBuildId` in a redeploy, or read the identity from the artifact. `Build.BuildId` and `Build.BuildNumber` name the redeploy run.
-
-`Build.IsRedeploy` is in the compile-time ("template-safe") set, but at compile time it is always `False`: a redeploy reuses the stored Plan and does not compile again. Branch on it in a runtime condition, as in the example above. See [variables.md](variables.md) and [expressions.md](expressions.md).
-
-## Before and after
-
-Stored Plan of source run 1180 (abridged; the real Plan has more fields):
-
-```json
-{
-  "planVersion": 1,
-  "stages": [
-    {"name": "Build", "dependsOn": [], "jobs": [
-      {"name": "Compile", "kind": "job", "steps": [
-        {"kind": "checkout", "repository": "self"},
-        {"kind": "task", "task": "CommandLine", "displayName": "Restore"},
-        {"kind": "task", "task": "FileArchive", "displayName": "Zip site"},
-        {"kind": "task", "task": "ArtifactPublish", "inputs": {"artifact": "drop"}}
-      ]}
-    ]},
-    {"name": "Deploy_staging", "dependsOn": ["Build"], "jobs": [
-      {"name": "DeployIIS", "kind": "deployment", "dependsOn": [],
-       "environment": {"name": "staging", "resourceType": "virtualMachine", "tags": "iis"},
-       "deployment": {"strategy": "rolling", "hooks": {
-         "deploy":    {"autoDownload": true, "steps": [
-                        {"kind": "checkout", "repository": "templates"},
-                        {"kind": "task", "task": "PowerShellScript", "displayName": "Deploy via repo script"}]},
-         "onFailure": {"steps": [{"kind": "checkout", "repository": "templates"}, {"kind": "task", "task": "PowerShellScript"}]}
-       }}}
-    ]},
-    {"name": "Deploy_production", "dependsOn": ["Build"], "jobs": [ "…same shape, environment production…" ]}
-  ]
-}
-```
-
-Pinned resources of run 1180: `self` at `9f1c2e7…`, `templates` at `a41d03b…` (`refs/tags/v3.2.0`).
-
-Stored Plan of redeploy run 1240 of run 1180:
-
-```json
-{
-  "planVersion": 1,
-  "stages": [
-    {"name": "Deploy_staging", "dependsOn": [], "jobs": [
-      {"name": "DeployIIS", "kind": "deployment", "dependsOn": [],
-       "environment": {"name": "staging", "resourceType": "virtualMachine", "tags": "iis"},
-       "deployment": {"strategy": "rolling", "hooks": {
-         "deploy":    {"autoDownload": true, "steps": [
-                        {"kind": "checkout", "repository": "templates"},
-                        {"kind": "task", "task": "PowerShellScript", "displayName": "Deploy via repo script"}]},
-         "onFailure": {"steps": [{"kind": "checkout", "repository": "templates"}, {"kind": "task", "task": "PowerShellScript"}]}
-       }}}
-    ]},
-    {"name": "Deploy_production", "dependsOn": [], "jobs": [ "…same shape, environment production…" ]}
-  ]
-}
-```
-
-Run 1240 has `redeployOfRunId` 1180, a copy of run 1180's pinned resources, and `Build.IsRedeploy` `True`.
-
-What changed:
-
-- `Build` is gone: it held only a `job`.
-- `Deploy_staging.dependsOn` and `Deploy_production.dependsOn` went from `["Build"]` to `[]`.
-- The auto-download in each `deploy` hook resolves `current` to run 1180 and fetches `drop` from it.
-- Template checkouts use `a41d03b…`, the commit pinned by run 1180, even if `v3.2.0` moved since.
-- `Deploy_production` still stops at its approval check.
+Redeploy runs made before 2026-12-09 stay as history. They keep `isRedeploy`, `redeployOfRunId`, `Build.Reason` `Redeploy` and the "Redeploy of" label. Their source run keeps the `redeploy_source` lease, and deleting it answers `409 redeploy_source`. A `current` download in such a run still reads its source run, and a download by rule there is still refused. The audit log keeps its `run.redeploy` and `environment.rollback` rows. How redeploy worked is in [ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md) and [ADR 0039](adr/0039-environment-rollback.md).
 
 ## Open items
 
-- **O3 (settled in M9):** template-repo checkout at the pinned commit on redeploy. "Zero git on redeploy" is not built.
-- **Settled in M9:** URL lifetime (15 minutes); spooling to a temporary file; the auto-name format; `properties` stored with the artifact; a pipeline resource's `version` is the build number; cross-project downloads are refused; a redeploy gets its own build number and counters; `SucceededWithIssues` is not eligible; the request has no body; outputs of removed stages read as `''`; `Build.RedeployOfBuildId` is empty in a normal run; retention through `MZ_ARTIFACT_RETENTION_DAYS` (30) and `MZ_ARTIFACT_KEEP_RUNS` (10).
+- **Settled in M9:** URL lifetime (15 minutes); spooling to a temporary file; the auto-name format; `properties` stored with the artifact; a pipeline resource's `version` is the build number; cross-project downloads are refused; retention through `MZ_ARTIFACT_RETENTION_DAYS` (30) and `MZ_ARTIFACT_KEEP_RUNS` (10).
 - **Settled in M14e:** artifacts per stage attempt with the newest attempt winning by name; retention leases, the pin, and one rule for the pruner and the leases screen; an environment's newest successful deployment is kept ([Attempts](#attempts), [Retention leases](#retention-leases)).
 - **TD-118:** the check that refuses a rerun whose inputs are gone is per stage, not per artifact. See [tech-debt.md](tech-debt.md#register).
 - **TD-128:** leases are per pipeline, not per branch. See [tech-debt.md](tech-debt.md#register).
 - **TD-15:** no multipart upload, so one artifact is limited to 5 GiB. See [tech-debt.md](tech-debt.md#register).
-- **TD-41:** git mirrors are never garbage collected; redeploy checkouts rely on that. See [tech-debt.md](tech-debt.md#register).
+- **TD-41:** git mirrors are never garbage collected; reruns of old runs rely on that for their pinned checkouts. See [tech-debt.md](tech-debt.md#register).
 - **TD-57:** no grant lets one project read another project's artifacts.
 - **TD-58:** runs carry no tags, so `tags` filters match no run.
 - Not built: object-store keys for task bundles (post-v1). `PipelineCache@1` archives share the bucket under `cache/` ([tasks/PipelineCache.md](tasks/PipelineCache.md)).

@@ -483,34 +483,6 @@ func redeploySource(t *testing.T, pool *pgxpool.Pool, pipeline int64) int64 {
 	return r.ID
 }
 
-// TestRedeployRoute covers R18, R19 (AE6), R21 and R38 through the REST API.
-func TestRedeployRoute(t *testing.T) {
-	e, _, _ := queueEnv(t)
-	var p int64
-	e.pool.QueryRow(ctx, "SELECT id FROM pipelines WHERE name = 'app'").Scan(&p)
-	src := redeploySource(t, e.pool, p)
-	got := e.call("POST", fmt.Sprintf("/api/runs/%d/redeploy", src), nil).want(http.StatusCreated).json()
-	if got["isRedeploy"] != true || got["redeployOfRunId"] != float64(src) || got["reason"] != "Redeploy" || got["project"] != "platform" {
-		t.Fatalf("redeploy %v", got)
-	}
-	detail := e.call("GET", fmt.Sprintf("/api/runs/%v", got["id"]), nil).want(http.StatusOK).json()
-	if detail["isRedeploy"] != true || detail["artifacts"] == nil {
-		t.Errorf("redeploy run %v", detail)
-	}
-	detail = e.call("GET", fmt.Sprintf("/api/runs/%d", src), nil).want(http.StatusOK).json()
-	if arts, _ := detail["artifacts"].([]any); len(arts) != 1 || arts[0].(map[string]any)["name"] != "drop" ||
-		arts[0].(map[string]any)["pruned"] != false || detail["isRedeploy"] != false {
-		t.Errorf("source run %v", detail)
-	}
-
-	failed := redeploySource(t, e.pool, p)
-	e.pool.Exec(ctx, "UPDATE runs SET result = 'Failed' WHERE id = $1", failed)
-	res := e.call("POST", fmt.Sprintf("/api/runs/%d/redeploy", failed), nil).want(http.StatusConflict)
-	if want := fmt.Sprintf("run %d cannot be redeployed: result is Failed (Succeeded required)", failed); !strings.Contains(res.Body.String(), want) {
-		t.Errorf("failed source: %s", res.Body.String())
-	}
-}
-
 // TestOwnScope covers plan R18, R20, AE1 and AE2: a user who holds Own in platform lists and reads
 // only the runs they requested or whose pipeline they created, and only the pipelines they
 // created; any other run is not found. Queueing at Own needs a pipeline the caller created: one the
