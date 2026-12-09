@@ -305,6 +305,7 @@ func matrixRows() []matrixRow {
 			})
 			return "/api/agent-versions/" + v, nil
 		}},
+		{"PUT", "/api/agent-versions/default", "ynnnnnnn", static("/api/agent-versions/default", map[string]string{"version": ""})},
 		{"DELETE", "/api/agent-versions/{version}/{name}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			// A version of its own per call, with one file: the admin's call deletes that file.
 			v := "8.8." + f.next()

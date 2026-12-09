@@ -272,6 +272,7 @@ func (s *Server) table() []route {
 		r("GET", "/api/agent-versions", rbac.BinariesView, s.agentVersions),
 		sessionOnly(r("POST", "/api/agent-versions/{name}", rbac.BinariesManage, s.uploadAgentVersion)),
 		sessionOnly(r("DELETE", "/api/agent-versions/{version}", rbac.BinariesManage, s.deleteAgentVersion)),
+		sessionOnly(r("PUT", "/api/agent-versions/default", rbac.BinariesManage, s.setDefaultAgentVersion)),
 		sessionOnly(r("DELETE", "/api/agent-versions/{version}/{name}", rbac.BinariesManage, s.deleteAgentVersionFile)),
 		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
 		r("POST", "/api/tasks/import", rbac.TasksImport, s.importTask),

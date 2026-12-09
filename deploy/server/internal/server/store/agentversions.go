@@ -34,6 +34,7 @@ type AgentVersion struct {
 	Running   int
 	Updating  int
 	Failed    int
+	Default   bool
 }
 
 const agentFileCols = `version, name, os, arch, kind, object_key, size, sha256, uploaded_at`
@@ -52,7 +53,7 @@ func ListAgentVersions(ctx context.Context, db DB) ([]AgentVersion, error) {
 	rows, err := db.Query(ctx, `SELECT v.version, coalesce(u.username, ''), v.created_at,
 			(SELECT count(*) FROM agents a WHERE a.version = v.version),
 			(SELECT count(*) FROM agents a WHERE a.update_requested_version = v.version),
-			(SELECT count(*) FROM agents a WHERE a.update_failed_version = v.version)
+			(SELECT count(*) FROM agents a WHERE a.update_failed_version = v.version), v.is_default
 		FROM agent_versions v LEFT JOIN users u ON u.id = v.created_by
 		ORDER BY v.created_at DESC, v.version DESC`)
 	if err != nil {
@@ -60,7 +61,7 @@ func ListAgentVersions(ctx context.Context, db DB) ([]AgentVersion, error) {
 	}
 	vs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AgentVersion, error) {
 		var v AgentVersion
-		err := r.Scan(&v.Version, &v.CreatedBy, &v.CreatedAt, &v.Running, &v.Updating, &v.Failed)
+		err := r.Scan(&v.Version, &v.CreatedBy, &v.CreatedAt, &v.Running, &v.Updating, &v.Failed, &v.Default)
 		return v, err
 	})
 	if err != nil {
@@ -84,6 +85,27 @@ func ListAgentVersions(ctx context.Context, db DB) ([]AgentVersion, error) {
 		}
 	}
 	return vs, nil
+}
+
+// DefaultAgentVersion is the version an admin marked as the default, or "" for none.
+func DefaultAgentVersion(ctx context.Context, db DB) (string, error) {
+	var v string
+	err := db.QueryRow(ctx, "SELECT version FROM agent_versions WHERE is_default").Scan(&v)
+	if err == pgx.ErrNoRows {
+		return "", nil
+	}
+	return v, err
+}
+
+// SetDefaultAgentVersion makes version the default, or clears the default when version is "".
+// ErrNotFound means no such version is uploaded.
+func SetDefaultAgentVersion(ctx context.Context, db DB, version string) error {
+	// Two statements: the unique index on the flag is checked row by row, so the old default is
+	// cleared before the new one is set.
+	if _, err := db.Exec(ctx, "UPDATE agent_versions SET is_default = false WHERE is_default"); err != nil || version == "" {
+		return err
+	}
+	return affected(db.Exec(ctx, "UPDATE agent_versions SET is_default = true WHERE version = $1", version))
 }
 
 // AgentFilesNamed returns every uploaded file called name, newest upload first. Picking which of

@@ -41,6 +41,7 @@ type agentVersionJSON struct {
 	Running   int                      `json:"running"`
 	Updating  int                      `json:"updating"`
 	Failed    int                      `json:"failed"`
+	Default   bool                     `json:"default"`
 }
 
 // agentVersions lists the uploaded versions with their files and how many agents report, are
@@ -53,7 +54,7 @@ func (s *Server) agentVersions(c *call) error {
 	items := make([]agentVersionJSON, len(vs))
 	for i, v := range vs {
 		items[i] = agentVersionJSON{Version: v.Version, CreatedBy: v.CreatedBy, CreatedAt: ts(v.CreatedAt),
-			Files: v.Files, Running: v.Running, Updating: v.Updating, Failed: v.Failed}
+			Files: v.Files, Running: v.Running, Updating: v.Updating, Failed: v.Failed, Default: v.Default}
 		if items[i].Files == nil {
 			items[i].Files = []store.AgentVersionFile{}
 		}
@@ -88,7 +89,7 @@ func (s *Server) uploadAgentVersion(c *call) error {
 	if err != nil {
 		return err
 	}
-	if _, found := pickVersion(held, version); found {
+	if _, found := pickVersion(held, version, ""); found {
 		return refused(http.StatusConflict, "exists", "version %s already holds %s; a stored file is never "+
 			"replaced, because an agent part-way through downloading it would fail its checksum", version, f.name)
 	}
@@ -165,6 +166,32 @@ func (s *Server) deleteAgentVersion(c *call) error {
 	return nil
 }
 
+// setDefaultAgentVersion marks the version the plain download names serve (what the install
+// scripts fetch) and the fleet update offer targets. Body {"version": "1.0.1"}; "" clears it, so
+// the newest upload is served again.
+func (s *Server) setDefaultAgentVersion(c *call) error {
+	var body struct {
+		Version string `json:"version"`
+	}
+	if err := decode(c, &body); err != nil {
+		return err
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		if err := store.SetDefaultAgentVersion(c.ctx(), tx, body.Version); err != nil {
+			return err
+		}
+		return c.audit(tx, "agent.version.default", "agentVersion", body.Version, nil)
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("agent version")
+	}
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 // deleteAgentVersionFile removes one file (one platform) of a version and queues its object, keeping
 // the version's other files. A binary is refused while an agent of its own platform reports or has
 // requested the version; the version row goes once its last file is deleted.
@@ -192,12 +219,19 @@ func (s *Server) deleteAgentVersionFile(c *call) error {
 	return nil
 }
 
-// pickVersion returns the file of the given version, or the newest upload when version is "". The
-// newest is chosen with the same version comparison the update button uses, so the version list,
+// pickVersion returns the file of the given version, or when version is "" the file of the default
+// version def if it has one for this name, else the newest upload. The newest is chosen with the same version comparison the update button uses, so the version list,
 // the download, the update offer and the downloads page never disagree about which file is
 // current; the store's order breaks a tie the same way on every replica, because 1.4.0 and
 // 1.4.0-rc1 compare equal.
-func pickVersion(files []store.AgentVersionFile, version string) (store.AgentVersionFile, bool) {
+func pickVersion(files []store.AgentVersionFile, version, def string) (store.AgentVersionFile, bool) {
+	if version == "" && def != "" {
+		for _, f := range files {
+			if f.Version == def {
+				return f, true
+			}
+		}
+	}
 	var best store.AgentVersionFile
 	var found bool
 	for _, f := range files {
@@ -224,7 +258,13 @@ func (s *Server) agentFile(ctx context.Context, name, version string) (store.Age
 	if err != nil {
 		return store.AgentVersionFile{}, err
 	}
-	if f, ok := pickVersion(files, version); ok {
+	def := ""
+	if version == "" {
+		if def, err = store.DefaultAgentVersion(ctx, s.pool); err != nil {
+			return store.AgentVersionFile{}, err
+		}
+	}
+	if f, ok := pickVersion(files, version, def); ok {
 		return f, nil
 	}
 	if len(files) > 0 {

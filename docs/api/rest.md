@@ -2187,7 +2187,7 @@ Permission: `agents.view`, global role. Lists the files of the server's agents f
 
 `serverUrl` is `MZ_PUBLIC_URL`, or `""` when unset. `arch` and `version` are left out for the install scripts; the Linux package carries the Linux binary's version. A binary's `version` is its `.version` file, else the server's own version. `sha256` is hashed by the server and re-read when the file's size or modification time changes.
 
-Each name is resolved exactly as `GET /download/{name}` resolves it: the newest uploaded version ([ADR 0058](../adr/0058-uploaded-agent-versions.md)), and the copy in `MZ_AGENT_DIR` only when nothing is uploaded under that name. For an uploaded file, `sha256` and `size` are the values recorded when the server stored it.
+Each name is resolved exactly as `GET /download/{name}` resolves it: the default version when one is set and holds that file, else the newest uploaded version ([ADR 0058](../adr/0058-uploaded-agent-versions.md)), and the copy in `MZ_AGENT_DIR` only when nothing is uploaded under that name. For an uploaded file, `sha256` and `size` are the values recorded when the server stored it.
 
 ### GET /api/agent-versions
 
@@ -2245,6 +2245,10 @@ Permission: `agents.versions`, global role, **session only**. Stores the request
 | `413 too_large` | Over 256 MiB, which is the limit the agent's own downloader reads with |
 | `422 unprocessable` | The bytes do not start as the name's kind must, or an install script is not valid UTF-8 |
 | `503 unavailable` | The server has no object store configured |
+
+### PUT /api/agent-versions/default
+
+Permission: `agents.versions`, global role, **session only**. Marks the default agent version (since 2026-12-09). Body `{"version": "1.0.1"}`; `""` clears the default. The unversioned download names (`/download/minzo-client-linux-amd64` and the rest, which `install-agent.sh` and `install-agent.ps1` fetch) then serve that version's file when it has one, and the fleet update offer targets it; a platform the default version has no file for keeps getting the newest upload. Agents already on a newer build are not offered a downgrade. Deleting the default version clears it. `GET /api/agent-versions` shows it as `"default": true`. Answers `204`; an unknown version is `404 not_found`. Audited as `agent.version.default`.
 
 ### DELETE /api/agent-versions/{version}
 

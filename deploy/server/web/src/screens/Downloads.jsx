@@ -26,6 +26,7 @@ import { LinkTabs } from '../ui/Tabs.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { Tip } from '../ui/Tip.jsx';
+import { useToast } from '../ui/Toast.jsx';
 
 const CODE = 'mb-3 overflow-x-auto rounded-ctl bg-tint px-3.5 py-[11px] font-mono text-sm whitespace-pre';
 const HEADER = 'Agent packages this server offers. Install one on a machine to run jobs on it.';
@@ -141,7 +142,20 @@ export function AgentVersions({ session }) {
   const packages = usePoll(() => api('/api/agent-packages'), 60000); // only to gate the Quick install tab
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [failed, setFailed] = useState(null);
+  const toast = useToast();
   const manage = session.can('binaries.manage');
+  // makeDefault sets (or with "" clears) the version the install scripts download.
+  const makeDefault = async (version) => {
+    setFailed(null);
+    try {
+      await api('/api/agent-versions/default', { method: 'PUT', body: { version } });
+      toast(version ? `Installs now get version ${version}` : 'Installs now get the newest version');
+    } catch (e) {
+      setFailed(e); // errors stay beside the list, not in a toast (docs/web-ui.md section 19)
+    }
+    list.reload();
+  };
   const add = manage && (
     <button type="button" className="primary" onClick={() => setUploading(true)}>
       Upload version
@@ -151,16 +165,25 @@ export function AgentVersions({ session }) {
     <>
       <PageHeader title="Agent binaries" description={HEADER} actions={add} />
       <DownloadTabs current="versions" showInstall={installable(packages)} />
+      <p className="mb-3 text-sm text-ink-2">The install scripts and the fleet update offer use the default version, or the newest one when none is set.</p>
+      <Diagnostics error={failed} />
       <Panel
         poll={list}
         empty={(d) => d.items.length === 0}
         emptyText="No agent version has been uploaded. The server offers the binaries its image was built with until one is."
       >
         {(d) => (
-          <Table label="Agent versions" head={['Version', 'Files', 'Fleet', 'Uploaded']}>
+          <Table label="Agent versions" head={['Version', 'Files', 'Fleet', 'Uploaded', ...(manage ? [''] : [])]}>
             {d.items.map((v) => (
               <tr key={v.version}>
-                <td className="align-top font-semibold">{v.version}</td>
+                <td className="align-top">
+                  <span className="font-semibold">{v.version}</span>
+                  {v.default && (
+                    <div className="mt-1">
+                      <Chip lamp="succeeded">Default</Chip>
+                    </div>
+                  )}
+                </td>
                 <td>
                   {v.files.length === 0 ? (
                     <span className="text-sm text-ink-2">none</span>
@@ -188,6 +211,13 @@ export function AgentVersions({ session }) {
                   <Time at={v.createdAt} />
                   {v.createdBy && <div className="text-sm text-ink-2">{v.createdBy}</div>}
                 </td>
+                {manage && (
+                  <td className="w-px align-top whitespace-nowrap text-right">
+                    <button type="button" onClick={() => makeDefault(v.default ? '' : v.version)}>
+                      {v.default ? 'Clear default' : 'Set as default'}
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </Table>

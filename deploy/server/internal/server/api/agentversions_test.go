@@ -351,3 +351,15 @@ func TestUpdateRefusesAVersionDeletedMidRequest(t *testing.T) {
 		t.Fatalf("the agent was left asking for %q, which no longer exists", *requested)
 	}
 }
+
+// The default version wins for the plain name when it has that file; otherwise the newest does.
+func TestPickVersionDefault(t *testing.T) {
+	files := []store.AgentVersionFile{{Version: "1.0.2"}, {Version: "1.0.1"}}
+	for _, c := range []struct{ version, def, want string }{
+		{"", "", "1.0.2"}, {"", "1.0.1", "1.0.1"}, {"", "0.9.0", "1.0.2"}, {"1.0.2", "1.0.1", "1.0.2"},
+	} {
+		if f, ok := pickVersion(files, c.version, c.def); !ok || f.Version != c.want {
+			t.Errorf("pickVersion(%q, %q) = %q, %v; want %q", c.version, c.def, f.Version, ok, c.want)
+		}
+	}
+}
