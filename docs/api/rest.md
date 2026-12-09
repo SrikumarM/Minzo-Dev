@@ -1334,6 +1334,8 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
 }
 ```
 
+A queued dispatch (since 2026-12-10) carries `wait`, why no agent has claimed it yet: `{"pool": "linux", "agents": 2, "online": 2, "ahead": 1, "pinned": "", "busy": [{"agent": "vm-1", "runId": 41, "buildNumber": "20261209.7", "pipeline": "lg-sip-web"}, {"agent": "vm-2"}]}`. `agents` and `online` count the pool's enabled and online agents, `ahead` the queued dispatches of the pool before it, `pinned` the agent it waits for (a deployment batch), and `busy` what each busy agent of the pool runs. A busy run of another project carries only the agent's name, never its run, pipeline or build number. The run page shows these as the first lines of the job, and a job whose dispatches are all queued shows as queued rather than running.
+
 A stage stopped by an environment check shows the reason on its job instances:
 
 ```json

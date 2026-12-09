@@ -219,7 +219,7 @@ function JobRow({ job: j, picked, open, fold, flip, live, soleJob }) {
           aria-current={sole && picked?.dispatchId === sole.id && picked.seq == null ? 'true' : undefined}
           onClick={() => (sole ? (open({ dispatchId: sole.id, seq: null }), !shown && flip(key, dflt)) : flip(key, dflt))}
         >
-          <Status status={j.status} result={j.result} compact />
+          <Status status={queuedJob(j) ? 'queued' : j.status} result={j.result} compact />
           <span className="min-w-0 flex-1 truncate font-semibold" title={name}>
             {name}
           </span>
@@ -269,6 +269,10 @@ function JobRow({ job: j, picked, open, fold, flip, live, soleJob }) {
     </li>
   );
 }
+
+// queuedJob: a running job none of whose dispatches an agent has claimed yet shows as queued, not
+// spinning, so a job held behind other work does not look like it runs.
+const queuedJob = (j) => j.status === 'running' && j.dispatches.length > 0 && j.dispatches.every((d) => d.status === 'queued');
 
 // a dispatch of a job that has several: its own row, then its steps
 function Dispatch({ d, picked, open, fold, flip, live }) {

@@ -114,11 +114,13 @@ func TestTimeline(t *testing.T) {
 					{"seq": 1, "name": "Checkout", "kind": "task", "status": "running", "startedAt": "2026-10-20T08:41:00Z"},
 					{"seq": 2, "name": "Deploy", "kind": "task", "status": "completed", "result": "Failed", "startedAt": "2026-10-20T08:41:02Z",
 					 "finishedAt": "2026-10-20T08:41:40Z", "issues": [{"type": "error", "message": "not found", "sourcePath": "deploy.ps1", "lineNumber": 11}]}]},
-				{"id": %d, "hook": "lifecycle", "batchNo": 3, "resource": "web-03", "agent": "web-03", "status": "queued", "result": null, "header": null, "artifacts": 0, "steps": []},
+				{"id": %d, "hook": "lifecycle", "batchNo": 3, "resource": "web-03", "agent": "web-03", "status": "queued", "result": null, "header": null, "artifacts": 0, "steps": [],
+				 "wait": {"pool": "linux", "agents": 4, "online": 0, "ahead": 0, "pinned": "web-03", "busy": [
+					{"agent": "web-01", "runId": %d, "buildNumber": "%s", "pipeline": "app"}, {"agent": "web-02", "runId": %d, "buildNumber": "%s", "pipeline": "app"}]}},
 				{"id": %d, "hook": "lifecycle", "batchNo": 4, "resource": "web-04", "agent": null, "status": "completed", "result": "Skipped", "header": null, "artifacts": 0, "steps": []}]}]},
 		{"id": %d, "name": "Approve", "status": "waiting", "result": null, "waitingReason": "manual", "startedAt": null,
 		 "finishedAt": null, "dependsOn": ["Build", "Deploy"], "attempt": 1, "checks": 0, "jobs": []}]}`,
-		r.ID, st[0].ID, jobs[0].ID, compile, st[1].ID, jobs[1].ID, canceling, running, queued, skipped, st[2].ID)
+		r.ID, st[0].ID, jobs[0].ID, compile, st[1].ID, jobs[1].ID, canceling, running, queued, r.ID, r.BuildNumber, r.ID, r.BuildNumber, skipped, st[2].ID)
 	var gotJSON, wantJSON any
 	if err := json.Unmarshal(got.Body.Bytes(), &gotJSON); err != nil {
 		t.Fatal(err)
@@ -135,6 +137,17 @@ func TestTimeline(t *testing.T) {
 	if arts := e.call("GET", "/api/runs/"+itoa(r.ID), nil).want(http.StatusOK).json()["artifacts"].([]any); len(arts) != 1 ||
 		arts[0].(map[string]any)["stage"] != "Build" {
 		t.Fatalf("artifacts %v", arts)
+	}
+
+	// A busy agent working for another project's run is named, but its run is not.
+	store.CreateProject(ctx, e.pool, "elsewhere")
+	exec(`INSERT INTO pipelines OVERRIDING SYSTEM VALUE SELECT (jsonb_populate_record(p, jsonb_build_object('id', 9999,
+		'name', 'secret-app', 'project_id', (SELECT id FROM projects WHERE name = 'elsewhere')))).* FROM pipelines p WHERE name = 'app'`)
+	foreign := createRun(t, e.pool, 9999, nil, true)
+	exec(`UPDATE dispatches SET run_id = $2 WHERE id = $1`, canceling, foreign.ID)
+	body := e.call("GET", "/api/runs/"+itoa(r.ID)+"/timeline", nil).want(http.StatusOK).Body.String()
+	if !strings.Contains(body, `{"agent":"web-01"}`) || strings.Contains(body, "secret-app") {
+		t.Fatalf("another project's run leaks into the wait: %s", body)
 	}
 
 	other := e.token(e.user("other", store.Assignment{Role: "admin", Project: "other"}))

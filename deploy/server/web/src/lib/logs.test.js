@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCursor, lineKind, parseGroups, openByDefault, visibleRows, searchLines, splitHits, parseAnchor, anchorHash, clock, jobHeader, jobIssues, capLines, pageGate } from './logs.js';
+import { parseCursor, lineKind, parseGroups, openByDefault, visibleRows, searchLines, splitHits, parseAnchor, anchorHash, clock, jobHeader, jobIssues, capLines, pageGate, waitLines } from './logs.js';
 
 const L = (...texts) => texts.map((text, i) => ({ stepSeq: 1, lineNo: i + 1, ts: '2026-10-20T08:41:02.120Z', text }));
 
@@ -163,4 +163,17 @@ test('lineKind drops terminal colour codes, so vitest output reads as text', () 
   assert.deepEqual(lineKind(line), { kind: 'plain', text: 'stderr | src/profile.test.tsx > masked fields' });
   assert.deepEqual(lineKind('\x1b[31m##[error]boom\x1b[0m'), { kind: 'error', text: 'boom' });
   assert.equal(lineKind('\x1b]8;;https://x.test\x07link\x1b]8;;\x07').text, 'link');
+});
+
+test('waitLines says why a queued job has no agent', () => {
+  const busy = [{ agent: 'vm-1', runId: 7, buildNumber: '20261209.7', pipeline: 'lg-sip-web' }, { agent: 'vm-2' }];
+  assert.deepEqual(waitLines({ pool: 'linux', agents: 2, online: 2, ahead: 1, busy }), [
+    'Waiting for a free agent of pool linux: all 2 online agents are busy.',
+    'vm-1 is running lg-sip-web #20261209.7',
+    'vm-2 is running a job of another project',
+    '1 job is ahead of this one in the queue.',
+  ]);
+  assert.deepEqual(waitLines({ pool: 'linux', agents: 3, online: 0, ahead: 0, busy: [] }), ['Waiting: no agent of pool linux is online (3 agents enabled).']);
+  assert.deepEqual(waitLines({ pool: 'linux', agents: 2, online: 2, ahead: 0, busy: [] }), ["Waiting for an agent of pool linux that meets this job's demands (2 idle agents online)."]);
+  assert.deepEqual(waitLines(undefined), []);
 });

@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
-import { anchorHash, jobHeader, jobIssues, openByDefault, parseGroups, searchLines, visibleRows } from '../../lib/logs.js';
+import { anchorHash, jobHeader, jobIssues, openByDefault, parseGroups, searchLines, visibleRows, waitLines } from '../../lib/logs.js';
 import { targetLine } from '../../lib/run.js';
 import { useDispatchLog } from '../../logstream.jsx';
 import { useToast } from '../../ui/Toast.jsx';
@@ -77,7 +77,9 @@ function times(dispatch, job) {
 
 function JobSummary({ run, job, dispatch, label, onOpen, onBack, onArtifacts }) {
   const { startedAt, finishedAt } = times(dispatch, job);
-  const head = jobHeader(dispatch.header ?? { agent: dispatch.agent }, startedAt, finishedAt);
+  // A queued dispatch says why it waits first, so a job held behind another pipeline's work does
+  // not look stuck.
+  const head = [...(dispatch.status === 'queued' ? waitLines(dispatch.wait) : []), ...jobHeader(dispatch.header ?? { agent: dispatch.agent }, startedAt, finishedAt)];
   const issues = jobIssues(job, dispatch);
   const n = dispatch.artifacts ?? 0;
   const tail = issues.length + (n > 0 ? 1 : 0); // after the header: a blank line, the issues, the artifacts
@@ -87,7 +89,7 @@ function JobSummary({ run, job, dispatch, label, onOpen, onBack, onArtifacts }) 
       <Head status={dispatch.status === 'canceling' ? 'running' : dispatch.status} result={dispatch.result} title={label} onBack={onBack} />
       <div className="min-h-0 flex-1 overflow-auto py-2 font-mono text-[12.5px] leading-5" style={gutter(String(total).length)} role="region" aria-label="Job details" tabIndex={0}>
         {head.map((t, i) => (
-          <PlainRow key={t} no={i + 1}>
+          <PlainRow key={i} no={i + 1}>
             {t}
           </PlainRow>
         ))}

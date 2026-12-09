@@ -142,6 +142,57 @@ func scanDispatch(row pgx.Row) (Dispatch, error) {
 	return d, one(err)
 }
 
+// DispatchWait is why a queued dispatch has no agent yet: its pool, the pool's enabled and online
+// agents, how many queued dispatches of the pool are ahead of it, the agent it is pinned to, and
+// what each busy agent of the pool runs. A busy run outside the waiting run's project carries no
+// run, pipeline or build number, so a run page never names another project's work.
+type DispatchWait struct {
+	Pool   string     `json:"pool"`
+	Agents int        `json:"agents"`
+	Online int        `json:"online"`
+	Ahead  int        `json:"ahead"`
+	Pinned string     `json:"pinned,omitempty"`
+	Busy   []BusyWith `json:"busy"`
+}
+
+// BusyWith is one busy agent and the run it works on; RunID is 0 for another project's run.
+type BusyWith struct {
+	Agent       string `json:"agent"`
+	RunID       int64  `json:"runId,omitempty"`
+	BuildNumber string `json:"buildNumber,omitempty"`
+	Pipeline    string `json:"pipeline,omitempty"`
+}
+
+// DispatchWaits returns the DispatchWait of each queued dispatch of run, by dispatch id.
+func DispatchWaits(ctx context.Context, db DB, run int64) (map[int64]DispatchWait, error) {
+	rows, err := db.Query(ctx, `SELECT d.id, p.name, coalesce(pa.name, ''),
+			(SELECT count(*) FROM agents a WHERE a.pool_id = d.pool_id AND a.enabled),
+			(SELECT count(*) FROM agents a WHERE a.pool_id = d.pool_id AND a.enabled AND a.online),
+			(SELECT count(*) FROM dispatches q WHERE q.pool_id = d.pool_id AND q.status = 'queued' AND q.id < d.id),
+			coalesce((SELECT jsonb_agg(jsonb_build_object('agent', a.name,
+					'runId', CASE WHEN bp.project_id = me.project_id THEN br.id ELSE 0 END,
+					'buildNumber', CASE WHEN bp.project_id = me.project_id THEN br.build_number ELSE '' END,
+					'pipeline', CASE WHEN bp.project_id = me.project_id THEN bp.name ELSE '' END) ORDER BY a.name)
+				FROM dispatches b JOIN agents a ON a.id = b.agent_id
+				LEFT JOIN runs br ON br.id = b.run_id LEFT JOIN pipelines bp ON bp.id = br.pipeline_id
+				WHERE b.status = 'running' AND a.pool_id = d.pool_id), '[]')
+		FROM dispatches d JOIN pools p ON p.id = d.pool_id LEFT JOIN agents pa ON pa.id = d.pinned_agent_id
+		JOIN runs r ON r.id = d.run_id JOIN pipelines me ON me.id = r.pipeline_id
+		WHERE d.run_id = $1 AND d.status = 'queued'`, run)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]DispatchWait{}
+	var id int64
+	var w DispatchWait
+	_, err = pgx.ForEachRow(rows, []any{&id, &w.Pool, &w.Pinned, &w.Agents, &w.Online, &w.Ahead, &w.Busy}, func() error {
+		out[id] = w
+		w = DispatchWait{}
+		return nil
+	})
+	return out, err
+}
+
 // DispatchesOfRun returns the dispatches of run in id order.
 func DispatchesOfRun(ctx context.Context, db DB, run int64) ([]Dispatch, error) {
 	rows, err := db.Query(ctx, "SELECT "+dispatchCols+" WHERE run_id = $1 ORDER BY id", run)

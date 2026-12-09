@@ -70,6 +70,9 @@ type timelineDispatch struct {
 	Header    json.RawMessage           `json:"header"`
 	Artifacts int                       `json:"artifacts"` // artifacts it published
 	Steps     []protocol.TimelineRecord `json:"steps"`
+	// Wait is why a queued dispatch has no agent yet (its pool's agents, the queue ahead, what the
+	// busy agents run); absent once an agent claims it.
+	Wait *store.DispatchWait `json:"wait,omitempty"`
 }
 
 // timeline returns a run's stages in Plan order, each with its times, the stages it depends on and
@@ -109,6 +112,15 @@ func (s *Server) timeline(c *call) error {
 	if err != nil {
 		return err
 	}
+	var waits map[int64]store.DispatchWait
+	for _, d := range ds {
+		if d.Status == "queued" {
+			if waits, err = store.DispatchWaits(c.ctx(), s.pool, r.ID); err != nil {
+				return err
+			}
+			break
+		}
+	}
 	names := map[int64]*string{}
 	byJob := map[int64][]timelineDispatch{}
 	for _, d := range ds {
@@ -122,6 +134,9 @@ func (s *Server) timeline(c *call) error {
 			td.Status = "completed"
 		case d.Status == "running" && d.CancelRequestedAt != nil:
 			td.Status = "canceling"
+		}
+		if w, ok := waits[d.ID]; ok {
+			td.Wait = &w
 		}
 		if agent := cmp.Or(d.AgentID, d.PinnedAgentID); agent != nil {
 			if _, ok := names[*agent]; !ok {

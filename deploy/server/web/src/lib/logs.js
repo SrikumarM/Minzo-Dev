@@ -148,6 +148,23 @@ export function jobHeader(header, startedAt, finishedAt, now = Date.now()) {
   return rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`);
 }
 
+// waitLines says why a queued dispatch has no agent yet, from the timeline's wait: the agent it is
+// pinned to, a pool with no enabled or online agent, every online agent busy (and with what), or
+// idle agents that do not meet the job's demands; then the queue ahead of it.
+export function waitLines(w) {
+  if (!w) return [];
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const out = [];
+  if (w.pinned) out.push(`Waiting for agent ${w.pinned} of pool ${w.pool}.`);
+  else if (w.agents === 0) out.push(`Waiting: pool ${w.pool} has no enabled agent.`);
+  else if (w.online === 0) out.push(`Waiting: no agent of pool ${w.pool} is online (${n(w.agents, 'agent', 'agents')} enabled).`);
+  else if (w.busy.length >= w.online) out.push(`Waiting for a free agent of pool ${w.pool}: ${w.online === 1 ? 'its online agent is' : `all ${w.online} online agents are`} busy.`);
+  else out.push(`Waiting for an agent of pool ${w.pool} that meets this job's demands (${n(w.online - w.busy.length, 'idle agent', 'idle agents')} online).`);
+  for (const b of w.busy) out.push(b.runId ? `${b.agent} is running ${b.pipeline} #${b.buildNumber}` : `${b.agent} is running a job of another project`);
+  if (w.ahead > 0) out.push(`${n(w.ahead, 'job is', 'jobs are')} ahead of this one in the queue.`);
+  return out;
+}
+
 // jobIssues lists the errors and warnings of a job and of its dispatch's steps as {type, message,
 // seq, step}; seq and step are left out for an issue of the job itself.
 export function jobIssues(job, dispatch) {
