@@ -107,7 +107,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
           )}
         </div>
         <Panel poll={existing ? undefined : starter}>
-          {() => (editing ? <textarea aria-label="YAML" spellCheck={false} wrap="off" className="min-h-[360px] font-mono text-[12.5px] leading-5 max-sm:min-h-[300px]" value={text} onChange={(e) => edit(e.target.value)} /> : <Lines text={text} />)}
+          {() => (editing ? <textarea aria-label="YAML" spellCheck={false} wrap="off" className="min-h-[360px] font-mono text-code leading-5 max-sm:min-h-[300px]" value={text} onChange={(e) => edit(e.target.value)} /> : <Lines text={text} />)}
         </Panel>
         {check?.truncated && <p className="mt-2 text-sm text-ink-2">The file is longer than 256 KiB, so only its start is shown.</p>}
         <p className="mt-2 text-sm text-ink-2">Edits stay in this browser. Commit the file to your repository yourself.</p>

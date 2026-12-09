@@ -63,7 +63,7 @@ export default function Templates({ session }) {
                 <td>
                   <Time iso={l.headAt} />
                 </td>
-                <td className="font-mono text-[12.5px] break-all">
+                <td className="font-mono text-code break-all">
                   {l.sync ? `${l.sync.repo}@${l.sync.branch}${l.sync.folder ? `/${l.sync.folder}` : ''}` : <span className="font-sans text-ink-2">-</span>}
                 </td>
                 <td className="text-right">

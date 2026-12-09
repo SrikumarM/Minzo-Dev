@@ -9,7 +9,7 @@ import { auditDetails, shown } from '../../lib/audit.js';
 import { CopyButton } from '../../ui/Copy.jsx';
 import { Table } from '../../ui/Table.jsx';
 
-const CODE = 'font-mono text-[12.5px] [overflow-wrap:anywhere]';
+const CODE = 'font-mono text-code [overflow-wrap:anywhere]';
 const KIND = {
   changed: ['Changed', 'text-warn'],
   added: ['Added', 'text-ok'],

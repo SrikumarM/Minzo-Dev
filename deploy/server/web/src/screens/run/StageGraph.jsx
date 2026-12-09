@@ -189,7 +189,7 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
           <ChevronsUpDown size={16} strokeWidth={1.5} aria-hidden="true" />
         </button>
       </div>
-      <div className="grid gap-1.5 px-3.5 pb-3 text-[12.5px] text-ink-2">
+      <div className="grid gap-1.5 px-3.5 pb-3 text-code text-ink-2">
         {p.dependsOn?.length > 0 && <p className="sr-only">After {p.dependsOn.join(', ')}</p>}
         <p className={`${LINE} justify-between`}>
           <span>{cardLine(s, p.jobs.length)}</span>
@@ -204,7 +204,7 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
             <Chip lamp="held">Waiting</Chip>
             {checks}
             {reviewable && (
-              <button type="button" className="text text-[12.5px]" onClick={onReview}>
+              <button type="button" className="text text-code" onClick={onReview}>
                 Review approval
               </button>
             )}
@@ -227,14 +227,14 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
         {skipReason && <p>{skipReason}</p>}
       </div>
       <div id={id} hidden={!open} className="border-t border-rule px-3.5 py-3">
-        <ul className="grid gap-1.5 text-[12.5px]" aria-label={`Jobs of ${named(p.name)}`}>
+        <ul className="grid gap-1.5 text-code" aria-label={`Jobs of ${named(p.name)}`}>
           {jobs.map((j, i) => {
             const log = j.id && firstLog(j);
             return (
               <li key={j.id ?? i} className="flex items-center gap-2">
                 <Icon name={statusOf(j).lamp} size={16} />
                 {log ? (
-                  <button type="button" className="text min-w-0 flex-1 justify-start text-left text-[12.5px] font-normal whitespace-normal no-underline hover:underline [overflow-wrap:anywhere]" onClick={() => onJob(log)}>
+                  <button type="button" className="text min-w-0 flex-1 justify-start text-left text-code font-normal whitespace-normal no-underline hover:underline [overflow-wrap:anywhere]" onClick={() => onJob(log)}>
                     {jobName(j)}
                   </button>
                 ) : (

@@ -269,7 +269,7 @@ function NavLink({ item, rail, route, count }) {
           <a href={item.href} aria-current={current} aria-label={item.label + waiting} className={ROW_RAIL}>
             <Glyph name={item.icon} size={18} />
             {badge && (
-              <span aria-hidden="true" className="absolute -top-1 -right-1 rounded-chip bg-wait px-1 py-0.5 text-[10px] leading-none font-bold text-on-ink tabular-nums">
+              <span aria-hidden="true" className="absolute -top-1 -right-1 rounded-chip bg-wait px-1 py-0.5 text-[length:calc(10px*var(--ui-scale))] leading-none font-bold text-on-ink tabular-nums">
                 {count}
               </span>
             )}
@@ -322,7 +322,7 @@ function NavGroup({ group, rail, first, open, onToggle, route, count }) {
             aria-expanded={open}
             aria-controls={`nav-${group.id}`}
             onClick={() => onToggle(group.id)}
-            className="w-full min-h-0 justify-between border-transparent px-2.5 pb-1.5 text-[11px] leading-5 font-semibold tracking-[0.06em] text-ink-3 uppercase hover:border-transparent hover:bg-transparent hover:text-ink max-sm:min-h-11"
+            className="w-full min-h-0 justify-between border-transparent px-2.5 pb-1.5 text-[length:calc(11px*var(--ui-scale))] leading-5 font-semibold tracking-[0.06em] text-ink-3 uppercase hover:border-transparent hover:bg-transparent hover:text-ink max-sm:min-h-11"
           >
             {group.label}
             <span className={`inline-flex transition-transform ${open ? '' : '-rotate-90'}`}>

@@ -214,7 +214,7 @@ function Usage({ name, tags }) {
   return (
     <details className="mb-4 rounded-ctl border border-rule bg-panel px-3.5 py-2.5">
       <summary className="cursor-pointer text-sm font-semibold">Use in a pipeline</summary>
-      <pre className="mt-2 overflow-x-auto font-mono text-[12.5px] leading-5">{yaml}</pre>
+      <pre className="mt-2 overflow-x-auto font-mono text-code leading-5">{yaml}</pre>
       <p className="mt-1 text-xs text-ink-2">
         ref takes main (the newest version), a tag such as refs/tags/v1.0.0, or a version id. Pin production pipelines to a tag.
       </p>
@@ -233,7 +233,7 @@ function History({ base, l, mayEdit, dirty, onRestore }) {
             {d.map((v) => (
               <tr key={v.number}>
                 <td className="whitespace-nowrap tabular-nums">
-                  <b>{v.number}</b> <span className="font-mono text-[12px] text-ink-2">{v.id.slice(0, 8)}</span>
+                  <b>{v.number}</b> <span className="font-mono text-[length:calc(12px*var(--ui-scale))] text-ink-2">{v.id.slice(0, 8)}</span>
                   {(l.tags ?? []).filter((t) => t.version === v.number).map((t) => (
                     <span key={t.name} className="ml-1.5 rounded-chip bg-tint px-1.5 py-0.5 text-xs">
                       {t.name}
@@ -283,7 +283,7 @@ function Changes({ base, number }) {
             <h3 className="mb-1 font-mono text-sm font-semibold break-all">
               {f.path} <span className="font-sans text-xs font-normal text-ink-2">{f.status}</span>
             </h3>
-            <pre className="overflow-x-auto rounded-ctl border border-rule bg-panel py-1 font-mono text-[12.5px] leading-5">
+            <pre className="overflow-x-auto rounded-ctl border border-rule bg-panel py-1 font-mono text-code leading-5">
               {f.lines.map((x, i) => (
                 <div key={i} className={x.op === '+' ? 'bg-ok-tint text-ok' : x.op === '-' ? 'bg-bad-tint text-bad' : 'text-ink-2'}>
                   {`${x.op} ${x.text}`}
@@ -318,9 +318,9 @@ function Tags({ base, l, mayEdit, onChanged, onAdd }) {
             <tr key={t.name}>
               <td className="font-semibold">{t.name}</td>
               <td className="tabular-nums">
-                {t.version} <span className="font-mono text-[12px] text-ink-2">{t.id.slice(0, 8)}</span>
+                {t.version} <span className="font-mono text-[length:calc(12px*var(--ui-scale))] text-ink-2">{t.id.slice(0, 8)}</span>
               </td>
-              <td className="font-mono text-[12.5px]">ref: refs/tags/{t.name}</td>
+              <td className="font-mono text-code">ref: refs/tags/{t.name}</td>
               <td className="text-right">
                 {mayEdit && (
                   <button type="button" className="text" aria-label={`Delete tag ${t.name}`} onClick={() => setDeleting(t)}>
@@ -364,7 +364,7 @@ function SaveDialog({ base, head, pending, onClose, onSaved }) {
   };
   return (
     <Dialog title="Save a new version" onClose={onClose} onSubmit={submit} submitLabel="Save version" busy={act.busy} error={act.error}>
-      <ul className="mb-3.5 font-mono text-[12.5px]">
+      <ul className="mb-3.5 font-mono text-code">
         {paths.map((p) => (
           <li key={p} className="break-all">
             {pending[p] === null ? 'deleted' : p in head.files ? 'changed' : 'added'} {p}

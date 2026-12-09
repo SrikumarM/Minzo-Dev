@@ -156,7 +156,7 @@
   --font-sans: 'Geist Variable', system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, Consolas, monospace;
 
-  /* --ui-scale multiplies every text size (body, figure and display) for the Text size preference
+  /* --ui-scale multiplies every text size (body, figure, display, buttons, fields and code) for the Text size preference
      (prefs.js sets it inline: xsmall 0.8, small 0.85, compact 0.9, default 1, large 1.1). 1 here keeps first paint and no-JS
      at the shipped size. */
   --ui-scale: 1;
@@ -175,6 +175,9 @@
   --text-figure--line-height: 1.2;
   --text-display: calc(clamp(19px, 1.6vw, 23px) * var(--ui-scale));
   --text-display--line-height: 1.2;
+  /* text-code: monospace names (actions, ids, keys) in running text; text-card: card headings. */
+  --text-code: calc(12.5px * var(--ui-scale));
+  --text-card: calc(14.5px * var(--ui-scale));
 
   --radius-*: initial;
   --radius-chip: 3px;
@@ -237,7 +240,7 @@
   code,
   pre {
     font-family: var(--font-mono);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale));
   }
   input[type='checkbox'],
   input[type='radio'] {
@@ -288,7 +291,7 @@
     border-radius: var(--radius-ctl);
     background: transparent;
     color: var(--ink);
-    font: 600 13px/1.2 var(--font-sans);
+    font: 600 calc(13px * var(--ui-scale))/1.2 var(--font-sans);
     white-space: nowrap;
     cursor: pointer;
     text-decoration: none;
@@ -351,7 +354,7 @@
     border-radius: var(--radius-ctl);
     background: var(--panel);
     color: var(--ink);
-    font: 400 13px/1.4 var(--font-sans);
+    font: 400 calc(13px * var(--ui-scale))/1.4 var(--font-sans);
   }
   textarea {
     min-height: 64px;
@@ -370,7 +373,7 @@
   input[readonly] {
     background: var(--tint);
     font-family: var(--font-mono);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale));
   }
   @media (max-width: 639.98px) {
     a.button,
@@ -424,7 +427,7 @@
     border-radius: var(--radius-chip);
     background: var(--ink);
     color: var(--on-ink);
-    font: 600 12px/16px var(--font-sans);
+    font: 600 calc(12px * var(--ui-scale))/16px var(--font-sans);
     white-space: nowrap;
     pointer-events: none;
   }
@@ -474,7 +477,7 @@
     position: absolute;
     right: 0;
     bottom: 4px;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale));
     font-weight: 600;
     color: var(--ink-3);
     font-variant-numeric: tabular-nums;
@@ -585,7 +588,7 @@
     background: var(--panel);
     border: 1px solid var(--edge);
     box-shadow: var(--shadow-float);
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale));
     color: var(--ink-2);
     text-align: left;
     white-space: nowrap;

@@ -26,7 +26,7 @@ import { poolDeletionBlocker, poolDeletionItems, poolInUse } from '../lib/pipeli
 import { JobsTable } from './AgentJobs.jsx';
 
 export const STATUSES = ['idle', 'busy', 'offline', 'disabled'];
-const SUB = 'text-[12.5px] text-ink-2';
+const SUB = 'text-code text-ink-2';
 
 export function AgentTabs({ session, current }) {
   const tabs = [

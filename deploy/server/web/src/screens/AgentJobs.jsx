@@ -48,7 +48,7 @@ export function JobsTable({ path, pool = false }) {
                   <a className="font-semibold" href={jobHref(j)}>
                     {jobName(j)}
                   </a>
-                  <div className="text-[12.5px] text-ink-2">{`#${j.buildNumber} • ${j.pipeline}`}</div>
+                  <div className="text-code text-ink-2">{`#${j.buildNumber} • ${j.pipeline}`}</div>
                 </td>
                 <td>{j.project}</td>
                 <td className="whitespace-nowrap text-sm">

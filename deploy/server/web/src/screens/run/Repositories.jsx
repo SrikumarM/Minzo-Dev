@@ -85,7 +85,7 @@ function Version({ sha }) {
   };
   return (
     <span className="inline-flex items-center gap-1">
-      <span className="font-mono text-[12.5px]" title={sha}>
+      <span className="font-mono text-code" title={sha}>
         {sha.slice(0, 10)}
       </span>
       <button type="button" className="icon h-7 min-h-7 w-7" aria-label={`Copy version ${sha.slice(0, 10)}`} onClick={copy}>

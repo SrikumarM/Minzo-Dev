@@ -87,7 +87,7 @@ function Groups({ project, can, adding, added }) {
               return (
                 <section key={g.id} className="mt-[26px] first-of-type:mt-0" aria-label={g.name}>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="text-[14.5px] font-bold">{g.name}</h3>
+                    <h3 className="text-card font-bold">{g.name}</h3>
                     <span className="inline-flex items-center gap-2">
                       {can('variablegroups.edit') && (
                         <button type="button" className="text" aria-label={`Edit variables of ${g.name}`} onClick={() => setEditing(g)}>
@@ -105,8 +105,8 @@ function Groups({ project, can, adding, added }) {
                     <Table label={`Variables of ${g.name}`} head={['Name', 'Value']}>
                       {vars.map(([name, v]) => (
                         <tr key={name}>
-                          <td className="font-mono text-[12.5px] font-semibold">{name}</td>
-                          <td className="font-mono text-[12.5px] break-all">{v.isSecret ? <span className="font-sans text-ink-2">Secret</span> : v.value || dash}</td>
+                          <td className="font-mono text-code font-semibold">{name}</td>
+                          <td className="font-mono text-code break-all">{v.isSecret ? <span className="font-sans text-ink-2">Secret</span> : v.value || dash}</td>
                         </tr>
                       ))}
                     </Table>

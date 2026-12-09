@@ -85,7 +85,7 @@ function JobSummary({ run, job, dispatch, label, onOpen, onBack, onArtifacts }) 
   return (
     <>
       <Head status={dispatch.status === 'canceling' ? 'running' : dispatch.status} result={dispatch.result} title={label} onBack={onBack} />
-      <div className="min-h-0 flex-1 overflow-auto py-2 font-mono text-[12.5px] leading-5" style={gutter(String(total).length)} role="region" aria-label="Job details" tabIndex={0}>
+      <div className="min-h-0 flex-1 overflow-auto py-2 font-mono text-code leading-5" style={gutter(String(total).length)} role="region" aria-label="Job details" tabIndex={0}>
         {head.map((t, i) => (
           <PlainRow key={t} no={i + 1}>
             {t}
@@ -97,7 +97,7 @@ function JobSummary({ run, job, dispatch, label, onOpen, onBack, onArtifacts }) 
             {i.seq != null ? (
               <button
                 type="button"
-                className="min-h-0 justify-start rounded-none border-0 p-0 text-left font-mono text-[12.5px] font-normal whitespace-normal text-log-ink underline hover:bg-transparent"
+                className="min-h-0 justify-start rounded-none border-0 p-0 text-left font-mono text-code font-normal whitespace-normal text-log-ink underline hover:bg-transparent"
                 onClick={() => onOpen(i.seq)}
               >
                 {i.step}: {i.message}
@@ -370,7 +370,7 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
             {(step.issues ?? [])
               .filter((i) => i.type === 'error' || i.type === 'warning')
               .map((i, k) => (
-                <p key={k} className={`mx-4 mt-2 border-l-[3px] px-2.5 py-1.5 font-mono text-[12.5px] [overflow-wrap:anywhere] whitespace-pre-wrap ${i.type === 'error' ? 'border-bad bg-bad/20' : 'border-warn bg-warn/20'}`}>
+                <p key={k} className={`mx-4 mt-2 border-l-[3px] px-2.5 py-1.5 font-mono text-code [overflow-wrap:anywhere] whitespace-pre-wrap ${i.type === 'error' ? 'border-bad bg-bad/20' : 'border-warn bg-warn/20'}`}>
                   {i.message}
                 </p>
               ))}

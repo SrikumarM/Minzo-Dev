@@ -55,7 +55,7 @@ const TABS = [
 const HEAD = 'border-b border-rule px-1.5 py-2 text-xs font-semibold text-ink-2 max-sm:hidden';
 const NAME = 'block truncate font-semibold no-underline hover:underline';
 const LINK = 'block truncate no-underline hover:underline';
-const SUB = 'flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px] text-ink-2';
+const SUB = 'flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-code text-ink-2';
 const END = 'text-sm whitespace-nowrap text-ink-2 tabular-nums';
 
 // PAUSED is the tooltip of a run action that a disabled pipeline refuses.
@@ -309,7 +309,7 @@ function Recent({ project, pipelines, stars }) {
   const block = (title, rows) =>
     rows.length > 0 && (
       <>
-        {title && <h3 className="px-1.5 pt-3 pb-1 text-[14.5px] font-bold">{title}</h3>}
+        {title && <h3 className="px-1.5 pt-3 pb-1 text-card font-bold">{title}</h3>}
         <ul>
           {rows.map((p) => (
             <RecentRow key={p.id} project={project} p={p} />

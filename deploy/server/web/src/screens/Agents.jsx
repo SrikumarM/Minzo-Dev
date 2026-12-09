@@ -32,7 +32,7 @@ import { JobsTable } from './AgentJobs.jsx';
 import { AgentTabs, STATUSES } from './Pools.jsx';
 
 const STATUS_TABS = [{ id: '', label: 'All' }, ...STATUSES.map((s) => ({ id: s, label: s[0].toUpperCase() + s.slice(1) }))];
-const SUB = 'text-[12.5px] text-ink-2';
+const SUB = 'text-code text-ink-2';
 
 export default function Agents({ session, query: address }) {
   // the pool filter lists the pools only for a caller who may read them
@@ -123,8 +123,8 @@ export default function Agents({ session, query: address }) {
                     <td>
                       <Status status={a.status} />
                     </td>
-                    <td className="font-mono text-[12.5px]">{a.pool}</td>
-                    <td className="font-mono text-[12.5px]">{a.version}</td>
+                    <td className="font-mono text-code">{a.pool}</td>
+                    <td className="font-mono text-code">{a.version}</td>
                     <td className="text-sm">
                       {(({ lamp, label }) => (lamp ? <Chip lamp={lamp}>{label}</Chip> : <span className="text-ink-2">{label}</span>))(updateChip(a))}
                       {canUpdate && a.updateAvailable && !a.updateStatus && (
@@ -320,8 +320,8 @@ function CapsTable({ label, map }) {
     <Table label={label} head={['Name', 'Value']}>
       {entries.map(([k, v]) => (
         <tr key={k}>
-          <td className="font-mono text-[12.5px]">{k}</td>
-          <td className="font-mono text-[12.5px] break-all">{v}</td>
+          <td className="font-mono text-code">{k}</td>
+          <td className="font-mono text-code break-all">{v}</td>
         </tr>
       ))}
     </Table>

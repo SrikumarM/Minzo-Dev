@@ -25,7 +25,7 @@ import { Glyph } from './Glyph.jsx';
 // NEW_FILE is the text of a new file.
 const NEW_FILE = 'steps:\n  - script: echo hello\n';
 const ROW =
-  'flex min-h-7 cursor-pointer items-stretch gap-1 pr-2 font-mono text-[12.5px] text-ink outline-offset-[-2px] select-none hover:bg-tint aria-selected:bg-tint aria-selected:font-semibold aria-selected:shadow-[inset_2px_0_0_var(--ink)] max-sm:min-h-11';
+  'flex min-h-7 cursor-pointer items-stretch gap-1 pr-2 font-mono text-code text-ink outline-offset-[-2px] select-none hover:bg-tint aria-selected:bg-tint aria-selected:font-semibold aria-selected:shadow-[inset_2px_0_0_var(--ink)] max-sm:min-h-11';
 
 export function FileTree({ label, files, head, folders, open, onOpen, onChange, mayEdit, storageKey }) {
   const pending = useMemo(() => changes(head, files), [head, files]);
@@ -180,7 +180,7 @@ export function FileTree({ label, files, head, folders, open, onOpen, onChange, 
       {Object.entries(pending)
         .filter(([, v]) => v === null)
         .map(([p]) => (
-          <p key={p} className="border-b border-rule px-2 py-1.5 font-mono text-[12.5px] break-all text-ink-2 line-through">
+          <p key={p} className="border-b border-rule px-2 py-1.5 font-mono text-code break-all text-ink-2 line-through">
             {p} <span className="font-sans text-xs no-underline">deleted</span>
           </p>
         ))}

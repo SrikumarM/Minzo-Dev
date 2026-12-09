@@ -58,7 +58,7 @@ export function StepBar({ step, onGo }) {
       <ol className="grid grid-cols-4 gap-1.5">
         {STEPS.map((s, i) => {
           const label = (
-            <span className={`flex items-center gap-1.5 truncate pb-1.5 text-lg max-sm:gap-1 max-sm:text-[13px] ${i === at ? 'font-bold text-ink' : i < at ? 'font-medium text-ink' : 'font-medium text-ink-2'}`}>
+            <span className={`flex items-center gap-1.5 truncate pb-1.5 text-lg max-sm:gap-1 max-sm:text-[length:calc(13px*var(--ui-scale))] ${i === at ? 'font-bold text-ink' : i < at ? 'font-medium text-ink' : 'font-medium text-ink-2'}`}>
               {i < at && <Glyph name="check" size={14} />}
               {s.label}
             </span>

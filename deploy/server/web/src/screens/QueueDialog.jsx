@@ -75,7 +75,7 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
         <BranchSelect value={branch} branches={branches} onChange={pickBranch} />
       )}
 
-      <h3 className="mt-1 mb-2 text-[14.5px] font-bold">Parameters</h3>
+      <h3 className="mt-1 mb-2 text-card font-bold">Parameters</h3>
       <Diagnostics error={load.error} />
       {load.busy && <p className="text-ink-2">Loading parameters</p>}
       {params?.list.length === 0 && <p className="text-ink-2">This branch declares no parameters.</p>}
