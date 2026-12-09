@@ -134,4 +134,3 @@ func (s *Server) resourceDeployments(c *call) error {
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(d *deploymentJSON) int64 { return d.ID }))
 	return nil
 }
-
