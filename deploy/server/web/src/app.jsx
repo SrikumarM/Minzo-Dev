@@ -56,7 +56,7 @@ import { useIdentity } from './lib/identity.js';
 export const WORDMARK = 'Minzo Dev';
 // BRAND sets the wordmark beside the mark, in the sidebar and on the sign-in page: bold at the
 // size boards 03 and 17 draw it, with no extra width (design/dashboard boards 03, 17).
-export const BRAND = 'flex items-center gap-2.5 px-2 text-lg font-bold tracking-[-0.01em] text-ink';
+export const BRAND = 'flex items-center gap-2.5 px-2 text-base font-bold tracking-[-0.01em] text-ink';
 
 // Route name to screen. Every screen receives these props:
 //   project  the project name from the path, or undefined on a global route
@@ -239,7 +239,7 @@ const useWide = () => useSyncExternalStore(wideSubscribe, wideSnapshot);
 // A nav link is a 36px row; in the rail it is a 40px icon button (M14e). The page being shown
 // carries the accent tint, not a filled slab (design/dashboard boards 03 and 04).
 const ROW =
-  'group relative flex min-h-9 items-center gap-2.5 rounded-ctl border border-transparent font-medium text-ink-2 no-underline hover:bg-tint hover:text-ink aria-[current=page]:bg-live-tint aria-[current=page]:font-semibold aria-[current=page]:text-live max-sm:min-h-11';
+  'group relative flex min-h-8 items-center gap-2.5 rounded-ctl border border-transparent font-medium text-ink-2 no-underline hover:bg-tint hover:text-ink aria-[current=page]:bg-live-tint aria-[current=page]:font-semibold aria-[current=page]:text-live max-sm:min-h-11';
 const ROW_OPEN = `${ROW} justify-between px-2.5 py-1`;
 const ROW_RAIL = `${ROW} mx-auto size-10 justify-center p-0`;
 // the initials of a name: the first letters of its first and last word, or the first two of a single word
@@ -429,7 +429,7 @@ function Shell({ route, session, onSignedOut, children }) {
     <ApprovalsContext.Provider value={approvals}>
     <div className={`min-h-dvh shell:grid ${rail ? 'shell:grid-cols-[56px_minmax(0,1fr)]' : 'shell:grid-cols-[248px_minmax(0,1fr)]'}`}>
       {/* the phone's top bar: board 04's height, rule and canvas background, at the page's own gutter */}
-      <header className="sticky top-0 z-30 flex h-[62px] items-center gap-3 border-b border-rule bg-paper px-4 shell:hidden">
+      <header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b border-rule bg-paper px-4 shell:hidden">
         <button ref={menuRef} type="button" className="icon" aria-label="Menu" aria-expanded={navOpen} aria-controls="nav" onClick={() => setNavOpen(true)}>
           <Glyph name="menu" />
         </button>
@@ -443,7 +443,7 @@ function Shell({ route, session, onSignedOut, children }) {
       {navOpen && <div className="fixed inset-0 z-40 bg-scrim shell:hidden" onClick={closeNav} />}
       <nav
         id="nav"
-        className={`flex-col overflow-hidden bg-fog shell:sticky shell:top-0 shell:flex shell:h-dvh shell:border-r shell:border-rule ${rail ? 'gap-2 px-2 py-3' : 'gap-[18px] px-3.5 py-4.5'} ${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[min(300px,86vw)] shadow-float' : 'hidden'}`}
+        className={`flex-col overflow-hidden bg-fog shell:sticky shell:top-0 shell:flex shell:h-dvh shell:border-r shell:border-rule ${rail ? 'gap-2 px-2 py-3' : 'gap-3 px-3.5 py-4'} ${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[min(300px,86vw)] shadow-float' : 'hidden'}`}
         aria-label="Main"
         onClick={(e) => {
           // A link to the page already open changes no route, so the route effect would not close the drawer.
@@ -503,11 +503,11 @@ function Shell({ route, session, onSignedOut, children }) {
             carries the same controls in its own top bar above */}
         {/* the desktop top bar: the project switcher at the left, Guide and the account menu at the
             right (rebrand); the phone carries the controls in its own top bar and the switcher in main */}
-        <header className="sticky top-0 z-20 hidden h-[62px] shrink-0 items-center justify-between gap-3 border-b border-rule bg-paper px-4 shell:flex sm:px-[clamp(16px,3.2vw,44px)]">
+        <header className="sticky top-0 z-20 hidden h-[52px] shrink-0 items-center justify-between gap-3 border-b border-rule bg-paper px-4 shell:flex sm:px-[clamp(16px,3.2vw,44px)]">
           {route.params.project || route.name === 'overview' ? <div className="flex min-w-0"><ProjectSwitch project={route.params.project ?? null} /></div> : <span />}
           <RightControls name={name} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
         </header>
-        <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="w-full min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
+        <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="w-full min-w-0 px-4 pt-5 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
         {maintenance && (
           <p role="status" className="mb-4 rounded-ctl bg-warn-tint px-3.5 py-[11px] font-semibold text-warn">
             The database is being restored from a backup. Minzo Dev restarts when it is done; reload the page in a few minutes.

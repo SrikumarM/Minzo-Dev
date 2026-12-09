@@ -15,7 +15,7 @@ import { ListSkeleton, TableSkeleton } from './Skeleton.jsx';
 import { RULE } from './Table.jsx';
 
 export const H3 = 'mb-2 text-[14.5px] font-bold';
-export const H2 = 'text-lg font-bold tracking-[-0.005em] font-stretch-[112%]';
+export const H2 = 'text-lg font-bold tracking-[-0.005em]';
 
 export function Panel({ title, count, actions, poll, empty, emptyText, emptyAction, shape, scroll, plain, className = '', children }) {
   const id = useId();

@@ -8,11 +8,11 @@
 // project is not in its address.
 export { ProjectSwitch as ProjectLink } from './ProjectSwitch.jsx';
 
-export const H1 = 'text-display font-extrabold tracking-[-0.015em] font-stretch-[116%]';
+export const H1 = 'text-display font-bold tracking-[-0.01em]';
 
 export function PageHeader({ title, description, actions, back }) {
   return (
-    <header className="mb-[26px] flex flex-wrap items-end justify-between gap-4">
+    <header className="mb-4 flex flex-wrap items-end justify-between gap-4">
       <div className="flex min-w-0 flex-[1_1_420px] items-start gap-3">
         {back}
         <div className="min-w-0">

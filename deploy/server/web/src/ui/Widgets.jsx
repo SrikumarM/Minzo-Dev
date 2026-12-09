@@ -19,8 +19,8 @@ import { Spark } from './Spark.jsx';
 // and never a template string: a built `grid-cols-${n}` would compile to no rule at all. Five tiles
 // get their row earlier than six, because five fit 1080px at the board's 190px each.
 const GRID = {
-  5: 'mb-[34px] grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5',
-  6: 'mb-[34px] grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1360px]:grid-cols-6',
+  5: 'mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5',
+  6: 'mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1360px]:grid-cols-6',
 };
 
 export function StatTiles({ cols = 6, children }) {
@@ -31,7 +31,7 @@ export function StatTilesSkeleton({ cols = 6 }) {
   return (
     <Loading label="Loading figures" className={GRID[cols]}>
       {Array.from({ length: cols }, (_, i) => (
-        <Skeleton key={i} className="h-[112px] rounded-panel" />
+        <Skeleton key={i} className="h-[96px] rounded-panel" />
       ))}
     </Loading>
   );
@@ -50,9 +50,9 @@ const TREND = {
 
 export function StatTile({ label, value, note, tone, delta, trend, spark, format }) {
   return (
-    <div className="min-w-0 rounded-panel border border-rule bg-panel px-4 py-3.5 shadow-card">
+    <div className="min-w-0 rounded-panel border border-rule bg-panel px-3.5 py-3 shadow-card">
       <dt className="text-sm font-semibold text-ink-2">{label}</dt>
-      <dd className={`mt-1.5 text-figure font-extrabold tracking-[-0.015em] tabular-nums [overflow-wrap:anywhere] font-stretch-[116%] ${TONE[tone] ?? ''}`}>{value}</dd>
+      <dd className={`mt-1 text-figure font-bold tracking-[-0.01em] tabular-nums [overflow-wrap:anywhere] ${TONE[tone] ?? ''}`}>{value}</dd>
       {(delta || spark?.length > 0) && (
         <dd className="mt-2 flex flex-wrap items-center justify-between gap-2">
           {delta ? <span className={`rounded-full px-2 py-px text-xs font-semibold ${TREND[trend] ?? TREND.idle}`}>{delta}</span> : <span />}

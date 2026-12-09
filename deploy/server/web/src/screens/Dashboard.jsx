@@ -174,10 +174,10 @@ export const pill = (t) => ({
 function ProjectHeader({ project, chip, counts, days, onWindow }) {
   const of = (n, word) => `${n} ${n === 1 ? word : `${word}s`}`;
   return (
-    <header className="mb-[26px] flex flex-wrap items-end justify-between gap-4">
-      <div className="flex min-w-0 flex-[1_1_420px] items-start gap-3.5">
+    <header className="mb-4 flex flex-wrap items-end justify-between gap-4">
+      <div className="flex min-w-0 flex-[1_1_420px] items-start gap-3">
         {/* the monogram is decoration: the name it abbreviates is the h1 right beside it */}
-        <span aria-hidden="true" className="inline-flex size-[52px] shrink-0 items-center justify-center rounded-panel bg-brand text-lg font-bold text-on-ink">
+        <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-panel bg-brand text-sm font-bold text-on-ink">
           {initials(project)}
         </span>
         <div className="min-w-0">
