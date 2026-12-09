@@ -5,12 +5,10 @@
 # To install on a host without the source: build here, `docker save minzo-server:local -o
 # minzo-server-image.tar`, and copy the tar next to setup.sh (it loads it).
 # The binaries are static and the server runs as a non-root user. TLS files are mounted at run
-# time, never copied in (docker-compose.yml mounts ./tls). The agent binaries for GET /download/
-# come from agents/ (minzo-client-linux-amd64 and minzo-client-windows-amd64.exe, built by
-# build-agents.sh in the client repository; they are not committed) and are in
-# /usr/share/minzo/agents (MZ_AGENT_DIR), with minzo-client-linux-amd64.tar.gz, install-agent.sh and
-# install-agent.ps1 when those are in agents/ too (the Downloads page lists what is there). Refresh them
-# there, then rebuild the image.
+# time, never copied in (docker-compose.yml mounts ./tls). agents/ holds only install-agent.sh and
+# install-agent.ps1 for GET /download/ (make-deploy-bundle.ps1 copies them from ../client); they land
+# in /usr/share/minzo/agents (MZ_AGENT_DIR). Agent binaries are never baked in: they are imported on
+# the dashboard (Agent binaries > Versions) and served from the bucket.
 
 # The web UI bundle, built on the same Node tag as the web UI build: npm ci, then npm run build.
 FROM node:24.21.0-trixie-slim AS web

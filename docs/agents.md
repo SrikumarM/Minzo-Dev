@@ -112,7 +112,7 @@ sequenceDiagram
 
 The registration token is used once, in `configure`. After that the agent authenticates with its own secret: `Authorization: Bearer mzs_…`. A new agent is offline until its first heartbeat, and gets no work until then.
 
-The server serves the agent binaries of its own version without sign-in, so a machine can fetch the agent before it holds any credential:
+The server serves the agent files without sign-in, so a machine can fetch the agent before it holds any credential:
 
 | URL | File |
 |---|---|
@@ -121,7 +121,7 @@ The server serves the agent binaries of its own version without sign-in, so a ma
 | `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-The server image carries both in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported for a file served from that folder, but not for an uploaded version, which is streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). A missing file, or any other name, is `404`. Signed-in users with `binaries.view` find these files, with their version, size and SHA-256 and the install commands, on **Agent binaries** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
+Each unversioned name resolves to the newest version imported on **Agent binaries > Versions**, streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). The server image carries no agent binaries: until a version is imported, the binary and package URLs answer `404`, so import one before you install the first agent. The image does carry the two install scripts in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time, as the fallback while no script version is imported; `Range` requests work for those, not for an imported file. Any other name is `404`. Signed-in users with `binaries.view` find these files, with their version, size and SHA-256 and the install commands, on **Agent binaries** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)). [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how they are built and imported.
 
 ## Registration tokens
 
@@ -535,50 +535,43 @@ On Linux, `configure` run as root gives `agent.key` to `minzo` when that user ex
 
 ## Building and publishing agent binaries
 
-`deploy/client/build-agents.sh` builds the agent binaries that the server offers. Run it from `deploy/client` in the `golang:1.27` image:
+`deploy/client/build-agents.sh` builds the versioned agent files you import on the dashboard. Run it from `deploy/client` in the `golang:1.27` image:
 
 ```sh
-docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
+docker run --rm -e VERSION=1.0.3 -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
+# Windows Git Bash: stop the /src path mangling
+MSYS_NO_PATHCONV=1 docker run --rm -e VERSION=1.0.3 -v "$(pwd -W):/src" -w /src golang:1.27 sh build-agents.sh
 ```
 
-It writes these files into `deploy/client/dist/` (wiped and recreated each run, so the client folder itself stays clean):
+It writes only versioned files into `deploy/client/dist/` (wiped and recreated each run, so the client folder itself stays clean):
 
 | File | What it is |
 |---|---|
-| `minzo-client-linux-amd64` | Linux x64 agent, static, no cgo |
-| `minzo-client-windows-amd64.exe` | Windows x64 agent, with version details, the Minzo Dev icon (`cmd/minzo-client/minzo.ico`) and **embedded MinGit** for checkout ([Externals](#externals)) |
-| `minzo-client-linux-amd64.sha256`, `minzo-client-windows-amd64.exe.sha256` | SHA-256 of each binary, to check a copy by hand. The server computes the checksum it serves itself |
-| `minzo-client-linux-amd64.version`, `minzo-client-windows-amd64.exe.version` | The version the server offers for that binary |
-| `minzo-client-linux-amd64.tar.gz` | Linux package: a folder `minzo-client/` with the binary, `minzo.service` and `install-agent.sh`. The server serves it, once copied into its `agents/` folder (below) |
+| `minzo-client-linux-amd64-<VERSION>` | Linux x64 agent, static, no cgo |
+| `minzo-client-windows-amd64-<VERSION>.exe` | Windows x64 agent, with version details, the Minzo Dev icon (`cmd/minzo-client/minzo.ico`) and **embedded MinGit** for checkout ([Externals](#externals)) |
+| `minzo-client-linux-amd64-<VERSION>.tar.gz` | Linux package: a folder `minzo-client/` with the binary (under its bare name `minzo-client-linux-amd64`), `minzo.service` and `install-agent.sh` |
+| `install-agent-<VERSION>.sh`, `install-agent-<VERSION>.ps1` | The install scripts |
 
-`VERSION` sets the version stamped into both binaries, for example `-e VERSION=1.0.2` on the `docker run` line. The default is `1.0.1`; it may hold letters, digits, `.`, `+` and `-`. The leading numbers also set the Windows file version. The script checks that the Linux binary reports `minzo-client <VERSION>`. For the Windows binary it downloads MinGit (pinned version and sha256 in `build-agents.sh`, kept equal to `gitBundleVersion` in `internal/agent/mingit.go` and the git-for-windows source tag in `NOTICE`) and builds with `-tags mingit` to embed it, so the build machine needs outbound HTTPS to the git-for-windows release; a plain `go build` without the tag embeds nothing.
+There are no unversioned copies and no `.sha256` or `.version` sidecars: the dashboard computes each file's SHA-256 itself and reads the version from the file name.
 
-### Publishing a build by uploading it
+`VERSION` sets the version stamped into both binaries and into every file name, for example `-e VERSION=1.0.3` on the `docker run` line. Bump it for every build: a version already imported cannot be imported again (`409`), and agents only update to a newer one. The default is `1.0.1`; it may hold letters, digits, `.`, `+` and `-`. The leading numbers also set the Windows file version. The script checks that the Linux binary reports `minzo-client <VERSION>`. For the Windows binary it downloads MinGit (pinned version and sha256 in `build-agents.sh`, kept equal to `gitBundleVersion` in `internal/agent/mingit.go` and the git-for-windows source tag in `NOTICE`) and builds with `-tags mingit` to embed it, so the build machine needs outbound HTTPS to the git-for-windows release; a plain `go build` without the tag embeds nothing.
 
-Since 2026-11-21 a build is published in the dashboard, with no server rebuild and no restart
+### Importing a build on the dashboard
+
+The dashboard is the only way to publish agent binaries, with no server rebuild and no restart
 ([ADR 0058](adr/0058-uploaded-agent-versions.md)). A holder of `binaries.manage` opens
-**Agent binaries > Versions**, drops in the files of one version, and the server keeps them in the
-artifact bucket. Each file carries its version in its name; rename the `build-agents.sh` output
-accordingly, where `<version>` is one to four dotted numbers with an optional alphanumeric suffix
-holding no dot, such as `1.4.0` or `1.4.0-rc1`:
+**Agent binaries > Versions**, drops in the files of one version from `dist/`, and the server keeps
+them in the artifact bucket. `build-agents.sh` already puts the version in each file name, where
+`<version>` is one to four dotted numbers with an optional alphanumeric suffix holding no dot, such
+as `1.4.0` or `1.4.0-rc1`, so the files are imported as they are.
 
-| Upload as | Built as |
-|---|---|
-| `minzo-client-linux-amd64-<version>` | `minzo-client-linux-amd64` |
-| `minzo-client-windows-amd64-<version>.exe` | `minzo-client-windows-amd64.exe` |
-| `minzo-client-linux-amd64-<version>.tar.gz` | `minzo-client-linux-amd64.tar.gz` |
-| `install-agent-<version>.sh` | `install-agent.sh` |
-| `install-agent-<version>.ps1` | `install-agent.ps1` |
-
-Each is then served both under the name it was uploaded as and under its unversioned name, which
-always resolves to the newest uploaded version. A file is never replaced: uploading the same file
+Each is then served both under the name it was imported as and under its unversioned name, which
+always resolves to the newest imported version. A file is never replaced: importing the same file
 into the same version again answers `409`, because overwriting an object an agent is part-way
-through downloading would break that agent's checksum. Upload a new version instead.
+through downloading would break that agent's checksum. Import a new version instead.
 
-> **Upload the version your fleet runs today before you upload a newer one.** The copy in
-> `MZ_AGENT_DIR` is only a fallback, and only while *nothing* is uploaded under that name. The
-> first upload of `minzo-client-linux-amd64-<version>` makes the image's own Linux binary
-> unreachable, so there is no way to roll agents back to it.
+> **Import the version your fleet runs today before you import a newer one,** so you can roll the
+> fleet back to it. The server image carries no agent binaries to fall back to.
 
 **The server cannot check that a binary is the version its name claims.** The binaries are built
 without ldflags, so nothing inside the file carries a version; the server checks the name and the
@@ -594,16 +587,14 @@ once its last file is deleted. A delete blocked by an agent answers `409` naming
 Deleting the newest is allowed, so a bad upload can always be removed. Agents already running a
 deleted version keep running; they simply cannot be sent back to it.
 
-### Publishing a build through the server image
+### The server's agents/ folder
 
-Still supported, and the only way before the first upload. Copy the two binaries and their
-`.version` files from `deploy/client/dist/` into the server's `agents/` folder
-(`deploy/server/agents/` in the repository). For the Downloads page and `/download/`, copy
-`minzo-client-linux-amd64.tar.gz` (from `dist/`) and `install-agent.sh` and `install-agent.ps1`
-(from `deploy/client`) there too; the image build cannot reach `deploy/client`. The server offers the version in `<file>.version`, or its own
-version when that file is missing, so copy the `.version` files too. The server re-reads a file's
-SHA-256 when its size or modification time changes, so a replaced file does not need a restart.
-The server image copies `agents/` in when it is built, so rebuild the image as well.
+`deploy/server/agents/` holds only `install-agent.sh` and `install-agent.ps1`, which the image copies
+to `MZ_AGENT_DIR` and serves at `/download/` while no script version is imported. Never put agent
+binaries there; import them on the dashboard. `make-deploy-bundle.ps1` maintains the folder: each run
+copies the two scripts from `deploy/client` into it when their SHA-256 differs, and the deploy bundle
+it writes carries those two scripts in `agents/` (from `deploy/client` at the bundled ref) and nothing
+else from that folder.
 
 ### Which version an update goes to
 

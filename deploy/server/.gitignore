@@ -12,6 +12,7 @@
 # Deploy source bundle built by make-deploy-bundle.ps1.
 /minzo-src.tar.gz
 /minzo-src.tar/
-# The agent binaries are built from the client repository (see build-agents.sh there).
+# agents/ is filled by make-deploy-bundle.ps1 with copies of ../client/install-agent.sh and .ps1;
+# agent binaries are imported on the dashboard, never put here.
 /agents/*
 !/agents/.gitkeep

@@ -443,43 +443,46 @@ and [docs/sso.md](docs/sso.md).
 
 ## Build and release the agent
 
-The server hands machines the agent binaries it was built with; you build them and choose how to
-distribute them: bake into the server image, or upload in the dashboard.
+You build the agent and import it on the dashboard; the server image carries no agent binaries.
 
 ### 1. Build the binaries
 
 Run `build-agents.sh` in the Go toolchain image from `deploy/client`. `VERSION` is stamped into the
-binaries and file names; it defaults to `1.0.1`.
+binaries and every file name; it defaults to `1.0.1`. Bump it for every build: a version already
+imported is refused (`409`), and agents only update to a newer one.
 
 ```sh
 cd deploy/client
-docker run --rm -e VERSION=1.2.0 -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
+docker run --rm -e VERSION=1.0.3 -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
 ```
 
 On Windows Git Bash, stop the path mangling of `/src` and `-w` with `MSYS_NO_PATHCONV=1` and a
 Windows-style volume path:
 
 ```sh
-MSYS_NO_PATHCONV=1 docker run --rm -e VERSION=1.2.0 -v "$(pwd -W):/src" -w /src golang:1.27 sh build-agents.sh
+MSYS_NO_PATHCONV=1 docker run --rm -e VERSION=1.0.3 -v "$(pwd -W):/src" -w /src golang:1.27 sh build-agents.sh
 ```
 
 The Windows binary embeds MinGit, so a Windows agent runs `checkout` with no separate Git install (the
-build verifies MinGit's SHA-256 and needs outbound HTTPS). It writes two sets of files into
+build verifies MinGit's SHA-256 and needs outbound HTTPS). It writes only versioned files into
 `deploy/client/dist/` (wiped and recreated each run, so the client folder itself stays clean):
 
-| Set | Files | Use |
-|---|---|---|
-| Unversioned | `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, plus `.sha256` and `.version` sidecars | Copy from `dist/` into the server image's `agents/` folder, or keep as the `MZ_AGENT_DIR` fallback |
-| Versioned | `minzo-client-…-<VERSION>` binaries and `.tar.gz`, `install-agent-<VERSION>.sh/.ps1` | Upload on **Agent binaries > Versions** in the dashboard |
+| File | What it is |
+|---|---|
+| `minzo-client-linux-amd64-<VERSION>` | Linux x64 agent |
+| `minzo-client-windows-amd64-<VERSION>.exe` | Windows x64 agent, MinGit embedded |
+| `minzo-client-linux-amd64-<VERSION>.tar.gz` | Linux package: binary, `minzo.service`, `install-agent.sh` |
+| `install-agent-<VERSION>.sh`, `install-agent-<VERSION>.ps1` | Install scripts |
 
-### 2. Distribute
+### 2. Import on the dashboard
 
-- **Upload in the dashboard (recommended):** on **Agent binaries > Versions**, drop in the versioned
-  files from `dist/`. No server rebuild, and it supports rollback. Re-uploading a version that already
-  exists is refused (`409`), so bump `VERSION` for each build.
-- **Through the server image:** copy the unversioned files from `dist/` into `deploy/server/agents/`
-  and rebuild the image. This is only the `MZ_AGENT_DIR` fallback, used until something is uploaded
-  under the same name.
+Open **Agent binaries > Versions** and drop in the files from `dist/` as they are. No server rebuild or
+restart, and older versions stay for rollback. The `/download/` names then resolve to the newest
+version. Until the first import there is no agent to download, so import before installing agents.
+
+`deploy/server/agents/` holds only `install-agent.sh` and `install-agent.ps1` (the fallback the image
+serves at `/download/`). `make-deploy-bundle.ps1` keeps them in sync with `deploy/client`, copying a
+script only when its SHA-256 differs, and the deploy bundle ships just those two in `agents/`.
 
 See [docs/agents.md](docs/agents.md#building-and-publishing-agent-binaries).
 
