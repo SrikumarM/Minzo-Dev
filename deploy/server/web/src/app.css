@@ -27,6 +27,7 @@
   --ink-2: #4f5d73; /* secondary text */
   --ink-3: #5d697e; /* group headings and the quietest labels */
   --brand: #1b2a4a; /* the one brand fill: the mark, a primary button, a filled toggle */
+  --accent: #1f4fd8; /* where you are: the bar on the current sidebar row, the selected tab's underline; never text */
   --rule: #e2e6eb; /* row rules */
   --edge: #cfd6de; /* field and secondary-button edges */
   --tint: #f0f2f5; /* row hover */
@@ -59,6 +60,7 @@
     --ink-2: #a8b4ca;
     --ink-3: #94a1ba;
     --brand: #e7ecf5;
+    --accent: #7fa2ff;
     --rule: #232f49;
     --edge: #33415f;
     --tint: #182239;
@@ -93,6 +95,7 @@
   --ink-2: #a8b4ca;
   --ink-3: #94a1ba;
   --brand: #e7ecf5;
+  --accent: #7fa2ff;
   --rule: #232f49;
   --edge: #33415f;
   --tint: #182239;
@@ -126,6 +129,7 @@
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-brand: var(--brand);
+  --color-accent: var(--accent);
   --color-rule: var(--rule);
   --color-edge: var(--edge);
   --color-tint: var(--tint);

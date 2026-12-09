@@ -30,7 +30,7 @@ export const CHOICES = {
   font: ['org', 'geist', 'montserrat', 'system'],
   // The effective value is resolved against the org default on the server, so it is always concrete
   // here (no 'org' sentinel), like theme.
-  textSize: ['compact', 'default', 'large'],
+  textSize: ['xsmall', 'small', 'compact', 'default', 'large'],
   motion: ['system', 'reduce', 'full'],
   timeFormat: ['auto', '12h', '24h'],
   timestamps: ['relative', 'absolute'],
@@ -41,7 +41,7 @@ export const CHOICES = {
 };
 
 const LOG_PX = { small: '11.5px', normal: '12.5px', large: '14.5px' };
-const UI_SCALE = { compact: '0.9', default: '1', large: '1.1' };
+const UI_SCALE = { xsmall: '0.8', small: '0.85', compact: '0.9', default: '1', large: '1.1' };
 const KEY = 'ci.prefs';
 
 // normalize returns raw as a complete preferences object: a missing, mistyped or unknown value is

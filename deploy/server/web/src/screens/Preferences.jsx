@@ -125,6 +125,8 @@ function PreferencesForm({ session, data }) {
             ['system', 'System sans'],
           ], { org: true })}
           {choice('textSize', 'Text size', [
+            ['xsmall', 'Very small'],
+            ['small', 'Small'],
             ['compact', 'Compact'],
             ['default', 'Default'],
             ['large', 'Large'],

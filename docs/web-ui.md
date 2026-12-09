@@ -1108,6 +1108,7 @@ Eight frame tones and six signals. The signals mean one thing each: `live` is ru
 | `--rule` | `#cad2da` | `#2c3852` | Row rules and dialog edges (decorative) |
 | `--edge` | `#6a778a` | `#66769a` | Edges of fields and secondary buttons |
 | `--tint` | `#edf1f4` | `#1c2740` | Row hover, quiet chips, the open jobs-tree row |
+| `--accent` | `#1f4fd8` | `#7fa2ff` | Where you are: the 3px bar on the current sidebar row and the selected tab's 2px underline. A branding's **Accent colour** sets it; it never carries text, so a light accent stays readable |
 | `--live` | `#1f4fd8` | `#7fa2ff` | Running, the running stretch of the rail, the focus ring |
 | `--ok` | `#137a52` | `#4cc38a` | Succeeded, idle agents, approved, active tokens, the reached rail |
 | `--bad` | `#c42a40` | `#ff7a8a` | Failed, rejected, offline, errors, destructive buttons |

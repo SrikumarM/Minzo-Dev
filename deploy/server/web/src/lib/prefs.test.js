@@ -24,6 +24,8 @@ test('normalize keeps good values and defaults a missing, mistyped or unknown on
 test('textSize is a concrete scale: the server resolves the org sentinel away', () => {
   assert.equal(normalize({}).textSize, 'default');
   assert.equal(normalize({ textSize: 'compact' }).textSize, 'compact');
+  assert.equal(normalize({ textSize: 'small' }).textSize, 'small');
+  assert.equal(normalize({ textSize: 'xsmall' }).textSize, 'xsmall');
   assert.equal(normalize({ textSize: 'org' }).textSize, 'default'); // 'org' is not an effective value here
   assert.equal(normalize({ textSize: 'huge' }).textSize, 'default');
 });

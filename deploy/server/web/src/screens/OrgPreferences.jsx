@@ -8,6 +8,7 @@
 import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
+import { paletteOf } from '../lib/branding.js';
 import { apply as applyIdentity } from '../lib/identity.js';
 import { use as applyPrefs } from '../lib/prefs.js';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -27,7 +28,7 @@ import SignIn, { SignInPolicy, SignInTwoStep } from './SignIn.jsx';
 const THEMES = [['system', 'Follow the system'], ['light', 'Light'], ['dark', 'Dark']];
 const FONTS = [['org', 'Branding font'], ['geist', 'Geist'], ['montserrat', 'Montserrat'], ['system', 'System sans']];
 const LANDINGS = [['dashboard', 'Dashboard'], ['pipelines', 'Pipelines'], ['overview', 'All projects overview']];
-const TEXT_SIZES = [['compact', 'Compact'], ['default', 'Default'], ['large', 'Large']];
+const TEXT_SIZES = [['xsmall', 'Very small'], ['small', 'Small'], ['compact', 'Compact'], ['default', 'Default'], ['large', 'Large']];
 const TIME_FORMATS = [['auto', 'Automatic'], ['12h', '12-hour'], ['24h', '24-hour']];
 const DATE_FORMATS = [['medium', '15 Oct 2026'], ['iso', '2026-10-15'], ['dmy', '15/10/2026'], ['mdy', '10/15/2026']];
 const TIMESTAMPS = [['relative', 'Relative (2 hours ago)'], ['absolute', 'Absolute']];
@@ -343,12 +344,12 @@ function Branding({ manage }) {
             {data.items.map((b) => {
               const active = d && String(b.id) === String(d.activeBrandingId);
               const isDefault = d && String(b.id) === String(d.defaultBrandingId);
-              const swatches = ['brand', 'live', 'accent', 'ok', 'bad'];
+              const pal = paletteOf(b);
               return (
                 <tr key={b.id}>
                   <th scope="row" className="text-left">
                     <span className="flex items-center gap-3">
-                      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-ctl font-bold text-white" style={{ background: b.light?.brand || 'var(--brand)' }}>
+                      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-ctl font-bold text-white" style={{ background: pal.brand }}>
                         <LogoThumb src={b.hasLogo ? `/api/org/brandings/${b.id}/logo` : null} fallback={b.name.charAt(0)} className="size-full object-cover" />
                       </span>
                       <span className="flex items-center gap-2 font-semibold">
@@ -358,11 +359,16 @@ function Branding({ manage }) {
                     </span>
                   </th>
                   <td>
-                    <span className="flex items-center gap-1.5">
-                      {swatches.map((c) => (
-                        <span key={c} className="size-4 rounded-[4px] border border-rule" style={{ background: b.light?.[c] || `var(--${c})` }} />
+                    <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                      {[['Brand', pal.brand], ['Accent', pal.accent]].map(([label, colour]) => (
+                        <span key={label} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="size-4 rounded-[4px] border border-rule" style={{ background: colour }} />
+                          <span className="text-ink-2">{label}</span>
+                        </span>
                       ))}
-                      <span className="ml-2 whitespace-nowrap text-sm text-ink-2">{b.font === 'montserrat' ? 'Montserrat' : b.font === 'system' ? 'System' : 'Geist'} · {b.appName}</span>
+                      <span className="whitespace-nowrap text-ink-2">
+                        {b.font === 'montserrat' ? 'Montserrat' : b.font === 'system' ? 'System sans' : 'Geist'}, {b.radius || '10px'} corners
+                      </span>
                     </span>
                   </td>
                   <td className="num">
@@ -439,8 +445,11 @@ function BrandingDialog({ row, onClose }) {
   const edit = Boolean(row.id);
   const [name, setName] = useState(row.name || 'New branding');
   const [appName, setAppName] = useState(row.appName || '');
-  const [brand, setBrand] = useState(row.light?.brand && hex(row.light.brand) ? row.light.brand : '#af0061');
-  const [accent, setAccent] = useState(row.light?.accent && hex(row.light.accent) ? row.light.accent : '#f7aa54');
+  // An edit starts from the branding's own colours (Minzo default's are the shipped ones); a new
+  // branding starts from a magenta and an amber.
+  const start = edit ? paletteOf(row) : { brand: '#af0061', accent: '#f7aa54' };
+  const [brand, setBrand] = useState(hex(start.brand) ? start.brand : '#af0061');
+  const [accent, setAccent] = useState(hex(start.accent) ? start.accent : '#f7aa54');
   const [font, setFont] = useState(row.font || 'montserrat');
   const [radius, setRadius] = useState(row.radius || '8px');
   // The logo is staged here and sent after the branding is saved, because the upload endpoint needs

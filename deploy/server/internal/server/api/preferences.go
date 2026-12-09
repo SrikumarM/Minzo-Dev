@@ -22,7 +22,7 @@ import (
 type preferences struct {
 	Theme            string `json:"theme"`       // org, system, light or dark
 	Font             string `json:"font"`        // org, geist, montserrat or system
-	TextSize         string `json:"textSize"`    // org, compact, default or large
+	TextSize         string `json:"textSize"`    // org, xsmall, small, compact, default or large
 	Motion           string `json:"motion"`      // system, reduce (animation off) or full (animation on)
 	TimeZone         string `json:"timeZone"`    // "": follow org, else an IANA name
 	TimeFormat       string `json:"timeFormat"`  // auto, 12h or 24h
@@ -137,7 +137,7 @@ func (p preferences) check() error {
 		want []string
 	}{
 		"theme": {p.Theme, []string{"org", "system", "light", "dark"}}, "font": {p.Font, []string{"org", "geist", "montserrat", "system"}},
-		"textSize":   {p.TextSize, []string{"org", "compact", "default", "large"}},
+		"textSize":   {p.TextSize, []string{"org", "xsmall", "small", "compact", "default", "large"}},
 		"motion":     {p.Motion, []string{"system", "reduce", "full"}},
 		"timeFormat": {p.TimeFormat, []string{"auto", "12h", "24h"}}, "timestamps": {p.Timestamps, []string{"relative", "absolute"}},
 		"dateFormat": {p.DateFormat, []string{"medium", "iso", "dmy", "mdy"}}, "landingPage": {p.LandingPage, []string{"org", "dashboard", "pipelines", "overview"}},

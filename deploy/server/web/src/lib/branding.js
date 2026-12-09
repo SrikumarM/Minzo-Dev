@@ -58,5 +58,12 @@ export function applyBranding(b) {
   }
 }
 
+// SHIPPED is Minzo default's light brand and accent, the app.css values a branding with no override
+// of its own shows. A preview must use these, not var(--brand), which holds the active branding.
+const SHIPPED = { brand: '#1b2a4a', accent: '#1f4fd8' };
+
+// paletteOf returns branding b's own light brand and accent, each falling back to the shipped value.
+export const paletteOf = (b) => ({ brand: b?.light?.brand || SHIPPED.brand, accent: b?.light?.accent || SHIPPED.accent });
+
 // fontFamily is exported so the preferences font override can set --font-sans to the same families.
 export const fontFamily = (name) => FONTS[name] || null;

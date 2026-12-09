@@ -237,9 +237,10 @@ const wideSnapshot = () => matchMedia(WIDE).matches;
 const useWide = () => useSyncExternalStore(wideSubscribe, wideSnapshot);
 
 // A nav link is a 36px row; in the rail it is a 40px icon button (M14e). The page being shown
-// carries the accent tint, not a filled slab (design/dashboard boards 03 and 04).
+// carries the live tint, not a filled slab (design/dashboard boards 03 and 04), and the branding's
+// accent as a 3px bar on its left edge.
 const ROW =
-  'group relative flex min-h-8 items-center gap-2.5 rounded-ctl border border-transparent font-medium text-ink-2 no-underline hover:bg-tint hover:text-ink aria-[current=page]:bg-live-tint aria-[current=page]:font-semibold aria-[current=page]:text-live max-sm:min-h-11';
+  'group relative flex min-h-8 items-center gap-2.5 rounded-ctl border border-transparent font-medium text-ink-2 no-underline hover:bg-tint hover:text-ink aria-[current=page]:bg-live-tint aria-[current=page]:font-semibold aria-[current=page]:text-live aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-1.5 aria-[current=page]:before:left-0 aria-[current=page]:before:w-[3px] aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-accent max-sm:min-h-11';
 const ROW_OPEN = `${ROW} justify-between px-2.5 py-1`;
 const ROW_RAIL = `${ROW} mx-auto size-10 justify-center p-0`;
 // the initials of a name: the first letters of its first and last word, or the first two of a single word
