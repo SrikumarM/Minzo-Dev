@@ -335,6 +335,44 @@ func (s *Server) revokeRegToken(c *call) error {
 	return nil
 }
 
+// deleteRegToken removes a revoked token that registered no agent still here. A token that did
+// stays: it names those agents' owner (R18), as when a pool delete empties it.
+func (s *Server) deleteRegToken(c *call) error {
+	const what = "registration token"
+	id, err := pathID(c, "id")
+	if err != nil {
+		return notFound(what)
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		t, err := store.RegTokenByID(c.ctx(), tx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound(what)
+		}
+		if err != nil {
+			return err
+		}
+		if err := access(c, rbac.RegTokensRevoke, "", store.Owns(t.CreatedBy, c.p.User.ID), what); err != nil {
+			return err
+		}
+		if t.RevokedAt == nil {
+			return refused(http.StatusConflict, "conflict", "revoke the token before deleting it")
+		}
+		n, err := store.DeleteRevokedRegToken(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return refused(http.StatusConflict, "in_use", "%d agents registered with this token are still here and it names their owner; delete those agents first", n)
+		}
+		return c.audit(tx, "regtoken.delete", "regtoken", itoa(id), map[string]any{"name": t.Name})
+	})
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 // dedupe drops repeated values, keeping the first of each.
 func dedupe(in []string) []string {
 	out := []string{}

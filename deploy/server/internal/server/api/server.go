@@ -262,6 +262,7 @@ func (s *Server) table() []route {
 		r("GET", "/api/regtokens", rbac.RegTokensView, s.regTokens),
 		r("POST", "/api/regtokens", rbac.RegTokensCreate, s.createRegToken),
 		r("POST", "/api/regtokens/{id}/revoke", rbac.RegTokensRevoke, s.revokeRegToken),
+		r("DELETE", "/api/regtokens/{id}", rbac.RegTokensRevoke, s.deleteRegToken),
 		r("GET", "/api/pools", rbac.PoolsView, s.pools),
 		r("POST", "/api/pools", rbac.PoolsCreate, s.createPool),
 		r("GET", "/api/pools/{id}/delete-preview", rbac.PoolsDelete, s.poolDeletePreview),

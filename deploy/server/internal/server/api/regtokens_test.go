@@ -199,3 +199,32 @@ func mustTime(t *testing.T, iso string) time.Time {
 	}
 	return v
 }
+
+// Delete takes only a revoked token, and keeps one that still names an agent's owner (R18).
+func TestDeleteRegToken(t *testing.T) {
+	e := newEnv(t)
+	cookie := e.session(e.user("admin", global("admin")))
+	store.CreatePool(ctx, e.pool, "linux", "", false)
+	plain, h := auth.NewRegToken()
+	tok, err := store.CreateRegToken(ctx, e.pool, store.RegToken{Name: "fleet", AllowedPools: []string{"linux"},
+		AllowedEnvironments: []string{}, ExpiresAt: time.Now().Add(time.Hour)}, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.agent(plain, "vm-1", "linux")
+	del := func() resp {
+		return e.do(req{method: "DELETE", path: "/api/regtokens/" + itoa(tok.ID), cookie: cookie, csrf: true})
+	}
+	if got := del().want(http.StatusConflict).Body.String(); !strings.Contains(got, "revoke the token") {
+		t.Fatalf("active token: %s", got)
+	}
+	store.RevokeRegToken(ctx, e.pool, tok.ID)
+	if got := del().want(http.StatusConflict).Body.String(); !strings.Contains(got, "in_use") {
+		t.Fatalf("token with an agent: %s", got)
+	}
+	if _, err := e.pool.Exec(ctx, "DELETE FROM agents"); err != nil {
+		t.Fatal(err)
+	}
+	del().want(http.StatusNoContent)
+	del().want(http.StatusNotFound)
+}

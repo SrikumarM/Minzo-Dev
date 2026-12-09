@@ -56,6 +56,7 @@ export default function Tokens({ session }) {
   const [editing, setEditing] = useState(null);
   const [rotating, setRotating] = useState(null);
   const [revoking, setRevoking] = useState(null);
+  const [deleting, setDeleting] = useState(null);
   const [renewing, setRenewing] = useState(null);
   const toast = useToast();
   const edit = session.can('regtokens.create');
@@ -117,6 +118,7 @@ export default function Tokens({ session }) {
                   renew && renewable && { label: 'Extend expiry', onSelect: () => setRenewing(t) },
                   rotate && !t.revokedAt && { label: 'Rotate value', onSelect: () => setRotating(t) },
                   revoke && !t.revokedAt && { label: 'Revoke token', danger: true, onSelect: () => setRevoking(t) },
+                  revoke && t.revokedAt && { label: 'Delete token', danger: true, onSelect: () => setDeleting(t) },
                 ].filter(Boolean);
                 const notes = [t.autoCreate && 'Auto-create', t.startDisabled && 'Hold until enabled', t.ownAgentsOnly && 'Only its own agents']
                   .filter(Boolean)
@@ -193,6 +195,21 @@ export default function Tokens({ session }) {
             setRenewing(null);
             toast(`${t.name} renewed until ${day(Date.parse(t.expiresAt))}`);
             list.reload();
+          }}
+        />
+      )}
+      {deleting && (
+        <Confirm
+          title={`Delete token ${deleting.name}?`}
+          label="Delete token"
+          path={`/api/regtokens/${deleting.id}`}
+          text={`${deleting.name} leaves the token list for good. Its audit entries stay.`}
+          onClose={(done) => {
+            setDeleting(null);
+            if (done) {
+              toast('Token deleted');
+              list.reload();
+            }
           }}
         />
       )}

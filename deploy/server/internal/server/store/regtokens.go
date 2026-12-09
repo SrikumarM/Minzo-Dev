@@ -88,6 +88,16 @@ func RevokeRegToken(ctx context.Context, db DB, id int64) error {
 	return affected(db.Exec(ctx, "UPDATE registration_tokens SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1", id))
 }
 
+// DeleteRevokedRegToken deletes revoked token id unless an agent still names it, and returns how
+// many agents do (0 when it was deleted).
+func DeleteRevokedRegToken(ctx context.Context, db DB, id int64) (int, error) {
+	var n int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM agents WHERE registration_token_id = $1", id).Scan(&n); err != nil || n > 0 {
+		return n, err
+	}
+	return 0, affected(db.Exec(ctx, "DELETE FROM registration_tokens WHERE id = $1 AND revoked_at IS NOT NULL", id))
+}
+
 // ErrNotExtended is RenewRegToken refusing an expiry that is not later than the token's own.
 var ErrNotExtended = errors.New("renewal does not extend the token")
 

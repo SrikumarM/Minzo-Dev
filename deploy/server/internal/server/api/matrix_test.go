@@ -260,6 +260,13 @@ func matrixRows() []matrixRow {
 				AllowedEnvironments: []string{}, ExpiresAt: time.Now().Add(time.Hour)}, h)
 			return "/api/regtokens/" + itoa(t.ID) + "/revoke", nil
 		}},
+		{"DELETE", "/api/regtokens/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			_, h := auth.NewRegToken()
+			t, _ := store.CreateRegToken(ctx, f.e.pool, store.RegToken{Name: "matrix", AllowedPools: []string{"matrix"},
+				AllowedEnvironments: []string{}, ExpiresAt: time.Now().Add(time.Hour)}, h)
+			_ = store.RevokeRegToken(ctx, f.e.pool, t.ID)
+			return "/api/regtokens/" + itoa(t.ID), nil
+		}},
 		{"POST", "/api/regtokens/{id}/renew", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			_, h := auth.NewRegToken()
 			t, _ := store.CreateRegToken(ctx, f.e.pool, store.RegToken{Name: "matrix", AllowedPools: []string{"matrix"},
