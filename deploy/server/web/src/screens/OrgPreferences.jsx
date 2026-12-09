@@ -442,7 +442,11 @@ function Branding({ manage }) {
 // the light and dark token overrides the way the prototype did, so an admin need not hand-pick
 // every token. A seeded row is edited in place; a new one starts from these two colours.
 function BrandingDialog({ row, onClose }) {
-  const edit = Boolean(row.id);
+  // A create whose logo upload then fails keeps the new id, so Save retries the logo on that
+  // branding instead of creating a second one with the same name.
+  const [createdId, setCreatedId] = useState(null);
+  const id0 = row.id || createdId;
+  const edit = Boolean(id0);
   const [name, setName] = useState(row.name || 'New branding');
   const [appName, setAppName] = useState(row.appName || '');
   // An edit starts from the branding's own colours (Minzo default's are the shipped ones); a new
@@ -461,17 +465,30 @@ function BrandingDialog({ row, onClose }) {
   const toast = useToast();
   const hasExisting = edit && row.hasLogo && !logoCleared;
   const preview = logoFile ? URL.createObjectURL(logoFile) : hasExisting ? `/api/org/brandings/${row.id}/logo` : null;
+  // logoProblem is why the server would refuse the picked file (org.go uploadBrandingLogo), said
+  // before the save rather than after it.
+  const logoProblem = !logoFile
+    ? ''
+    : !['image/png', 'image/jpeg', 'image/webp'].includes(logoFile.type)
+      ? `${logoFile.name} is not a PNG, JPEG or WebP image. Export it as PNG and upload it again.`
+      : logoFile.size > 256 * 1024
+        ? `${logoFile.name} is ${Math.ceil(logoFile.size / 1024)} KB; the limit is 256 KB. Make it smaller and upload it again.`
+        : '';
   const submit = async () => {
     const light = { brand, live: brand, accent, 'live-tint': mix(brand, 0.86, true) };
     const dark = { brand: mix(brand, 0.35, true), live: mix(brand, 0.35, true), accent };
     const body = { name, appName, font, radius, light: { ...(row.light || {}), ...light }, dark: { ...(row.dark || {}), ...dark } };
-    const res = await act.run(() => api(edit ? `/api/org/brandings/${row.id}` : '/api/org/brandings', { method: edit ? 'PUT' : 'POST', body }));
+    const res = await act.run(() => api(edit ? `/api/org/brandings/${id0}` : '/api/org/brandings', { method: edit ? 'PUT' : 'POST', body }));
     if (!res) return;
-    const id = edit ? row.id : res.id;
+    const id = edit ? id0 : res.id;
+    if (!edit) setCreatedId(id);
     if (logoFile) {
       const ok = await act.run(async () => {
         const r = await fetch(`/api/org/brandings/${id}/logo`, { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': logoFile.type }, body: logoFile });
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || 'The logo could not be saved');
+        if (!r.ok) {
+          const m = (await r.json().catch(() => ({})))?.error?.message;
+          throw new Error(m ? `The branding was saved, but not the logo: ${m}.` : `The branding was saved, but not the logo (HTTP ${r.status}).`);
+        }
         return true;
       });
       if (!ok) return; // the branding saved; the logo did not. Keep the dialog open with the error.
@@ -483,12 +500,12 @@ function BrandingDialog({ row, onClose }) {
   };
   return (
     <Dialog
-      title={edit ? `Edit ${row.name}` : 'Create branding'}
-      onClose={() => onClose(false)}
+      title={row.id ? `Edit ${row.name}` : 'Create branding'}
+      onClose={() => onClose(Boolean(createdId))}
       onSubmit={submit}
       submitLabel={edit ? 'Save branding' : 'Create branding'}
       busy={act.busy}
-      submitDisabled={!name.trim() || !appName.trim()}
+      submitDisabled={!name.trim() || !appName.trim() || Boolean(logoProblem)}
       error={act.error}
     >
       <Field label="Name" hint="How this branding is listed here.">
@@ -525,6 +542,11 @@ function BrandingDialog({ row, onClose }) {
             </button>
           )}
         </div>
+        {logoProblem && (
+          <p className="mt-2 text-sm text-bad" role="alert">
+            {logoProblem}
+          </p>
+        )}
       </fieldset>
       <div className="flex gap-4">
         <Field label="Brand colour">
@@ -540,7 +562,7 @@ function BrandingDialog({ row, onClose }) {
       <Field label="Corner radius">
         <Select value={radius} onChange={setRadius} options={[['6px', '6px'], ['8px', '8px'], ['10px', '10px'], ['14px', '14px']]} />
       </Field>
-      {edit && !row.isSeeded && (
+      {row.id && !row.isSeeded && (
         <div className="mt-5 border-t border-rule pt-4">
           <button type="button" className="danger" disabled={act.busy} onClick={() => onClose('delete')}>
             Delete this branding
