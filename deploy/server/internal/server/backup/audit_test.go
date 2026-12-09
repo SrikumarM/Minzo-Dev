@@ -152,4 +152,28 @@ func TestAuditBackup(t *testing.T) {
 	if _, err := s.Open(ctx, first); err != nil {
 		t.Errorf("the first file is gone: %v", err)
 	}
+
+	// A backlog bigger than one file drains in one pass, in files of at most auditFileRows rows
+	// with contiguous ranges.
+	defer func(n int64) { auditFileRows = n }(auditFileRows)
+	auditFileRows = 2
+	through := *third.AuditTo
+	write("c.1", "c.2", "c.3", "c.4", "c.5")
+	head, _ = store.AuditHead(ctx, pool)
+	run()
+	runs, _ := store.ListBackupRuns(ctx, pool, job, 100)
+	next := through + 1
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		if r.AuditFrom == nil || *r.AuditFrom <= through {
+			continue
+		}
+		if r.Status != "succeeded" || *r.AuditFrom != next || *r.AuditTo-*r.AuditFrom+1 > 2 {
+			t.Fatalf("split run %+v, want it to start at %d with at most 2 rows", r, next)
+		}
+		next = *r.AuditTo + 1
+	}
+	if next != head.Seq+1 {
+		t.Fatalf("the split files end at %d, want %d", next-1, head.Seq)
+	}
 }

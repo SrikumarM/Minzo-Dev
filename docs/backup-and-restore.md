@@ -208,7 +208,9 @@ destinations and the same kind of key pair as a database backup. Make a job ther
 and a public key.
 
 - **Incremental.** Each run exports only the audit rows sealed since the job's last successful run.
-  The first run of a job exports the whole log. A run with nothing new succeeds and writes no file.
+  The first run of a job exports the whole log, at most 50,000 rows per file: a longer history is
+  split into several runs and files, one after the other. A run with nothing new succeeds and writes
+  no file. Deleting a job and making a new one starts again from the first row.
 - **One file per run.** Files are never appended to or overwritten. Each name holds the run's UTC
   time, its run number and the chain sequences inside, for example
   `audit/daily/20261209T030000Z-17-seq101-250.minzo-audit`.

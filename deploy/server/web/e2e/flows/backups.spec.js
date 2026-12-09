@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Database backups (ADR 0047, ADR 0049): Administration > Database backups, tabs Overview, Jobs and
+// Database backups (ADR 0047, ADR 0049): Backups > Database backups, tabs Overview, Jobs and
 // Destinations. The Overview lists the table sizes and each job's last and next backup. A destination
 // is added (the artifact bucket is refused) and tested against the harness store, and a local one
 // (ADR 0050) against a folder of the harness; a job is added

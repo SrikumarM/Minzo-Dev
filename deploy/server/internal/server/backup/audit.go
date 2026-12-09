@@ -19,6 +19,10 @@ import (
 // KindAudit is the job kind and header kind of an audit log backup.
 const KindAudit = "audit"
 
+// auditFileRows caps the rows of one audit file, so the first run of a job on a long history does
+// not write one file too large for the Audit log's Load to open. A var so tests can lower it.
+var auditFileRows int64 = 50_000
+
 // AuditRecord is one line of an audit log backup: the fields the chain hash covers, in the form it
 // covers them, and the actor's username at export time, for display only (it is not hashed, and
 // the user may since have been renamed or deleted).
@@ -61,7 +65,9 @@ func AuditObjectKey(prefix, job string, at time.Time, run, from, to int64) strin
 }
 
 // auditBackup exports the sealed audit rows after the job's watermark, up to the chain head read
-// now, into a new file. With nothing new it stores no file and the run succeeds with no object.
+// now and at most auditFileRows of them, into a new file. When rows remain it queues another run,
+// which this pass claims next, so a backlog drains in files of a fixed size. With nothing new it
+// stores no file and the run succeeds with no object.
 func (s *Service) auditBackup(ctx context.Context, run store.BackupRun, job store.BackupJob, dest store.BackupDestination, b Target) (string, int64, error) {
 	after, err := store.AuditWatermark(ctx, s.Pool, job.ID)
 	if err != nil {
@@ -75,7 +81,7 @@ func (s *Service) auditBackup(ctx context.Context, run store.BackupRun, job stor
 		s.Log.Info("audit backup found no new rows", "job", job.Name, "through", after)
 		return "", 0, nil
 	}
-	from, to := after+1, head.Seq
+	from, to := after+1, min(head.Seq, after+auditFileRows)
 	h, err := s.header(ctx)
 	if err != nil {
 		return "", 0, err
@@ -88,6 +94,11 @@ func (s *Service) auditBackup(ctx context.Context, run store.BackupRun, job stor
 	}
 	if err := store.SetBackupAuditRange(ctx, s.Pool, run.ID, from, to); err != nil {
 		return "", 0, err
+	}
+	if to < head.Seq {
+		if _, err := store.QueueBackup(ctx, s.Pool, job.ID, "manual", nil, nil); err != nil {
+			s.Log.Error("queue the next audit backup file", "job", job.Name, "err", err)
+		}
 	}
 	s.Log.Info("audit backup stored", "job", job.Name, "key", key, "from", from, "to", to, "bytes", size)
 	return key, size, nil
