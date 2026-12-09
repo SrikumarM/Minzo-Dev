@@ -3356,6 +3356,20 @@ Permission: `org.settings.manage`. Sends a test email, using the stored settings
 
 Answers `200` with `{"ok": true}` on success, or `{"ok": false, "error": "why"}` when the message could not be sent. A malformed `to` is `400`.
 
+### GET /api/org/mcp
+
+Permission: `org.view`. Whether the MCP endpoint, [`POST /api/mcp`](#post-apimcp), is served:
+
+```json
+{ "enabled": true }
+```
+
+On by default. The switch is stored in the database (migration 0063), so every replica reads the same value and a change applies at once.
+
+### PUT /api/org/mcp
+
+Permission: `org.settings.manage`. Body `{"enabled": false}` turns the endpoint off, `true` turns it on; a body without `enabled` is `400`. Answers as `GET /api/org/mcp`. Audited as `org.mcp_update`.
+
 ### POST /api/org/logo
 
 Permission: `org.settings.manage`. The request body is the raw image bytes; the type is read from the magic bytes and must be PNG, JPEG or WebP (SVG is refused), at most 256 KB. Answers `{"logoUrl": "/api/org/logo", "logoType": "image/png"}`.
@@ -3442,7 +3456,7 @@ Since 2026-11-21 ([ADR 0059](../adr/0059-mcp-endpoint.md)). One route, which spe
 
 ### POST /api/mcp
 
-Permission: a signed-in caller holding an **API token**. A browser session is refused with `403 forbidden` and the reason `token_only`, as a session-only route refuses a token with `session_only`. Streamable HTTP, stateless, answering JSON: send `Content-Type: application/json` and an `Accept` header holding both `application/json` and `text/event-stream`. Any other method on this address is an unserved route, so it answers `404 not_found`, and so does this one while `MZ_MCP_ENABLED` is `false`.
+Permission: a signed-in caller holding an **API token**. A browser session is refused with `403 forbidden` and the reason `token_only`, as a session-only route refuses a token with `session_only`. Streamable HTTP, stateless, answering JSON: send `Content-Type: application/json` and an `Accept` header holding both `application/json` and `text/event-stream`. Any other method on this address is an unserved route, so it answers `404 not_found`, and so does this one while it is turned off in Organization preferences ([`PUT /api/org/mcp`](#put-apiorgmcp)).
 
 The body and the answer are JSON-RPC 2.0 as the protocol defines them; `initialize`, `tools/list` and `tools/call` are the methods a client uses. Each tool is a loopback: it builds a request for one fixed route on this page and runs it through the same gates, so a tool does exactly what the token could do with `curl`, with that route's permission and that route's audit row. There is no MCP permission and no MCP token kind.
 

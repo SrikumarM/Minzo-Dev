@@ -187,6 +187,30 @@ func UpdateOrgSettings(ctx context.Context, db DB, s OrgSettings, byUser int64) 
 	return nil
 }
 
+// MCPEnabled reports whether POST /api/mcp is served (migration 0063). It is read on every MCP
+// call, so a change in Organization preferences applies at once on every replica.
+func MCPEnabled(ctx context.Context, db DB) (bool, error) {
+	var on bool
+	err := db.QueryRow(ctx, `SELECT mcp_enabled FROM org_settings WHERE id`).Scan(&on)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return on, err
+}
+
+// SetMCPEnabled turns the MCP endpoint on or off. byUser 0 is the server itself (the one-time
+// MZ_MCP_ENABLED import).
+func SetMCPEnabled(ctx context.Context, db DB, on bool, byUser int64) error {
+	tag, err := db.Exec(ctx, `UPDATE org_settings SET mcp_enabled = $1, updated_at = now(), updated_by_user_id = NULLIF($2, 0) WHERE id`, on, byUser)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // SetActiveBranding points the active branding at id, re-skinning every screen; SetDefaultBranding
 // sets the organization default. Each is a narrow write of the one column (rebrand), so a holder of
 // branding.manage can apply a branding without touching the appearance and regional defaults. col is

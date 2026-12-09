@@ -50,6 +50,8 @@ func orgMatrixRows() []matrixRow {
 		// email is off here, so admin gets 200 {"ok": false}; everyone else 403 at the gate
 		{"POST", "/api/org/smtp/test", "ynnnnnnn", static("/api/org/smtp/test", map[string]string{"to": "dev@example.com"})},
 		// a JSON body is not a valid image, so admin gets 400 past the gates; everyone else 403
+		{"GET", "/api/org/mcp", "ynnnnnnn", static("/api/org/mcp", nil)},
+		{"PUT", "/api/org/mcp", "ynnnnnnn", static("/api/org/mcp", map[string]any{"enabled": true})},
 		{"POST", "/api/org/logo", "vnnnnnnn", static("/api/org/logo", map[string]string{"not": "an image"})},
 		{"DELETE", "/api/org/logo", "ynnnnnnn", static("/api/org/logo", nil)},
 		{"GET", "/api/org/brandings", "ynnnnnnn", static("/api/org/brandings", nil)},

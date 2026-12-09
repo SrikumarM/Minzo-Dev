@@ -39,6 +39,9 @@ func (s *Server) orgRoutes() []route {
 		r("GET", "/api/org/smtp", rbac.OrgView, s.orgSMTP),
 		r("PUT", "/api/org/smtp", rbac.OrgSettingsManage, s.setOrgSMTP),
 		r("POST", "/api/org/smtp/test", rbac.OrgSettingsManage, s.testOrgSMTP),
+		// The MCP endpoint switch, moved off MZ_MCP_ENABLED into the database (migration 0063).
+		r("GET", "/api/org/mcp", rbac.OrgView, s.orgMCP),
+		r("PUT", "/api/org/mcp", rbac.OrgSettingsManage, s.setOrgMCP),
 		r("POST", "/api/org/logo", rbac.OrgSettingsManage, s.uploadOrgLogo),
 		r("DELETE", "/api/org/logo", rbac.OrgSettingsManage, s.deleteOrgLogo),
 		// Applying a branding and setting the organization default are branding actions, not
@@ -163,6 +166,40 @@ func (s *Server) setOrgSettings(c *call) error {
 		return err
 	}
 	return s.orgSettings(c)
+}
+
+type mcpJSON struct {
+	// Enabled is a pointer so a PUT without it is refused, not read as false.
+	Enabled *bool `json:"enabled"`
+}
+
+func (s *Server) orgMCP(c *call) error {
+	on, err := store.MCPEnabled(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, mcpJSON{Enabled: &on})
+	return nil
+}
+
+func (s *Server) setOrgMCP(c *call) error {
+	var in mcpJSON
+	if err := decode(c, &in); err != nil {
+		return err
+	}
+	if in.Enabled == nil {
+		return badRequest("enabled must be true or false")
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		if err := store.SetMCPEnabled(c.ctx(), tx, *in.Enabled, c.p.User.ID); err != nil {
+			return err
+		}
+		return c.audit(tx, "org.mcp_update", "org", "mcp", map[string]any{"enabled": *in.Enabled})
+	})
+	if err != nil {
+		return err
+	}
+	return s.orgMCP(c)
 }
 
 func (s *Server) uploadOrgLogo(c *call) error {

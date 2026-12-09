@@ -34,7 +34,11 @@ func (s *Server) mcpRoutes() []route {
 // restrict MCP while leaving identical curl access open with the same token -- a boundary its own
 // subject can step around, which reads as safety it does not give (ADR 0059).
 func (s *Server) mcpCall(c *call) error {
-	if s.opts.MCPDisabled {
+	// Turned off in Organization preferences: the route stays in the table, so it stays
+	// documented and gated, and answers 404.
+	if on, err := store.MCPEnabled(c.ctx(), s.pool); err != nil {
+		return err
+	} else if !on {
 		return notFound("route")
 	}
 	if c.caller.Via != auth.ViaToken {

@@ -111,10 +111,6 @@ type Options struct {
 	// SetupTokenFile is the file the first-run setup token was written to, deleted when the token
 	// is claimed (ADR 0062); "": none, and the claim deletes nothing.
 	SetupTokenFile string
-	// MCPDisabled turns the MCP endpoint off: the route stays in the table, so it stays
-	// documented and gated, and answers 404 (MZ_MCP_ENABLED, ADR 0059). It is inverted so the
-	// zero value is what production runs.
-	MCPDisabled bool
 }
 
 // route is a declared route with its handler.

@@ -314,7 +314,7 @@ limits under **Retention**; read the audit log under **Audit log**. See
 can read the server and queue, cancel or rerun work.
 
 **How it works.** It takes an **API token** only (never a browser session) and is on by default;
-`MZ_MCP_ENABLED=false` makes it answer `404`. See [docs/api/mcp.md](docs/api/mcp.md).
+an admin turns it off in **Organization preferences › MCP**, and it then answers `404`. See [docs/api/mcp.md](docs/api/mcp.md).
 
 ### Safety (cross-cutting)
 

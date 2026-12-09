@@ -125,10 +125,12 @@ func TestMCPTokenOnly(t *testing.T) {
 	}
 }
 
-// TestMCPDisabled: the route stays in the table, so it stays documented and gated, and answers 404.
+// TestMCPDisabled: turned off in Organization preferences, the route stays in the table, so it
+// stays documented and gated, and answers 404.
 func TestMCPDisabled(t *testing.T) {
-	e := newEnvWith(t, Options{MCPDisabled: true})
+	e := newEnv(t)
 	u := e.user("mcp.off", global("admin"))
+	e.do(req{method: "PUT", path: "/api/org/mcp", cookie: e.session(u), csrf: true, body: map[string]any{"enabled": false}}).want(http.StatusOK)
 	got := e.mcpCall(e.token(u), "", mcpTool("list_projects", "{}"))
 	got.want(http.StatusNotFound)
 	if code := got.code(); code != "not_found" {

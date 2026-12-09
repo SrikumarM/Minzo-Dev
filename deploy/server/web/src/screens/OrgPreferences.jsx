@@ -74,6 +74,7 @@ export default function OrgPreferences({ session }) {
     canBranding && { id: 'branding', label: 'Branding' },
     canOrg && { id: 'appearance', label: 'Appearance defaults' },
     canOrg && { id: 'email', label: 'Email' },
+    canOrg && { id: 'mcp', label: 'MCP' },
     canAuth && { id: 'sso', label: 'Single sign-on' },
     canMfa && { id: 'twostep', label: 'MFA' },
     canSecurity && { id: 'security', label: 'Security' },
@@ -90,6 +91,7 @@ export default function OrgPreferences({ session }) {
         <Panel poll={settings}>{(d) => <Appearance key={JSON.stringify(d.defaults) + JSON.stringify(d.locks)} d={d} manage={manage} reload={settings.reload} />}</Panel>
       )}
       {tab === 'email' && <Email manage={manage} />}
+      {tab === 'mcp' && <Mcp manage={manage} />}
       {tab === 'sso' && <SignIn session={session} embedded />}
       {tab === 'twostep' && <SignInTwoStep session={session} embedded />}
       {tab === 'security' && <SignInPolicy session={session} embedded />}
@@ -294,6 +296,45 @@ function EmailForm({ d, manage, reload }) {
           </div>
           <Diagnostics error={test.error} />
         </fieldset>
+      )}
+    </form>
+  );
+}
+
+// --- MCP tab ---
+
+// Mcp turns the Model Context Protocol endpoint (POST /api/mcp) on or off for the whole server. It
+// reads and writes GET/PUT /api/org/mcp; the change applies at once, with no restart.
+function Mcp({ manage }) {
+  const poll = usePoll(() => api('/api/org/mcp'), null);
+  return <Panel poll={poll}>{(d) => <McpForm key={String(d.enabled)} d={d} manage={manage} reload={poll.reload} />}</Panel>;
+}
+
+function McpForm({ d, manage, reload }) {
+  const [enabled, setEnabled] = useState(d.enabled);
+  const act = useAction();
+  const toast = useToast();
+  const save = async (e) => {
+    e.preventDefault();
+    if (!(await act.run(() => api('/api/org/mcp', { method: 'PUT', body: { enabled } })))) return;
+    toast(enabled ? 'MCP endpoint turned on' : 'MCP endpoint turned off');
+    reload();
+  };
+  return (
+    <form onSubmit={save} noValidate className="max-w-[560px]">
+      <p className="mb-4 max-w-[72ch] text-sm text-ink-2">
+        Lets an assistant such as Claude Code read this server and queue, cancel or rerun work through POST /api/mcp. It takes an API token only, and each call needs the same
+        permissions as the matching REST call. Turned off, the endpoint answers 404. Changes take effect at once, with no restart.
+      </p>
+      <label className={CHECK}>
+        <input type="checkbox" disabled={!manage || act.busy} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        Serve the MCP endpoint
+      </label>
+      <Diagnostics error={act.error} />
+      {manage && (
+        <button type="submit" className="primary mt-4" disabled={act.busy || enabled === d.enabled}>
+          Save
+        </button>
       )}
     </form>
   );

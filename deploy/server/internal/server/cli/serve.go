@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -100,6 +101,14 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 			}
 			log.Info("seeded the sign-in policy's idle timeout from MZ_SESSION_TTL",
 				"mz_session_ttl", cfg.SessionTTL, "idleMinutes", m)
+		}
+		// An install that had turned MCP off keeps it off. MZ_MCP_ENABLED is read this once, when
+		// 0063 moves the switch into Organization preferences, and never again.
+		if on, err := strconv.ParseBool(getenv("MZ_MCP_ENABLED")); name == "0063_mcp_setting.sql" && err == nil && !on {
+			if err := store.SetMCPEnabled(ctx, pool, false, 0); err != nil {
+				return err
+			}
+			log.Info("turned the MCP endpoint off from MZ_MCP_ENABLED; it is set in Organization preferences from now on")
 		}
 	}
 	// Before anything listens, so the token is in the log above the "listening" line an operator
@@ -218,7 +227,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
 		LogRetentionDays: cfg.LogRetentionDays,
 		Backups:          backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) },
-		MCPDisabled: !cfg.MCPEnabled, SetupTokenFile: filepath.Join(cfg.StateDir, setupTokenName)})
+		SetupTokenFile: filepath.Join(cfg.StateDir, setupTokenName)})
 	mux.Handle("/api/", srvAPI)
 	// Mounted here and not in the API's route table: it is served without sign-in, so a new
 	// machine can fetch the agent before it has any credential, and a row in that table would

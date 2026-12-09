@@ -169,8 +169,9 @@ The same call with a session cookie instead of the token answers
 
 ## 8. Turning it off
 
-`MZ_MCP_ENABLED=false` makes the endpoint answer `404 not_found`
-([../configuration.md](../configuration.md)). It is on by default. The route itself stays in the
+**Organization preferences › MCP** turns the endpoint off, and it then answers `404 not_found`
+([rest.md](rest.md#put-apiorgmcp)). It is on by default; the switch needs `org.settings.manage` and
+applies at once, with no restart. The route itself stays in the
 server's route table, so it stays documented and gated either way.
 
 ## 9. Audit

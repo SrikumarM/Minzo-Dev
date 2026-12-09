@@ -286,8 +286,8 @@ Two exposures are worth stating plainly:
 ## MCP endpoint
 
 Since 2026-11-21 `POST /api/mcp` lets an assistant read this server and queue, cancel or rerun
-work ([api/mcp.md](api/mcp.md), [ADR 0059](adr/0059-mcp-endpoint.md)). `MZ_MCP_ENABLED=false`
-turns it off.
+work ([api/mcp.md](api/mcp.md), [ADR 0059](adr/0059-mcp-endpoint.md)). **Organization preferences › MCP**
+turns it off; the switch is stored in the database and needs `org.settings.manage`.
 
 - **It adds no authority.** Every tool builds a request for one fixed REST route and runs it
   through the same gates a `curl` with the same token would pass: the route's permission, the
@@ -487,7 +487,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] `minzo-server bootstrap-admin --force` only from the server host, only to recover access, and followed by a review of its `auth.bootstrap_admin` row.
 - [ ] A fresh install is claimed at `/signup` **before** it is reachable by anyone else, and its `auth.setup_admin` row names the account you expect ([First-run setup](#first-run-setup)).
 - [ ] API tokens with a short expiry. Review `last_used_at` and delete stale tokens. A password change, by the user or an admin reset, now revokes that user's API tokens, so after a suspected compromise a password change closes the tokens too.
-- [ ] `MZ_MCP_ENABLED=false` unless someone is meant to drive this server from an assistant. On, the token given to the assistant belongs to an account with the roles that work needs — not an administrator's — and is revoked when the work is done ([MCP endpoint](#mcp-endpoint)).
+- [ ] The MCP endpoint is off in **Organization preferences › MCP** unless someone is meant to drive this server from an assistant. On, the token given to the assistant belongs to an account with the roles that work needs — not an administrator's — and is revoked when the work is done ([MCP endpoint](#mcp-endpoint)).
 - [ ] Release Managers separate from the people who write the pipelines, where the team is large enough.
 
 **Library**
