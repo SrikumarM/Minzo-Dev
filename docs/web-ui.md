@@ -92,20 +92,26 @@ A panel or page that has no data yet shows a skeleton, not the word "Loading": g
 
 Every status shows a lamp shape **and** a text label. Colour is never the only signal.
 
-| API value | Label |
-|---|---|
-| run or stage `queued`; stage or job `pending` | Queued |
-| run or stage `running` | Running |
-| run or stage waiting, reason `approval` | Pending approval |
-| stage waiting, reason `lock` | Waiting for lock |
-| run or stage waiting, reason `manual` | Waiting for manual start |
-| run queued, reason `fork` | Waiting for authorization |
-| result `Succeeded` | Succeeded |
-| result `SucceededWithIssues` | Succeeded with issues |
-| result `Failed` | Failed |
-| result `Canceled` | Canceled |
-| result `Skipped` | Skipped |
-| agent `idle`, `busy`, `offline`, `disabled` | Idle, Busy, Offline, Disabled |
+| API value | Label | Colour (light / dark) |
+|---|---|---|
+| run or stage `queued`; stage or job `pending` | Queued | indigo `#4b5ba6` / `#a5b0f0` |
+| run or stage `running` | Running | blue `#1f4fd8` / `#7fa2ff` |
+| run or stage waiting, reason `approval` | Pending approval | purple `#7048c6` / `#b49cff` |
+| stage waiting, reason `lock` | Waiting for lock | fuchsia `#a21caf` / `#f0abfc` |
+| run or stage waiting, reason `manual` | Waiting for manual start | fuchsia |
+| run queued, reason `fork` | Waiting for authorization | fuchsia |
+| result `Succeeded` | Succeeded | green `#137a52` / `#4cc38a` |
+| result `SucceededWithIssues` | Succeeded with issues | ochre `#9a6200` / `#e3b04b` |
+| result `Failed` | Failed | red `#c42a40` / `#ff7a8a` |
+| result `Canceled` | Canceled | brown `#8a4b2a` / `#d6a37f` |
+| result `Skipped` | Skipped | grey `#636f7d` / `#9aa6b4` |
+| agent `idle` | Idle | teal `#0f766e` / `#2dd4bf` |
+| agent `busy` | Busy | sky `#0369a1` / `#38bdf8` |
+| agent `offline` | Offline | orange `#c2410c` / `#fb923c` |
+| agent `disabled` | Disabled | slate `#3f4a57` / `#c3cbd5` |
+| any value the table lacks | the value itself | warm grey `#776e65` / `#b3aaa1` |
+
+Each lamp has its own colour (`--st-<lamp>` in `app.css`), so states read apart at a glance; a chip puts it on a 12% wash of the same colour. Every status and health badge (`ui/Status.jsx`, `ui/Chip.jsx`, `ui/Icon.jsx`) reads this one table. A job of an agent or a pool is a dispatch, whose status says `finished` where a run says `completed`; both read the result.
 
 The status values are in [api/rest.md](api/rest.md#status-values). A waiting reason replaces Queued or Running while it is set. The UI offers no action for the manual start or the fork authorization: a user with `runs.stage.start` or `runs.authorize` calls [`POST /api/runs/{id}/stages/{name}/start`](api/rest.md#post-apirunsidstagesnamestart) or [`POST /api/runs/{id}/authorize`](api/rest.md#post-apirunsidauthorize).
 

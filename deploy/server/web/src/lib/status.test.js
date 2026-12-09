@@ -19,6 +19,9 @@ test('every section 2 value, and the manual and fork waits, map to a label and a
     [{ status: 'completed', result: 'Skipped' }, 'Skipped', 'skipped'],
     [{ status: 'idle' }, 'Idle', 'idle'],
     [{ status: 'offline' }, 'Offline', 'offline'],
+    // an agent's or pool's job is a dispatch, which says finished, not completed
+    [{ status: 'finished', result: 'Succeeded' }, 'Succeeded', 'succeeded'],
+    [{ status: 'finished', result: 'Failed' }, 'Failed', 'failed'],
   ];
   for (const [input, label, lamp] of cases) assert.deepEqual(statusOf(input), { label, lamp }, JSON.stringify(input));
 });

@@ -21,9 +21,11 @@ const STATUS = {
 };
 
 // statusOf maps a run, stage, job or agent state to {label, lamp}. A stage not started yet
-// (pending) reads Queued; a value the table lacks shows as itself with a plain ring.
+// (pending) reads Queued; a dispatch says finished where a run says completed, so both read the
+// result; a value the table lacks shows as itself with a plain ring.
 export function statusOf({ status, result, waitingReason } = {}) {
-  const key = status === 'completed' ? result : waitingReason || (status === 'pending' ? 'queued' : status);
+  const done = status === 'completed' || status === 'finished';
+  const key = done ? result : waitingReason || (status === 'pending' ? 'queued' : status);
   const [label, lamp] = STATUS[key] ?? [String(key ?? '-'), 'unknown'];
   return { label, lamp };
 }

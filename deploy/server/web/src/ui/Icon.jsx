@@ -5,7 +5,7 @@
 // Props: name, a lamp from lib/status.js (succeeded, issues, failed, canceled, running, queued,
 // held, waiting, skipped, idle, busy, offline, disabled, unknown); size (px, default 16).
 // Decorative: the label is beside it. data-lamp names the lamp for the stage graph and the flows.
-// TONE and TEXT give each lamp its signal colour, for Status and Chip.
+// TEXT gives each lamp its own colour (app.css --st-*), for Status and Chip.
 
 const MARKS = {
   check: 'M4.6 8.2l2.4 2.4 4.4-4.8',
@@ -33,19 +33,22 @@ const LAMPS = {
   unknown: ['ring'],
 };
 
-export const TONE = {
-  succeeded: 'ok',
-  idle: 'ok',
-  issues: 'warn',
-  failed: 'bad',
-  offline: 'bad',
-  running: 'live',
-  busy: 'live',
-  held: 'wait',
-  waiting: 'wait',
+export const TEXT = {
+  succeeded: 'text-st-succeeded',
+  issues: 'text-st-issues',
+  failed: 'text-st-failed',
+  canceled: 'text-st-canceled',
+  running: 'text-st-running',
+  queued: 'text-st-queued',
+  held: 'text-st-held',
+  waiting: 'text-st-waiting',
+  skipped: 'text-st-skipped',
+  idle: 'text-st-idle',
+  busy: 'text-st-busy',
+  offline: 'text-st-offline',
+  disabled: 'text-st-disabled',
+  unknown: 'text-st-unknown',
 };
-
-export const TEXT = { ok: 'text-ok', warn: 'text-warn', bad: 'text-bad', live: 'text-live', wait: 'text-wait', idle: 'text-idle' };
 
 export function Icon({ name, size = 16 }) {
   const [base, mark] = LAMPS[name] ?? LAMPS.unknown;
@@ -53,7 +56,7 @@ export function Icon({ name, size = 16 }) {
   return (
     <svg
       data-lamp={name}
-      className={`shrink-0 ${TEXT[TONE[name] ?? 'idle']}${base === 'spin' ? ' lamp-live' : ''}`}
+      className={`shrink-0 ${TEXT[name] ?? TEXT.unknown}${base === 'spin' ? ' lamp-live' : ''}`}
       viewBox="0 0 16 16"
       width={size}
       height={size}

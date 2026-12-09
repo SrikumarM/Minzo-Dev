@@ -610,6 +610,76 @@
   }
 }
 
+/* Status colours (docs/web-ui.md section 2): one colour per lamp, so each state reads apart at a
+   glance. The lamp's shape still carries the state, so colour is never the only signal. Every
+   light value meets 4.5:1 on paper and panel, every dark value on the dark panel. */
+:root {
+  --st-succeeded: #137a52; /* done and passed */
+  --st-issues: #9a6200; /* passed with issues */
+  --st-failed: #c42a40; /* failed */
+  --st-canceled: #8a4b2a; /* canceled */
+  --st-running: #1f4fd8; /* running */
+  --st-queued: #4b5ba6; /* queued, not started */
+  --st-held: #7048c6; /* pending approval */
+  --st-waiting: #a21caf; /* waiting for a lock, a manual start or authorization */
+  --st-skipped: #636f7d; /* skipped */
+  --st-idle: #0f766e; /* an agent ready for work */
+  --st-busy: #0369a1; /* an agent running a job */
+  --st-offline: #c2410c; /* an agent that stopped reporting */
+  --st-disabled: #3f4a57; /* switched off */
+  --st-unknown: #776e65; /* a state the table does not know */
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --st-succeeded: #4cc38a;
+    --st-issues: #e3b04b;
+    --st-failed: #ff7a8a;
+    --st-canceled: #d6a37f;
+    --st-running: #7fa2ff;
+    --st-queued: #a5b0f0;
+    --st-held: #b49cff;
+    --st-waiting: #f0abfc;
+    --st-skipped: #9aa6b4;
+    --st-idle: #2dd4bf;
+    --st-busy: #38bdf8;
+    --st-offline: #fb923c;
+    --st-disabled: #c3cbd5;
+    --st-unknown: #b3aaa1;
+  }
+}
+:root[data-theme='dark'] {
+  --st-succeeded: #4cc38a;
+  --st-issues: #e3b04b;
+  --st-failed: #ff7a8a;
+  --st-canceled: #d6a37f;
+  --st-running: #7fa2ff;
+  --st-queued: #a5b0f0;
+  --st-held: #b49cff;
+  --st-waiting: #f0abfc;
+  --st-skipped: #9aa6b4;
+  --st-idle: #2dd4bf;
+  --st-busy: #38bdf8;
+  --st-offline: #fb923c;
+  --st-disabled: #c3cbd5;
+  --st-unknown: #b3aaa1;
+}
+@theme inline {
+  --color-st-succeeded: var(--st-succeeded);
+  --color-st-issues: var(--st-issues);
+  --color-st-failed: var(--st-failed);
+  --color-st-canceled: var(--st-canceled);
+  --color-st-running: var(--st-running);
+  --color-st-queued: var(--st-queued);
+  --color-st-held: var(--st-held);
+  --color-st-waiting: var(--st-waiting);
+  --color-st-skipped: var(--st-skipped);
+  --color-st-idle: var(--st-idle);
+  --color-st-busy: var(--st-busy);
+  --color-st-offline: var(--st-offline);
+  --color-st-disabled: var(--st-disabled);
+  --color-st-unknown: var(--st-unknown);
+}
+
 /* ---- The log pane (M14e, jobs view): tokens and classes for screens/run/JobPane.jsx and StepLog.jsx.
    The pane is dark in both themes, so these hold one value for both. ---- */
 :root {
@@ -633,6 +703,20 @@
     --wait: #b49cff;
     --warn: #e3b04b;
     --idle: #9aa6b4;
+    --st-succeeded: #4cc38a;
+    --st-issues: #e3b04b;
+    --st-failed: #ff7a8a;
+    --st-canceled: #d6a37f;
+    --st-running: #7fa2ff;
+    --st-queued: #a5b0f0;
+    --st-held: #b49cff;
+    --st-waiting: #f0abfc;
+    --st-skipped: #9aa6b4;
+    --st-idle: #2dd4bf;
+    --st-busy: #38bdf8;
+    --st-offline: #fb923c;
+    --st-disabled: #c3cbd5;
+    --st-unknown: #b3aaa1;
     --on-ink: #0d1424;
   }
 }
