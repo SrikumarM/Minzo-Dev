@@ -177,3 +177,9 @@ test('waitLines says why a queued job has no agent', () => {
   assert.deepEqual(waitLines({ pool: 'linux', agents: 2, online: 2, ahead: 0, busy: [] }), ["Waiting for an agent of pool linux that meets this job's demands (2 idle agents online)."]);
   assert.deepEqual(waitLines(undefined), []);
 });
+
+test('jobHeader adds the wait for an agent when the job started before its first step', () => {
+  const rows = jobHeader(null, '2026-12-09T10:03:20Z', '2026-12-09T10:03:21Z', Date.now(), '2026-12-09T10:00:00Z');
+  assert.equal(rows.at(-1), 'Waited for an agent: 3 min 20 s');
+  assert.ok(!jobHeader(null, '2026-12-09T10:00:00.400Z', null, Date.now(), '2026-12-09T10:00:00Z').some((r) => r.startsWith('Waited')));
+});

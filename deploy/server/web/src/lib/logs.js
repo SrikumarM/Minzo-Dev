@@ -134,8 +134,11 @@ const when = (t) =>
   new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(settings.timeFormat === '24h' ? { hourCycle: 'h23' } : { hour12: true }), timeZone: zone() }).format(t);
 
 // jobHeader is the dispatch header as the pane's first lines: Pool, Image, Agent, OS, Started and
-// Duration, leaving out what the dispatch does not know.
-export function jobHeader(header, startedAt, finishedAt, now = Date.now()) {
+// Duration, leaving out what the dispatch does not know. startedAt is when the agent began; queuedAt
+// (the job's own start) before it by a second or more adds how long the job waited for an agent, so
+// the stage's time, which counts the wait, adds up with the job's.
+export function jobHeader(header, startedAt, finishedAt, now = Date.now(), queuedAt = null) {
+  const waited = queuedAt && startedAt && Date.parse(startedAt) - Date.parse(queuedAt) >= 1000 ? elapsed(queuedAt, startedAt, now) : null;
   const h = header ?? {};
   const rows = [
     ['Pool', h.pool],
@@ -144,6 +147,7 @@ export function jobHeader(header, startedAt, finishedAt, now = Date.now()) {
     ['OS', [h.os, h.arch].filter(Boolean).join('/')],
     ['Started', startedAt && when(Date.parse(startedAt)).replace(',', '')],
     ['Duration', startedAt && elapsed(startedAt, finishedAt, now)],
+    ['Waited for an agent', waited],
   ];
   return rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`);
 }

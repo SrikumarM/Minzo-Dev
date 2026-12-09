@@ -79,7 +79,7 @@ function JobSummary({ run, job, dispatch, label, onOpen, onBack, onArtifacts }) 
   const { startedAt, finishedAt } = times(dispatch, job);
   // A queued dispatch says why it waits first, so a job held behind another pipeline's work does
   // not look stuck.
-  const head = [...(dispatch.status === 'queued' ? waitLines(dispatch.wait) : []), ...jobHeader(dispatch.header ?? { agent: dispatch.agent }, startedAt, finishedAt)];
+  const head = [...(dispatch.status === 'queued' ? waitLines(dispatch.wait) : []), ...jobHeader(dispatch.header ?? { agent: dispatch.agent }, startedAt, finishedAt, undefined, job.startedAt)];
   const issues = jobIssues(job, dispatch);
   const n = dispatch.artifacts ?? 0;
   const tail = issues.length + (n > 0 ? 1 : 0); // after the header: a blank line, the issues, the artifacts

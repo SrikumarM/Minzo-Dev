@@ -224,7 +224,7 @@ function JobRow({ job: j, picked, open, fold, flip, live, soleJob }) {
             {name}
           </span>
           <span className="text-xs text-ink-2">
-            <Duration start={j.startedAt} end={j.finishedAt} />
+            <Duration start={agentStart(j)} end={j.finishedAt} />
           </span>
         </button>
       </div>
@@ -269,6 +269,10 @@ function JobRow({ job: j, picked, open, fold, flip, live, soleJob }) {
     </li>
   );
 }
+
+// agentStart is when an agent began the job, its first step's start: the job's own startedAt is when
+// its stage started it, before it waited for an agent, so it would count the queue as run time.
+const agentStart = (j) => j.dispatches.flatMap((d) => d.steps.map((s) => s.startedAt)).filter(Boolean).sort()[0] ?? null;
 
 // queuedJob: a running job none of whose dispatches an agent has claimed yet shows as queued, not
 // spinning, so a job held behind other work does not look like it runs.

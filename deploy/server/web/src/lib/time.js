@@ -11,8 +11,10 @@ const MIN = 60;
 const HOUR = 3600;
 const DAY = 86400;
 
-// span formats whole seconds as one or two units: "45 s", "4 min 11 s", "17 h 2 min", "2 days 3 h".
+// span formats whole seconds as one or two units: "45 s", "4 min 11 s", "17 h 2 min", "2 days 3 h";
+// a step that took a fraction of a second is "<1 s", so it does not read as not having run.
 export function span(seconds) {
+  if (seconds > 0 && seconds < 1) return '<1 s';
   const s = Math.max(0, Math.floor(seconds));
   const two = (a, ua, b, ub) => (b ? `${a} ${ua} ${b} ${ub}` : `${a} ${ua}`);
   if (s < MIN) return `${s} s`;

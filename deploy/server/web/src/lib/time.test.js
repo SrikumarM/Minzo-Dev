@@ -23,4 +23,5 @@ test('elapsed runs from start to finish, or to now while running', () => {
   assert.equal(elapsed('2026-10-23T10:00:00Z', '2026-10-23T10:00:45Z', now), '45 s');
   assert.equal(elapsed('2026-10-22T17:10:00Z', '2026-10-23T10:12:00Z', now), '17 h 2 min');
   assert.equal(elapsed(null, null, now), '-');
+  assert.equal(elapsed('2026-10-23T10:00:00.100Z', '2026-10-23T10:00:00.700Z', now), '<1 s');
 });
