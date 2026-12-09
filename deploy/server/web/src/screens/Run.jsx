@@ -2,7 +2,7 @@
 //
 // Run (docs/web-ui.md section 6, design 5, plan R71-R73, R82-R86): the approvals banner, the header
 // (status, "#number - commit message", the pipeline, Run new and an overflow menu with Cancel,
-// Redeploy, Copy link, Retain and Delete), the retention banner, then two tabs. Summary holds the summary
+// Edit pipeline, Copy link, Retain and Delete), the retention banner, then two tabs. Summary holds the summary
 // card, the errors, the Stages, Jobs and Graph sub-tabs (stage cards with rerun, the jobs and
 // their log, or the stage and job graph of run/Graph.jsx), the Repositories table and the git status; Tests shows the published test runs and coverage
 // (run/Tests.jsx); Environments lists the run's deployment jobs.
@@ -15,7 +15,7 @@ import { api } from '../lib/api.js';
 import { allPages } from '../lib/dashboard.js';
 import { runTitle } from '../lib/pipelines.js';
 import { projectPath } from '../lib/router.js';
-import { autoPick, banner, canRedeploy, currentStages, finalFresh, myPin, runPollMs, withAttempt } from '../lib/run.js';
+import { autoPick, banner, currentStages, finalFresh, myPin, runPollMs, withAttempt } from '../lib/run.js';
 import { statusOf } from '../lib/status.js';
 import { navigate, useAction, usePoll } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
@@ -113,7 +113,7 @@ function RunPage({ id, session, query }) {
   const can = (perm) => session.can(perm, run.project);
   const pipeline = pipes.data?.find((p) => p.id === run.pipelineId);
   const done = run.status === 'completed';
-  const paused = pipeline?.enabled === false; // a disabled pipeline takes no new run, a redeploy included
+  const paused = pipeline?.enabled === false; // a disabled pipeline takes no new run
   // pick opens a log in the Jobs view: an error's step, a job from a stage card, or a tree row.
   const pick = (p) => {
     setPicked({ ...p, at: Date.now() });
@@ -133,7 +133,6 @@ function RunPage({ id, session, query }) {
     if (res) then(res.value);
   };
   const cancel = () => call(`/api/runs/${id}/cancel`, 'POST', refresh);
-  const redeploy = () => call(`/api/runs/${id}/redeploy`, 'POST', (v) => navigate(`/runs/${v.id}`));
   const retain = () => call(`/api/runs/${id}/leases`, 'POST', () => (toast('Run retained'), refresh()));
   const release = () => call(`/api/runs/${id}/leases/${pin.id}`, 'DELETE', () => (toast('Pin released'), refresh()));
   const copy = async () => {
@@ -147,7 +146,7 @@ function RunPage({ id, session, query }) {
 
   const items = [];
   if (!done && can('runs.cancel')) items.push({ label: 'Cancel', danger: true, onSelect: cancel });
-  if (canRedeploy(run) && can('runs.redeploy')) items.push({ label: 'Redeploy', onSelect: redeploy, disabled: paused, title: paused ? PAUSED : undefined });
+  if (can('pipelines.edit')) items.push({ label: 'Edit pipeline', href: projectPath(run.project, `/pipelines/${run.pipelineId}/edit`) });
   items.push({ label: 'Copy link', onSelect: copy });
   if (pin?.releasable) items.push({ label: 'Release my pin', onSelect: release });
   else if (!pin && done && can('runs.retain')) items.push({ label: 'Retain', onSelect: retain });

@@ -161,7 +161,8 @@ insert-only. A redeploy of a past run never checks out app source or rebuilds â€
 package â€” and the run is flagged `isRedeploy`. Retention keeps recent and pinned runs
 ([retention leases](docs/artifacts-and-redeploy.md#retention-leases)).
 
-**How to use it.** Publish with `ArtifactPublish@1`, redeploy from the run page. See
+**How to use it.** Publish with `ArtifactPublish@1`. To deploy a past build again, use **Rerun** on its
+deploy stage (same run, new attempt) or **Roll back** on the Environment page (a new redeploy run). See
 [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md).
 
 ### Tasks and the plugin SDK

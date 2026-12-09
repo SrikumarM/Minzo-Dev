@@ -632,7 +632,7 @@ When the run has pending approvals, a banner sits above the header ([section 7](
 |---|---|---|---|
 | **Run new** (primary) | The pipeline is known | `runs.queue` | The queue dialog, filled with this run's branch and the parameters the branch still declares. Disabled, with the tooltip "The pipeline is disabled. Resume it to run it.", while the pipeline is disabled |
 | **Cancel** (overflow) | The run is not final | `runs.cancel` | `POST /api/runs/{id}/cancel` |
-| **Redeploy** (overflow) | Result is `Succeeded`, the run is not a redeploy or a pull request run, and none of its own artifacts has `pruned: true` ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-redeploy)) | `runs.redeploy` | `POST /api/runs/{id}/redeploy`, then go to the new run. A refusal the page cannot see (a pruned artifact of a pinned pipeline-resource run, no artifacts anywhere, an old Plan version) comes back as `409` and shows the server's reason. Disabled, with the same tooltip, while the pipeline is disabled: a redeploy is a new run |
+| **Edit pipeline** (overflow) | Always | `pipelines.edit` | Opens the run's pipeline in the YAML editor (`/p/{project}/pipelines/{id}/edit`). The run page has no Redeploy: repeat a deploy with **Rerun** on its stage card (same run, new attempt), or use **Roll back** on the Environment page, which still queues a redeploy run ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-redeploy)) |
 | **Copy link** (overflow) | Always | None | Copies the run's address and toasts "Link copied" |
 | **Retain** (overflow) | The run is completed and the user holds no pin on it | `runs.retain` | `POST /api/runs/{id}/leases`, toast "Run retained" |
 | **Release my pin** (overflow) | The user holds a pin they may release | `runs.retain` | `DELETE /api/runs/{id}/leases/{leaseId}`, toast "Pin released" |
@@ -1055,7 +1055,7 @@ The connection, variable group and secure file shapes were settled in M6 and M11
 
 ## 17. Not in v1
 
-- **A rerun that follows the stage.** Rerun is built since M14e: failed jobs, all jobs or a single stage of a finished run, as a new attempt in the same run ([section 6](#stage-cards-and-rerun)). Not built: a rerun that also reruns the stages after it that already ran, a second rerun while one runs, a rerun of a single job, and a rerun or manual start of a `Skipped` stage ([TD-117](tech-debt.md#register)). A user reruns each stage by hand, or queues a new run with **Run new**, or **Redeploy**.
+- **A rerun that follows the stage.** Rerun is built since M14e: failed jobs, all jobs or a single stage of a finished run, as a new attempt in the same run ([section 6](#stage-cards-and-rerun)). Not built: a rerun that also reruns the stages after it that already ran, a second rerun while one runs, a rerun of a single job, and a rerun or manual start of a `Skipped` stage ([TD-117](tech-debt.md#register)). A user reruns each stage by hand, queues a new run with **Run new**, or rolls back from the Environment page.
 - **Run tags.** Runs have no tag model, so the Runs filter has no Tags ([TD-126](tech-debt.md#register)).
 - **Committing a starter from the New pipeline page.** The server never writes to a repository ([TD-130](tech-debt.md#register)).
 - Test history across runs, trends and flaky-test marks. The **Tests** tab shows one run's results only ([TD-161](tech-debt.md#register)).

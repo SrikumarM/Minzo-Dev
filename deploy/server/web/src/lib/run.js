@@ -36,11 +36,6 @@ export function track(stage) {
   return { into: reached ? 'ran' : 'ahead', out };
 }
 
-// canRedeploy is KTD6: Succeeded, not a redeploy, not a pull request run, and none of the run's own
-// artifacts pruned. The server's 409 covers the refusals the page cannot see.
-export const canRedeploy = (run) =>
-  run.result === 'Succeeded' && !run.isRedeploy && run.reason !== 'PullRequest' && !run.pullRequest && !run.artifacts.some((a) => a.pruned);
-
 // path joins stage, job and step names as "a > b > c", leaving out empty parts and the implicit
 // __default stage and job that a pipeline without stages or jobs gets.
 export const path = (...parts) => parts.filter((p) => p && p !== '__default').join(' > ');

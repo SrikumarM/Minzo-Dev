@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  after, approvalsLine, approvalsOfAttempt, artifactsLine, attemptSpan, FINAL_RECHECK_MS, finalFresh, attemptLine, attemptsOf, autoPick, banner, bytes, canRedeploy, cardLine, checksLine, currentStages, deploymentRows, deploysTo,
+  after, approvalsLine, approvalsOfAttempt, artifactsLine, attemptSpan, FINAL_RECHECK_MS, finalFresh, attemptLine, attemptsOf, autoPick, banner, bytes, cardLine, checksLine, currentStages, deploymentRows, deploysTo,
   dispatchGrid, errorIssues, isLastStage, jobName, jobsLine, locate, myPin, named, passedLine, path, repositoryRows, repositorySummary, rerunButtons, retentionText, runPollMs,
   shortRef, shownAttempt, sortLeases, stageColumns, targetLine, track, when, WAITING_POLL_MS, RUN_POLL_MS,
 } from './run.js';
@@ -24,18 +24,6 @@ test('track: the line runs solid into stages that ran, dashed ahead, and stops a
   assert.deepEqual(track({ status: 'completed', result: 'Failed' }), { into: 'ran', out: 'stop' });
   assert.deepEqual(track({ status: 'completed', result: 'Skipped' }), { into: 'ahead', out: 'ahead' });
   assert.deepEqual(track({ status: 'pending' }), { into: 'ahead', out: 'ahead' });
-});
-
-const run = (over) => ({ result: 'Succeeded', isRedeploy: false, reason: 'IndividualCI', pullRequest: null, artifacts: [{ name: 'drop', pruned: false }], ...over });
-
-test('canRedeploy follows section 6 plus the refusals the page can see (KTD6)', () => {
-  assert.equal(canRedeploy(run()), true);
-  assert.equal(canRedeploy(run({ artifacts: [] })), true, 'artifacts of pinned runs are the server\'s call');
-  assert.equal(canRedeploy(run({ result: 'SucceededWithIssues' })), false);
-  assert.equal(canRedeploy(run({ result: null })), false);
-  assert.equal(canRedeploy(run({ isRedeploy: true })), false);
-  assert.equal(canRedeploy(run({ reason: 'PullRequest', pullRequest: { number: 4 } })), false);
-  assert.equal(canRedeploy(run({ artifacts: [{ name: 'drop', pruned: false }, { name: 'docs', pruned: true }] })), false);
 });
 
 const line = (stepSeq, lineNo, text) => ({ stepSeq, lineNo, text });
