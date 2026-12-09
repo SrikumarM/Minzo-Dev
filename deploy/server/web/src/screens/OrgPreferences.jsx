@@ -480,7 +480,7 @@ function BrandingDialog({ row, onClose }) {
     const body = { name, appName, font, radius, light: { ...(row.light || {}), ...light }, dark: { ...(row.dark || {}), ...dark } };
     const res = await act.run(() => api(edit ? `/api/org/brandings/${id0}` : '/api/org/brandings', { method: edit ? 'PUT' : 'POST', body }));
     if (!res) return;
-    const id = edit ? id0 : res.id;
+    const id = edit ? id0 : res.value.id;
     if (!edit) setCreatedId(id);
     if (logoFile) {
       const ok = await act.run(async () => {
