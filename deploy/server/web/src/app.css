@@ -157,7 +157,7 @@
   --font-mono: 'Geist Mono Variable', ui-monospace, Consolas, monospace;
 
   /* --ui-scale multiplies every text size (body, figure and display) for the Text size preference
-     (prefs.js sets it inline: compact 0.9, default 1, large 1.1). 1 here keeps first paint and no-JS
+     (prefs.js sets it inline: xsmall 0.8, small 0.85, compact 0.9, default 1, large 1.1). 1 here keeps first paint and no-JS
      at the shipped size. */
   --ui-scale: 1;
   --text-*: initial;
