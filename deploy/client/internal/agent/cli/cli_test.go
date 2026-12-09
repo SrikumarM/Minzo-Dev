@@ -194,7 +194,7 @@ func TestUsage(t *testing.T) {
 	if code, out, _ := run(nil, "version"); code != 0 || out != "minzo-client 1.0.0\n" {
 		t.Fatalf("version: %d %q", code, out)
 	}
-	for _, args := range [][]string{nil, {"nope"}, {"version", "x"}, {"service"}, {"service", "start"}, {"configure"},
+	for _, args := range [][]string{nil, {"nope"}, {"version", "x"}, {"service"}, {"service", "bogus"}, {"configure"},
 		{"configure", "--url", "https://x", "--token", "mz_x", "--pool", "p", "--tags", "a"}, {"configure", "--capability", "nokey"}} {
 		if code, _, errs := run(nil, args...); code != 2 || errs == "" {
 			t.Errorf("%q: code %d, stderr %q", args, code, errs)

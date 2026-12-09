@@ -230,8 +230,16 @@ minzo-client configure --url URL --pool POOL (--token TOKEN | --token-file FILE 
 minzo-client run                  # foreground: heartbeat and job poll until stopped
 minzo-client service install      # Windows: SCM service "minzo"; Linux: systemd unit; macOS: LaunchAgent
 minzo-client service uninstall
+minzo-client service status       # print the service's state (systemctl status / sc query / launchctl print)
+minzo-client service start | stop | restart   # drive the installed service
 minzo-client version
 ```
+
+`service status`, `start`, `stop` and `restart` act on the service named for the config folder —
+`minzo` for a default install, `minzo.<pool>.<name>` for a self-contained one — so the same command
+controls the right agent whichever install it is, and on any OS. `status` prints to the console and
+returns `0` even when the service is stopped; `start`, `stop` and `restart` need root or Administrator.
+They are a thin wrapper over the OS tools below, kept for parity with the Azure agent's `svc.sh`.
 
 `configure` flags:
 

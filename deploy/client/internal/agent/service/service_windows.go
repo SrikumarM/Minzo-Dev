@@ -110,6 +110,88 @@ func Uninstall(config, name string) error {
 	return nil
 }
 
+// withService opens the installed service named name (empty for the default) and runs fn on it.
+func withService(name string, fn func(*mgr.Service) error) error {
+	svcName := name
+	if svcName == "" {
+		svcName = Name
+	}
+	m, err := mgr.Connect()
+	if err != nil {
+		return fmt.Errorf("connect to the service manager (run as Administrator): %w", err)
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(svcName)
+	if err != nil {
+		return fmt.Errorf("open service %s: %w", svcName, err)
+	}
+	defer s.Close()
+	return fn(s)
+}
+
+func stateText(st svc.State) string {
+	switch st {
+	case svc.Stopped:
+		return "stopped"
+	case svc.StartPending:
+		return "start pending"
+	case svc.StopPending:
+		return "stop pending"
+	case svc.Running:
+		return "running"
+	case svc.ContinuePending:
+		return "continue pending"
+	case svc.PausePending:
+		return "pause pending"
+	case svc.Paused:
+		return "paused"
+	default:
+		return "unknown"
+	}
+}
+
+// Status prints the service's state, Start and Stop drive it, and Restart stops it, waits for it to
+// stop, then starts it. Each needs Administrator.
+func Status(name string) error {
+	return withService(name, func(s *mgr.Service) error {
+		q, err := s.Query()
+		if err != nil {
+			return err
+		}
+		svcName := name
+		if svcName == "" {
+			svcName = Name
+		}
+		fmt.Fprintf(os.Stderr, "%s: %s\n", svcName, stateText(q.State))
+		return nil
+	})
+}
+
+func Start(name string) error {
+	return withService(name, func(s *mgr.Service) error { return s.Start() })
+}
+
+func Stop(name string) error {
+	return withService(name, func(s *mgr.Service) error {
+		_, err := s.Control(svc.Stop)
+		return err
+	})
+}
+
+func Restart(name string) error {
+	return withService(name, func(s *mgr.Service) error {
+		s.Control(svc.Stop) //nolint:errcheck // it may already be stopped; start it anyway
+		deadline := time.Now().Add(30 * time.Second)
+		for time.Now().Before(deadline) {
+			if q, err := s.Query(); err == nil && q.State == svc.Stopped {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		return s.Start()
+	})
+}
+
 // IsService reports whether the service manager started this process.
 func IsService() bool {
 	ok, err := svc.IsWindowsService()

@@ -40,6 +40,21 @@ func Uninstall(config, name string) error {
 	return l.Uninstall()
 }
 
+// Status, Start, Stop and Restart drive the already-installed LaunchAgent named name (empty for the
+// default).
+func Status(name string) error  { return launchctl(name, Launchd.Status) }
+func Start(name string) error   { return launchctl(name, Launchd.Start) }
+func Stop(name string) error    { return launchctl(name, Launchd.Stop) }
+func Restart(name string) error { return launchctl(name, Launchd.Restart) }
+
+func launchctl(name string, fn func(Launchd) error) error {
+	l, err := system("", "", name)
+	if err != nil {
+		return err
+	}
+	return fn(l)
+}
+
 func system(exe, config, name string) (Launchd, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {

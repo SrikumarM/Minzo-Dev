@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cli is the minzo-client command line: configure, run, service install and uninstall, and
-// version (docs/agents.md).
+// Package cli is the minzo-client command line: configure, run, service (install, uninstall, status,
+// start, stop, restart), and version (docs/agents.md).
 package cli
 
 import (
@@ -39,7 +39,7 @@ const usage = `usage:
                       [--environment ENV [--tags a,b]] [--capability key=value ...]
                       [--env NAME ... | --no-env] [--insecure-dev]
   minzo-client run
-  minzo-client service install | uninstall
+  minzo-client service install | uninstall | status | start | stop | restart
   minzo-client version
 `
 
@@ -74,7 +74,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 			}
 		}()
 		return runAgent(dir, sig, slog.New(slog.NewTextHandler(stderr, nil)))
-	case cmd == "service" && len(rest) == 1 && (rest[0] == "install" || rest[0] == "uninstall"):
+	case cmd == "service" && len(rest) == 1 && isServiceAction(rest[0]):
 		return serviceCmd(rest[0], stdout, stderr, getenv)
 	}
 	fmt.Fprint(stderr, usage)
@@ -197,9 +197,43 @@ func seconds(n, def int) time.Duration {
 	return time.Duration(n) * time.Second
 }
 
+// isServiceAction reports whether s is a `service` subcommand.
+func isServiceAction(s string) bool {
+	switch s {
+	case "install", "uninstall", "status", "start", "stop", "restart":
+		return true
+	}
+	return false
+}
+
 func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) string) int {
 	dir := agent.ConfigDir(getenv)
 	name := serviceName(dir, getenv)
+	// Day-2 control of an already-installed unit: status, start, stop, restart. The service manager
+	// does the work, so these never read agent.json beyond the name and need no running config.
+	switch action {
+	case "status", "start", "stop", "restart":
+		var err error
+		var done string
+		switch action {
+		case "status":
+			err = service.Status(name)
+		case "start":
+			err, done = service.Start(name), "service started"
+		case "stop":
+			err, done = service.Stop(name), "service stopped"
+		case "restart":
+			err, done = service.Restart(name), "service restarted"
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "minzo-client: service "+action+":", err)
+			return exitFailed
+		}
+		if done != "" {
+			fmt.Fprintln(stdout, done)
+		}
+		return exitOK
+	}
 	if action == "uninstall" {
 		if err := service.Uninstall(dir, name); err != nil {
 			fmt.Fprintln(stderr, "minzo-client: service uninstall:", err)

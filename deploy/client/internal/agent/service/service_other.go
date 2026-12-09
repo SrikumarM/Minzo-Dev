@@ -17,6 +17,12 @@ func Install(exe, work, config, name, user string) error { return errUnsupported
 // Uninstall is not supported on this system.
 func Uninstall(config, name string) error { return errUnsupported }
 
+// Status, Start, Stop and Restart are not supported on this system.
+func Status(name string) error  { return errUnsupported }
+func Start(name string) error   { return errUnsupported }
+func Stop(name string) error    { return errUnsupported }
+func Restart(name string) error { return errUnsupported }
+
 // IsService is always false on this system.
 func IsService() bool { return false }
 

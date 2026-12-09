@@ -19,6 +19,12 @@ func Install(exe, work, config, name, user string) error {
 // Uninstall removes the service named name (empty for the default).
 func Uninstall(config, name string) error { return system("", "", config, name, "").Uninstall() }
 
+// Status, Start, Stop and Restart drive the already-installed unit named name (empty for the default).
+func Status(name string) error  { return system("", "", "", name, "").Status() }
+func Start(name string) error   { return system("", "", "", name, "").Start() }
+func Stop(name string) error    { return system("", "", "", name, "").Stop() }
+func Restart(name string) error { return system("", "", "", name, "").Restart() }
+
 func system(exe, work, config, name, user string) Systemd {
 	unitName := name
 	if unitName == "" {

@@ -58,6 +58,29 @@ func fakeSystem(t *testing.T) (*Systemd, *[]string) {
 	return s, &cmds
 }
 
+// TestSystemdControl checks the day-2 verbs issue the right systemctl commands for the unit's name.
+func TestSystemdControl(t *testing.T) {
+	s, cmds := fakeSystem(t)
+	s.SvcName = "minzo.linux.web-01"
+	for _, c := range []struct {
+		do   func() error
+		want string
+	}{
+		{s.Status, "systemctl --no-pager status minzo.linux.web-01"},
+		{s.Start, "systemctl start minzo.linux.web-01"},
+		{s.Stop, "systemctl stop minzo.linux.web-01"},
+		{s.Restart, "systemctl restart minzo.linux.web-01"},
+	} {
+		*cmds = nil
+		if err := c.do(); err != nil {
+			t.Fatalf("%s: %v", c.want, err)
+		}
+		if len(*cmds) != 1 || (*cmds)[0] != c.want {
+			t.Fatalf("want %q, got %q", c.want, *cmds)
+		}
+	}
+}
+
 func TestSystemdUninstall(t *testing.T) {
 	s, cmds := fakeSystem(t)
 	if err := s.Uninstall(); err != nil || len(*cmds) != 0 {

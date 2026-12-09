@@ -211,6 +211,21 @@ func (s Systemd) Uninstall() error {
 	return s.run("systemctl", "daemon-reload")
 }
 
+// Status prints `systemctl status` for the unit to the console. systemctl exits non-zero for a
+// stopped or missing unit, but it has already printed the status, so only a host with no systemd
+// tools is reported as an error.
+func (s Systemd) Status() error {
+	if err := s.run("systemctl", "--no-pager", "status", s.svcName()); errors.Is(err, errNoSystemd) {
+		return err
+	}
+	return nil
+}
+
+// Start, Stop and Restart drive the unit through systemctl; each needs root for a system unit.
+func (s Systemd) Start() error   { return s.run("systemctl", "start", s.svcName()) }
+func (s Systemd) Stop() error    { return s.run("systemctl", "stop", s.svcName()) }
+func (s Systemd) Restart() error { return s.run("systemctl", "restart", s.svcName()) }
+
 // Plist returns the launchd property list of the macOS LaunchAgent that runs the binary at exe
 // with the config folder config and the PATH path, writing its standard error to log. launchd
 // sends SIGTERM, then SIGKILL after ExitTimeOut, so a running job gets its stop grace. ProcessType
@@ -315,3 +330,19 @@ func (l Launchd) Uninstall() error {
 	_ = l.Command("launchctl", "bootout", l.Domain+"/"+l.label()) // fails when it is not loaded
 	return os.Remove(l.PlistPath)
 }
+
+// target is the launchd service target, gui/<uid>/<label>.
+func (l Launchd) target() string { return l.Domain + "/" + l.label() }
+
+// Status prints `launchctl print` for the agent. launchctl exits non-zero when the agent is not
+// loaded, but it has printed either way, so Status never returns that as an error.
+func (l Launchd) Status() error {
+	_ = l.Command("launchctl", "print", l.target())
+	return nil
+}
+
+// Start, Stop and Restart drive the loaded LaunchAgent. kickstart starts it, -k restarts it, and
+// kill sends SIGTERM so the agent gets its stop grace.
+func (l Launchd) Start() error   { return l.Command("launchctl", "kickstart", l.target()) }
+func (l Launchd) Stop() error    { return l.Command("launchctl", "kill", "SIGTERM", l.target()) }
+func (l Launchd) Restart() error { return l.Command("launchctl", "kickstart", "-k", l.target()) }
