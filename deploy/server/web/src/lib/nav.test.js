@@ -231,6 +231,6 @@ test('backups.view shows the Backups group last, with Database backups and Audit
   const nav = sidebar(cat, { global: all([...VIEWS, 'backups.view']), projects: {} }, 'web');
   const last = nav.groups.at(-1);
   assert.deepEqual([last.id, last.label], ['backups', 'Backups']);
-  assert.deepEqual(last.items.map((i) => [i.label, i.href]), [['Database backups', '/organization/backups'], ['Audit log backups', '/organization/audit-backups']]);
+  assert.deepEqual(last.items.map((i) => [i.label, i.href]), [['Database backups', '/backups/database'], ['Audit log backups', '/backups/audit-log']]);
   assert.equal(nav.groups.some((g) => g.id === 'organization' && g.items.some((i) => i.label === 'Database backups')), false, 'no longer under Organization');
 });

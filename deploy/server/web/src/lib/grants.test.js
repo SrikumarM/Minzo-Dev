@@ -118,3 +118,13 @@ test('a role name proposes its id', () => {
   assert.equal(roleId('x'.repeat(70)).length, 64);
   assert.equal(roleId('***'), '');
 });
+
+test('the backup permissions appear in the editor under Backups > Database backups', () => {
+  // Their catalogue screen is Backups, which no sidebar item is named; Database backups owns it
+  // through `also`, so a role's backup control is not missing from the editor.
+  const cat = [e('backups.view', 'Backups', 'Backups', 'global', false), e('backups.manage', 'Backups', 'Backups', 'global', false), e('backups.restore', 'Backups', 'Backups', 'global', false)];
+  assert.deepEqual(
+    menus(cat).map((m) => [m.label, m.screens.map((s) => [s.screen, s.areas.map((a) => a.entries.map((x) => x.id))])]),
+    [['Backups', [['Database backups', [['backups.view', 'backups.manage', 'backups.restore']]]]]],
+  );
+});

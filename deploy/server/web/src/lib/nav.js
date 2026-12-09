@@ -78,8 +78,10 @@ const GROUPS = [
     id: 'backups',
     label: 'Backups',
     items: [
-      { screen: 'Database backups', icon: 'backups', path: '/organization/backups', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
-      { screen: 'Audit log backups', icon: 'audit', path: '/organization/audit-backups', perm: 'backups.view', routes: ['audit-backups', 'audit-backup-destinations'] },
+      // `also: ['Backups']`: the catalogue's backup permissions sit on screen Backups, so the role
+      // editor lists them under this item. They govern both backup screens.
+      { screen: 'Database backups', also: ['Backups'], icon: 'backups', path: '/backups/database', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
+      { screen: 'Audit log backups', icon: 'audit', path: '/backups/audit-log', perm: 'backups.view', routes: ['audit-backups', 'audit-backup-destinations'] },
     ],
   },
 ];

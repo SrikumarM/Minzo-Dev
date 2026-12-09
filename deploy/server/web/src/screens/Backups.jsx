@@ -36,16 +36,16 @@ const KINDS = {
   database: {
     title: 'Database backups',
     tabs: [
-      { id: 'overview', label: 'Overview', href: '/organization/backups' },
-      { id: 'jobs', label: 'Jobs', href: '/organization/backups/jobs' },
-      { id: 'destinations', label: 'Destinations', href: '/organization/backups/destinations' },
+      { id: 'overview', label: 'Overview', href: '/backups/database' },
+      { id: 'jobs', label: 'Jobs', href: '/backups/database/jobs' },
+      { id: 'destinations', label: 'Destinations', href: '/backups/database/destinations' },
     ],
   },
   audit: {
     title: 'Audit log backups',
     tabs: [
-      { id: 'jobs', label: 'Jobs', href: '/organization/audit-backups' },
-      { id: 'destinations', label: 'Destinations', href: '/organization/audit-backups/destinations' },
+      { id: 'jobs', label: 'Jobs', href: '/backups/audit-log' },
+      { id: 'destinations', label: 'Destinations', href: '/backups/audit-log/destinations' },
     ],
   },
 };
@@ -195,7 +195,7 @@ const STATUS = { queued: ['queued', 'Queued'], running: ['running', 'Running'], 
 const RunChip = ({ run }) => (run ? <Chip lamp={STATUS[run.status][0]}>{STATUS[run.status][1]}</Chip> : <span className="text-ink-2">Never run</span>);
 
 // BackupTabs are the tabs of a backup screen; each is its own address, so the old
-// /organization/backups/jobs and /organization/backups/destinations links land on their tab.
+// /organization/backups/jobs and /organization/backups/destinations links redirect to their tab.
 function BackupTabs({ kind = 'database', current }) {
   return <LinkTabs label={KINDS[kind].title} tabs={KINDS[kind].tabs} value={current} />;
 }
@@ -269,7 +269,7 @@ export function BackupOverview() {
           poll={jobs}
           empty={(d) => !d.items.some((j) => kindOf(j) === 'database')}
           emptyText="No backup jobs yet. Add a destination, then a job, to back the database up on a schedule."
-          emptyAction={<a href="/organization/backups/jobs">Open Jobs</a>}
+          emptyAction={<a href="/backups/database/jobs">Open Jobs</a>}
         >
           {(d) => (
             <Table label="Last and next backups" head={['Job', 'Last backup', { label: 'Size', num: true }, 'Next run (UTC)']}>

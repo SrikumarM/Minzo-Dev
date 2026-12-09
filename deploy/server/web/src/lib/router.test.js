@@ -78,7 +78,7 @@ test('AE23: /approvals redirects to the Dashboard of the last project, other pat
   // The global admin screens left the single /admin/* namespace for the menu they sit in (rebrand R1); the old paths redirect.
   assert.equal(redirect('/admin/regtokens', ['web'], 'web'), '/agents/tokens', 'Tokens moved under Agents');
   assert.equal(redirect('/admin/users', ['web'], 'web'), '/user-management/users', 'Users moved under User management');
-  assert.equal(redirect('/admin/backups/jobs', ['web'], 'web'), '/organization/backups/jobs', 'a sub-path moves with its screen');
+  assert.equal(redirect('/admin/backups/jobs', ['web'], 'web'), '/backups/database/jobs', 'a sub-path moves with its screen');
   assert.equal(redirect('/admin/sign-in', ['web'], 'web'), '/organization/sign-in', 'the old Sign-in path redirects into Organization');
   assert.equal(redirect('/organization/sign-in', ['web'], 'web'), null, 'Sign-in is a screen, not a redirect');
   assert.equal(match('/organization/sign-in/two-step').name, 'sign-in-two-step');
