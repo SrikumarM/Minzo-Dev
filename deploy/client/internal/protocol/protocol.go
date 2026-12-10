@@ -256,6 +256,9 @@ type ConnectionAuth struct {
 	PrivateKey string `json:"privateKey,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
 	KnownHosts string `json:"knownHosts,omitempty"`
+	// A generic connection's extra request headers, one "Name: value" per line (ParseHeaders).
+	// Every value is a secret.
+	Headers string `json:"headers,omitempty"`
 	// A cloud connection's credentials (design/cloud-tasks-plan.md); nil for every other kind. The
 	// connection's provider, carried on Connection, decides which fields apply.
 	Cloud *CloudAuth `json:"cloud,omitempty"`
@@ -304,7 +307,38 @@ func (a ConnectionAuth) Secrets() []string {
 	if a.Cloud != nil {
 		out = append(out, a.Cloud.CloudSecrets()...)
 	}
+	// A header that does not parse was refused when the connection was saved.
+	hs, _ := ParseHeaders(a.Headers)
+	for _, h := range hs {
+		out = append(out, h[1])
+	}
 	return out
+}
+
+// ParseHeaders reads a generic connection's headers: one "Name: value" per line, blank lines
+// skipped. A name is an HTTP token; a value has no control character but tab.
+func ParseHeaders(s string) ([][2]string, error) {
+	var out [][2]string
+	for i, line := range strings.Split(s, "\n") { // TrimSpace drops the \r of a CRLF line
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(line, ":")
+		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
+		if !ok || name == "" || strings.IndexFunc(name, notToken) >= 0 {
+			return nil, fmt.Errorf("header line %d must be Name: value, with a name of letters, digits and !#$%%&'*+-.^_`|~", i+1)
+		}
+		if strings.IndexFunc(value, func(r rune) bool { return r != '\t' && unicode.IsControl(r) }) >= 0 {
+			return nil, fmt.Errorf("header %s: its value has a control character", name)
+		}
+		out = append(out, [2]string{name, value})
+	}
+	return out, nil
+}
+
+// notToken reports whether r cannot be in an HTTP header name (RFC 9110 token).
+func notToken(r rune) bool {
+	return r > unicode.MaxASCII || !(unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("!#$%&'*+-.^_`|~", r))
 }
 
 // CompleteRequest is the body of POST /dispatches/{id}/complete. Outputs is a JSON object of

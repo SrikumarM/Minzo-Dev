@@ -140,6 +140,9 @@ func TestCheckAuth(t *testing.T) {
 		{GenericGit, Auth{Username: "u"}, false}, {GenericGit, Auth{Token: "t", Username: "u", Password: "p"}, false},
 		{"registry", userPass, true}, {"registry", token, false},
 		{"generic", token, true}, {"generic", userPass, true}, {"generic", none, false},
+		{"generic", Auth{Token: "t", Headers: "X-Api-Key: k"}, true}, {"generic", Auth{Headers: "Authorization: ApiKey k"}, true},
+		{"generic", Auth{Token: "t", Headers: "authorization: x"}, false}, {"generic", Auth{Headers: "Bad Name: x"}, false},
+		{"generic", Auth{Headers: "\n"}, false}, {"registry", Auth{Username: "u", Password: "p", Headers: "X-A: b"}, false},
 		{"cloud", token, false},
 	}
 	for _, tt := range tests {

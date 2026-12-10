@@ -63,6 +63,9 @@ type Auth struct {
 	PrivateKey string `json:"privateKey,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
 	KnownHosts string `json:"knownHosts,omitempty"`
+	// A generic connection's extra request headers, one "Name: value" per line, sent by
+	// HttpRequest@1 with its auth. Every value is a secret.
+	Headers string `json:"headers,omitempty"`
 	// A cloud connection's (design/cloud-tasks-plan.md). The connection's provider column, not any
 	// field here, decides which of these apply; validate with CheckCloudAuth. The type is defined in
 	// protocol because it is also the wire shape sent to the agent, and so that Auth converts to
@@ -78,7 +81,7 @@ var authShapes = map[string]string{
 	MSGit:      "a token",
 	GenericGit: "a token, a username and password, or nothing",
 	"registry": "a username and password",
-	"generic":  "a token, or a username and password",
+	"generic":  "a token, or a username and password, either with optional headers; or headers alone",
 	// An npm or NuGet feed (ADR 0028).
 	"package-feed": "a token, or a username and password",
 	// A cluster's API server (ADR 0028, T3-2).
@@ -116,13 +119,32 @@ var KindInfos = []KindInfo{
 		"A machine reached over SSH with a username and key. Used by the SSH command and file copy tasks, for targets that run no agent."},
 	{"cloud", "Cloud provider", "AWS, Azure or OCI, for the cloud CLI tasks. The provider is chosen when the connection is made.",
 		"A cloud account on AWS, Azure or OCI. Used by the CloudCommand and CloudCli tasks to sign in before running that provider's CLI. The provider is chosen now and cannot change."},
-	{"generic", "Generic", "Any other service, with a token or a user name and password.",
-		"Any other service: a URL with an optional username, password or token. Used by tasks such as HttpRequest."},
+	{"generic", "Generic", "Any other service, with a token, a user name and password, or request headers.",
+		"Any other service: a URL with an optional username, password or token, and optional request headers such as an API key. Used by tasks such as HttpRequest."},
 }
 
 // CheckAuth reports whether a has the shape kind takes (R2). Unknown JSON fields are the
 // decoder's to refuse.
 func CheckAuth(kind string, a Auth) error {
+	if a.Headers != "" {
+		if kind != "generic" {
+			return fmt.Errorf("only a generic connection takes headers")
+		}
+		hs, err := protocol.ParseHeaders(a.Headers)
+		if err != nil {
+			return err
+		}
+		if len(hs) == 0 {
+			return fmt.Errorf("headers has only blank lines; leave it out instead")
+		}
+		for _, h := range hs {
+			// The token or the username and password are the Authorization header; one set here too
+			// would be silently replaced.
+			if strings.EqualFold(h[0], "Authorization") && (a.Token != "" || a.Username != "" || a.Password != "") {
+				return fmt.Errorf("header Authorization: leave out the token and the username and password, which are sent as Authorization")
+			}
+		}
+	}
 	k8s := a.Kubeconfig != "" || a.CACert != "" || a.Insecure
 	ssh := a.PrivateKey != "" || a.Passphrase != "" || a.KnownHosts != ""
 	token := a.Token != "" && a.Username == "" && a.Password == "" && !k8s && !ssh
@@ -135,7 +157,9 @@ func CheckAuth(kind string, a Auth) error {
 		ok = token || basic || a == Auth{}
 	case "registry":
 		ok = basic
-	case "generic", "package-feed":
+	case "generic":
+		ok = token || basic || a == Auth{Headers: a.Headers} && a.Headers != ""
+	case "package-feed":
 		ok = token || basic
 	case "kubernetes":
 		kubeconfig := a == Auth{Kubeconfig: a.Kubeconfig} && a.Kubeconfig != ""

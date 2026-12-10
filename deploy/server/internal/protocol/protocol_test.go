@@ -38,3 +38,19 @@ func TestArtifactNameError(t *testing.T) {
 		}
 	}
 }
+
+func TestParseHeadersAndSecrets(t *testing.T) {
+	hs, err := ParseHeaders("X-Api-Key: k1\r\n\n  X-Tenant :  acme \n")
+	if err != nil || len(hs) != 2 || hs[0] != [2]string{"X-Api-Key", "k1"} || hs[1] != [2]string{"X-Tenant", "acme"} {
+		t.Fatalf("ParseHeaders = %q, %v", hs, err)
+	}
+	for _, bad := range []string{"no colon", ": v", "Bad Name: v", "X-A: a\x00b", "Ünicode: v"} {
+		if _, err := ParseHeaders(bad); err == nil {
+			t.Errorf("ParseHeaders(%q) = nil, want an error", bad)
+		}
+	}
+	got := strings.Join(ConnectionAuth{Headers: "X-Api-Key: k1"}.Secrets(), ",")
+	if !strings.Contains(got, "k1") {
+		t.Fatalf("Secrets = %q, want the header value", got)
+	}
+}

@@ -20,6 +20,7 @@ import (
 
 	"minzo.dev/minzo/internal/mask"
 	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // MaxBody is the most of a response body Do reads (R20).
@@ -43,13 +44,15 @@ const DefaultHeaders = `{
   "TaskInstanceId": "$(System.TaskInstanceId)"
 }`
 
-// Connection is a generic connection as Do needs it: the base URL and its auth. A token is
-// sent as a Bearer token, else a username or password as Basic auth (R19).
+// Connection is a generic connection as Do needs it: the base URL, its auth and its headers. A
+// token is sent as a Bearer token, else a username or password as Basic auth (R19). Headers is
+// protocol.ParseHeaders text; each header replaces a step header of the same name.
 type Connection struct {
 	URL      string
 	Token    string
 	Username string
 	Password string
+	Headers  string
 }
 
 // Result is the outcome of one attempt that got a response.
@@ -183,6 +186,13 @@ func build(ctx context.Context, in map[string]string, conn *Connection) (*http.R
 		}
 	}
 	if conn != nil {
+		hs, err := protocol.ParseHeaders(conn.Headers)
+		if err != nil {
+			return nil, fmt.Errorf("the connection's headers: %v", err)
+		}
+		for _, h := range hs {
+			req.Header.Set(h[0], h[1])
+		}
 		if conn.Token != "" {
 			req.Header.Set("Authorization", "Bearer "+conn.Token)
 		} else if conn.Username != "" || conn.Password != "" {

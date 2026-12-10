@@ -28,7 +28,7 @@ func runHTTPRequest(ctx context.Context, s *stepRun) (string, error) {
 	}
 	var conn *httptask.Connection
 	if c != nil {
-		conn = &httptask.Connection{URL: c.URL, Token: c.Auth.Token, Username: c.Auth.Username, Password: c.Auth.Password}
+		conn = &httptask.Connection{URL: c.URL, Token: c.Auth.Token, Username: c.Auth.Username, Password: c.Auth.Password, Headers: c.Auth.Headers}
 	}
 	retries, err := wholeInput(s, "retries", 0)
 	if err != nil {

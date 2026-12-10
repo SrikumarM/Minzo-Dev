@@ -109,6 +109,8 @@ func TestConnectionAuthAndSuffix(t *testing.T) {
 	}{
 		{Connection{URL: srv.URL + "/api/", Token: "t0k"}, "GET /api/changes/1?x=y Bearer t0k application/json"},
 		{Connection{URL: srv.URL + "/api/", Username: "u", Password: "p"}, "GET /api/changes/1?x=y Basic dTpw application/json"},
+		// The connection's headers replace a step header of the same name.
+		{Connection{URL: srv.URL + "/api/", Headers: "Accept: text/plain\n\nAuthorization: ApiKey k1"}, "GET /api/changes/1?x=y ApiKey k1 text/plain"},
 	}
 	for _, c := range cases {
 		do(t, map[string]string{"method": "get", "urlSuffix": "/changes/1?x=y", "headers": `{"Accept": "application/json"}`}, &c.conn)

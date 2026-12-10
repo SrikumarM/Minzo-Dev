@@ -37,7 +37,7 @@ Where to run it:
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
 | `connectionType` | `connectedServiceNameSelector` | pickList | `connectedServiceName` | `connectedServiceName`, `connectedServiceNameCloud`, `connectedServiceNamePlatform` | Yes | Kind of connection that gives the base URL and the credentials: generic, a cloud provider's management API, or an instance of this platform. |
-| `serviceConnection` | `connectedServiceName`, `genericService` | connection:generic | — | — | When `connectionType` = `connectedServiceName` and `url` is empty (*extension*: the `url` part) | Generic connection. Its URL is the base URL, and its auth is added to the request: a token as a Bearer token, else the username and password as Basic auth. Setting it together with `url` is a compile error. |
+| `serviceConnection` | `connectedServiceName`, `genericService` | connection:generic | — | — | When `connectionType` = `connectedServiceName` and `url` is empty (*extension*: the `url` part) | Generic connection. Its URL is the base URL, and its auth is added to the request: a token as a Bearer token, else the username and password as Basic auth, and its headers, if any. Setting it together with `url` is a compile error. |
 | `cloudServiceConnection` | `connectedServiceNameCloud`, `cloudConnection` | connection:cloud | — | — | When `connectionType` = `connectedServiceNameCloud` | Cloud connection, for calls to the provider's management API. The provider's management endpoint is the base URL. Not supported until cloud provider adapters exist: setting it is a compile error. |
 | `platformServiceConnection` | `connectedServiceNamePlatform` | connection:generic | — | — | When `connectionType` = `connectedServiceNamePlatform` | Connection to an instance of this platform, for calls to its REST API. The connection URL is the base URL. |
 | `method` | — | pickList | `POST` | `OPTIONS`, `GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `TRACE`, `PATCH` | Yes | HTTP method. |
@@ -91,6 +91,8 @@ When `headers` is not set or empty, the task sends this object, with its macros 
      naming both hosts.
    - Credentials from that connection: a token is sent as a Bearer token, else the username
      and password as Basic auth. A request to `url` carries no connection credentials.
+   - *Extension.* The connection's headers, if any, each replacing a `headers` entry of the same
+     name. Their values are masked like the token.
    - `headers`, a JSON object of names to text values, and `body`, after `$(var)` macro
      expansion. `body` is not sent with `GET` or `HEAD`.
 3. Send the request and wait up to `timeoutSeconds`. In `pool: server` the wait is also at most

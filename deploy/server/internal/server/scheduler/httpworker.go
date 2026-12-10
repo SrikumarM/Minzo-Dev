@@ -131,7 +131,7 @@ func (s *Scheduler) callHTTP(ctx context.Context, c httpCall) store.ServerResult
 	m := mask.New(protocol.ConnectionAuth(a).Secrets()...)
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	r, err := httptask.Do(ctx, c.inputs, &httptask.Connection{URL: conn.URL, Token: a.Token, Username: a.Username, Password: a.Password})
+	r, err := httptask.Do(ctx, c.inputs, &httptask.Connection{URL: conn.URL, Token: a.Token, Username: a.Username, Password: a.Password, Headers: a.Headers})
 	if err != nil {
 		return fail(m.Mask(err.Error()))
 	}

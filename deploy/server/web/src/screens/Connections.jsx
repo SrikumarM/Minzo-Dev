@@ -26,7 +26,7 @@ import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
 
-const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository', kubeconfig: 'Kubeconfig', sshkey: 'Username and private key' };
+const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository', kubeconfig: 'Kubeconfig', sshkey: 'Username and private key', headers: 'Headers only' };
 // the kinds the server can test before saving: those with a repository list (gitprovider.Listable)
 const TESTABLE = ['github', 'gitlab', 'ms-git-repos'];
 const webhooked = (mode) => mode === 'webhook' || mode === 'both';
@@ -240,6 +240,7 @@ function ConnectionForm({ conn, project, kinds, onClose }) {
     privateKey: '',
     passphrase: '',
     knownHosts: '',
+    headers: '',
     // cloud
     provider: conn?.provider ?? 'aws',
     defaultRegion: conn?.defaultRegion ?? '',
@@ -532,6 +533,14 @@ function AuthFields({ f, set }) {
           </Field>
           {!f.knownHosts && <p className={WARN}>Without known hosts, a machine in the middle can take the login once.</p>}
         </>
+      )}
+      {f.kind === 'generic' && (
+        <Field
+          label={f.method === 'headers' ? 'Headers' : 'Headers (optional)'}
+          hint="One Name: value per line, such as X-Api-Key: abc123. Sent with every HttpRequest call, and masked in logs."
+        >
+          <textarea rows={3} autoComplete="off" spellCheck={false} value={f.headers} onChange={set('headers')} />
+        </Field>
       )}
     </>
   );

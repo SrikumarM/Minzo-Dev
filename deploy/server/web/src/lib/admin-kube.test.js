@@ -19,3 +19,11 @@ test('a kubernetes connection takes a kubeconfig, or a token with a CA certifica
   assert.deepEqual(body({ kind: 'generic', method: 'token', token: 't', insecure: true }), { token: 't' });
   assert.deepEqual(connectionBody({ name: 'prod', url: blank.url }, { ...blank, method: 'token', token: 't' }, 'platform'), { auth: { token: 't' } });
 });
+
+test('a generic connection sends its headers with any auth, or alone', () => {
+  assert.deepEqual(AUTH.generic, ['token', 'basic', 'headers']);
+  assert.deepEqual(body({ kind: 'generic', method: 'token', token: 't', headers: 'X-Api-Key: k' }), { token: 't', headers: 'X-Api-Key: k' });
+  assert.deepEqual(body({ kind: 'generic', method: 'headers', token: 't', headers: 'X-Api-Key: k' }), { headers: 'X-Api-Key: k' });
+  assert.deepEqual(body({ kind: 'generic', method: 'token', token: 't', headers: '  ' }), { token: 't' });
+  assert.deepEqual(body({ kind: 'kubernetes', method: 'token', token: 't', headers: 'X-A: b' }), { token: 't' });
+});

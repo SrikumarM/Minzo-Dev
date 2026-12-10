@@ -170,7 +170,7 @@ export const AUTH = {
   kubernetes: ['kubeconfig', 'token'],
   ssh: ['sshkey', 'basic'],
   cloud: ['cloud'],
-  generic: ['token', 'basic'],
+  generic: ['token', 'basic', 'headers'],
 };
 
 // The kind pickers print what GET /api/connection-kinds serves, so no kind label and no host name
@@ -218,7 +218,10 @@ const clusterToken = (f) => ({ token: f.token, ...(f.caCert ? { caCert: f.caCert
 // may pin the host key with known_hosts lines.
 const sshAuth = (f, a) => ({ username: f.username, ...a, ...(f.knownHosts ? { knownHosts: f.knownHosts } : {}) });
 
-const auth = (f) => {
+// A generic connection adds its request headers to any of its auth shapes, or sends them alone.
+const auth = (f) => (f.kind === 'generic' && f.headers?.trim() ? { ...creds(f), headers: f.headers } : creds(f));
+
+const creds = (f) => {
   if (f.kind === 'cloud') return { cloud: cloudCreds(f) };
   if (f.method === 'kubeconfig') return { kubeconfig: f.kubeconfig };
   if (f.method === 'token') return f.kind === 'kubernetes' ? clusterToken(f) : { token: f.token };
