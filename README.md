@@ -1,26 +1,218 @@
-<img src="docs/assets/logo.svg" width="64" alt="">
+<img src="docs/assets/logo.svg" width="64" alt="Minzo Dev logo">
 
-# Minzo Dev
+# Minzo Dev – Self-Hosted CI/CD Without Parallel Job Limits
 
-**Self-hosted CI/CD that your build and deployment machines pull work from — no inbound ports and no
-stored SSH keys or WinRM passwords on your targets.** Published under Apache-2.0.
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Go 1.27](https://img.shields.io/badge/go-1.27-00ADD8.svg?logo=go&logoColor=white)](deploy/server/go.mod)
+[![Agents: Linux, Windows, macOS](https://img.shields.io/badge/agents-Linux%20%7C%20Windows%20%7C%20macOS-4b5ba6.svg)](docs/agents.md)
+[![Server: Docker Compose](https://img.shields.io/badge/server-Docker%20Compose-2496ED.svg?logo=docker&logoColor=white)](deploy/server/docker-compose.yml)
+[![GitHub stars](https://img.shields.io/github/stars/SrikumarM/Minzo-Dev?style=social)](https://github.com/SrikumarM/Minzo-Dev)
 
-Minzo Dev receives git webhooks, compiles YAML pipelines, enforces access control and approval
-gates, schedules work across pull-based agents, keeps immutable build artifacts, and ships a web UI.
-Pipelines use the stage / job / step / deployment YAML style many teams already know — the same
-keywords, templates, expressions and deployment strategies — implemented independently under
-vendor-neutral names ([docs/TRADEMARKS.md](docs/TRADEMARKS.md)).
+**Run YAML CI/CD pipelines on your own machines, as many jobs at once as you have agents: no
+per-parallel-job fee, no hosted-agent quota, and no inbound ports on your servers.**
+
+- **The problem:** hosted CI services meter how many jobs run at once. On a free tier a second
+  job waits, or nothing runs until a parallel job is granted or bought.
+- **Who it is for:** DevOps and platform teams that build and deploy on their own Linux, Windows
+  or macOS machines, on-premises or in their own cloud account.
+- **How it works:** `minzo-server` compiles your `pipeline.yml` into jobs, and `minzo-client`
+  agents pull them over outbound HTTPS. Each online agent runs one job, so ten agents run ten jobs
+  in parallel.
+
+Pipelines use the stage / job / step / deployment YAML style many teams already know (the same
+keywords, templates, expressions and deployment strategies), implemented independently under
+vendor-neutral names ([docs/TRADEMARKS.md](docs/TRADEMARKS.md)). Published under Apache-2.0.
 
 ## Contents
 
-- [Overview](#overview) — what it is, and why
-- [Features](#features) — one section per capability
-- [5-minute quick start](#5-minute-quick-start)
-- [Deploy and operate the server](#deploy-and-operate-the-server)
-- [Build and release the agent](#build-and-release-the-agent)
-- [Reference](#reference) — every command, setting and screen
-- [Repository layout](#repository-layout) · [Development](#development) · [Documentation](#documentation)
+- [Problem: "No hosted parallelism has been purchased or granted"](#problem-no-hosted-parallelism-has-been-purchased-or-granted)
+- [Hosted CI vs. Minzo Dev](#hosted-ci-with-metered-parallel-jobs-vs-minzo-dev)
+- [Quick start](#quick-start) · [Architecture](#architecture)
+- [How it works under the hood](#how-it-works-under-the-hood)
+- [Features](#features) · [Configuration reference](#configuration-reference)
+- [Limitations and trade-offs](#limitations-and-trade-offs) · [FAQ and troubleshooting](#faq-and-troubleshooting)
+- [Deploy and operate the server](#deploy-and-operate-the-server) · [Build and release the agent](#build-and-release-the-agent)
+- [Reference](#reference) · [Repository layout](#repository-layout) · [Development](#development) · [Documentation](#documentation)
 - [License](#license) · [Contributing](#contributing)
+
+## Problem: "No hosted parallelism has been purchased or granted"
+
+Hosted CI services sell concurrency as **parallel jobs**. A free tier may give you one job at a
+time, a monthly cap on build minutes, or nothing until a grant is approved. A run then queues
+behind the last one, or fails with an error such as:
+
+> No hosted parallelism has been purchased or granted.
+
+On some services your own self-hosted agents also count against a parallel-job quota, so adding
+machines does not add concurrency by itself.
+
+Minzo Dev has no such meter. It is open source and runs entirely on infrastructure you control.
+Concurrency is the number of agents you run, and a `matrix` or `parallel` job fans out across all
+of them.
+
+## Hosted CI with metered parallel jobs vs. Minzo Dev
+
+| | Hosted CI with metered parallel jobs | Minzo Dev |
+|---|---|---|
+| Cost of concurrency | Paid per parallel job, plus build minutes on hosted agents | No license fee. You pay only for the machines you run. |
+| Concurrency limit | The parallel jobs your plan grants | The online agents that match a job's pool and demands |
+| Free-tier behavior | One job at a time, or none until a grant is approved | No tiers |
+| Where jobs run | Vendor-hosted VMs, or your agents counted against the quota | Your Linux, Windows and macOS machines, with several agents per host |
+| Network | Agents call the vendor's service | Agents call your server over outbound HTTPS. Targets open no inbound port. |
+| Setup time | Minutes, with no server to run | About 5 minutes with `setup.sh` (Docker Compose: server, PostgreSQL, S3-compatible store) |
+| YAML changes | Not applicable | Same stage / job / step / deployment style. Existing files are converted once with `minzo-migrate`, which reports anything it cannot convert. |
+| Code, logs and secrets | Stored with the vendor | Kept in your PostgreSQL and object store. Secrets are encrypted with your own `MZ_MASTER_KEY`. |
+| Production gates | Varies | Approvals, branch control and locks live on the environment, not in YAML |
+
+## Quick start
+
+A `pipeline.yml` that runs six jobs at once on six agents. Jobs in a stage run in parallel unless
+`dependsOn` orders them:
+
+```yaml
+trigger: [ main ]
+
+pool: linux-docker-builds
+
+jobs:
+  - job: Test
+    strategy:
+      parallel: 4                     # four copies, each on its own free agent
+    steps:
+      - checkout: self
+      - bash: ./run-tests.sh --shard $(System.JobPositionInPhase) --of $(System.TotalJobsInPhase)
+
+  - job: Build
+    strategy:
+      matrix:
+        linux:   { poolName: linux-docker-builds }
+        windows: { poolName: windows-builds }
+    pool: $(poolName)                 # each leg runs on its own pool
+    steps:
+      - checkout: self
+      - script: echo "Building on $(Agent.Name) ($(Agent.OS))"
+```
+
+The steps below use the web UI. Every step also has an API call ([docs/api/rest.md](docs/api/rest.md)).
+
+**1. Start the server stack** (PostgreSQL, S3-compatible storage, `minzo-server`). It needs a
+TLS certificate in `deploy/server/tls/server.crt` and `deploy/server/tls/server.key`; that folder
+is gitignored. See [Make the TLS certificate](#2-make-the-tls-certificate).
+
+```sh
+git clone https://github.com/SrikumarM/Minzo-Dev.git minzo
+cd minzo/deploy/server
+mkdir -p tls                          # then copy server.crt and server.key into it
+./setup.sh https://localhost:8443     # writes .env with random secrets and starts the stack
+```
+
+**2. Create the first admin.** At the end, `setup.sh` prints a **setup token** once. Open
+`https://localhost:8443/signup`, paste the token, and choose the first administrator's name, email
+and password. If you lost the token, see [Create the first admin](#4-create-the-first-admin).
+
+**3. Create a registration token.** In the UI, open **Tokens** and create a token with
+**Auto-create** and the new pool `linux-docker-builds`. Copy the token (`mz_…`); it is shown only
+once. API: `POST /api/regtokens`.
+
+**4. Register an agent** on a Linux machine with git 2.31 or later. The machine must trust the
+server's certificate; if it is self-signed, add it to the system trust store:
+
+```sh
+sudo curl -fsSL https://localhost:8443/download/minzo-client-linux-amd64 -o /usr/local/bin/minzo-client
+sudo chmod 0755 /usr/local/bin/minzo-client
+sudo minzo-client configure --url https://localhost:8443 --token mz_xxx --pool linux-docker-builds --name dev-01
+sudo minzo-client run                 # foreground; "minzo-client service install" for a service
+```
+
+Within one heartbeat (10 s), the agent shows as **online** under **Pools and agents**. For a
+permanent service, and to run several agents on one machine, use `install-agent.sh` or
+`install-agent.ps1` instead (see [Pull agents and pools](#pull-agents-and-pools)). Register more
+agents the same way to run more jobs at once.
+
+> The agent refuses `http://` URLs unless configured with `--insecure-dev`. Use that for local
+> development only.
+
+**5. Add a pipeline.**
+- Under **Projects**, create and select a project.
+- Under **Connections**, add a git connection with its credentials and webhook secret.
+- Under **Pipelines**, create a pipeline that points at your repo. The YAML path defaults to
+  `pipeline.yml`.
+- On the git host, add the webhook `https://<public-url>/api/hooks/<connectionId>` with the same
+  secret.
+
+**6. Push** the file above as `pipeline.yml`, or start with the smallest example,
+[examples/hello-world/pipeline.yml](examples/hello-world/pipeline.yml):
+
+```sh
+git add pipeline.yml && git commit -m "Add pipeline" && git push
+```
+
+The push fires the webhook, the server compiles the pipeline, and the agents claim its jobs. Watch
+the live logs on the run page. For a rolling production deployment with an approval gate, see
+[examples/dotnet-iis-app/](examples/dotnet-iis-app/pipeline.yml) and
+[examples/templates-repo/](examples/templates-repo/).
+
+**Coming from another YAML pipeline service?** Convert each file once, then review the report of
+what could not be converted ([docs/migration/README.md](docs/migration/README.md)):
+
+```sh
+minzo-migrate convert -i old-pipeline.yml -o pipeline.yml
+```
+
+## Architecture
+
+The agents pull work, so no job waits on a license slot: each free agent claims the next job it
+can run.
+
+```mermaid
+flowchart LR
+  dev([git push]) --> host[Git host<br/>GitHub, GitLab, generic git]
+  host -- webhook --> api
+
+  subgraph server[minzo-server]
+    api[Webhook and API] --> compiler[Compiler<br/>pipeline.yml to plan]
+    compiler --> queue[(Job queue<br/>PostgreSQL)]
+  end
+
+  a1[Agent 1<br/>Linux] -- claims a job<br/>outbound HTTPS --> queue
+  a2[Agent 2<br/>Linux] -- claims a job --> queue
+  a3[Agent 3<br/>Windows] -- claims a job --> queue
+  a4[Agent N<br/>any OS] -- claims a job --> queue
+
+  a1 & a2 & a3 & a4 -- logs and status --> api
+  a1 & a2 & a3 & a4 -- artifacts --> s3[(S3-compatible<br/>object store)]
+```
+
+## How it works under the hood
+
+### From push to running jobs
+
+1. **Trigger.** A git push or pull request fires a webhook, or the server polls the git host. A
+   schedule or another pipeline finishing can start a run too.
+2. **Compile.** The server reads `pipeline.yml` and its templates, pinned to a tag or SHA, and
+   compiles them into a resolved plan. Errors stop the run before any agent is used.
+3. **Schedule.** Each job becomes one **dispatch**. A matrix leg and a `parallel` slot each get
+   their own dispatch. A dispatch is queued as soon as the jobs it depends on finish.
+4. **Claim.** Every agent long-polls the server and claims one dispatch at a time from its pool,
+   when its capabilities meet the job's `demands`. The server allows one running dispatch per agent.
+5. **Run.** The agent checks out the pinned commit through the server's job-token git proxy, runs
+   the steps, and streams masked logs back. A heartbeat watchdog fails the jobs of an agent that
+   goes silent.
+6. **Publish and deploy.** Artifacts go to the object store once and are never rewritten.
+   Deployment jobs roll out in batches to the environment's targets, behind its approval and lock
+   checks.
+
+### How many jobs run at once
+
+- **Across the server:** no fixed limit. The count is the number of online agents that are free and
+  match.
+- **Per job:** `strategy.maxParallel` caps how many matrix legs or parallel slots run at the same
+  time. `strategy.rolling.maxParallel` sets a deployment's batch size, as a count or a percentage.
+- **Per machine:** one agent runs one job, but one host can hold several agents. Each lives in its
+  own folder with its own service, named `minzo.<pool>.<name>`.
+- **When a job waits:** the run page says why. Examples: no agent of the pool is online, all of
+  them are busy (and with which pipeline), no idle agent meets the job's demands, or some number
+  of jobs are ahead in the queue.
 
 ## Overview
 
@@ -39,8 +231,9 @@ The binaries are `minzo-server`, `minzo-client` and `minzo-migrate`; the Go modu
 
 | Problem | How the platform addresses it |
 |---|---|
+| Hosted CI meters parallel jobs, so builds queue behind each other. | Concurrency is the number of agents you run. No license or quota limits it. |
 | Deploy tools that push into servers need stored SSH keys or WinRM passwords. | Agents **pull** work over outbound HTTPS. Targets open no inbound ports, and the server stores no credentials for them. |
-| Pipeline logic copied into every app repo drifts. | App repos stay thin and `extends` a central template repo through `resources.repositories`, pinned to a tag or SHA. Scripts (`.ps1`/`.sh`) live in git. |
+| Pipeline logic copied into every app repo drifts. | App repos stay thin and use `extends` on a central template repo through `resources.repositories`, pinned to a tag or SHA. Scripts (`.ps1`/`.sh`) live in git. |
 | A YAML edit can remove a production gate. | Approvals, branch control, required templates and locks are configured on the **environment**, never in YAML. |
 | Fleet deploys break everything at once. | `rolling` deployments with `maxParallel` as a count or a percentage. Rolling halts on the first failed batch and runs the `on.failure` rollback hook. |
 | Rebuilding to roll back gives a different binary. | Artifacts are immutable. Rerunning the deploy stage of a historic run never rebuilds; it deploys the stored package. |
@@ -321,70 +514,118 @@ an admin turns it off in **Organization preferences › MCP**, and it then answe
 A heartbeat watchdog fails stale jobs; secrets are masked on the agent and again on the server;
 `on.failure` hooks roll back; and every connection is TLS. See [docs/security.md](docs/security.md).
 
-## 5-minute quick start
+## Configuration reference
 
-The steps below use the web UI; every step has an API equivalent ([docs/api/rest.md](docs/api/rest.md)).
+The full list is in [docs/configuration.md](docs/configuration.md). These are the settings most
+installs touch.
 
-**1. Start the server stack** (PostgreSQL, S3-compatible storage, `minzo-server`). The stack needs a
-TLS certificate in `deploy/server/tls/server.crt` and `deploy/server/tls/server.key` (the folder is
-gitignored); see [Make the TLS certificate](#2-make-the-tls-certificate):
+### Server (`deploy/server/.env`)
 
-```sh
-git clone <repository-url> minzo
-cd minzo/deploy/server
-mkdir -p tls   # then copy server.crt and server.key into it
-./setup.sh https://localhost:8443   # writes .env with random secrets and starts the stack
-```
+| Setting | Required | What it does |
+|---|---|---|
+| `MZ_DATABASE_URL` | Yes | PostgreSQL 16+ connection string. Connect directly or with session pooling, never transaction pooling. |
+| `MZ_PUBLIC_URL` | Yes, for `serve` | The URL people and agents use, for example `https://ci.example.internal:8443`. |
+| `MZ_MASTER_KEY` | Yes, for `serve` | Encrypts every stored secret. Back it up: it cannot be recovered. |
+| `MZ_S3_BUCKET` | Yes, for `serve` | Bucket for artifacts and cache. |
+| `MZ_S3_ENDPOINT` | No | S3-compatible endpoint. `http://objects:8333` is the built-in SeaweedFS. |
+| `COMPOSE_PROFILES` | No | `local-db`, `local-s3`, both, or empty for an external database and store ([table](#1-choose-what-runs-compose_profiles)). |
+| `MZ_ALLOW_REMOTE_LOGIN_TASKS` | No | `true` enables the SSH and WinRM tasks, which break the pull-only model. Off by default. |
+| `MZ_GIT_POLL_WORKERS` | No | Concurrent git host polls per replica, 1 to 64. Default `4`. |
 
-**2. Create the first admin.** `setup.sh` prints a **setup token** once, at the end. Open
-`https://localhost:8443/signup`, paste the token, and choose the first administrator's name, email and
-password. Lost the token? See [Create the first admin](#4-create-the-first-admin).
+### Agent (`minzo-client configure`)
 
-**3. Create a registration token.** In the UI, open **Tokens**, create a token with **Auto-create**
-and the new pool `linux-docker-builds`, and copy it (`mz_…`, shown once). API: `POST /api/regtokens`.
+| Flag | What it does |
+|---|---|
+| `--url` | Server URL. Must be `https://` unless `--insecure-dev` is set. |
+| `--token`, `--token-file` | Registration token (`mz_…`). `MINZO_TOKEN` keeps it off the command line. |
+| `--pool` | Pool to join. A token with **Auto-create** creates a missing pool. |
+| `--name` | Agent name, unique in the pool. |
+| `--work` | Work folder. Default: `_work` beside the executable. |
+| `--capability key=value` | Extra capability that job `demands` match. Repeatable. |
+| `--environment`, `--tags` | Join an environment as a deployment target, with tags. |
 
-**4. Register an agent** on a Linux machine with git 2.31 or later. The machine must trust the
-server's certificate (add it to the system trust store if it is self-signed):
+### Pipeline concurrency (YAML)
 
-```sh
-sudo curl -fsSL https://localhost:8443/download/minzo-client-linux-amd64 -o /usr/local/bin/minzo-client
-sudo chmod 0755 /usr/local/bin/minzo-client
-sudo minzo-client configure --url https://localhost:8443 --token mz_xxx --pool linux-docker-builds --name dev-01
-sudo minzo-client run     # foreground; use "minzo-client service install" for a service
-```
+| Key | Where | What it does |
+|---|---|---|
+| `dependsOn` | stage, job | Orders work. Jobs with no dependency between them run in parallel. |
+| `strategy.parallel: N` | job | Runs N copies of the job, each on its own agent. |
+| `strategy.matrix` | job | One copy per leg, each with its own variables, pool included. |
+| `strategy.maxParallel` | job | The most legs or copies running at the same time. |
+| `pool.demands` | job | Capabilities an agent must report to take the job. |
+| `strategy.rolling.maxParallel` | deployment job | Batch size, as a count or `"x%"`. Halts on the first failed batch. |
 
-The agent appears as **online** under **Pools and agents** within one heartbeat (10 s). For a
-permanent service — and to run several agents on one machine — use `install-agent.sh` /
-`install-agent.ps1` instead (see [Pull agents and pools](#pull-agents-and-pools)).
+Full syntax: [docs/yaml-reference.md](docs/yaml-reference.md).
 
-> The agent refuses `http://` URLs unless configured with `--insecure-dev`, for local development only.
+## Limitations and trade-offs
 
-**5. Add a pipeline.** Under **Projects** create and select a project; under **Connections** add a git
-connection with its credentials and webhook secret; under **Pipelines** create a pipeline pointing at
-your repo (YAML path defaults to `pipeline.yml`); then add the webhook
-`https://<public-url>/api/hooks/<connectionId>` on the git host with the same secret.
+- **You run the machines.** Minzo Dev does not provide hosted build VMs. Your agents' CPU, disk
+  and network are your capacity. An autoscaling group can add agents
+  ([tokens for an autoscaler](docs/agents.md#tokens-for-an-autoscaler)).
+- **One job per agent at a time.** To run more jobs on one host, install more agents on it.
+- **You operate the server.** PostgreSQL and the object store need backups. Database backups are
+  built in; the object store and `MZ_MASTER_KEY` are not in them.
+- **Migration is a one-time conversion, not a drop-in.** `minzo-migrate` converts file names,
+  task names, variables and logging commands, and reports anything it cannot convert. Review the
+  output before the first run.
+- **Container jobs need Linux.** `container:` and `services:` run on Linux agents with the
+  `docker` CLI.
+- **Remote-login tasks are off by default.** SSH and WinRM tasks push into targets, which the
+  pull model avoids. Turn them on with `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` only where needed.
+- **TLS is required.** Agents refuse `http://` except with `--insecure-dev` for local
+  development.
 
-**6. Push** this file as `pipeline.yml` ([examples/hello-world/pipeline.yml](examples/hello-world/pipeline.yml)):
+## FAQ and troubleshooting
 
-```yaml
-trigger: [ main ]
+### Can I run multiple CI/CD jobs in parallel without paying for extra hosted agents?
 
-pool: linux-docker-builds
+Yes. Minzo Dev runs on your own machines and has no parallel-job license. Register one agent per
+job you want to run at the same time. Jobs that do not depend on each other, matrix legs and
+`parallel` copies then run together.
 
-steps:
-  - checkout: self
-  - script: echo "Hello from $(Agent.Name) building $(Build.SourceBranchName) @ $(Build.SourceVersion)"
-    displayName: Say hello
-```
+### How do I fix "No hosted parallelism has been purchased or granted"?
 
-```sh
-git add pipeline.yml && git commit -m "Add pipeline" && git push
-```
+That error comes from a hosted CI service whose plan grants your organization no parallel job.
+On that service, request the free grant or buy parallel jobs. Or run the pipeline on Minzo Dev on
+your own agents, where there is no parallel-job quota.
 
-The push fires the webhook, the server compiles the pipeline, and the agent claims the job. Watch the
-live log on the run page. Next steps: a rolling production deployment with an approval gate is in
-[examples/dotnet-iis-app/](examples/dotnet-iis-app/pipeline.yml) and
-[examples/templates-repo/](examples/templates-repo/).
+### Do self-hosted agents need a paid parallel job slot here?
+
+No. Every registered agent can run a job. The limit is the number of agents that are online,
+free, and match the job's pool and demands.
+
+### Is Minzo Dev a drop-in replacement for my existing YAML pipelines?
+
+Close, but not drop-in. The YAML style, templates, expressions and deployment strategies are the
+same. File names, task names, variables and logging commands use Minzo Dev's own names, so
+convert each file once with `minzo-migrate` and fix what its report lists.
+See [docs/migration/README.md](docs/migration/README.md).
+
+### How many agents can I run on one server?
+
+As many as the machine can carry. `install-agent.sh` and `install-agent.ps1` install a
+self-contained agent in the folder you run them from, with its own service. Run the script in
+another folder for another agent.
+
+### Does the agent need inbound firewall ports?
+
+No. The agent only makes outbound HTTPS calls to the server. Deployment targets hold no server
+credentials and open no ports.
+
+### Why is my job stuck in "Queued"?
+
+Open the job on the run page. It says why it waits: the pool has no enabled or online agent, every
+online agent is busy (and with which run), no idle agent meets the job's `demands`, or other jobs
+are ahead in the queue. Add an agent to the pool, or remove the demand the agents lack.
+
+### The agent says the server certificate is not trusted
+
+The agent checks the server's TLS certificate. Add a self-signed or company CA certificate to the
+machine's trust store ([docs/configuration.md#tls](docs/configuration.md#tls)).
+
+### Is it free for commercial use?
+
+Yes. Minzo Dev is licensed under Apache-2.0. You can run it, change it and use it at work.
 
 ## Deploy and operate the server
 
@@ -502,7 +743,7 @@ build verifies MinGit's SHA-256 and needs outbound HTTPS). It writes only versio
 ### 2. Import on the dashboard
 
 Open **Agent binaries > Versions** and drop in the files from `dist/` as they are. No server rebuild or
-restart, and older versions stay for rollback. The `/download/` names then resolve to the newest
+restart, and older versions stay for rollback. The `/download/` names then resolve to the version marked **Set as default** there, else the newest
 version. Until the first import there is no agent to download, so import before installing agents.
 
 `deploy/server/agents/` holds only `install-agent.sh` and `install-agent.ps1` (the fallback the image
