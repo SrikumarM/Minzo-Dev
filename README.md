@@ -29,7 +29,7 @@ vendor-neutral names ([docs/TRADEMARKS.md](docs/TRADEMARKS.md)). Published under
 - [Hosted CI vs. Minzo Dev](#hosted-ci-with-metered-parallel-jobs-vs-minzo-dev)
 - [Quick start](#quick-start) · [Architecture](#architecture)
 - [How it works under the hood](#how-it-works-under-the-hood)
-- [Features](#features) · [Configuration reference](#configuration-reference)
+- [Features](#features) · [Tasks](#tasks) · [Configuration reference](#configuration-reference)
 - [Limitations and trade-offs](#limitations-and-trade-offs) · [FAQ and troubleshooting](#faq-and-troubleshooting)
 - [Deploy and operate the server](#deploy-and-operate-the-server) · [Build and release the agent](#build-and-release-the-agent)
 - [Reference](#reference) · [Repository layout](#repository-layout) · [Development](#development) · [Documentation](#documentation)
@@ -514,6 +514,33 @@ an admin turns it off in **Organization preferences › MCP**, and it then answe
 A heartbeat watchdog fails stale jobs; secrets are masked on the agent and again on the server;
 `on.failure` hooks roll back; and every connection is TLS. See [docs/security.md](docs/security.md).
 
+## Tasks
+
+A step calls a task by name and major version, `- task: Name@1`, with its settings under
+`inputs`. The catalogue lists **161 tasks**, each with its own reference page. **91 of them run
+today**, on the agent or in the server; using a task that has not shipped yet is a compile error,
+"task not implemented yet".
+
+| Category | Running today | Examples |
+|---|---|---|
+| Build | 19 | `DotNetCli@1`, `MsBuildRun@1`, `MavenBuild@1`, `GradleBuild@1`, `GoCli@1`, `Docker@1`, `ImageBuild@1`, `XcodeBuild@1`, `CodeQualityAnalyze@1` |
+| Deploy | 18 | `IISSiteDeploy@1`, `KubectlRun@1`, `HelmRun@1`, `K8sManifest@1`, `SqlDacpacDeploy@1`, `CloudCli@1`, `HttpRequest@1`, `ManualApproval@1` |
+| Package | 10 | `NuGetCli@1`, `NpmCli@1`, and feed sign-in for NuGet, npm, Maven, Gradle, pip, twine and Cargo |
+| Test | 4 | `TestPlatformRun@1`, `TestResultsPublish@1`, `CoveragePublish@1`, `ImageStructureTest@1` |
+| Tool | 11 | Installers for .NET, Node.js, Python, Java, Go, NuGet, Docker, Helm and kubectl |
+| Utility | 29 | `BashScript@1`, `PowerShellScript@1`, `CommandLine@1`, `ArtifactPublish@1`, `PipelineCache@1`, `FileCopy@1`, `SecureFileDownload@1`, `Wait@1` |
+
+Six of the deploy tasks log in to remote machines over SSH or PowerShell remoting. They run only
+when an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
+
+| To find | Read |
+|---|---|
+| Every task, its tier and status, and the YAML shorthands (`script`, `bash`, `pwsh`, `powershell`) | [docs/tasks/README.md](docs/tasks/README.md) |
+| One task's inputs, outputs, demands and behavior | `docs/tasks/<Name>.md`, for example [docs/tasks/HttpRequest.md](docs/tasks/HttpRequest.md) |
+| Which platform task replaces each task of another YAML pipeline service | [docs/migration/task-map.md](docs/migration/task-map.md) |
+| Inputs renamed during that mapping | [docs/migration/input-renames.md](docs/migration/input-renames.md) |
+| How to write your own task in Node, PowerShell or a native process | [docs/plugin-sdk.md](docs/plugin-sdk.md) |
+
 ## Configuration reference
 
 The full list is in [docs/configuration.md](docs/configuration.md). These are the settings most
@@ -844,31 +871,71 @@ cd tools/migrate && go test ./... && go build -o minzo-migrate .
 
 ## Documentation
 
-**Design & internals:** [architecture.md](docs/architecture.md), [flowcharts.md](docs/flowcharts.md),
-[security.md](docs/security.md).
+Every guide lives in [docs/](docs/). The task pages and the pipeline references are also served in the app, under **Guide**.
 
-**Pipeline authors:** [yaml-reference.md](docs/yaml-reference.md),
-[expressions.md](docs/expressions.md), [variables.md](docs/variables.md),
-[logging-commands.md](docs/logging-commands.md),
-[deployment-strategies.md](docs/deployment-strategies.md),
-[environments-and-approvals.md](docs/environments-and-approvals.md),
-[artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md), [tasks/README.md](docs/tasks/README.md),
-[migration/README.md](docs/migration/README.md).
+### Get started and operate
 
-**Operators & integrators:** [agents.md](docs/agents.md), [rbac.md](docs/rbac.md),
-[configuration.md](docs/configuration.md), [backup-and-restore.md](docs/backup-and-restore.md),
-[sso.md](docs/sso.md), [git-hosts.md](docs/git-hosts.md), [runbooks/](docs/runbooks/),
-[web-ui.md](docs/web-ui.md), [api/rest.md](docs/api/rest.md),
-[api/agent-protocol.md](docs/api/agent-protocol.md), [plugin-sdk.md](docs/plugin-sdk.md).
+| Document | What it covers |
+|---|---|
+| [configuration.md](docs/configuration.md) | Server and agent commands, every environment variable, TLS, first-run setup, upgrades and limits |
+| [agents.md](docs/agents.md) | Installing agents, pools, capabilities and demands, several agents per host, updates and rollback, the workspace layout |
+| [git-hosts.md](docs/git-hosts.md) | Connecting GitHub, GitLab and other git hosts; webhooks, polling and status reporting |
+| [backup-and-restore.md](docs/backup-and-restore.md) | Encrypted database backups, schedules, and restoring into a new or a running server |
+| [notifications.md](docs/notifications.md) | Email, Slack, Teams, Discord, Google Chat, Telegram and webhook notifications |
+| [sso.md](docs/sso.md) | OpenID Connect and OAuth 2.0 sign-in, group-to-role mapping, two-step sign-in |
+| [rbac.md](docs/rbac.md) | Roles, the permission catalogue, and All or Own scope per project |
+| [web-ui.md](docs/web-ui.md) | Every screen and menu, and the API call behind each one |
+| [runbooks/](docs/runbooks/) | Step-by-step procedures: [approve a production release](docs/runbooks/approve-production-release.md), [go back to a previous build](docs/runbooks/redeploy-previous-build.md), [agent lost during a deployment](docs/runbooks/agent-lost-during-deployment.md), [rotate a registration token and an agent key](docs/runbooks/rotate-registration-token-and-agent-secret.md) |
 
-**Examples:** [hello-world](examples/hello-world/pipeline.yml) (smallest),
-[dotnet-iis-app](examples/dotnet-iis-app/pipeline.yml) (thin app that `extends` a template; rolling
-IIS deploy with a gate), [templates-repo](examples/templates-repo/) (central template repo),
-[docker-api-app](examples/docker-api-app/pipeline.yml) (Linux Docker fleet),
-[library-ci](examples/library-ci/pipeline.yml) (matrix, outputs),
-[nightly-db-maintenance](examples/nightly-db-maintenance/pipeline.yml) (agentless, schedules),
-[plugins/webhook-notify](examples/plugins/webhook-notify/) (plugin task),
-[environment-checks](examples/environment-checks/production.json) (a check list).
+### Write pipelines
+
+| Document | What it covers |
+|---|---|
+| [yaml-reference.md](docs/yaml-reference.md) | The full pipeline YAML: triggers, stages, jobs, steps, deployment jobs, templates, matrix and parallel strategies, limits |
+| [expressions.md](docs/expressions.md) | `${{ }}` compile-time, `$[ ]` runtime and `$(x)` macro expressions, and every function |
+| [variables.md](docs/variables.md) | Predefined variables, variable groups, secrets and output variables |
+| [templates.md](docs/templates.md) | Template libraries: versions, history, and syncing with a git repository |
+| [logging-commands.md](docs/logging-commands.md) | `##mz[...]` commands that set variables and secrets, log issues, upload files and artifacts, and group log lines |
+| [environments-and-approvals.md](docs/environments-and-approvals.md) | Environments, approval and branch checks, business hours and locks |
+| [deployment-strategies.md](docs/deployment-strategies.md) | `runOnce` and `rolling` deployments, lifecycle hooks, and rollback on failure |
+| [artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md) | Immutable artifacts, retention leases, and deploying an earlier build again |
+| [tasks/README.md](docs/tasks/README.md) | The task catalogue, with one reference page per task ([Tasks](#tasks)) |
+| [plugin-sdk.md](docs/plugin-sdk.md) | Building and importing your own tasks |
+| [migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `minzo-migrate`, with the [task map](docs/migration/task-map.md) and [input renames](docs/migration/input-renames.md) |
+
+### APIs
+
+| Document | What it covers |
+|---|---|
+| [api/rest.md](docs/api/rest.md) | The REST API: every route, its permission, request and response |
+| [api/agent-protocol.md](docs/api/agent-protocol.md) | The agent-to-server protocol (v1): registration, heartbeat, claim, logs and artifacts |
+| [api/mcp.md](docs/api/mcp.md) | The MCP endpoint for AI assistants, and how to connect one |
+
+### Security and design
+
+| Document | What it covers |
+|---|---|
+| [security.md](docs/security.md) | The threat model, secret masking, the audit log hash chain, and remote-login tasks |
+| [architecture.md](docs/architecture.md) | Components, data flow and storage |
+| [flowcharts.md](docs/flowcharts.md), [flowcharts-detailed.md](docs/flowcharts-detailed.md) | The main flows as diagrams, from the big picture down to each state machine ([diagrams/](docs/diagrams/) holds the images) |
+| [adr/](docs/adr/) | Architecture decision records: why each major design choice was made |
+| [plans/](docs/plans/) | The implementation plans behind each milestone |
+| [roadmap.md](docs/roadmap.md) | What is built, and what is planned or deferred |
+| [tech-debt.md](docs/tech-debt.md) | Known shortcuts and limits, each with its trigger to fix |
+| [TRADEMARKS.md](docs/TRADEMARKS.md) | Naming rules and the trademark statement |
+
+### Examples
+
+| Example | Shows |
+|---|---|
+| [hello-world](examples/hello-world/pipeline.yml) | The smallest pipeline |
+| [library-ci](examples/library-ci/pipeline.yml) | Matrix jobs, job dependencies and output variables |
+| [dotnet-iis-app](examples/dotnet-iis-app/pipeline.yml) | A thin app pipeline that `extends` a template, with a rolling IIS deployment behind an approval |
+| [templates-repo](examples/templates-repo/) | A central template repository |
+| [docker-api-app](examples/docker-api-app/pipeline.yml) | A Linux Docker fleet |
+| [nightly-db-maintenance](examples/nightly-db-maintenance/pipeline.yml) | Agentless jobs on a schedule |
+| [plugins/webhook-notify](examples/plugins/webhook-notify/) | A plugin task |
+| [environment-checks](examples/environment-checks/production.json) | An environment's check list |
 
 ## License
 
