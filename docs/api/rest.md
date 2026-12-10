@@ -290,7 +290,9 @@ Permission: a signed-in caller, own preferences only (a session needs `X-Request
 
 | Field | Values |
 |---|---|
-| `theme` | `system`, `light`, `dark` |
+| `theme` | `org` (follow the organization default), `system`, `light`, `dark` |
+| `font` | `org`, `geist`, `montserrat`, `system` |
+| `textSize` | `org`, `xsmall`, `small`, `compact`, `default`, `large`: CSS `zoom` on the whole page at 0.67, 0.75, 0.9, 1 and 1.1 |
 | `motion` | `system` (follow the operating system), `reduce` (animation off), `full` (animation on; the running lamp spins even when the system asks for reduced motion) |
 | `timeZone` | `""` (the browser's) or a zone name such as `Asia/Jakarta` or `UTC` |
 | `timeFormat` | `auto`, `12h`, `24h` |
@@ -3347,10 +3349,10 @@ Permission: `org.view`. The identity, defaults, locks and the active and default
 
 ```json
 { "appName": "Minzo Dev", "hasLogo": false, "activeBrandingId": "1", "defaultBrandingId": "1",
-  "defaults": { "theme": "system", "font": "org", "landingPage": "dashboard", "pageSize": 10,
+  "defaults": { "theme": "system", "font": "org", "textSize": "default", "landingPage": "dashboard", "pageSize": 10,
     "timeZone": "", "timeFormat": "auto", "dateFormat": "medium", "timestamps": "relative" },
   "locks": { "timeZone": true, "timeFormat": true, "dateFormat": true, "timestamps": true,
-    "theme": false, "font": false, "landingPage": false, "pageSize": false } }
+    "theme": false, "font": false, "textSize": false, "landingPage": false, "pageSize": false } }
 ```
 
 ### PUT /api/org/settings

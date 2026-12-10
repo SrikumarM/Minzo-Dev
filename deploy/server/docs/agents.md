@@ -566,7 +566,8 @@ them in the artifact bucket. `build-agents.sh` already puts the version in each 
 as `1.4.0` or `1.4.0-rc1`, so the files are imported as they are.
 
 Each is then served both under the name it was imported as and under its unversioned name, which
-always resolves to the newest imported version. A file is never replaced: importing the same file
+resolves to the default version when one is set (**Set as default** on the Versions tab) and holds
+that file, else to the newest imported version. A file is never replaced: importing the same file
 into the same version again answers `409`, because overwriting an object an agent is part-way
 through downloading would break that agent's checksum. Import a new version instead.
 
@@ -598,8 +599,9 @@ else from that folder.
 
 ### Which version an update goes to
 
-With no version named, an update is requested only for an agent whose version is older than the
-newest the server holds. Versions compare by their leading dotted numbers, so `1.2.10` is newer
+With no version named, the target is the default version when one is set and holds a binary for the
+agent's platform, else the newest the server holds, and an update is requested only for an agent
+whose version is older than that target. An agent already on a newer build is not moved down. Versions compare by their leading dotted numbers, so `1.2.10` is newer
 than `1.2.9`. `dev` counts as older than any numbered version. The single-agent request answers
 `409` for an agent that is not older, and the pool request skips it.
 
