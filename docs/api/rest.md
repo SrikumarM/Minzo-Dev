@@ -3336,10 +3336,10 @@ The organization tier (rebrand R2–R4): the application identity, the appearanc
 
 ### GET /api/org/identity
 
-Public, no session. The application name, the logo URL (`null` when none is set), and the tokens of the active branding, so the sign-in page and the browser tab paint the right name and look. The name and logo come from the active branding (each branding carries its own), so switching the active branding switches them with the palette:
+Public, no session. The application name, the logo URL (`null` when none is set), and the tokens of the active branding, so the sign-in page and the browser tab paint the right name and look. The name and logo come from the active branding (each branding carries its own), so switching the active branding switches them with the palette. `product` is the agent's product name made from the application name — lower case letters, digits and single hyphens, starting with a letter, at most 20 characters, and `minzo` for the shipped `Minzo Dev` or a name with no letter; the install scripts name the agent's file `<product>-client` and the agent names its service and folders after it ([agents](../agents.md#minzo-client-commands-and-configure-flags)):
 
 ```json
-{ "appName": "Minzo Dev", "logoUrl": "/api/org/brandings/1/logo",
+{ "appName": "Minzo Dev", "product": "minzo", "logoUrl": "/api/org/brandings/1/logo",
   "branding": { "font": "geist", "radius": "10px", "light": {}, "dark": {} } }
 ```
 

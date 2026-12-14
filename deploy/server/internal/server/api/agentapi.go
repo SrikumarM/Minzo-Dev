@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -183,8 +184,22 @@ func (s *Server) register(c *agentCall) error {
 		return err
 	}
 	writeJSON(c.w, http.StatusOK, protocol.RegisterResponse{AgentID: reg.AgentID, PoolID: reg.PoolID, Secret: secret,
-		HeartbeatSeconds: int(s.opts.Heartbeat / time.Second), PollWaitSeconds: int(pollWait / time.Second)})
+		HeartbeatSeconds: int(s.opts.Heartbeat / time.Second), PollWaitSeconds: int(pollWait / time.Second), Brand: s.brand(c.r.Context())})
 	return nil
+}
+
+// brand is the active branding's application name, which the agent puts in its service's display
+// name; "" when it cannot be read, so registration never fails over it and the agent keeps its own.
+func (s *Server) brand(ctx context.Context) string {
+	set, err := store.GetOrgSettings(ctx, s.pool)
+	if err != nil {
+		return ""
+	}
+	b, err := store.GetBranding(ctx, s.pool, set.ActiveBrandingID)
+	if err != nil {
+		return ""
+	}
+	return b.AppName
 }
 
 func (s *Server) agentToken(c *agentCall) error {

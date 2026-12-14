@@ -263,7 +263,7 @@ function UpdateAll({ pool, onClose }) {
       <p>
         {version
           ? `Every agent of the pool ${pool.name} that is not already running ${version} is asked to install it, including the ones running something newer.`
-          : `Every agent of the pool ${pool.name} that runs an older version is asked to update minzo-client to the newest one this server holds.`}
+          : `Every agent of the pool ${pool.name} that runs an older version is asked to update to the newest one this server holds.`}
       </p>
       {choices.length > 1 && (
         <Field label="Version" hint="The newest uploaded version by default. An older one rolls the pool back.">

@@ -130,8 +130,10 @@ Called once by `minzo-client configure`, and again on each re-registration. See 
 Response `200 OK`:
 
 ```json
-{"agentId": 57, "poolId": 9, "heartbeatSeconds": 10, "pollWaitSeconds": 30}
+{"agentId": 57, "poolId": 9, "heartbeatSeconds": 10, "pollWaitSeconds": 30, "brand": "Minzo Dev"}
 ```
+
+`brand` is the active branding's application name, which `configure` stores and `service install` puts in the service's display name; it is left out when the server cannot read it, and an older server never sends it.
 
 The response contains no persistent bearer secret. The server checks, in one transaction:
 

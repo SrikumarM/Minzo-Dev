@@ -5,6 +5,7 @@ package api
 import (
 	"encoding/json"
 	"strconv"
+	"testing"
 
 	"minzo.dev/minzo/internal/server/store"
 )
@@ -80,5 +81,15 @@ func orgMatrixRows() []matrixRow {
 		{"DELETE", "/api/org/brandings/{id}/logo", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/org/brandings/" + itoa(custom(f)) + "/logo", nil
 		}},
+	}
+}
+
+func TestProductSlug(t *testing.T) {
+	for in, want := range map[string]string{"Minzo Dev": "minzo", "minzo dev": "minzo", "Batik Air": "batik-air", "New branding": "new-branding",
+		"  ACME  CI!! ": "acme-ci", "2024 Builds": "builds", "Über Ops": "ber-ops", "!!!": "minzo", "123": "minzo",
+		"A very long application name here": "a-very-long-applicat", "Twenty chars exactly-": "twenty-chars-exactly", "abc def ghi jkl mnopq": "abc-def-ghi-jkl-mnop"} {
+		if got := productSlug(in); got != want {
+			t.Errorf("productSlug(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

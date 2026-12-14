@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -73,6 +74,7 @@ var (
 // renders. It never exposes counts, user lists or anything sensitive.
 type identityJSON struct {
 	AppName  string         `json:"appName"`
+	Product  string         `json:"product"`
 	LogoURL  *string        `json:"logoUrl"`
 	Branding brandingTokens `json:"branding"`
 }
@@ -95,13 +97,45 @@ func (s *Server) orgIdentity(c *call) error {
 	}
 	// The name and logo come from the active branding (each branding carries its own identity), so
 	// switching the active branding switches the whole look, name and mark together.
-	out := identityJSON{AppName: b.AppName, Branding: brandingTokens{Font: b.Font, Radius: b.Radius, Light: b.Light, Dark: b.Dark}}
+	out := identityJSON{AppName: b.AppName, Product: productSlug(b.AppName), Branding: brandingTokens{Font: b.Font, Radius: b.Radius, Light: b.Light, Dark: b.Dark}}
 	if b.HasLogo {
 		u := "/api/org/brandings/" + strconv.FormatInt(b.ID, 10) + "/logo"
 		out.LogoURL = &u
 	}
 	writeJSON(c.w, http.StatusOK, out)
 	return nil
+}
+
+// productSlug is the agent's product name for an application name: what the install scripts name
+// the agent's file (<slug>-client), and so its service, service account and folders. Lower case,
+// letters, digits and single hyphens, starting with a letter, at most 20 characters; the shipped
+// "Minzo Dev", or a name with no letter, is "minzo", which keeps an unbranded install unchanged.
+func productSlug(appName string) string {
+	if strings.EqualFold(strings.TrimSpace(appName), "Minzo Dev") {
+		return "minzo"
+	}
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(appName) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9' && b.Len() > 0:
+			if dash {
+				b.WriteByte('-')
+			}
+			b.WriteRune(r)
+			dash = false
+		case b.Len() > 0:
+			dash = true
+		}
+		if b.Len() >= 20 {
+			break
+		}
+	}
+	s := strings.TrimRight(b.String()[:min(b.Len(), 20)], "-")
+	if s == "" {
+		return "minzo"
+	}
+	return s
 }
 
 func (s *Server) orgLogo(c *call) error {

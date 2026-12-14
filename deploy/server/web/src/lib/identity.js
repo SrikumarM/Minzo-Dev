@@ -10,7 +10,7 @@ import { read, write } from './storage.js';
 import { applyBranding } from './branding.js';
 
 const KEY = 'ci.identity';
-const DEFAULT = { appName: 'Minzo Dev', logoUrl: null };
+const DEFAULT = { appName: 'Minzo Dev', logoUrl: null, product: 'minzo' };
 
 let state = { ...DEFAULT };
 const subs = new Set();
@@ -42,14 +42,17 @@ function favicon(url) {
 // the values for the next first paint, and tells subscribers. A falsy d leaves the current values.
 export function apply(d) {
   if (!d) return state;
-  state = { appName: d.appName || DEFAULT.appName, logoUrl: d.logoUrl || null };
+  state = { appName: d.appName || DEFAULT.appName, logoUrl: d.logoUrl || null, product: d.product || DEFAULT.product };
   if (typeof document !== 'undefined') document.title = state.appName;
   favicon(state.logoUrl);
   if (d.branding) applyBranding(d.branding);
-  write(KEY, { appName: state.appName, logoUrl: state.logoUrl, branding: d.branding });
+  write(KEY, { appName: state.appName, logoUrl: state.logoUrl, product: state.product, branding: d.branding });
   for (const fn of subs) fn();
   return state;
 }
+
+// agentCommand is the agent's command as the install scripts name it: <product>-client.
+export const agentCommand = () => `${state.product}-client`;
 
 // cached paints the identity the last visit saved, before the server answers, so the page does not
 // flash the default name or the shipped look.

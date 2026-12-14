@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Installs the Minzo Dev agent (minzo-client.exe) on this Windows machine as a service, self-contained in
+# Installs the agent on this Windows machine as a service, self-contained in
 # this script's own folder (ADR 0066): the binary, _work and the config all live under -Dir, which
 # defaults to the folder this script is in. Run it in an elevated PowerShell, from the folder you want
 # the agent in (it uses minzo-client-windows-amd64.exe next to this script or in dist\, or downloads it
 # from the server):
 #   .\install-agent.ps1 -Url https://ci.internal.lan -Token mz_... -Pool windows
 # For a second agent on the same machine, put this script in another folder (or pass -Dir) and run it
-# with a different pool or -Name; each folder is its own agent, with its own service minzo.<pool>.<name>.
+# with a different pool or -Name; each folder is its own agent, with its own service <product>.<pool>.<name>.
+# The binary is installed as <product>-client.exe, product being the server's branding (minzo
+# unbranded), and the agent names its service after it.
 # The service account stays LocalSystem, which IIS management needs; LocalSystem reads the per-agent
 # folder, so several agents coexist.
 # Set $env:MINZO_TOKEN instead of -Token to keep the token out of the command line.
@@ -60,16 +62,27 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Host 'No git o
 # The agent folder holds the binary, the config and _work; it belongs to the installer, so a verified
 # self-update can replace the binary in place.
 $dir = $Dir
-$exe = Join-Path $dir 'minzo-client.exe'
+# The server's product name (GET /api/org/identity), the same rule the agent reads back from its file
+# name; minzo when the server is older or cannot be reached.
+$product = 'minzo'
+try {
+    $p = (Invoke-RestMethod -UseBasicParsing -Headers @{ 'X-Requested-With' = 'minzo' } "$Url/api/org/identity").product
+    if ($p -cmatch '^[a-z][a-z0-9-]*$') { $product = $p }
+} catch {}
+$exe = Join-Path $dir "$product-client.exe"
+# A folder that already holds an agent keeps its name, so running this again updates that install
+# instead of adding a second, differently named agent and service beside it.
+$have = Get-ChildItem -LiteralPath $dir -Filter '*-client.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($have) { $exe = $have.FullName }
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 # next to this script, or in dist\ where make cross puts it
 $local = @((Join-Path $PSScriptRoot 'minzo-client-windows-amd64.exe'), (Join-Path $PSScriptRoot 'dist\minzo-client-windows-amd64.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($local -and ((Resolve-Path $local).Path -ne (Join-Path $dir 'minzo-client.exe'))) { Copy-Item $local $exe -Force }
+if ($local -and ((Resolve-Path $local).Path -ne $exe)) { Copy-Item $local $exe -Force }
 elseif (-not $local) {
     Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client-windows-amd64.exe" -OutFile $exe
     $expected = ((Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client-windows-amd64.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
-    if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'Minzo Dev download checksum mismatch.' }
+    if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'Agent download checksum mismatch.' }
 }
 
 # MZ_AGENT_CONFIG_DIR puts the config in the agent folder, which makes the install self-contained and
@@ -83,16 +96,16 @@ try {
     $env:MINZO_TOKEN = $Token
     $env:MZ_AGENT_CONFIG_DIR = $dir
     & $exe @cfg
-    if ($LASTEXITCODE -ne 0) { throw "minzo-client configure failed ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "$product-client configure failed ($LASTEXITCODE)" }
     & $exe service install
-    if ($LASTEXITCODE -ne 0) { throw "minzo-client service install failed ($LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "$product-client service install failed ($LASTEXITCODE)" }
+    # The service is named for the product, pool and agent (ADR 0066), so a second agent in another
+    # folder has its own service; the agent says the name, so it is built in one place.
+    $svc = (& $exe service name)
 } finally {
     Remove-Item Env:MINZO_TOKEN -ErrorAction SilentlyContinue
     Remove-Item Env:MZ_AGENT_CONFIG_DIR -ErrorAction SilentlyContinue
 }
 
-# The service is named for the pool and agent, the same string minzo-client builds (ADR 0066), so a
-# second agent in another folder has its own service.
-$svc = "minzo.$Pool.$Name"
 Start-Service $svc
 Get-Service $svc

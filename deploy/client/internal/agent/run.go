@@ -14,14 +14,15 @@ import (
 	"time"
 
 	"minzo.dev/minzo/internal/agent/executor"
+	"minzo.dev/minzo/internal/agent/product"
 	"minzo.dev/minzo/internal/protocol"
 )
 
-// ErrRefused ends Run when the server refuses the agent's credential; minzo-client then exits 3.
-var ErrRefused = errors.New("the server refused this agent's credential; run minzo-client configure again")
+// ErrRefused ends Run when the server refuses the agent's credential; the agent then exits 3.
+var ErrRefused = errors.New("the server refused this agent's credential; run " + product.Exe() + " configure again")
 
 // ErrUpdateReady asks the command to exit after a verified replacement has been staged.
-var ErrUpdateReady = errors.New("a Minzo Dev update is ready; restart the service")
+var ErrUpdateReady = errors.New("an agent update is ready; restart the service")
 
 // Loop is a running agent: a heartbeat every Heartbeat, and one job poll at a time while idle.
 type Loop struct {

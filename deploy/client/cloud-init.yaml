@@ -1,25 +1,23 @@
 #cloud-config
 # SPDX-License-Identifier: Apache-2.0
 #
-# Linux agent bootstrap: download the agent (minzo-client) from the server, auto-register into a pool and
+# Linux agent bootstrap: download the agent from the server, auto-register into a pool and
 # (optionally) an environment, install as a systemd service. No SSH keys or passwords
-# are given to the server; the agent connects outbound only.
+# are given to the server; the agent connects outbound only. The agent's file, folders, service
+# account and service are named after the server's product name (GET /api/org/identity), minzo
+# when the server is unbranded or older.
 #
 # Use a registration token with a short expiry and max-uses, scoped to the pool and
 # environment below: instance user-data is readable by anything on the instance that can
 # reach the metadata service.
 groups:
-  - docker                             # created up front so the minzo user can join it
+  - docker                             # created up front so the service account can join it
 
 users:
   - default
-  - name: minzo
-    system: true
-    shell: /usr/sbin/nologin
-    groups: [ docker ]                   # only needed for container jobs / Docker deploys
 
 write_files:
-  - path: /etc/minzo/bootstrap.env
+  - path: /root/agent-bootstrap.env
     permissions: '0600'
     owner: root:root
     content: |
@@ -31,22 +29,26 @@ write_files:
 
 runcmd:
   - set -eu
-  - set -a; . /etc/minzo/bootstrap.env; set +a
-  - install -d -o minzo -g minzo -m 0755 /opt/minzo
-  - curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64" -o /opt/minzo/minzo-client
+  - set -a; . /root/agent-bootstrap.env; set +a
+  - |
+    product="$(curl -fsSL -H "X-Requested-With: minzo" "$MZ_URL/api/org/identity" | sed -n 's/.*"product":"\([a-z][a-z0-9-]*\)".*/\1/p' || true)"
+  - product="${product:-minzo}"; exe="/opt/$product/$product-client"
+  # The service account, before configure, which gives it agent.key; docker only for container jobs.
+  - id -u "$product" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin --groups docker "$product"
+  - install -d -o "$product" -g "$product" -m 0755 "/opt/$product"
+  - curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64" -o "$exe"
   - >-
-    test "$(sha256sum /opt/minzo/minzo-client | awk '{print $1}')" =
+    test "$(sha256sum "$exe" | awk '{print $1}')" =
     "$(curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
-  - chmod 0755 /opt/minzo/minzo-client
-  - chown minzo:minzo /opt/minzo/minzo-client
-  - install -d -o minzo -g minzo -m 0750 /var/lib/minzo
-  # MINZO_TOKEN is already exported from bootstrap.env above, so the token stays out of argv.
+  - chmod 0755 "$exe"
+  - chown "$product:$product" "$exe"
+  - install -d -o "$product" -g "$product" -m 0750 "/var/lib/$product"
+  # MINZO_TOKEN is already exported from the bootstrap file above, so the token stays out of argv.
   - >-
-    /opt/minzo/minzo-client configure --url "$MZ_URL"
+    "$exe" configure --url "$MZ_URL"
     --pool "$MZ_POOL" --environment "$MZ_ENVIRONMENT" --tags "$MZ_TAGS"
-    --work /var/lib/minzo
-  - shred -u /etc/minzo/bootstrap.env
-  # configure gives agent.key to the minzo user created above (agent.json stays root's);
-  # service install writes /etc/systemd/system/minzo.service.
-  - /opt/minzo/minzo-client service install
-  - systemctl enable --now minzo
+    --work "/var/lib/$product"
+  - shred -u /root/agent-bootstrap.env
+  # agent.json stays root's; service install writes /etc/systemd/system/<product>.service.
+  - '"$exe" service install'
+  - systemctl enable --now "$("$exe" service name)"

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"minzo.dev/minzo/internal/agent/product"
 	"minzo.dev/minzo/internal/version"
 )
 
@@ -178,7 +179,7 @@ func fetchOnce(ctx context.Context, u string, o fetchOpts, read func(io.Reader, 
 	for k, v := range o.header {
 		req.Header[k] = v
 	}
-	req.Header.Set("User-Agent", "minzo-client/"+version.Version)
+	req.Header.Set("User-Agent", product.Exe()+"/"+version.Version)
 	c := toolClient
 	if o.client != nil {
 		c = o.client

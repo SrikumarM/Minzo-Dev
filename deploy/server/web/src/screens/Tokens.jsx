@@ -26,6 +26,7 @@ import { Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { everyPage } from '../lib/dashboard.js';
+import { agentCommand } from '../lib/identity.js';
 import { renewExpiry, tokenState } from '../lib/admin.js';
 
 // listed shows names as quiet chips, or a dash for none.
@@ -78,7 +79,7 @@ export default function Tokens({ session }) {
   const shown = list.data?.items.find((t) => t.id === open); // the polled token, so its uses and last use stay current
   return (
     <>
-      <PageHeader title="Tokens" description="Registration tokens register agents with minzo-client configure and expire within 365 days." actions={create} />
+      <PageHeader title="Tokens" description={`Registration tokens register agents with ${agentCommand()} configure and expire within 365 days.`} actions={create} />
       <Toolbar searchLabel="Search tokens" search={search} onSearch={setSearch} count={list.data && counted(rows.length, 'token')}>
         <select aria-label="State" value={state} onChange={(e) => setState(e.target.value)}>
           <option value="">All states</option>
@@ -394,7 +395,7 @@ function CreateToken({ onClose }) {
     return (
       <ShownOnce
         title="Registration token created"
-        message="Copy it now: it is shown only once. Set MINZO_TOKEN to this value, then run minzo-client configure."
+        message={`Copy it now: it is shown only once. Set MINZO_TOKEN to this value, then run ${agentCommand()} configure.`}
         label={`Token for ${created.name}`}
         value={created.token}
         onClose={onClose}
@@ -477,7 +478,7 @@ function RotateToken({ token, onClose }) {
     return (
       <ShownOnce
         title="Token value rotated"
-        message={`Copy it now: it is shown only once. Set MINZO_TOKEN to this value, then run minzo-client configure. It expires on ${day(Date.parse(rotated.expiresAt))}.`}
+        message={`Copy it now: it is shown only once. Set MINZO_TOKEN to this value, then run ${agentCommand()} configure. It expires on ${day(Date.parse(rotated.expiresAt))}.`}
         label={`Token for ${rotated.name}`}
         value={rotated.token}
         onClose={onClose}

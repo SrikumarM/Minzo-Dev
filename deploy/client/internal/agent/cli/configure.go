@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"minzo.dev/minzo/internal/agent"
+	"minzo.dev/minzo/internal/agent/product"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/version"
 )
@@ -70,7 +71,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	if tok == "" && *tokenFile != "" {
 		b, err := os.ReadFile(*tokenFile)
 		if err != nil {
-			fmt.Fprintf(stderr, "minzo-client configure: cannot read --token-file: %v\n", err)
+			fmt.Fprintf(stderr, "%s configure: cannot read --token-file: %v\n", product.Exe(), err)
 			return exitUsage
 		}
 		tok = strings.TrimSpace(string(b))
@@ -80,20 +81,20 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	}
 	switch {
 	case fs.NArg() > 0:
-		fmt.Fprintf(stderr, "minzo-client configure: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(stderr, "%s configure: unexpected argument %q\n", product.Exe(), fs.Arg(0))
 		return exitUsage
 	case *server == "" || tok == "" || *pool == "":
-		fmt.Fprintln(stderr, "minzo-client configure: --url, a token (--token, --token-file or MINZO_TOKEN) and --pool are required")
+		fmt.Fprintln(stderr, product.Exe()+" configure: --url, a token (--token, --token-file or MINZO_TOKEN) and --pool are required")
 		return exitUsage
 	case *tags != "" && *environment == "":
-		fmt.Fprintln(stderr, "minzo-client configure: --tags needs --environment")
+		fmt.Fprintln(stderr, product.Exe()+" configure: --tags needs --environment")
 		return exitUsage
 	case *noEnv && len(envNames) > 0:
-		fmt.Fprintln(stderr, "minzo-client configure: --no-env cannot be combined with --env")
+		fmt.Fprintln(stderr, product.Exe()+" configure: --no-env cannot be combined with --env")
 		return exitUsage
 	}
 	fail := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "minzo-client configure: "+format+"\n", a...)
+		fmt.Fprintf(stderr, product.Exe()+" configure: "+format+"\n", a...)
 		return exitFailed
 	}
 	u, err := url.Parse(*server)
@@ -146,7 +147,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		if err == nil || !agent.Retryable(err) || attempt == registerAttempts {
 			break
 		}
-		fmt.Fprintf(stderr, "minzo-client configure: %v; retrying in %v\n", err, delay)
+		fmt.Fprintf(stderr, "%s configure: %v; retrying in %v\n", product.Exe(), err, delay)
 		time.Sleep(delay)
 		delay *= 2
 	}
@@ -156,7 +157,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 
 	cfg := agent.Config{URL: strings.TrimSuffix(*server, "/"), AgentID: reg.AgentID, PoolID: reg.PoolID, Name: *name, Pool: *pool, Work: *work,
 		Capabilities: caps, HeartbeatSeconds: reg.HeartbeatSeconds, PollWaitSeconds: reg.PollWaitSeconds,
-		InstallID: agent.KeptInstallID(dir)}
+		InstallID: agent.KeptInstallID(dir), Brand: reg.Brand}
 	if err := agent.SaveKey(dir, cfg, private); err != nil {
 		return fail("registered as agent %d, but writing %s failed: %v. Running configure again re-registers and spends another token use", reg.AgentID, dir, err)
 	}

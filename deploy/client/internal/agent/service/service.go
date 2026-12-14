@@ -15,12 +15,19 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"minzo.dev/minzo/internal/agent/product"
 )
 
-// Name is the default service name on every system, and the Windows Event Log source.
-const Name = "minzo"
+// Name is the default service name on every system, and the Windows Event Log source: the product
+// name, minzo for an agent installed as minzo-client.
+var Name = product.Name
 
-// InstanceName is the service name of a self-contained install (ADR 0066): minzo.<pool>.<name>.
+// Brand is the product name in the service's display name and description: the server's
+// application name, which `service install` sets from agent.json.
+var Brand = "Minzo"
+
+// InstanceName is the service name of a self-contained install (ADR 0066): <product>.<pool>.<name>.
 // Pool and agent names are already restricted to [A-Za-z0-9._-] by the registration rules, so the
 // join is a legal systemd unit name, launchd label and Windows service name with no escaping, and
 // the install scripts build the same string the same way.
@@ -38,9 +45,9 @@ const (
 
 // Windows is the SCM service definition.
 var Windows = struct {
-	DisplayName, Description, Account string
-	Args                              []string
-	DelayedAutoStart                  bool
+	Account          string
+	Args             []string
+	DelayedAutoStart bool
 	// Recovery: restart after RestartDelay, Restarts times, counting reset after ResetPeriod.
 	// Non-crash failures, such as exit 3 when the secret is refused, do not restart.
 	RestartDelay time.Duration
@@ -48,8 +55,6 @@ var Windows = struct {
 	ResetPeriod  time.Duration
 	EventSource  string
 }{
-	DisplayName:      "Minzo agent",
-	Description:      "Runs pipeline jobs for the Minzo server.",
 	Account:          "LocalSystem",
 	Args:             []string{"run"},
 	DelayedAutoStart: true,
@@ -69,7 +74,7 @@ func Unit(exe, work string) string { return unit(exe, work, "", "") }
 // self-contained install (ADR 0066): it runs as that user, drops the hardening so a step can sudo,
 // and reads config from configDir, as the Azure unit does.
 func unit(exe, work, user, configDir string) string {
-	account := "User=minzo\nGroup=minzo"
+	account := "User=" + Name + "\nGroup=" + Name
 	exec := exe + " run"
 	hardening := "NoNewPrivileges=true\nProtectSystem=full\nReadWritePaths=" + work + " " + filepath.Dir(exe)
 	if user != "" {
@@ -79,9 +84,9 @@ func unit(exe, work, user, configDir string) string {
 	}
 	return `# SPDX-License-Identifier: Apache-2.0
 #
-# minzo systemd unit, as written by ` + "`minzo-client service install`" + `.
+# ` + Name + ` systemd unit, as written by ` + "`" + product.Exe() + " service install`" + `.
 [Unit]
-Description=Minzo agent (pull-based pipeline runner)
+Description=` + Brand + ` agent (pull-based pipeline runner)
 Wants=network-online.target
 After=network-online.target docker.service
 
@@ -128,7 +133,7 @@ func (s Systemd) svcName() string {
 }
 
 // errNoSystemd explains what to do on a host without systemd.
-var errNoSystemd = errors.New("this host has no systemd tools; run `minzo-client run` under your own supervisor instead")
+var errNoSystemd = errors.New("this host has no systemd tools; run `" + product.Exe() + " run` under your own supervisor instead")
 
 func (s Systemd) run(name string, args ...string) error {
 	err := s.Command(name, args...)
@@ -240,7 +245,7 @@ func Plist(exe, config, path, log string) string { return plist(exe, config, pat
 func plist(exe, config, path, log, label string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- SPDX-License-Identifier: Apache-2.0. minzo launchd agent, as written by ` + "`minzo-client service install`" + `. -->
+<!-- SPDX-License-Identifier: Apache-2.0. ` + xmlText(Name) + ` launchd agent, as written by ` + "`" + product.Exe() + " service install`" + `. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>

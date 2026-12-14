@@ -7,9 +7,11 @@ package service
 import (
 	"errors"
 	"log/slog"
+
+	"minzo.dev/minzo/internal/agent/product"
 )
 
-var errUnsupported = errors.New("services are supported on Linux, Windows and macOS; run `minzo-client run` under your own supervisor")
+var errUnsupported = errors.New("services are supported on Linux, Windows and macOS; run `" + product.Exe() + " run` under your own supervisor")
 
 // Install is not supported on this system.
 func Install(exe, work, config, name, user string) error { return errUnsupported }

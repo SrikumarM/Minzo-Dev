@@ -19,6 +19,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"minzo.dev/minzo/internal/agent/product"
 )
 
 // Config is agent.json: what the agent needs to find its server, apart from its secret.
@@ -37,6 +39,9 @@ type Config struct {
 	// InstallID is this install's random id, unique across servers, which labels and names the
 	// containers of its container jobs. An install configured before it has none; see InstallIDOf.
 	InstallID string `json:"installId,omitempty"`
+	// Brand is the server's application name at configure time, for the service's display name;
+	// empty from an older server or an older configure.
+	Brand string `json:"brand,omitempty"`
 }
 
 // Credentials is credentials.json.
@@ -53,8 +58,8 @@ const (
 	KeyFile         = "agent.key"
 )
 
-// ServiceUser is the account the Linux service runs as.
-const ServiceUser = "minzo"
+// ServiceUser is the account the Linux service runs as: the product name.
+var ServiceUser = product.Name
 
 // Security descriptors applied on Windows (KTD11). The service runs as
 // LocalSystem, so only SYSTEM and Administrators may read the secret or change the files the
@@ -67,13 +72,13 @@ const (
 )
 
 // ConfigDir returns the config directory configure writes: MZ_AGENT_CONFIG_DIR when set, else
-// /etc/minzo, %ProgramData%\minzo, or on macOS ~/minzo, because there the agent runs as
-// the build user.
+// /etc/<product>, %ProgramData%\<product>, or on macOS ~/<product>, because there the agent runs
+// as the build user (product.Name, minzo for an agent installed as minzo-client).
 func ConfigDir(getenv func(string) string) string {
 	if d := getenv("MZ_AGENT_CONFIG_DIR"); d != "" {
 		return d
 	}
-	return defaultDir(getenv, "minzo")
+	return defaultDir(getenv, product.Name)
 }
 
 func defaultDir(getenv func(string) string, name string) string {
@@ -134,7 +139,7 @@ func Load(dir string) (Config, Credentials, error) {
 		return c, cr, err
 	}
 	if c.URL == "" || c.AgentID == 0 || cr.Secret == "" && len(cr.PrivateKey) == 0 {
-		return c, cr, fmt.Errorf("%s is incomplete; run minzo-client configure again", dir)
+		return c, cr, fmt.Errorf("%s is incomplete; run %s configure again", dir, product.Exe())
 	}
 	if c.InstallID != "" && !installID.MatchString(c.InstallID) {
 		return c, cr, fmt.Errorf("%s: installId must be 32 lower-case hex digits", filepath.Join(dir, ConfigFile))
@@ -187,7 +192,7 @@ func InstallIDOf(c Config) (string, error) {
 func readJSON(path string, v any) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("%w; run minzo-client configure first", err)
+		return fmt.Errorf("%w; run %s configure first", err, product.Exe())
 	}
 	if err := json.Unmarshal(b, v); err != nil {
 		return fmt.Errorf("%s: %w", path, err)

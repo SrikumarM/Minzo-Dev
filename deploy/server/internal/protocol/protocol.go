@@ -140,6 +140,9 @@ type RegisterResponse struct {
 	Secret           string `json:"secret"`
 	HeartbeatSeconds int    `json:"heartbeatSeconds"`
 	PollWaitSeconds  int    `json:"pollWaitSeconds"`
+	// Brand is the server's application name, for the agent service's display name; an older
+	// server leaves it out.
+	Brand string `json:"brand,omitempty"`
 }
 
 // HeartbeatRequest is the body of POST /heartbeat. Capabilities are sent until a heartbeat

@@ -232,11 +232,30 @@ minzo-client service install      # Windows: SCM service "minzo"; Linux: systemd
 minzo-client service uninstall
 minzo-client service status       # print the service's state (systemctl status / sc query / launchctl print)
 minzo-client service start | stop | restart   # drive the installed service
+minzo-client service name         # print the service name (the install scripts use it)
 minzo-client version
 ```
 
+**Branded names.** The agent takes its product name from its own file name: installed as
+`<product>-client` (`<product>-client.exe` on Windows), it uses `<product>` wherever this page says
+`minzo` — the default config folder (`/etc/<product>`, `%ProgramData%\<product>`, `~/<product>`), the
+service (`<product>`, or `<product>.<pool>.<name>` self-contained), the Linux service account, the
+Event Log source and its own messages. A file name without that shape, `minzo-client` included, is
+`minzo`. The install scripts and the cloud bootstraps below read the product name from
+[`GET /api/org/identity`](api/rest.md#get-apiorgidentity) (`product`, made from the active branding's
+application name; the shipped `Minzo Dev` is `minzo`) and name the file after it, so an agent installed
+on a branded server is named for the brand. `configure` also stores the server's application name in
+`agent.json` (`brand`), and `service install` puts it in the service's display name and description,
+for example `Batik Air agent`. The names are fixed when the agent is installed: the updater replaces
+the file in place, so changing the branding later renames nothing; reinstall an agent to rename it.
+Some names stay `minzo` on every install, because agents of every version depend on them: the
+download names (`minzo-client-linux-amd64` and so on), the `minzo-client <version>` line that
+`version` prints and the updater checks, and the `MZ_`/`MINZO_TOKEN` environment variables that
+pipelines and scripts read.
+
 `service status`, `start`, `stop` and `restart` act on the service named for the config folder —
-`minzo` for a default install, `minzo.<pool>.<name>` for a self-contained one — so the same command
+`minzo` for a default install, `minzo.<pool>.<name>` for a self-contained one, or the branded
+`<product>` names above — so the same command
 controls the right agent whichever install it is, and on any OS. `status` prints to the console and
 returns `0` even when the service is stopped; `start`, `stop` and `restart` need root or Administrator.
 They are a thin wrapper over the OS tools below, kept for parity with the Azure agent's `svc.sh`.
@@ -287,12 +306,8 @@ groups:
   - docker
 users:
   - default
-  - name: minzo
-    system: true
-    shell: /usr/sbin/nologin
-    groups: [ docker ]                   # only needed for container jobs / Docker deploys
 write_files:
-  - path: /etc/minzo/bootstrap.env
+  - path: /root/agent-bootstrap.env
     permissions: '0600'
     owner: root:root
     content: |
@@ -303,27 +318,36 @@ write_files:
       MZ_TAGS=docker,orders
 runcmd:
   - set -eu
-  - set -a; . /etc/minzo/bootstrap.env; set +a
-  - curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64" -o /usr/local/bin/minzo-client
-  - chmod 0755 /usr/local/bin/minzo-client
-  - install -d -o minzo -g minzo -m 0750 /var/lib/minzo
-  # MINZO_TOKEN is exported from bootstrap.env, so the token stays out of argv.
+  - set -a; . /root/agent-bootstrap.env; set +a
+  - |
+    product="$(curl -fsSL -H "X-Requested-With: minzo" "$MZ_URL/api/org/identity" | sed -n 's/.*"product":"\([a-z][a-z0-9-]*\)".*/\1/p' || true)"
+  - product="${product:-minzo}"; exe="/opt/$product/$product-client"
+  - id -u "$product" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin --groups docker "$product"
+  - install -d -o "$product" -g "$product" -m 0755 "/opt/$product"
+  - curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64" -o "$exe"
   - >-
-    minzo-client configure --url "$MZ_URL"
+    test "$(sha256sum "$exe" | awk '{print $1}')" =
+    "$(curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
+  - chmod 0755 "$exe"
+  - chown "$product:$product" "$exe"
+  - install -d -o "$product" -g "$product" -m 0750 "/var/lib/$product"
+  - >-
+    "$exe" configure --url "$MZ_URL"
     --pool "$MZ_POOL" --environment "$MZ_ENVIRONMENT" --tags "$MZ_TAGS"
-    --work /var/lib/minzo
-  - shred -u /etc/minzo/bootstrap.env
-  - minzo-client service install
-  - systemctl enable --now minzo
+    --work "/var/lib/$product"
+  - shred -u /root/agent-bootstrap.env
+  - '"$exe" service install'
+  - systemctl enable --now "$("$exe" service name)"
 ```
 
 What it does:
 
-1. Creates the `minzo` system user in the `docker` group, and writes the settings, including the registration token, to a root-only file (`0600`).
-2. Downloads the agent binary from the server.
-3. Registers: pool `linux-docker-prod`, environment `production` with tags `docker,orders`. `configure` gives `agent.key` to the `minzo` user.
-4. Shreds the settings file, so the token does not stay on disk.
-5. Installs the systemd unit, then enables and starts the service.
+1. Writes the settings, including the registration token, to a root-only file (`0600`), and reads the server's product name (`minzo` when the server is unbranded or older).
+2. Creates the `<product>` system user in the `docker` group, before `configure`, which gives it `agent.key`.
+3. Downloads the agent binary from the server as `/opt/<product>/<product>-client` and checks its SHA-256.
+4. Registers: pool `linux-docker-prod`, environment `production` with tags `docker,orders`.
+5. Shreds the settings file, so the token does not stay on disk.
+6. Installs the systemd unit, then enables and starts the service the agent names.
 
 ### systemd
 
@@ -365,22 +389,30 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $url      = 'https://ci.example.internal'
 $token    = 'mz_REPLACE_ME'
+# The server's product name; the agent's file, folder and service are named after it.
+$product = 'minzo'
+try {
+    $p = (Invoke-RestMethod -UseBasicParsing -Headers @{ 'X-Requested-With' = 'minzo' } "$url/api/org/identity").product
+    if ($p -cmatch '^[a-z][a-z0-9-]*$') { $product = $p }
+} catch {}
 # Only Administrators can write under Program Files, so no other user can replace the binary
 # the LocalSystem service runs.
-$agentDir = 'C:\Program Files\Minzo'
+$agentDir = "C:\Program Files\$product"
+$agentExe = "$agentDir\$product-client.exe"
 
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
-Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-windows-amd64.exe" -OutFile "$agentDir\minzo-client.exe"
+Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-windows-amd64.exe" -OutFile $agentExe
+# ... checks the download's SHA-256 against minzo-client-windows-amd64.exe.sha256
 
 $env:MINZO_TOKEN = $token   # keep the token out of the command line
-& "$agentDir\minzo-client.exe" configure --url $url `
+& $agentExe configure --url $url `
     --pool windows-iis-prod --environment production --tags 'iis,web' `
     --work 'D:\ci\_work'
-if ($LASTEXITCODE -ne 0) { throw "minzo-client configure failed ($LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "$product-client configure failed ($LASTEXITCODE)" }
 
-& "$agentDir\minzo-client.exe" service install
-if ($LASTEXITCODE -ne 0) { throw "minzo-client service install failed ($LASTEXITCODE)" }
-Start-Service minzo
+& $agentExe service install
+if ($LASTEXITCODE -ne 0) { throw "$product-client service install failed ($LASTEXITCODE)" }
+Start-Service (& $agentExe service name)
 </powershell>
 ```
 
@@ -388,11 +420,11 @@ The token stays readable in the instance's user-data for the life of the VM. Giv
 
 ### Windows service
 
-`minzo-client service install`, run as Administrator, creates or updates the SCM service `minzo`. Elevated `configure` and the service mode were checked by hand only; the automated Windows runner is [TD-13](tech-debt.md#register).
+`minzo-client service install`, run as Administrator, creates or updates the SCM service `minzo` (`<product>` for a branded install). Elevated `configure` and the service mode were checked by hand only; the automated Windows runner is [TD-13](tech-debt.md#register).
 
 | Setting | Value |
 |---|---|
-| Display name | `CI agent` |
+| Display name | `<brand> agent`, from the server's application name at `configure` (`Minzo agent` from an older server) |
 | Start type | Automatic (delayed start) |
 | Account | `LocalSystem`, which IIS management needs |
 | Command | `"<path>\minzo-client.exe" run` |
@@ -409,7 +441,7 @@ Restart-Service minzo
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='minzo'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\Minzo` for the fleet install above: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` instead does a **self-contained** install under `-Dir` (default the script's own folder), with the config and `_work` there and a per-agent service named `minzo.<pool>.<name>` (see [Self-contained install](#self-contained-install-several-agents-on-one-host)), from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Dir`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). Run it on an interactive console with only `-Url`, or with no parameters, and it prompts for whatever is missing — a missing `-Url` or `-Pool`, the agent name (default the computer name), then `-Token` read as a secure string; in a non-interactive session a missing required value throws instead of prompting. The Windows binary **embeds MinGit** ([ADR 0034](adr/0034-agent-self-update.md), [TD-101](tech-debt.md#register)): when no `git` is on `PATH`, the agent unpacks the bundled git under `<work>/_externals` and puts it on `PATH` at startup, so checkout works with no Git install. A `git` already on `PATH` wins. The bundled git supplies no `bash`, so install Git for Windows 2.31 or later (2.35 for a sparse checkout) only to run `BashScript@1`, whose bash the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\<product>` for the fleet install above: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` instead does a **self-contained** install under `-Dir` (default the script's own folder), with the config and `_work` there and a per-agent service named `minzo.<pool>.<name>` (see [Self-contained install](#self-contained-install-several-agents-on-one-host)), from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Dir`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). Run it on an interactive console with only `-Url`, or with no parameters, and it prompts for whatever is missing — a missing `-Url` or `-Pool`, the agent name (default the computer name), then `-Token` read as a secure string; in a non-interactive session a missing required value throws instead of prompting. The Windows binary **embeds MinGit** ([ADR 0034](adr/0034-agent-self-update.md), [TD-101](tech-debt.md#register)): when no `git` is on `PATH`, the agent unpacks the bundled git under `<work>/_externals` and puts it on `PATH` at startup, so checkout works with no Git install. A `git` already on `PATH` wins. The bundled git supplies no `bash`, so install Git for Windows 2.31 or later (2.35 for a sparse checkout) only to run `BashScript@1`, whose bash the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 

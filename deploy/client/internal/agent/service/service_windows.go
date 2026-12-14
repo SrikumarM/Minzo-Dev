@@ -37,7 +37,7 @@ func Install(exe, work, config, name, user string) error {
 	}
 	defer m.Disconnect()
 	w := Windows
-	cfg := mgr.Config{DisplayName: w.DisplayName, Description: w.Description, StartType: mgr.StartAutomatic,
+	cfg := mgr.Config{DisplayName: Brand + " agent", Description: "Runs pipeline jobs for the " + Brand + " server.", StartType: mgr.StartAutomatic,
 		DelayedAutoStart: w.DelayedAutoStart, ServiceStartName: w.Account}
 	s, err := m.OpenService(svcName)
 	if err == nil {

@@ -15,11 +15,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"minzo.dev/minzo/internal/agent"
 	"minzo.dev/minzo/internal/agent/executor"
+	"minzo.dev/minzo/internal/agent/product"
 	"minzo.dev/minzo/internal/agent/service"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/version"
@@ -34,14 +36,15 @@ const (
 	exitUpdate  = 4
 )
 
-const usage = `usage:
+// usage names the command as installed: minzo-client, or <product>-client for a branded install.
+var usage = strings.NewReplacer("minzo-client", product.Exe()).Replace(`usage:
   minzo-client configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
                       [--environment ENV [--tags a,b]] [--capability key=value ...]
                       [--env NAME ... | --no-env] [--insecure-dev]
   minzo-client run
-  minzo-client service install | uninstall | status | start | stop | restart
+  minzo-client service install | uninstall | status | start | stop | restart | name
   minzo-client version
-`
+`)
 
 // Run runs the command in args and returns the exit code.
 func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
@@ -51,6 +54,8 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	}
 	switch cmd, rest := args[0], args[1:]; {
 	case cmd == "version" && len(rest) == 0:
+		// "minzo-client <version>" on every install: the updater of every agent, older ones included,
+		// checks a downloaded binary by this exact line.
 		fmt.Fprintf(stdout, "minzo-client %s\n", version.Version)
 		return exitOK
 	case cmd == "configure":
@@ -200,7 +205,7 @@ func seconds(n, def int) time.Duration {
 // isServiceAction reports whether s is a `service` subcommand.
 func isServiceAction(s string) bool {
 	switch s {
-	case "install", "uninstall", "status", "start", "stop", "restart":
+	case "install", "uninstall", "status", "start", "stop", "restart", "name":
 		return true
 	}
 	return false
@@ -209,6 +214,11 @@ func isServiceAction(s string) bool {
 func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) string) int {
 	dir := agent.ConfigDir(getenv)
 	name := serviceName(dir, getenv)
+	// name prints the service name, so the install scripts never build it themselves.
+	if action == "name" {
+		fmt.Fprintln(stdout, name)
+		return exitOK
+	}
 	// Day-2 control of an already-installed unit: status, start, stop, restart. The service manager
 	// does the work, so these never read agent.json beyond the name and need no running config.
 	switch action {
@@ -226,7 +236,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 			err, done = service.Restart(name), "service restarted"
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, "minzo-client: service "+action+":", err)
+			fmt.Fprintln(stderr, product.Exe()+": service "+action+":", err)
 			return exitFailed
 		}
 		if done != "" {
@@ -236,7 +246,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	}
 	if action == "uninstall" {
 		if err := service.Uninstall(dir, name); err != nil {
-			fmt.Fprintln(stderr, "minzo-client: service uninstall:", err)
+			fmt.Fprintln(stderr, product.Exe()+": service uninstall:", err)
 			return exitFailed
 		}
 		fmt.Fprintln(stdout, "service removed")
@@ -244,7 +254,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	}
 	c, _, err := agent.Load(dir)
 	if err != nil {
-		fmt.Fprintln(stderr, "minzo-client: service install:", err)
+		fmt.Fprintln(stderr, product.Exe()+": service install:", err)
 		return exitFailed
 	}
 	exe, err := os.Executable()
@@ -252,7 +262,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 		exe, err = filepath.EvalSymlinks(exe)
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "minzo-client: service install:", err)
+		fmt.Fprintln(stderr, product.Exe()+": service install:", err)
 		return exitFailed
 	}
 	// A self-contained install (ADR 0066), chosen by a non-default config folder, runs as the
@@ -261,8 +271,11 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	if !sameDir(dir, defaultConfigDir(getenv)) {
 		user = installUser(getenv)
 	}
+	if c.Brand != "" {
+		service.Brand = c.Brand
+	}
 	if err := service.Install(exe, c.Work, dir, name, user); err != nil {
-		fmt.Fprintln(stderr, "minzo-client: service install:", err)
+		fmt.Fprintln(stderr, product.Exe()+": service install:", err)
 		return exitFailed
 	}
 	fmt.Fprintf(stdout, "service installed; start it with systemctl enable --now %s or Start-Service %s (on macOS launchd has started it)\n", name, name)
@@ -281,8 +294,9 @@ func runDir(rest []string, getenv func(string) string) (dir string, ok bool) {
 	return "", false
 }
 
-// serviceName is "minzo" for a default install (the OS default config folder) and the per-agent
-// minzo.<pool>.<name> for a self-contained install (ADR 0066), read from agent.json in dir.
+// serviceName is the product name ("minzo" for minzo-client) for a default install (the OS default
+// config folder) and the per-agent <product>.<pool>.<name> for a self-contained install (ADR 0066),
+// read from agent.json in dir.
 func serviceName(dir string, getenv func(string) string) string {
 	if sameDir(dir, defaultConfigDir(getenv)) {
 		return service.Name
