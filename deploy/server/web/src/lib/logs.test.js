@@ -158,6 +158,24 @@ test('pageGate fetches each cursor once and frees it on release, first page key 
   assert.equal(g.take(2, undefined), true, 'released, so a retry of the first page runs');
 });
 
+test('lineKind tints tool output that reads as an error or a warning', () => {
+  const kind = (t) => lineKind(t).kind;
+  for (const t of [
+    "#10 13.41 /src/NotifyApi.csproj : error NU1903: Warning As Error: Package 'X' 10.0.2 has a known high severity vulnerability",
+    '#10 ERROR: process "/bin/sh -c dotnet publish" did not complete successfully: exit code: 1',
+    'ERROR: failed to solve: process did not complete successfully',
+    '12.03   Failed to restore /src/libs/LgSip.Hosting.csproj (in 9.08 sec).',
+    'Error: Cannot find module x',
+    'fatal: not a git repository',
+    'npm ERR! code ELIFECYCLE',
+    'Program.cs(3,1): error CS1002: ; expected',
+  ]) assert.equal(kind(t), 'error-like', t);
+  for (const t of ['Program.cs(4,9): warning CS0168: unused', 'npm WARN deprecated x@1', 'Warning: no tests ran']) assert.equal(kind(t), 'warning-like', t);
+  for (const t of ['Build succeeded. 0 Warning(s) 0 Error(s)', 'no errors found', 'img onerror handler', 'Tests: 12 passed, 0 failed', 'set -e; echo done'])
+    assert.equal(kind(t), 'plain', t);
+  assert.equal(kind('##[error]boom'), 'error');
+});
+
 test('lineKind drops terminal colour codes, so vitest output reads as text', () => {
   const line = '\x1b[90mstderr\x1b[2m | src/profile.test.tsx\x1b[2m > \x1b[22m\x1b[2mmasked fields\x1b[22m\x1b[39m';
   assert.deepEqual(lineKind(line), { kind: 'plain', text: 'stderr | src/profile.test.tsx > masked fields' });

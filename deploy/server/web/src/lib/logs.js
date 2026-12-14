@@ -22,13 +22,24 @@ const CAP = /^\[the log ends here: /;
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
 
+// Tool output that reads as an error or a warning without a ##[...] prefix: compiler and MSBuild
+// diagnostics ("error NU1903:", "warning CS0168:"), "Error:"/"fatal:" messages, upper-case ERROR or
+// WARN tokens (docker, npm) and "Failed to ..." lines. Matched case-sensitively, so "0 errors" or
+// "onerror" stay plain. shortcut: a heuristic; a tool that prints these words in a passing line is
+// tinted too, tune the patterns when one is reported.
+const ERROR_LIKE = /(?:\b[Ee]rror|\bfatal)(?: [A-Z]+\d+)?:|\bERROR\b|\bnpm ERR!|\bFailed to \w/;
+const WARNING_LIKE = /\b[Ww]arning(?: [A-Z]+\d+)?:|\bWARN(?:ING)?\b/;
+
 // lineKind picks a line's class from its ##[kind] prefix and drops the prefix; the cap marker is
-// 'cap'; others are plain. Terminal escape sequences are removed first.
+// 'cap'; a line that reads as an error or a warning is 'error-like' or 'warning-like'; others are
+// plain. Terminal escape sequences are removed first.
 export function lineKind(raw) {
   const text = raw.replace(ANSI, '');
   const m = /^##\[([a-z]+)\]/.exec(text);
   if (m && KINDS.has(m[1])) return { kind: m[1], text: text.slice(m[0].length) };
-  return { kind: CAP.test(text) ? 'cap' : 'plain', text };
+  if (CAP.test(text)) return { kind: 'cap', text };
+  if (ERROR_LIKE.test(text)) return { kind: 'error-like', text };
+  return { kind: WARNING_LIKE.test(text) ? 'warning-like' : 'plain', text };
 }
 
 const MAX_DEPTH = 4; // groups nest this deep; a deeper ##[group] shows as a plain heading

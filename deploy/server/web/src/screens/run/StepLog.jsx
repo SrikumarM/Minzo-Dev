@@ -14,11 +14,14 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ChevronRight } from 'lucide-react';
 import { clock, splitHits } from '../../lib/logs.js';
 
-// each kind's look; an error or warning line is barred and tinted, a command is coloured, a
-// section or group line is bold (colour only for warning, error and command, ADR 0024)
+// each kind's look; an error or warning line is barred and tinted (a line that only reads as one,
+// lib/logs.js lineKind, more lightly), a command is coloured, a section or group line is bold
+// (colour only for warning, error and command, ADR 0024)
 const KIND = {
   error: 'border-bad bg-bad/20',
   warning: 'border-warn bg-warn/20',
+  'error-like': 'border-bad bg-bad/10',
+  'warning-like': 'border-warn bg-warn/10',
   section: 'mt-1 border-transparent bg-log-ink/5 font-sans font-semibold',
   group: 'border-transparent font-sans font-semibold',
   command: 'border-transparent text-log-cmd',
