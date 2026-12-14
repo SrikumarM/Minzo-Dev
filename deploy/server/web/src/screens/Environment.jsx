@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Environment page (docs/web-ui.md section 8): a back arrow, the name, and the tabs Deployments,
-// Approvals and checks, and Resources (plan R88-R92). Resources keeps tag edit and remove; there is
-// no Add resource, since an agent joins an environment when it registers (plan R90).
+// Approvals and checks, and Resources (plan R88-R92). Resources keeps tag edit and remove. An agent
+// joins an environment when it registers (plan R90); a whole pool joins with Add pool (ADR 0067).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { splitList } from '../lib/admin.js';
+import { poolAgents, poolChoices, splitList } from '../lib/admin.js';
 import { projectPath } from '../lib/router.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -15,6 +15,7 @@ import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Select } from '../ui/Select.jsx';
 import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
@@ -36,6 +37,8 @@ export default function Environment({ project, id, session }) {
   const env = envs.data?.items.find((e) => e.id === id);
   const name = env?.name ?? `Environment ${id}`;
   const canEdit = session.can('environments.edit', project);
+  // Add pool also needs the org's pools.create: it changes how fork runs of every project may use that pool.
+  const editResources = session.can('environments.resources.edit', project);
   const tabs = [
     { id: 'deployments', label: 'Deployments' },
     { id: 'checks', label: 'Approvals and checks' },
@@ -60,7 +63,7 @@ export default function Environment({ project, id, session }) {
       <Tabs label="Environment views" tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'deployments' && <Deployments key={id} id={id} env={name} />}
       {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} project={project} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
-      {tab === 'resources' && <Resources id={id} env={name} edit={session.can('environments.resources.edit', project)} />}
+      {tab === 'resources' && <Resources id={id} env={name} edit={editResources} addPool={editResources && session.can('pools.create')} />}
       {tab === 'settings' && <Settings key={id} id={id} env={env} onSaved={envs.reload} />}
     </>
   );
@@ -245,11 +248,13 @@ function ResourceHistory({ env, resource, onClose }) {
   );
 }
 
-function Resources({ id, env, edit }) {
+function Resources({ id, env, edit, addPool }) {
   const list = usePoll(() => everyPage(`/api/environments/${id}/resources`), 15000, [id]);
   const [tagging, setTagging] = useState(null);
   const [removing, setRemoving] = useState(null);
   const [history, setHistory] = useState(null);
+  const [agents, setAgents] = useState(null);
+  const [adding, setAdding] = useState(false);
   const toast = useToast();
   const done = (set, text) => (changed) => {
     set(null);
@@ -258,12 +263,18 @@ function Resources({ id, env, edit }) {
       list.reload();
     }
   };
+  const addButton = addPool && (
+    <button type="button" className="ml-auto" onClick={() => setAdding(true)}>
+      Add pool
+    </button>
+  );
   return (
     <>
       <Panel
         poll={list}
+        actions={addButton}
         empty={(d) => d.items.length === 0}
-        emptyText="No resources. An agent joins this environment when it registers with --environment and a registration token that allows it."
+        emptyText="No resources. An agent joins this environment when it registers with --environment and a registration token that allows it, or a whole pool joins with Add pool."
         emptyAction={<a href="/agents/tokens">Registration tokens</a>}
       >
         {(d) => (
@@ -272,12 +283,29 @@ function Resources({ id, env, edit }) {
           <Table label="Resources" head={['Name', 'Agent status', 'Enabled', 'Tags', '']}>
             {rows.map((r) => (
               <tr key={r.id}>
-                <td className="font-semibold">{r.name}</td>
-                <td>
-                  <Status status={r.agentStatus} />
-                </td>
-                <td>{r.enabled ? 'Yes' : 'No'}</td>
-                <td>{r.tags.length ? r.tags.join(', ') : dash}</td>
+                {r.kind === 'pool' ? (
+                  <>
+                    <td>
+                      <span className="inline-flex items-center gap-2">
+                        <button type="button" className="text font-semibold no-underline hover:underline" aria-label={`Agents of pool ${r.name}`} onClick={() => setAgents(r)}>
+                          {r.name}
+                        </button>
+                        <span className="rounded-chip bg-tint px-[7px] py-px text-xs font-semibold text-ink-2">Pool</span>
+                      </span>
+                    </td>
+                    <td className="text-sm">{poolAgents(r)}</td>
+                    <td>{dash}</td>
+                  </>
+                ) : (
+                  <>
+                    <td className="font-semibold">{r.name}</td>
+                    <td>
+                      <Status status={r.agentStatus} />
+                    </td>
+                    <td>{r.enabled ? 'Yes' : 'No'}</td>
+                  </>
+                )}
+                <td>{r.tags?.length ? r.tags.join(', ') : dash}</td>
                 <td className="text-right">
                   <span className="inline-flex items-center gap-2">
                     <button type="button" className="text" aria-label={`Deployments to ${r.name}`} onClick={() => setHistory(r)}>
@@ -301,13 +329,32 @@ function Resources({ id, env, edit }) {
         )}
       </Panel>
       {history && <ResourceHistory env={id} resource={history} onClose={() => setHistory(null)} />}
-      {tagging && <EditTags env={id} resource={tagging} onClose={done(setTagging, `Tags of ${tagging.name} saved`)} />}
+      {agents && <PoolAgents env={id} resource={agents} edit={edit} onClose={() => setAgents(null)} />}
+      {adding && (
+        <AddPool
+          env={id}
+          resources={list.data?.items ?? []}
+          onClose={(added) => {
+            setAdding(false);
+            if (!added) return;
+            toast(`Pool ${added} added to ${env}`);
+            list.reload();
+          }}
+        />
+      )}
+      {tagging && (
+        <EditTags name={tagging.name} tags={tagging.tags} path={`/api/environments/${id}/resources/${tagging.id}`} onClose={done(setTagging, `Tags of ${tagging.name} saved`)} />
+      )}
       {removing && (
         <Confirm
           title={`Remove ${removing.name} from ${env}?`}
           label="Remove resource"
           path={`/api/environments/${id}/resources/${removing.id}`}
-          text={`${removing.name} leaves ${env}. The agent stays in its pool, and joins this environment again only when it re-registers with it.`}
+          text={
+            removing.kind === 'pool'
+              ? `The pool resource ${removing.name} leaves ${env}, and the tags its agents have here are dropped. Its agents stay in the pool.`
+              : `${removing.name} leaves ${env}. The agent stays in its pool, and joins this environment again only when it re-registers with it.`
+          }
           onClose={done(setRemoving, `${removing.name} removed from ${env}`)}
         />
       )}
@@ -315,15 +362,99 @@ function Resources({ id, env, edit }) {
   );
 }
 
-function EditTags({ env, resource, onClose }) {
-  const [tags, setTags] = useState(resource.tags.join(', '));
+// AddPool makes one of the organization's pools a resource of the environment, so a deployment
+// with resourceType: pool reaches its agents (ADR 0067). The server answers 409 when the pool is
+// already there or its name clashes with a resource; that message shows in the dialog.
+function AddPool({ env, resources, onClose }) {
+  const pools = usePoll(() => everyPage('/api/pools'), null);
+  const [pool, setPool] = useState('');
+  const [tags, setTags] = useState('');
+  const act = useAction();
+  const choices = poolChoices(pools.data?.items ?? [], resources);
+  const submit = async () => {
+    const body = { poolId: pool, tags: splitList(tags) };
+    if (await act.run(() => api(`/api/environments/${env}/resources`, { method: 'POST', body }))) onClose(choices.find((c) => c.value === pool)?.label ?? 'pool');
+  };
+  return (
+    <Dialog title="Add pool" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Add pool" busy={act.busy} submitDisabled={!pool} error={act.error ?? pools.error}>
+      <Select label="Pool" value={pool} onChange={setPool} options={choices} />
+      <Field label="Tags" hint="Separate tags with commas. Every agent of the pool carries these tags here.">
+        <input value={tags} onChange={(e) => setTags(e.target.value)} />
+      </Field>
+      <p className="text-sm text-ink-2">Fork runs can no longer use this pool's agents.</p>
+    </Dialog>
+  );
+}
+
+// PoolAgents lists the agents of a pool resource with the tags each carries in this environment,
+// on top of the pool resource's own. The tag editor opens beside this dialog, not inside it,
+// because a Dialog is a form and forms do not nest.
+function PoolAgents({ env, resource, edit, onClose }) {
+  const path = `/api/environments/${env}/resources/${resource.id}/agents`;
+  const agents = usePoll(() => api(path), null, [path]);
+  const [tagging, setTagging] = useState(null);
+  const toast = useToast();
+  const shared = resource.tags?.length ? resource.tags.join(', ') : 'none';
+  return (
+    <>
+      <Dialog size="lg" title={`Agents of ${resource.name}`} onClose={onClose}>
+        <p className="text-sm text-ink-2">Each agent carries the pool resource's tags ({shared}) plus its own tags here.</p>
+        <Panel poll={agents} empty={(d) => d.items.length === 0} emptyText={`Pool ${resource.name} has no agents.`}>
+          {(d) => (
+            <Pager items={d.items} pkey="pool-agents">
+              {(rows) => (
+            <Table label={`Agents of ${resource.name}`} head={['Name', 'Status', 'Enabled', 'Own tags', ...(edit ? [''] : [])]}>
+              {rows.map((a) => (
+                <tr key={a.agentId}>
+                  <td className="font-semibold">{a.name}</td>
+                  <td>
+                    <Status status={a.state} />
+                  </td>
+                  <td>{a.enabled ? 'Yes' : 'No'}</td>
+                  <td>{a.tags?.length ? a.tags.join(', ') : dash}</td>
+                  {edit && (
+                    <td className="text-right">
+                      <button type="button" className="text" aria-label={`Edit tags of ${a.name}`} onClick={() => setTagging(a)}>
+                        Edit tags
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </Table>
+              )}
+            </Pager>
+          )}
+        </Panel>
+      </Dialog>
+      {tagging && (
+        <EditTags
+          name={tagging.name}
+          tags={tagging.tags}
+          path={`${path}/${tagging.agentId}/tags`}
+          method="PUT"
+          onClose={(changed) => {
+            setTagging(null);
+            if (!changed) return;
+            toast(`Tags of ${tagging.name} saved`);
+            agents.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// EditTags replaces the tags of a resource (PATCH) or of one agent inside a pool resource (PUT).
+function EditTags({ name, tags: initial, path, method = 'PATCH', onClose }) {
+  const [tags, setTags] = useState((initial ?? []).join(', '));
   const act = useAction();
   const submit = async () => {
     const body = { tags: splitList(tags) };
-    if (await act.run(() => api(`/api/environments/${env}/resources/${resource.id}`, { method: 'PATCH', body }))) onClose(true);
+    if (await act.run(() => api(path, { method, body }))) onClose(true);
   };
   return (
-    <Dialog title={`Tags of ${resource.name}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save tags" busy={act.busy} error={act.error}>
+    <Dialog title={`Tags of ${name}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save tags" busy={act.busy} error={act.error}>
       <Field label="Tags" hint="Separate tags with commas.">
         <input value={tags} onChange={(e) => setTags(e.target.value)} />
       </Field>

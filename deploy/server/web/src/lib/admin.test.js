@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditRows, bytes, capabilitiesText, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesForm, splitList, renewExpiry, tokenState,
+  auditRows, bytes, capabilitiesText, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, poolAgents, poolChoices, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesForm, splitList, renewExpiry, tokenState,
 } from './admin.js';
 
 test('auditRows joins the loaded pages once each and keeps only the area', () => {
@@ -181,4 +181,22 @@ test('the kinds search reads the label and both notes, and empty text keeps ever
   assert.deepEqual(filterKinds(KINDS, 'images').map((k) => k.kind), ['registry']);
   assert.equal(filterKinds(KINDS, '   ').length, 3);
   assert.deepEqual(filterKinds(KINDS, 'nothing'), []);
+});
+
+test('poolChoices offers only the pools not yet a resource of the environment', () => {
+  const pools = [{ id: 1, name: 'linux' }, { id: 2, name: 'windows' }, { id: 3, name: 'mac' }];
+  const resources = [
+    { id: 10, kind: 'agent', name: 'web-01' },
+    { id: 11, kind: 'pool', poolId: 2, name: 'windows' },
+    { id: 12, kind: 'pool', poolId: '3', name: 'mac' },
+  ];
+  assert.deepEqual(poolChoices(pools, resources), [{ value: 1, label: 'linux' }]);
+  assert.deepEqual(poolChoices(pools, []).map((o) => o.label), ['linux', 'windows', 'mac']);
+});
+
+test('poolAgents counts a pool row\'s agents and the online ones', () => {
+  assert.equal(poolAgents({ agents: 3, onlineAgents: 2 }), '3 agents, 2 online');
+  assert.equal(poolAgents({ agents: 1, onlineAgents: 0 }), '1 agent, 0 online');
+  assert.equal(poolAgents({ agents: 0, onlineAgents: 0 }), 'No agents');
+  assert.equal(poolAgents({}), 'No agents');
 });

@@ -97,6 +97,20 @@ export function tokenState(t, now) {
 // expiry plus days, which is the server's rule too).
 export const renewExpiry = (days, now) => new Date(now + days * 86400000).toISOString();
 
+// poolChoices is the Add pool picker's options: the organization's pools that are not yet a resource
+// of the environment (ADR 0067), since the server refuses a pool twice. Ids are compared as strings
+// so a number and its text still match.
+export function poolChoices(pools, resources) {
+  const taken = new Set(resources.filter((r) => r.kind === 'pool').map((r) => String(r.poolId)));
+  return pools.filter((p) => !taken.has(String(p.id))).map((p) => ({ value: p.id, label: p.name }));
+}
+
+// poolAgents is a pool resource's row status: "3 agents, 2 online", or "No agents".
+export function poolAgents({ agents, onlineAgents }) {
+  if (!agents) return 'No agents';
+  return `${agents} ${agents === 1 ? 'agent' : 'agents'}, ${onlineAgents ?? 0} online`;
+}
+
 // The sign-in policy's settings (Organization preferences > Security, ADR 0057), split into three
 // groups each saved on its own: passwords, sessions and sign-ins, and API tokens. A field is a number
 // (min/max from store.AuthRanges, which the route and the table's CHECK constraints refuse outside) or
