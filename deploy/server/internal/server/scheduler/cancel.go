@@ -29,7 +29,7 @@ func (s *snapshot) cancelRunning(j *store.RunJob) (acts []action, done bool) {
 			running = append(running, d.ID)
 		}
 	}
-	// A VM deployment stops in its own advance, which also skips the batches not created yet.
+	// A targeted deployment stops in its own advance, which also skips the batches not created yet.
 	if len(ds) > 0 && len(queued) == len(ds) && j.Targets == nil {
 		return []action{{op: opCancelJob, job: j.ID, ids: queued}}, true
 	}

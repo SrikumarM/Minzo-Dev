@@ -94,7 +94,7 @@ func (s *snapshot) stageOutputs(name string) map[string]string {
 // jobOutputs returns the outputs every dispatch of plan job pj in stage row stage reported, by the
 // keys of docs/expressions.md (R22): <step>.<var> for a job, <instance>.<step>.<var> for a matrix
 // leg or parallel slot, <job>.<step>.<var> for a deployment without resources, and
-// <hook>_<resource>.<step>.<var> for a VM target.
+// <hook>_<target>.<step>.<var> for a VM or pool target, a pool target named after its agent.
 func (s *snapshot) jobOutputs(stage int64, pj *plan.Job) map[string]string {
 	out := map[string]string{}
 	for _, j := range s.instancesOf(stage, pj.Name) {

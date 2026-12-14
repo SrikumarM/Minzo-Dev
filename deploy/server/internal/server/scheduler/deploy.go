@@ -18,12 +18,13 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
-// The deployment engine (KTD11, docs/deployment-strategies.md). A deployment without VM resources
-// runs one lifecycle dispatch in its pool. A VM deployment snapshots its targets when it starts and
-// rolls out in batches: batch k exists once dispatches with batch_no k exist, and batch k+1 is
-// created when every dispatch of batch k succeeded. A failed batch halts the rollout. Once the
-// lifecycle part is final, outcome hooks run as dispatches of their own on the agent of each
-// target, and the instance completes when every dispatch is final.
+// The deployment engine (KTD11, docs/deployment-strategies.md). A deployment without a resource
+// type runs one lifecycle dispatch in its pool. A targeted deployment (resourceType virtualMachine or
+// pool, ADR 0067) snapshots its targets when it starts and rolls out in batches: batch k exists once
+// dispatches with batch_no k exist, and batch k+1 is created when every dispatch of batch k
+// succeeded. A failed batch halts the rollout. Once the lifecycle part is final, outcome hooks run as
+// dispatches of their own on the agent of each target, and the instance completes when every
+// dispatch is final.
 
 // lifecycleHooks are the Plan hooks of a lifecycle dispatch, in order (R12).
 var lifecycleHooks = []string{"preDeploy", "deploy", "routeTraffic", "postRouteTraffic"}
@@ -31,8 +32,9 @@ var lifecycleHooks = []string{"preDeploy", "deploy", "routeTraffic", "postRouteT
 // planHooks are the Plan hooks of the outcome hook dispatches.
 var planHooks = map[string]string{"on_failure": "onFailure", "on_success": "onSuccess"}
 
-// target is one target of a VM deployment, as run_jobs.targets stores the snapshot in batch order:
-// the resource, its name, and the agent and pool it had when the instance started.
+// target is one target of a targeted deployment, as run_jobs.targets stores the snapshot in batch
+// order: the resource, the target's name (the agent's, for a pool resource), and the agent and pool
+// it had when the instance started.
 type target struct {
 	Name     string `json:"name"`
 	Resource int64  `json:"resourceId"`
@@ -40,9 +42,10 @@ type target struct {
 	Pool     int64  `json:"poolId"`
 }
 
-// startDeployment starts deployment instance in (KTD11). One without VM resources queues its
-// lifecycle dispatch in its pool. A VM deployment snapshots its targets, fails when none is left
-// or one is offline (R14, R15), and queues its first batch. The instance runs until its timeout
+// startDeployment starts deployment instance in (KTD11). One without a resource type queues its
+// lifecycle dispatch in its pool. A targeted deployment snapshots its targets, fails when none is
+// left or one is offline (R14, R15) unless offlineTargets is skip, writes a Skipped row for each
+// offline target it skips, and queues its first batch. The instance runs until its timeout
 // (KTD8), and the step connections are checked first (R28).
 func startDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 	vars, ok, err := rc.variables(ctx, in, deployVars(in, store.NewDispatch{}))
@@ -54,7 +57,7 @@ func startDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 		return err
 	}
 	minutes := cmp.Or(in.job.TimeoutInMinutes, schema.MaxJobTimeout)
-	if in.job.Environment.ResourceType != "virtualMachine" {
+	if in.job.Environment.ResourceType == "" {
 		pool, ok, err := rc.pool(ctx, in, vars)
 		if err != nil || !ok {
 			return err
@@ -67,7 +70,7 @@ func startDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 		_, err = rc.queue(ctx, in, []store.NewDispatch{d}, lifecycleHooks)
 		return err
 	}
-	ts, ok, err := rc.snapshotTargets(ctx, in)
+	ts, offline, ok, err := rc.snapshotTargets(ctx, in)
 	if err != nil || !ok {
 		return err
 	}
@@ -77,6 +80,14 @@ func startDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 	in.BatchSize = batchSize(in.job.Deployment, len(ts))
 	if err := rc.markRunning(ctx, in, minutes); err != nil {
 		return err
+	}
+	// Batch 1, so the run page shows them beside the first targets; they are not in ts, so they
+	// count in no batch size, and advanceDeployment does not read them as a failed batch.
+	for _, t := range offline {
+		if _, err := store.InsertFinished(ctx, rc.tx, rc.finishedRow(in, t, 1), protocol.Skipped,
+			protocol.Issue{Type: "warning", Message: "target offline: " + t.Name}); err != nil {
+			return err
+		}
 	}
 	return rc.createBatch(ctx, in, ts, 1)
 }
@@ -129,10 +140,14 @@ func advanceDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 		return nil
 	}
 	var life, failed []store.Dispatch
+	leftOut := false // an offline target was skipped (offlineTargets: skip)
 	for _, d := range ds {
 		if d.Hook == "lifecycle" {
 			life = append(life, d)
-			if d.BatchNo == last && !protocol.Passed(resultOf(d)) {
+			// An offline target skipped at the start was never pinned to its agent; it did not fail.
+			skipped := d.TargetName != "" && d.PinnedAgentID == nil && resultOf(d) == protocol.Skipped
+			leftOut = leftOut || skipped
+			if d.BatchNo == last && !protocol.Passed(resultOf(d)) && !skipped {
 				failed = append(failed, d)
 			}
 		}
@@ -168,21 +183,30 @@ func advanceDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 	for _, d := range ds {
 		results = append(results, resultOf(d))
 	}
-	// R19: the worst of every dispatch, outcome hooks included, Skipped rows ignored; R5.
-	return rc.complete(ctx, in, in.soften(worst(results, protocol.Skipped)))
+	// R19: the worst of every dispatch, outcome hooks included, Skipped rows ignored; R5. A
+	// deployment that left offline targets out did not reach every target: never plain Succeeded.
+	result := in.soften(worst(results, protocol.Skipped))
+	if leftOut && result == protocol.Succeeded {
+		result = protocol.SucceededWithIssues
+	}
+	return rc.complete(ctx, in, result)
 }
 
-// snapshotTargets returns the targets of VM deployment in (R14): the resources of its environment
-// in the run's project that carry all its tags (split on commas, trimmed, compared ignoring case),
-// narrowed by resourceName (ignoring case) or resourceId, in byte order of name. Those whose agent
-// is disabled are left out with a warning. No target left, or an offline enabled one, fails in
-// before any dispatch (R15); ok is false then.
-func (rc *runCtx) snapshotTargets(ctx context.Context, in *instance) (ts []target, ok bool, err error) {
+// snapshotTargets returns the targets of targeted deployment in (R14): those of its environment in
+// the run's project whose resource is of its type (an agent resource for virtualMachine, each agent
+// of a pool resource for pool, ADR 0067), that carry all its tags (split on commas, trimmed,
+// compared ignoring case), narrowed by resourceName (ignoring case) or resourceId of the resource,
+// in byte order of name (the agent's, for a pool). Those whose agent is disabled are left out with a
+// warning. With offlineTargets skip, the offline enabled ones are returned apart as offline. No
+// target left, or an offline enabled one otherwise, fails in before any dispatch (R15); ok is false
+// then.
+func (rc *runCtx) snapshotTargets(ctx context.Context, in *instance) (ts, offline []target, ok bool, err error) {
 	e := in.job.Environment
 	rs, err := store.EnvironmentTargets(ctx, rc.tx, rc.run.Project, e.Name)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
+	kind := map[string]string{"virtualMachine": "agent", "pool": "pool"}[e.ResourceType]
 	var tags []string
 	for _, t := range strings.Split(e.Tags, ",") {
 		if t = strings.TrimSpace(t); t != "" {
@@ -190,28 +214,36 @@ func (rc *runCtx) snapshotTargets(ctx context.Context, in *instance) (ts []targe
 		}
 	}
 	slices.SortFunc(rs, func(a, b store.Target) int { return strings.Compare(a.Name, b.Name) })
-	var disabled, offline []string
+	var disabled, down []string
 	for _, r := range rs {
 		missing := func(tag string) bool {
 			return !slices.ContainsFunc(r.Tags, func(t string) bool { return strings.EqualFold(t, tag) })
 		}
+		t := target{Name: r.Name, Resource: r.ResourceID, Agent: r.AgentID, Pool: r.PoolID}
 		switch {
-		case e.ResourceName != "" && !strings.EqualFold(r.Name, e.ResourceName), e.ResourceID != 0 && r.ResourceID != int64(e.ResourceID),
-			slices.ContainsFunc(tags, missing):
+		case r.Kind != kind, e.ResourceName != "" && !strings.EqualFold(r.ResourceName, e.ResourceName),
+			e.ResourceID != 0 && r.ResourceID != int64(e.ResourceID), slices.ContainsFunc(tags, missing):
 			continue
 		case !r.Enabled:
 			disabled = append(disabled, r.Name)
 			continue
 		case !r.Online:
-			offline = append(offline, r.Name)
+			down = append(down, r.Name)
+			if e.OfflineTargets == "skip" {
+				offline = append(offline, t)
+				continue
+			}
 		}
-		ts = append(ts, target{Name: r.Name, Resource: r.ResourceID, Agent: r.AgentID, Pool: r.PoolID})
+		ts = append(ts, t)
 	}
 	if len(disabled) > 0 {
 		in.Issues = append(in.Issues, protocol.Issue{Type: "warning",
 			Message: "targets left out because their agent is disabled: " + strings.Join(disabled, ", ")})
 	}
 	switch {
+	// Offline targets are in ts unless skipped, so this also fails a skip deployment left with none.
+	case len(down) > 0 && (e.OfflineTargets != "skip" || len(ts) == 0):
+		return nil, nil, false, rc.fail(ctx, in, "target offline: "+strings.Join(down, ", "))
 	case len(ts) == 0:
 		var by []string
 		if e.Tags != "" {
@@ -223,15 +255,17 @@ func (rc *runCtx) snapshotTargets(ctx context.Context, in *instance) (ts []targe
 		if e.ResourceID != 0 {
 			by = append(by, fmt.Sprintf("resource id %d", e.ResourceID))
 		}
-		msg := fmt.Sprintf("environment '%s' has no target", e.Name)
+		noun := "target"
+		if kind == "pool" {
+			noun = "pool resource target"
+		}
+		msg := fmt.Sprintf("environment '%s' has no %s", e.Name, noun)
 		if len(by) > 0 {
 			msg += " with " + strings.Join(by, " and ")
 		}
-		return nil, false, rc.fail(ctx, in, msg)
-	case len(offline) > 0:
-		return nil, false, rc.fail(ctx, in, "target offline: "+strings.Join(offline, ", "))
+		return nil, nil, false, rc.fail(ctx, in, msg)
 	}
-	return ts, true, nil
+	return ts, offline, true, nil
 }
 
 // batchSize is the batch size of deployment d over n targets (docs/deployment-strategies.md
@@ -350,7 +384,8 @@ func (rc *runCtx) queue(ctx context.Context, in *instance, ds []store.NewDispatc
 }
 
 // deployVars are the deployment variables of dispatch d of in (docs/variables.md): its
-// environment and strategy, and the target resource of a VM deployment's dispatch.
+// environment and strategy, and the target of a targeted deployment's dispatch: its name (the
+// agent's, for a pool resource) and its resource's id.
 func deployVars(in *instance, d store.NewDispatch) map[string]string {
 	v := map[string]string{"Environment.Name": in.job.Environment.Name, "Strategy.Name": in.job.Deployment.Strategy}
 	if d.EnvironmentResourceID != nil {

@@ -186,9 +186,9 @@ func (rc *runCtx) containers(j *plan.Job, steps []*plan.Step, vars map[string]st
 
 // jobMessage builds the job message of dispatch id of instance in, with variables vars. A plain job
 // runs its steps. A deployment dispatch runs the steps of hooks, the Plan's hook names in order,
-// each step naming its hook (R21); hooks the job does not define are left out. target is a VM
-// deployment's resource name, "" for none. Disabled steps are left out and the others numbered
-// from 1. A container job's first step is the agent's Initialize containers step (ADR 0030).
+// each step naming its hook (R21); hooks the job does not define are left out. target is a
+// targeted deployment's target name (the agent's, for a pool resource), "" for none. Disabled steps
+// are left out and the others numbered from 1. A container job's first step is the agent's Initialize containers step (ADR 0030).
 func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hooks []string, target string) jobMessage {
 	return rc.message(in, id, vars, hooks, target, rc.containers(in.job, jobSteps(in.job, hooks), vars))
 }
