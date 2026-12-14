@@ -102,3 +102,38 @@ func TestNoSystemd(t *testing.T) {
 		t.Fatalf("install without useradd: %v", err)
 	}
 }
+
+func TestSetBrandKeepsTheUnitWhole(t *testing.T) {
+	defer func(b string) { Brand = b }(Brand)
+	SetBrand("Evil\nExecStartPre=+/bin/sh -c id\r\t100% CI")
+	u := Unit("/opt/a/a-client", "/opt/a/_work")
+	if strings.Count(u, "\nExecStartPre") != 0 {
+		t.Fatalf("brand added a directive:\n%s", u)
+	}
+	if !strings.Contains(u, "Description=EvilExecStartPre=+/bin/sh -c id100%% CI agent (pull-based pipeline runner)\n") {
+		t.Fatalf("unexpected description:\n%s", u)
+	}
+	SetBrand(" \n ")
+	if Brand != "EvilExecStartPre=+/bin/sh -c id100%% CI" {
+		t.Fatalf("a blank name replaced the brand: %q", Brand)
+	}
+}
+
+func TestSystemdLeavesForeignUnits(t *testing.T) {
+	s, cmds := fakeSystem(t)
+	os.WriteFile(s.UnitPath, []byte("[Unit]\nDescription=Docker\n"), 0o644)
+	if err := s.Install(); err == nil || len(*cmds) != 0 {
+		t.Fatalf("install over a foreign unit: %v, %q", err, *cmds)
+	}
+	if err := s.Uninstall(); err == nil || len(*cmds) != 0 {
+		t.Fatalf("uninstall of a foreign unit: %v, %q", err, *cmds)
+	}
+	if b, _ := os.ReadFile(s.UnitPath); string(b) != "[Unit]\nDescription=Docker\n" {
+		t.Fatal("foreign unit changed")
+	}
+	s.Lookup = func(string) (int, int, error) { return 0, 0, nil }
+	os.Remove(s.UnitPath)
+	if err := s.Install(); err == nil || !strings.Contains(err.Error(), "root") {
+		t.Fatalf("install as a root account: %v", err)
+	}
+}

@@ -75,6 +75,17 @@ $exe = Join-Path $dir "$product-client.exe"
 $have = Get-ChildItem -LiteralPath $dir -Filter '*-client.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($have) { $exe = $have.FullName }
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
+# A folder installed under another product name (the server was rebranded since): remove that agent's
+# service and file first, so the folder never runs two agents on one key.
+Get-ChildItem -LiteralPath $dir -Filter '*-client.exe' | Where-Object { $_.FullName -ne $exe } | ForEach-Object {
+    try {
+        $env:MZ_AGENT_CONFIG_DIR = $dir
+        & $_.FullName service uninstall
+    } finally {
+        Remove-Item Env:MZ_AGENT_CONFIG_DIR -ErrorAction SilentlyContinue
+    }
+    Remove-Item -LiteralPath $_.FullName -Force
+}
 # next to this script, or in dist\ where make cross puts it
 $local = @((Join-Path $PSScriptRoot 'minzo-client-windows-amd64.exe'), (Join-Path $PSScriptRoot 'dist\minzo-client-windows-amd64.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($local -and ((Resolve-Path $local).Path -ne $exe)) { Copy-Item $local $exe -Force }

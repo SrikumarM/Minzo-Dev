@@ -46,6 +46,10 @@ func Install(exe, work, config, name, user string) error {
 			s.Close()
 			return err
 		}
+		if !agentBinary(cur.BinaryPathName) {
+			s.Close()
+			return foreign(svcName)
+		}
 		cfg.ServiceType, cfg.ErrorControl = cur.ServiceType, cur.ErrorControl
 		cfg.BinaryPathName = binaryPath(exe, args)
 		err = s.UpdateConfig(cfg)
@@ -72,6 +76,14 @@ func Install(exe, work, config, name, user string) error {
 		return err
 	}
 	return nil
+}
+
+// agentBinary reports whether a service's BinaryPathName runs an agent (a *-client.exe), so a
+// product name such as spooler never takes over or deletes a Windows service.
+func agentBinary(path string) bool { return strings.Contains(strings.ToLower(path), "-client.exe") }
+
+func foreign(name string) error {
+	return fmt.Errorf("the service %s exists and does not run the agent; it will not replace or remove another service", name)
 }
 
 // binaryPath is the service's BinaryPathName: the exe and each argument escaped, so a space in the
@@ -102,6 +114,11 @@ func Uninstall(config, name string) error {
 		return nil
 	}
 	defer s.Close()
+	if cur, err := s.Config(); err != nil {
+		return err
+	} else if !agentBinary(cur.BinaryPathName) {
+		return foreign(svcName)
+	}
 	s.Control(svc.Stop) //nolint:errcheck // it may not be running
 	if err := s.Delete(); err != nil {
 		return err

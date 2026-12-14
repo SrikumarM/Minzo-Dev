@@ -271,9 +271,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	if !sameDir(dir, defaultConfigDir(getenv)) {
 		user = installUser(getenv)
 	}
-	if c.Brand != "" {
-		service.Brand = c.Brand
-	}
+	service.SetBrand(c.Brand)
 	if err := service.Install(exe, c.Work, dir, name, user); err != nil {
 		fmt.Fprintln(stderr, product.Exe()+": service install:", err)
 		return exitFailed

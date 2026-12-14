@@ -60,6 +60,14 @@ for f in "$install_dir"/*-client; do
 	[ -f "$f" ] && { exe="$f"; break; }
 done
 
+# A folder installed under another product name (the server was rebranded since): remove that agent's
+# service and file first, so the folder never runs two agents on one key.
+for old in "$install_dir"/*-client; do
+	{ [ -f "$old" ] && [ "$old" != "$exe" ]; } || continue
+	MZ_AGENT_CONFIG_DIR="$install_dir" "$old" service uninstall || true
+	rm -f "$old"
+done
+
 # next to this script, or in dist/ where make cross puts it
 bin=""
 for f in "$install_dir/minzo-client-linux-amd64" "$install_dir/dist/minzo-client-linux-amd64"; do

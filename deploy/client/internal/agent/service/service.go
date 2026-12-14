@@ -24,8 +24,27 @@ import (
 var Name = product.Name
 
 // Brand is the product name in the service's display name and description: the server's
-// application name, which `service install` sets from agent.json.
+// application name, which `service install` sets from agent.json through SetBrand.
 var Brand = "Minzo"
+
+// SetBrand sets Brand from the server's application name, which an admin types: control characters
+// are dropped, so a newline cannot add a directive to the root-owned unit, and % is doubled, so
+// systemd does not read it as a specifier. A name left empty keeps the current Brand.
+func SetBrand(name string) {
+	b := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 {
+			return -1
+		}
+		return r
+	}, name)
+	if b = strings.TrimSpace(b); b != "" {
+		Brand = strings.ReplaceAll(b, "%", "%%")
+	}
+}
+
+// writtenBy marks a unit or plist this agent wrote; install and uninstall refuse to replace or
+// remove a file without it, so a product name such as docker never takes over another service.
+const writtenBy = " service install`"
 
 // InstanceName is the service name of a self-contained install (ADR 0066): <product>.<pool>.<name>.
 // Pool and agent names are already restricted to [A-Za-z0-9._-] by the registration rules, so the
@@ -152,8 +171,14 @@ func (s Systemd) run(name string, args ...string) error {
 // root and reads the work path from agent.json, so the service account must not be able to change
 // it.
 func (s Systemd) Install() error {
+	if err := s.ours(); err != nil {
+		return err
+	}
 	if s.User != "" {
 		return s.installSelfContained()
+	}
+	if uid, _, err := s.Lookup(Name); err == nil && uid == 0 {
+		return fmt.Errorf("the service account %s is root; the agent will not run jobs as root", Name)
 	}
 	if _, _, err := s.Lookup(Name); err != nil {
 		if err := s.run("useradd", "--system", "--home-dir", s.Work, "--no-create-home", "--shell", "/usr/sbin/nologin", Name); err != nil {
@@ -202,10 +227,22 @@ func (s Systemd) installSelfContained() error {
 	return s.run("systemctl", "daemon-reload")
 }
 
+// ours refuses a unit file at UnitPath that this agent did not write.
+func (s Systemd) ours() error {
+	b, err := os.ReadFile(s.UnitPath)
+	if err != nil || strings.Contains(string(b), writtenBy) {
+		return nil
+	}
+	return fmt.Errorf("%s exists and was not written by the agent; it will not replace or remove another service", s.UnitPath)
+}
+
 // Uninstall stops and removes the unit. A missing unit is not an error.
 func (s Systemd) Uninstall() error {
 	if _, err := os.Stat(s.UnitPath); errors.Is(err, fs.ErrNotExist) {
 		return nil
+	}
+	if err := s.ours(); err != nil {
+		return err
 	}
 	if err := s.run("systemctl", "disable", "--now", s.svcName()); err != nil {
 		return err
@@ -314,6 +351,9 @@ func (l Launchd) label() string {
 // Install writes the plist and loads it, which starts the agent. Running it again replaces a
 // loaded agent: launchctl bootstrap refuses a label that is loaded, so it is booted out first.
 func (l Launchd) Install() error {
+	if err := l.ours(); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(l.PlistPath), 0o755); err != nil {
 		return err
 	}
@@ -327,10 +367,22 @@ func (l Launchd) Install() error {
 	return nil
 }
 
+// ours refuses a plist at PlistPath that this agent did not write.
+func (l Launchd) ours() error {
+	b, err := os.ReadFile(l.PlistPath)
+	if err != nil || strings.Contains(string(b), writtenBy) {
+		return nil
+	}
+	return fmt.Errorf("%s exists and was not written by the agent; it will not replace or remove another agent", l.PlistPath)
+}
+
 // Uninstall stops the agent and removes the plist. A missing plist is not an error.
 func (l Launchd) Uninstall() error {
 	if _, err := os.Stat(l.PlistPath); errors.Is(err, fs.ErrNotExist) {
 		return nil
+	}
+	if err := l.ours(); err != nil {
+		return err
 	}
 	_ = l.Command("launchctl", "bootout", l.Domain+"/"+l.label()) // fails when it is not loaded
 	return os.Remove(l.PlistPath)

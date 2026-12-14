@@ -247,7 +247,7 @@ application name; the shipped `Minzo Dev` is `minzo`) and name the file after it
 on a branded server is named for the brand. `configure` also stores the server's application name in
 `agent.json` (`brand`), and `service install` puts it in the service's display name and description,
 for example `Batik Air agent`. The names are fixed when the agent is installed: the updater replaces
-the file in place, so changing the branding later renames nothing; reinstall an agent to rename it.
+the file in place, so changing the branding later renames nothing; run the install script again in the agent's folder to rename it (it removes the agent's service and file under the old name first). `service install` and `uninstall` never replace or remove a systemd unit or launchd plist the agent did not write, or a Windows service that does not run a `*-client.exe`, and refuse a Linux service account that is root, so a product name such as `docker` cannot take over another service. Control characters in the application name are dropped before it reaches the service definition.
 Some names stay `minzo` on every install, because agents of every version depend on them: the
 download names (`minzo-client-linux-amd64` and so on), the `minzo-client <version>` line that
 `version` prints and the updater checks, and the `MZ_`/`MINZO_TOKEN` environment variables that
