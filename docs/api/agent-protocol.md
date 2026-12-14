@@ -150,7 +150,7 @@ The response contains no persistent bearer secret. The server checks, in one tra
 | `401 unauthorized` | Unknown, revoked, expired or used-up token |
 | `403 forbidden` | Pool or environment outside the token's scope |
 | `404 not_found` | The pool does not exist and the token has no `autoCreate`, or the environment does not exist |
-| `409 conflict` | The environment already has a resource with this name (an agent of the same name in another pool) |
+| `409 conflict` | The environment already has a resource with this name (an agent of the same name in another pool), or the agent's pool is already a resource of that environment (`pool "linux-web" is a resource of environment "platform/production"; register without that environment and set this agent's tags on the pool resource`) |
 
 A refused registration is logged as a warning with the name, pool and client address, never the token.
 

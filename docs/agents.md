@@ -271,7 +271,7 @@ They are a thin wrapper over the OS tools below, kept for parity with the Azure 
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
 | `--work` | no | Work folder. Default: `_work` beside the minzo-client executable; relative values are resolved beside it |
-| `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment` |
+| `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. Refused (`409`) when the agent's pool is already a resource of that environment: leave it out and set the agent's tags on the pool resource |
 | `--tags` | no | Comma-separated tags for that resource, for example `iis,web`. Needs `--environment` |
 | `--capability` | no | `key=value` capability, reported with the detected ones. Repeatable |
 | `--insecure-dev` | no | Allow an `http://` URL. Development only |

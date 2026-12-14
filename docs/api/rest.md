@@ -401,7 +401,7 @@ Permission: `projects.delete`, global role (since 2026-12-04). What the project 
  "ssoMappings": 1, "activeRuns": 0, "downstreamActive": 0, "finishing": 0}
 ```
 
-`resources` are the environment resources of the project's environments, the mirror of a pool preview's: the agents that lose a deployment target. A pool resource has `agent` `""` and the pool's name as `name`. `onlyHereUsers` are the users of `roleUsers` who hold no other role, so the delete leaves them with no access at all. `libraries` counts the template libraries applied to the project and `syncConnections` names the libraries whose git sync reads one of its connections. `ssoMappings` counts the `groupRoles` entries of all providers that name the project. `activeRuns`, `downstreamActive` and `finishing` are the three blockers; the run count and the byte totals are the same figures the retention screen shows.
+`resources` are the environment resources of the project's environments, the mirror of a pool preview's: the agents that lose a deployment target. A pool resource has `agent` `""`, and the pool's name as `pool` and as `name`. `onlyHereUsers` are the users of `roleUsers` who hold no other role, so the delete leaves them with no access at all. `libraries` counts the template libraries applied to the project and `syncConnections` names the libraries whose git sync reads one of its connections. `ssoMappings` counts the `groupRoles` entries of all providers that name the project. `activeRuns`, `downstreamActive` and `finishing` are the three blockers; the run count and the byte totals are the same figures the retention screen shows.
 
 ## Pipelines
 
@@ -2038,7 +2038,7 @@ Permission: `environments.resources.edit` in the environment's project **and** `
 | `400 bad_request` | No `poolId`, or an unexpected field |
 | `403 forbidden` | The caller lacks one of the two permissions |
 | `404 not_found` | No such environment, one the caller cannot see, or no such pool |
-| `409 conflict` | The pool is already a resource of the environment (`pool "linux-web" is already a resource of this environment`), or another resource has its name (`this environment already has a resource named "linux-web"`) |
+| `409 conflict` | The pool is already a resource of the environment (`pool "linux-web" is already a resource of this environment`), an agent of the pool is already a resource of the environment itself (`pool "linux-web" has agents that are already resources of this environment: web-01; remove them first`), or another resource has its name (`this environment already has a resource named "linux-web"`) |
 
 Audited as `environment.resource.add`. Agents register into an environment as before; there is no route to add one agent.
 
@@ -2380,7 +2380,7 @@ Permission: `agents.view`, global role. Paginated, in id order. At Own, only the
 | `currentDispatchId` | The dispatch the agent runs, or `null` |
 | `capabilities` | What the agent reported: the detected capabilities and its `--capability` values |
 | `userCapabilities` | Set by an admin. Each replaces a reported capability with the same name, ignoring case |
-| `environments` | The agent's resources, by project and environment, with their tags |
+| `environments` | The agent's resources, by project and environment, with their tags. An environment it reaches through a pool resource has `pool` (the pool's name), and its tags are the pool resource's plus the agent's own there |
 
 ### PATCH /api/agents/{id}
 
