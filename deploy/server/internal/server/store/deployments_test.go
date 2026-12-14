@@ -3,6 +3,7 @@
 package store_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -21,6 +22,7 @@ import (
 type target struct {
 	resource int64
 	result   string
+	name     string // the agent's, for a pool resource; "": t<resource>
 }
 
 // leg is one started instance of a deployment job.
@@ -78,9 +80,10 @@ func deployRun(t *testing.T, pool *pgxpool.Pool, pl store.Pipeline, name string,
 		if l.targets != nil {
 			var snap []map[string]any
 			for k, tg := range l.targets {
-				snap = append(snap, map[string]any{"name": fmt.Sprint("t", tg.resource), "resourceId": tg.resource})
+				name := cmp.Or(tg.name, fmt.Sprint("t", tg.resource))
+				snap = append(snap, map[string]any{"name": name, "resourceId": tg.resource})
 				if _, err := store.InsertFinished(ctx, pool, store.NewDispatch{PoolID: agentPool, RunID: &run.ID, JobID: &j.ID,
-					Hook: "lifecycle", BatchNo: k + 1, EnvironmentResourceID: &tg.resource, TargetName: fmt.Sprint("t", tg.resource)},
+					Hook: "lifecycle", BatchNo: k + 1, EnvironmentResourceID: &tg.resource, TargetName: name},
 					tg.result, protocol.Issue{Type: "warning", Message: "test"}); err != nil {
 					t.Fatal(err)
 				}
@@ -120,7 +123,7 @@ func TestCurrentDeployments(t *testing.T) {
 	all := func(result string, rs ...int64) []target {
 		var ts []target
 		for _, r := range rs {
-			ts = append(ts, target{r, result})
+			ts = append(ts, target{resource: r, result: result})
 		}
 		return ts
 	}
@@ -133,8 +136,8 @@ func TestCurrentDeployments(t *testing.T) {
 	app := pipeline("app")
 	r1 := deployRun(t, pool, app, "production", leg{protocol.Succeeded, all(protocol.Succeeded, prod...)})
 	s1 := deployRun(t, pool, app, "staging", leg{result: protocol.Succeeded})
-	r2 := deployRun(t, pool, app, "production", leg{protocol.Failed, []target{{prod[0], protocol.Succeeded},
-		{prod[1], protocol.Failed}, {prod[2], protocol.Skipped}}})
+	r2 := deployRun(t, pool, app, "production", leg{protocol.Failed, []target{{prod[0], protocol.Succeeded, ""},
+		{prod[1], protocol.Failed, ""}, {prod[2], protocol.Skipped, ""}}})
 	deployRun(t, pool, app, "staging", leg{result: protocol.Succeeded}, leg{result: protocol.Failed})
 	deployRun(t, pool, app, "ghost", leg{result: protocol.Succeeded})
 	// A matrix deployment whose legs target different resources.
@@ -143,8 +146,8 @@ func TestCurrentDeployments(t *testing.T) {
 		leg{protocol.Succeeded, all(protocol.Succeeded, prod[1])})
 	// A rolling deployment whose middle target ends SucceededWithIssues.
 	web := pipeline("web")
-	r4 := deployRun(t, pool, web, "production", leg{protocol.SucceededWithIssues, []target{{prod[0], protocol.Succeeded},
-		{prod[1], protocol.SucceededWithIssues}, {prod[2], protocol.Succeeded}}})
+	r4 := deployRun(t, pool, web, "production", leg{protocol.SucceededWithIssues, []target{{prod[0], protocol.Succeeded, ""},
+		{prod[1], protocol.SucceededWithIssues, ""}, {prod[2], protocol.Succeeded, ""}}})
 	// A job whose tags picked two of the three resources.
 	tags := pipeline("tags")
 	r5 := deployRun(t, pool, tags, "production", leg{protocol.Succeeded, all(protocol.Succeeded, prod[0], prod[2])})
@@ -201,5 +204,29 @@ func TestCurrentDeployments(t *testing.T) {
 	_, cells, _ = cellsOf(t, pool, "platform")
 	if got := cells[1].TargetRuns; !slices.Equal(got, []int64{r2.ID, r1.ID, 0}) {
 		t.Fatalf("after the delete %v", got)
+	}
+}
+
+// TestCurrentDeploymentsPoolResource covers ADR 0067: each agent of a pool resource is a target of
+// its own, so an agent skipped while offline has no build although another agent of the pool has.
+func TestCurrentDeploymentsPoolResource(t *testing.T) {
+	pool := storetest.New(t)
+	deploy := mustPool(t, pool, "deploy")
+	prod := mustEnvironment(t, pool, "platform", "production")
+	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"deploy"}})
+	mustRegister(t, pool, tok, "a-1", "deploy")
+	mustRegister(t, pool, tok, "a-2", "deploy")
+	res, err := addPoolResource(pool, prod.ID, deploy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := mustPipeline(t, pool, store.NewPipeline{Project: "platform", Name: "app", RepositoryID: mustRepository(t, pool,
+		mustConnection(t, pool, "platform", "repos", "generic-git", "https://git.example", "webhook").ID, "platform/app").ID})
+	r1 := deployRun(t, pool, app, "production", leg{protocol.Succeeded, []target{{res.ID, protocol.Succeeded, "a-1"},
+		{res.ID, protocol.Skipped, "a-2"}}})
+
+	_, cells, _ := cellsOf(t, pool, "platform")
+	if len(cells) != 1 || !slices.Equal(cells[0].TargetRuns, []int64{r1.ID, 0}) {
+		t.Fatalf("cells %+v", cells)
 	}
 }

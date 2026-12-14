@@ -2176,7 +2176,7 @@ Permission: `runs.view` in project `{p}`. At Own, the answer keeps only the cell
 
 How the live run is chosen. The newest started deployment job of the pipeline to the environment, by start time, decides the kind of cell:
 
-- **VM cell:** the job has a `targets` snapshot (`resourceType: virtualMachine`). Each target of the snapshots of that job's instances in that run runs the build of its newest lifecycle dispatch of this pipeline that ended `Succeeded` or `SucceededWithIssues`. `live` is the build most targets run, the newer on a tie. A target with no such dispatch, or whose resource was deleted, counts in `total` but never wins.
+- **VM cell:** the job has a `targets` snapshot (`resourceType: virtualMachine` or `pool`; each agent of a pool resource is one target, matched by resource and agent name). Each target of the snapshots of that job's instances in that run runs the build of its newest lifecycle dispatch of this pipeline that ended `Succeeded` or `SucceededWithIssues`. `live` is the build most targets run, the newer on a tie. A target with no such dispatch, or whose resource was deleted, counts in `total` but never wins.
 - **Pool cell:** any other job. `live` is the newest run whose started deployment jobs to the environment all ended `Succeeded` or `SucceededWithIssues`.
 
 Every query stays inside the project: environments and resources match by the project's environment rows, never by name alone. A deployment job to an environment name the project has no row for is left out. Each call reads the project's whole deployment history ([TD-88](../tech-debt.md#register)). Deploying, pending approval, waiting for the lock and the last failed attempt are not returned ([TD-83](../tech-debt.md#register)).

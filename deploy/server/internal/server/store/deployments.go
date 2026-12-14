@@ -19,8 +19,9 @@ type DeploymentCell struct {
 	// passed; 0: none, or a VM cell.
 	LiveRunID int64
 	// TargetRuns is a VM cell's: for each target of the newest job's instances in its run, in
-	// resource id order, the run of the target's newest passed lifecycle dispatch of the pipeline;
-	// 0: none, or the resource was deleted. nil: a pool cell.
+	// resource id order (then agent name, for the agents of a pool resource), the run of the
+	// target's newest passed lifecycle dispatch of the pipeline; 0: none, or the resource was
+	// deleted. nil: a pool cell.
 	TargetRuns []int64
 }
 
@@ -58,13 +59,16 @@ func CurrentDeployments(ctx context.Context, db DB, project string) ([]Environme
 				ORDER BY j.run_id DESC LIMIT 1), 0) ELSE 0 END,
 			CASE WHEN n.targets IS NOT NULL THEN ARRAY(
 				SELECT coalesce((SELECT d.run_id FROM dispatches d JOIN runs r ON r.id = d.run_id
-					WHERE d.environment_resource_id = er.id AND d.hook = 'lifecycle'
+					WHERE d.environment_resource_id = ts.er AND (ts.name IS NULL OR d.target_name = ts.name) AND d.hook = 'lifecycle'
 						AND d.result IN ('Succeeded', 'SucceededWithIssues') AND r.pipeline_id = n.pipeline_id
 					ORDER BY d.id DESC LIMIT 1), 0)
-				FROM (SELECT DISTINCT (t->>'resourceId')::bigint AS id FROM jobs i, jsonb_array_elements(i.targets) t
+				-- a pool resource is one target per agent, so its targets are keyed and matched by name too (ADR 0067)
+				FROM (SELECT DISTINCT (t->>'resourceId')::bigint AS id, er.id AS er,
+						CASE WHEN er.pool_id IS NOT NULL THEN t->>'name' END AS name
+					FROM jobs i CROSS JOIN jsonb_array_elements(i.targets) t
+					LEFT JOIN environment_resources er ON er.id = (t->>'resourceId')::bigint AND er.environment_id = n.env_id
 					WHERE i.run_id = n.run_id AND i.stage_id = n.stage_id AND i.name = n.name) ts
-				LEFT JOIN environment_resources er ON er.id = ts.id AND er.environment_id = n.env_id
-				ORDER BY ts.id) END
+				ORDER BY ts.id, ts.name) END
 		FROM newest n ORDER BY n.pipeline_id, n.env_id`, project)
 	if err != nil {
 		return nil, nil, nil, err
