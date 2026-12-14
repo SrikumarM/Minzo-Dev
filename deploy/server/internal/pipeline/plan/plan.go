@@ -183,6 +183,8 @@ type Environment struct {
 	ResourceID   int    `json:"resourceId,omitempty"`
 	ResourceType string `json:"resourceType,omitempty"`
 	Tags         string `json:"tags,omitempty"`
+	// OfflineTargets is fail (the default, also when empty) or skip.
+	OfflineTargets string `json:"offlineTargets,omitempty"`
 }
 
 // Deployment is a deployment job's strategy and its lifecycle hooks, keyed by preDeploy,

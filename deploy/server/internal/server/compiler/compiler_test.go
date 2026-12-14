@@ -223,6 +223,42 @@ func TestEnvironmentSelectors(t *testing.T) {
 	compileFails(t, deployment("", " staging", runOnceScript), "pipeline.yml:2:17: job 'D' has no pool")
 }
 
+// TestPoolResources: resourceType pool takes the same selectors as virtualMachine and, like it,
+// needs no job pool (ADR-0067); any other type is refused.
+func TestPoolResources(t *testing.T) {
+	for _, env := range []string{" { name: staging, resourceType: pool }", " { name: staging, resourceType: pool, resourceName: web }",
+		" { name: staging, resourceType: pool, resourceId: 7 }", " { name: staging, resourceType: pool, tags: 'web,eu' }"} {
+		p, _ := compileOK(t, deployment("", env, runOnceScript))
+		if e := p.Stages[0].Jobs[0].Environment; e.ResourceType != "pool" || p.Stages[0].Jobs[0].Pool != nil {
+			t.Errorf("environment:%s gave %+v, want resourceType pool and no job pool", env, e)
+		}
+	}
+	compileFails(t, deployment("", " { name: staging, resourceType: vm }", runOnceScript),
+		"pipeline.yml:3:49: resourceType must be virtualMachine or pool, not 'vm'")
+	compileFails(t, deployment("", " { name: staging, resourceType: Kubernetes }", runOnceScript),
+		"pipeline.yml:3:49: resourceType 'Kubernetes' is not supported: only virtualMachine and pool resources exist")
+}
+
+// TestOfflineTargets: offlineTargets is fail or skip, only with a resource type, explicit or
+// implied; a plan without it does not carry the key.
+func TestOfflineTargets(t *testing.T) {
+	for env, want := range map[string]string{" { name: staging, resourceType: pool, offlineTargets: skip }": "skip",
+		" { name: staging, resourceType: virtualMachine, offlineTargets: fail }": "fail", " { name: staging, tags: web, offlineTargets: skip }": "skip"} {
+		p, _ := compileOK(t, deployment("", env, runOnceScript))
+		if e := p.Stages[0].Jobs[0].Environment; e.OfflineTargets != want {
+			t.Errorf("environment:%s gave %+v, want offlineTargets %s", env, e, want)
+		}
+	}
+	p, _ := compileOK(t, deployment("", " { name: staging, resourceType: virtualMachine }", runOnceScript))
+	if b, err := plan.Encode(p); err != nil || strings.Contains(string(b), "offlineTargets") {
+		t.Fatalf("a plan without offlineTargets carries it (%v):\n%s", err, b)
+	}
+	compileFails(t, deployment("", " { name: staging, resourceType: pool, offlineTargets: ignore }", runOnceScript),
+		"pipeline.yml:3:71: offlineTargets must be fail or skip, not 'ignore'")
+	compileFails(t, deployment("    pool: linux-docker-builds\n", " { name: staging, offlineTargets: skip }", runOnceScript),
+		"pipeline.yml:4:35: offlineTargets needs resources to target: set resourceType, resourceName, resourceId or tags")
+}
+
 // TestRollingWithoutResources: rolling with no resource selector compiles with one warning at
 // the strategy (R12); with a selector it is a VM deployment and gets none.
 func TestRollingWithoutResources(t *testing.T) {
@@ -234,6 +270,9 @@ func TestRollingWithoutResources(t *testing.T) {
 	}
 	if _, ds := compileOK(t, deployment("", " { name: staging, tags: web }", rolling)); len(ds) != 0 {
 		t.Fatalf("rolling over VM resources warned: %v", ds)
+	}
+	if _, ds := compileOK(t, deployment("", " { name: staging, resourceType: pool }", rolling)); len(ds) != 0 {
+		t.Fatalf("rolling over pool resources warned: %v", ds)
 	}
 }
 

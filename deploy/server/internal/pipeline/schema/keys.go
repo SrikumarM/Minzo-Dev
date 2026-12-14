@@ -16,7 +16,7 @@ var (
 	onKeys         = []string{"failure", "success"}
 	hookKeys       = []string{"steps"}
 	poolKeys       = []string{"name", "demands"}
-	envKeys        = []string{"name", "resourceName", "resourceId", "resourceType", "tags"}
+	envKeys        = []string{"name", "resourceName", "resourceId", "resourceType", "tags", "offlineTargets"}
 	workspaceKeys  = []string{"clean"}
 	varItemKeys    = []string{"name", "value", "readonly", "group"}
 	resourceKeys   = []string{"repositories", "pipelines", "containers"}

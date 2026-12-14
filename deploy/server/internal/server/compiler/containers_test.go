@@ -185,6 +185,18 @@ jobs:
           steps:
             - script: a
 `}, "pipeline.yml:6:5: deployment 'Web' targets VM resources, whose agents do not run container jobs; deploy from a pool instead")
+	compileFails(t, map[string]string{"self:pipeline.yml": `jobs:
+  - deployment: Web
+    environment:
+      name: production
+      resourceType: pool
+    container: alpine
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - script: a
+`}, "pipeline.yml:6:5: deployment 'Web' targets pool resources, whose agents do not run container jobs; deploy from the job's pool without resourceType instead")
 }
 
 // The Plan writes the container job out with omitempty fields, so a Plan without containers is

@@ -390,8 +390,10 @@ func (b *builder) containerJob(j *plan.Job, n *ytree.Node, f map[string]*ytree.N
 	case j.Pool != nil && j.Pool.Server:
 		b.errorf(at.Pos, "job '%s' runs in pool: server, which has no agent to run containers", j.Name)
 	case j.Environment != nil && j.Environment.ResourceType == "virtualMachine":
-		// shortcut: a deployment to VM resources runs no containers, start them on each target agent when teams need it (TD-223)
+		// shortcut: a deployment to VM or pool resources runs no containers, start them on each target agent when teams need it (TD-223)
 		b.errorf(at.Pos, "deployment '%s' targets VM resources, whose agents do not run container jobs; deploy from a pool instead", j.Name)
+	case j.Environment != nil && j.Environment.ResourceType == "pool":
+		b.errorf(at.Pos, "deployment '%s' targets pool resources, whose agents do not run container jobs; deploy from the job's pool without resourceType instead", j.Name)
 	case j.Pool != nil && !slices.ContainsFunc(j.Pool.Demands, func(x string) bool { return strings.EqualFold(x, protocol.CapabilityContainerJobs) }):
 		// An agent from before container jobs lacks the capability, so it never takes the job.
 		j.Pool.Demands = append(j.Pool.Demands, protocol.CapabilityContainerJobs)
@@ -561,9 +563,13 @@ func (b *builder) deployment(j *plan.Job, f map[string]*ytree.Node, poolNode *yt
 		if e := j.Environment; e.ResourceType == "" && (e.ResourceName != "" || e.ResourceID != 0 || e.Tags != "") {
 			e.ResourceType = "virtualMachine"
 		}
+		if e := j.Environment; e.OfflineTargets != "" && e.ResourceType == "" {
+			b.errorf(keyOf(env, "offlineTargets").Pos, "offlineTargets needs resources to target: set resourceType, resourceName, resourceId or tags")
+		}
 	}
-	vm := j.Environment != nil && j.Environment.ResourceType == "virtualMachine"
-	if !vm {
+	// A VM or pool deployment has targets, each run on its own agent.
+	targeted := j.Environment != nil && j.Environment.ResourceType != ""
+	if !targeted {
 		j.Pool = b.resolvePool(poolNode, f["deployment"], j.Name)
 	} else if poolNode != nil {
 		j.Pool = b.pool(poolNode) // targets run on their own agents; the pool is kept for reference
@@ -596,7 +602,7 @@ func (b *builder) deployment(j *plan.Job, f map[string]*ytree.Node, poolNode *yt
 			}
 			hf := b.fields(p.Value, "strategy."+k, keys, "strategy '"+k+"'")
 			if k == "rolling" {
-				if j.Environment != nil && !vm {
+				if j.Environment != nil && !targeted {
 					b.l.Warnf(p.Key.Pos, "rolling without VM resources runs as one lifecycle dispatch on an agent of the deployment's pool")
 				}
 				d.MaxParallel = "1"
@@ -672,15 +678,22 @@ func (b *builder) environment(n *ytree.Node) *plan.Environment {
 	}
 	if v := f["resourceType"]; v != nil {
 		switch t := b.text(v, "resourceType"); {
-		case t == "virtualMachine":
+		case t == "virtualMachine", t == "pool":
 			e.ResourceType = t
 		case strings.EqualFold(t, "Kubernetes"):
-			b.errorf(v.Pos, "resourceType 'Kubernetes' is not supported: only virtualMachine resources exist")
+			b.errorf(v.Pos, "resourceType 'Kubernetes' is not supported: only virtualMachine and pool resources exist")
 		default:
-			b.errorf(v.Pos, "resourceType must be virtualMachine, not '%s'", t)
+			b.errorf(v.Pos, "resourceType must be virtualMachine or pool, not '%s'", t)
 		}
 	}
 	e.Tags = b.textOr(f["tags"], "")
+	if v := f["offlineTargets"]; v != nil {
+		if t := b.text(v, "offlineTargets"); t == "fail" || t == "skip" {
+			e.OfflineTargets = t
+		} else {
+			b.errorf(v.Pos, "offlineTargets must be fail or skip, not '%s'", t)
+		}
+	}
 	return e
 }
 
