@@ -6,11 +6,14 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"html"
 	"io/fs"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -31,20 +34,40 @@ const placeholder = `<!doctype html>
 </html>
 `
 
+// Identity is the active branding's application name and logo URL ("" for none). The handler
+// writes them into index.html, so the browser tab shows the organization's name and mark from the
+// first byte instead of the built-in ones until the app has loaded.
+type Identity func(ctx context.Context) (name, logoURL string, err error)
+
 // Handler serves the embedded UI: hashed files under /assets/, and index.html at every other path.
-func Handler() http.Handler {
+// identity may be nil; an error from it serves index.html as built.
+func Handler(identity Identity) http.Handler {
 	sub, _ := fs.Sub(dist, "dist") // fails only for an invalid directory name
-	return handler(sub)
+	return handler(sub, identity)
 }
 
-func handler(fsys fs.FS) http.Handler {
-	index, err := fs.ReadFile(fsys, "index.html")
-	etag := ""
-	if err != nil {
-		index = []byte(placeholder)
-	} else {
-		sum := sha256.Sum256(index)
-		etag = `"` + hex.EncodeToString(sum[:]) + `"`
+var (
+	titleTag = regexp.MustCompile(`<title>[^<]*</title>`)
+	iconTag  = regexp.MustCompile(`<link rel="icon"[^>]*>`)
+)
+
+// branded is index with the identity's name as its title and its logo, when it has one, as the
+// tab icon. Both are HTML-escaped, so a name cannot add markup.
+func branded(index []byte, name, logoURL string) []byte {
+	if name != "" {
+		index = titleTag.ReplaceAllLiteral(index, []byte("<title>"+html.EscapeString(name)+"</title>"))
+	}
+	if logoURL != "" {
+		index = iconTag.ReplaceAllLiteral(index, []byte(`<link rel="icon" href="`+html.EscapeString(logoURL)+`">`))
+	}
+	return index
+}
+
+func handler(fsys fs.FS, identity Identity) http.Handler {
+	built, err := fs.ReadFile(fsys, "index.html")
+	isBuilt := err == nil
+	if !isBuilt {
+		built, identity = []byte(placeholder), nil
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -66,10 +89,18 @@ func handler(fsys fs.FS) http.Handler {
 			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
 			return
 		}
-		// no-cache with an ETag: a deep link loads, and a new release is picked up on the next navigation.
+		// no-cache with an ETag: a deep link loads, and a new release or a new branding is picked up
+		// on the next navigation.
 		h.Set("Cache-Control", "no-cache")
-		if etag != "" {
-			h.Set("ETag", etag)
+		index := built
+		if identity != nil {
+			if name, logo, err := identity(r.Context()); err == nil {
+				index = branded(built, name, logo)
+			}
+		}
+		if isBuilt {
+			sum := sha256.Sum256(index)
+			h.Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
 		}
 		http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(index))
 	})

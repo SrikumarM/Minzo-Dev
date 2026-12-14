@@ -3,8 +3,10 @@
 package web
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,7 +40,7 @@ func get(t *testing.T, h http.Handler, method, path string, header ...string) *h
 
 // TestPlaceholder covers AE5: a checkout where the SPA was never built.
 func TestPlaceholder(t *testing.T) {
-	h := handler(fstest.MapFS{".gitkeep": {}})
+	h := handler(fstest.MapFS{".gitkeep": {}}, nil)
 	for _, p := range []string{"/", "/runs/7"} {
 		w := get(t, h, "GET", p)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "make web") ||
@@ -50,7 +52,7 @@ func TestPlaceholder(t *testing.T) {
 
 func TestBuilt(t *testing.T) {
 	index := "<!doctype html><title>pipelines</title>"
-	h := handler(fstest.MapFS{"index.html": {Data: []byte(index)}, "assets/main-abc.js": {Data: []byte("export {}")}})
+	h := handler(fstest.MapFS{"index.html": {Data: []byte(index)}, "assets/main-abc.js": {Data: []byte("export {}")}}, nil)
 	sum := sha256.Sum256([]byte(index))
 	etag := `"` + hex.EncodeToString(sum[:]) + `"`
 
@@ -73,5 +75,31 @@ func TestBuilt(t *testing.T) {
 	}
 	if w := get(t, h, "POST", "/"); w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST /: %d, want 405", w.Code)
+	}
+}
+
+// The tab shows the active branding's name and logo from the first byte, escaped; a failed lookup
+// serves the page as built.
+func TestBrandedIndex(t *testing.T) {
+	index := `<head><title>Minzo</title><link rel="icon" type="image/svg+xml" href="/assets/favicon-x.svg"></head>`
+	fsys := fstest.MapFS{"index.html": {Data: []byte(index)}}
+	h := handler(fsys, func(context.Context) (string, string, error) { return "Acme <CI>", "/api/org/brandings/2/logo", nil })
+	want := `<head><title>Acme &lt;CI&gt;</title><link rel="icon" href="/api/org/brandings/2/logo"></head>`
+	w := get(t, h, "GET", "/")
+	if w.Body.String() != want {
+		t.Fatalf("branded index = %q, want %q", w.Body, want)
+	}
+	sum := sha256.Sum256([]byte(want))
+	if w.Header().Get("ETag") != `"`+hex.EncodeToString(sum[:])+`"` {
+		t.Errorf("ETag %q is not the branded page's", w.Header().Get("ETag"))
+	}
+
+	noLogo := handler(fsys, func(context.Context) (string, string, error) { return "Acme", "", nil })
+	if got := get(t, noLogo, "GET", "/").Body.String(); !strings.Contains(got, "<title>Acme</title>") || !strings.Contains(got, "favicon-x.svg") {
+		t.Errorf("no logo: %q, want the name and the shipped icon", got)
+	}
+	failed := handler(fsys, func(context.Context) (string, string, error) { return "", "", errors.New("db down") })
+	if got := get(t, failed, "GET", "/").Body.String(); got != index {
+		t.Errorf("failed lookup: %q, want the page as built", got)
 	}
 }

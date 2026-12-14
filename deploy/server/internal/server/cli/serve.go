@@ -221,7 +221,18 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 		}
 		proxy.ServeHTTP(w, r)
 	}))
-	mux.Handle("/", web.Handler())
+	mux.Handle("/", web.Handler(func(ctx context.Context) (string, string, error) {
+		set, err := store.GetOrgSettings(ctx, pool)
+		if err != nil {
+			return "", "", err
+		}
+		b, err := store.GetBranding(ctx, pool, set.ActiveBrandingID)
+		if err != nil || !b.HasLogo {
+			return b.AppName, "", err
+		}
+		// The same logo URL GET /api/org/identity gives, so the app keeps the icon it starts with.
+		return b.AppName, "/api/org/brandings/" + strconv.FormatInt(b.ID, 10) + "/logo", nil
+	}))
 	srvAPI := api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, PollStop: pollStop, Sealer: sealer, OIDC: &auth.OIDC{Client: oidcClient}, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
