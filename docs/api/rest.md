@@ -1275,6 +1275,12 @@ Queue-time variables are stored with the run but never returned. Run tags do not
 | `delivery` | `delivered` when the host has the newest state; `pending` when it is not posted yet or is being retried; `failed` when the server stopped retrying it |
 | `lastError` | Why the last post of the newest state failed. `null` when no post of it failed, and once it is delivered |
 
+### GET /api/runs/{id}/events (SSE)
+
+Permission: `runs.view` in the run's project; a run the caller cannot see is `404 not_found`. A Server-Sent Events stream that tells the run page when to read the run again (since 2026-12-14). It sends `retry: 2000`, then `event: changed` with `data: {}` whenever anything the run page shows changes: the run, a stage, a job, a dispatch, a step record, an approval or its decision, a lease, an artifact or an environment lock. Changes within one second are sent as one event. It carries no data of its own; the client reads `GET /api/runs/{id}` and the timeline. A quiet stream sends `: keepalive` every 15 s. The stream ends after 5 minutes, and the browser reconnects with the caller's access judged again; a change while no stream was open sends nothing, so the client reads the run on each reconnect. It shares the per-replica cap of 1,000 open streams with the log stream (`503 unavailable` above it).
+
+The events come from database triggers that notify the channel `mz_run_view` with the run's id (migration `0066`), so a change on any replica reaches the streams of every replica.
+
 ### GET /api/runs/{id}/timeline
 
 Permission: `runs.view` in the run's project. A run the caller cannot see is `404 not_found`. Returns the run's stages in plan order, each with its job instances and their dispatches in id order. A queued run has no stages yet, so `stages` is empty. Each dispatch lists the step records its agent reported, in step order. It lists the current attempt of each stage; `?attempts=all` (since M14e) adds the earlier ones, each stage's attempts in order with the current one last. Any other value of `attempts` is ignored.

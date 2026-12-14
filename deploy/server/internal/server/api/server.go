@@ -67,6 +67,9 @@ type Options struct {
 
 	// Hub wakes held job polls; without one a poll only ends at its deadline.
 	Hub *dispatcher.Hub
+	// RunViews wakes run page event streams by run id; without one a stream only sends keepalives,
+	// and the page falls back to polling.
+	RunViews *dispatcher.Hub
 	// PollStop ends every held job poll when it is done, so a stopping server does not wait for them.
 	PollStop context.Context
 	// Heartbeat is the interval agents are told to heartbeat at (default 10 s).
@@ -148,6 +151,9 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 	}
 	if o.Hub == nil {
 		o.Hub = dispatcher.NewHub(o.Log)
+	}
+	if o.RunViews == nil {
+		o.RunViews = dispatcher.NewHub(o.Log)
 	}
 	if o.PollStop == nil {
 		o.PollStop = context.Background()
@@ -318,6 +324,7 @@ func (s *Server) table() []route {
 		project(r("DELETE", "/api/runs/{id}", rbac.RunsDelete, s.deleteRun)),
 		project(r("GET", "/api/runs/{id}/delete-preview", rbac.RunsDelete, s.runDeletePreview)),
 		project(r("GET", "/api/runs/{id}/timeline", rbac.RunsView, s.timeline)),
+		project(r("GET", "/api/runs/{id}/events", rbac.RunsView, s.runEvents)),
 		project(r("POST", "/api/runs/{id}/cancel", rbac.RunsCancel, s.cancelRun)),
 		project(r("POST", "/api/runs/{id}/authorize", rbac.RunsAuthorize, s.authorizeRun)),
 		project(r("POST", "/api/runs/{id}/stages/{name}/start", rbac.RunsStageStart, s.startStage)),

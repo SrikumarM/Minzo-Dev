@@ -209,6 +209,23 @@ export const runPollMs = (run, approvals = null) => {
   return WAITING_POLL_MS;
 };
 
+// While the run's event stream (GET /api/runs/{id}/events) is open, the server says when the run
+// changed, so polling is only a backstop: every 60 s, or every 10 s while a job waits for an agent,
+// because why it waits (busy agents, the queue ahead) changes with other runs, which send this
+// stream nothing. Without the stream the page polls as before.
+export const STREAM_BACKSTOP_MS = 60000;
+export const QUEUE_POLL_MS = 10000;
+
+// hasQueuedDispatch reports whether a job of the timeline waits for an agent.
+export const hasQueuedDispatch = (timeline) =>
+  !!timeline?.stages?.some((s) => s.jobs?.some((j) => j.dispatches?.some((d) => d.status === 'queued')));
+
+// pollMs is the run page's poll cadence: runPollMs without the stream, else the backstop.
+export const pollMs = (streaming, run, approvals, timeline) => {
+  if (!streaming) return runPollMs(run, approvals);
+  return hasQueuedDispatch(timeline) ? QUEUE_POLL_MS : STREAM_BACKSTOP_MS;
+};
+
 // finalFresh says the page may keep what it drew: the run is completed, nothing marked it stale and
 // it was read less than FINAL_RECHECK_MS before now (ms). last is {run, stale, at} or null.
 export const finalFresh = (last, now) => !!last && !last.stale && last.run.status === 'completed' && now - last.at < FINAL_RECHECK_MS;

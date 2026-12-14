@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   after, approvalsLine, approvalsOfAttempt, artifactsLine, attemptSpan, FINAL_RECHECK_MS, finalFresh, attemptLine, attemptsOf, autoPick, banner, bytes, cardLine, checksLine, currentStages, deploymentRows, deploysTo,
   dispatchGrid, errorIssues, isLastStage, jobName, jobsLine, locate, myPin, named, passedLine, path, repositoryRows, repositorySummary, rerunButtons, retentionText, runPollMs,
-  shortRef, shownAttempt, sortLeases, stageColumns, targetLine, track, when, WAITING_POLL_MS, RUN_POLL_MS,
+  shortRef, shownAttempt, sortLeases, stageColumns, targetLine, track, when, WAITING_POLL_MS, RUN_POLL_MS, pollMs, hasQueuedDispatch, STREAM_BACKSTOP_MS, QUEUE_POLL_MS,
 } from './run.js';
 
 const st = (name, dependsOn = []) => ({ name, dependsOn, jobs: [] });
@@ -352,4 +352,15 @@ test('withAttempt lists the earlier attempt of the stage a picked log belongs to
   assert.deepEqual(withAttempt(timeline, history, 2).stages, [build, deploy1]);
   assert.equal(withAttempt(timeline, history, 3), timeline);
   assert.equal(withAttempt(timeline, history, null), timeline);
+});
+
+test('pollMs polls as before without the event stream, and only as a backstop with it', () => {
+  const queued = { stages: [{ jobs: [{ dispatches: [{ status: 'queued' }] }] }] };
+  const running = { stages: [{ jobs: [{ dispatches: [{ status: 'running' }] }] }] };
+  assert.equal(pollMs(false, { status: 'running' }, null, running), RUN_POLL_MS);
+  assert.equal(pollMs(false, { status: 'running', waitingReason: 'manual' }, [], running), WAITING_POLL_MS);
+  assert.equal(pollMs(true, { status: 'running' }, null, running), STREAM_BACKSTOP_MS);
+  assert.equal(pollMs(true, { status: 'running' }, null, queued), QUEUE_POLL_MS, 'why a job waits changes with other runs');
+  assert.equal(hasQueuedDispatch(undefined), false);
+  assert.equal(hasQueuedDispatch({ stages: [{ jobs: [] }] }), false);
 });

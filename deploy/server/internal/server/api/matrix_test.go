@@ -504,6 +504,9 @@ func matrixRows() []matrixRow {
 		{"GET", "/api/runs/{id}/timeline", "yyyynhyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/runs/" + itoa(f.run(nil, false)) + "/timeline", nil
 		}},
+		{"GET", "/api/runs/{id}/events", "yyyynhyh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/runs/" + itoa(f.run(nil, false)) + "/events", nil
+		}},
 		{"POST", "/api/runs/{id}/cancel", "yyynnhyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/runs/" + itoa(f.run(nil, true)) + "/cancel", nil
 		}},
@@ -618,6 +621,9 @@ func testProjectRoutes() []route {
 
 // TestMatrix covers AE1: every route, every caller.
 func TestMatrix(t *testing.T) {
+	oldLife := streamLife
+	streamLife = time.Millisecond // a permitted GET /api/runs/{id}/events answers 200 and ends at once
+	t.Cleanup(func() { streamLife = oldLife })
 	g := newGitEnv(t, "", testProjectRoutes()...)
 	e := g.env
 	rows := matrixRows()

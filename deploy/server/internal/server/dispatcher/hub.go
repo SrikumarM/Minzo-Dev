@@ -94,7 +94,13 @@ func (s *Sub) wake() {
 // are lost. A connection that fails, or fails a ping after a quiet spell, is replaced after a
 // back-off of 1 s doubling to 30 s.
 func (h *Hub) Run(ctx context.Context, connect func(context.Context) (*pgx.Conn, error)) {
-	(&store.Listener{Channel: "mz_dispatch", Name: "dispatch listener", Connect: connect, Quiet: h.quiet, Log: h.log,
+	h.Listen(ctx, "mz_dispatch", "dispatch listener", connect)
+}
+
+// Listen is Run on another channel whose payload is an id, such as mz_run_view with a run's id:
+// a Hub keyed by run ids wakes the run page streams watching that run.
+func (h *Hub) Listen(ctx context.Context, channel, name string, connect func(context.Context) (*pgx.Conn, error)) {
+	(&store.Listener{Channel: channel, Name: name, Connect: connect, Quiet: h.quiet, Log: h.log,
 		Connected: h.WakeAll, Notify: func(payload string) {
 			if pool, err := strconv.ParseInt(payload, 10, 64); err == nil {
 				h.Wake(pool)

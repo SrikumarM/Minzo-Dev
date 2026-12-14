@@ -15,9 +15,9 @@ import { api } from '../lib/api.js';
 import { allPages } from '../lib/dashboard.js';
 import { runTitle } from '../lib/pipelines.js';
 import { projectPath } from '../lib/router.js';
-import { autoPick, banner, currentStages, finalFresh, myPin, runPollMs, withAttempt } from '../lib/run.js';
+import { autoPick, banner, currentStages, finalFresh, myPin, pollMs, withAttempt } from '../lib/run.js';
 import { statusOf } from '../lib/status.js';
-import { navigate, useAction, usePoll } from '../hooks.js';
+import { navigate, useAction, usePoll, useRunEvents } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
@@ -60,6 +60,9 @@ export default function Run(props) {
 function RunPage({ id, session, query }) {
   const last = useRef(null);
   const toast = useToast();
+  // The server pushes "changed" while the run page is open, so the page re-reads only then; the poll
+  // below is the backstop, and the full 3 s poll again whenever the stream is down.
+  const streaming = useRunEvents(id, () => refresh());
   // shortcut: gitStatus is not refreshed after the run is final, so a status delivered later shows only on reload; poll it on its own if that matters (TD-85)
   const poll = usePoll(
     async (signal) => {
@@ -75,8 +78,9 @@ function RunPage({ id, session, query }) {
       const leases = await api(`/api/runs/${id}/leases`, { signal });
       return (last.current = { run, timeline: currentStages(all), history: all.stages, approvals, leases, at: Date.now() });
     },
-    // P5: 3 s while the run works, 15 s once it is parked on a person (runPollMs reads the last read run)
-    runPollMs(last.current?.run, last.current?.approvals),
+    // With the event stream, a 60 s backstop (10 s while a job waits for an agent); without it, P5:
+    // 3 s while the run works, 15 s once it is parked on a person (runPollMs reads the last read run).
+    pollMs(streaming, last.current?.run, last.current?.approvals, last.current?.timeline),
     [id],
   );
   // refresh reads the run again at once, also a final one: a rerun, a retain or a release changed it

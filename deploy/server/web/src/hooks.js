@@ -104,6 +104,46 @@ export function usePoll(fn, ms, deps = []) {
   return { ...state, reload: () => setTick((t) => t + 1) };
 }
 
+// useRunEvents opens the run's event stream (GET /api/runs/{id}/events) and calls onChange when the
+// server says the run changed, and again on every reconnect, since changes made while the stream
+// was down sent nothing. It returns whether the stream is open, so the caller can poll only as a
+// backstop meanwhile. The browser reconnects a dropped stream by itself; one the server refused
+// (closed for good) is tried again after 15 s, and polling covers the gap.
+export function useRunEvents(id, onChange) {
+  const [open, setOpen] = useState(false);
+  const cb = useRef(onChange);
+  cb.current = onChange;
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return undefined;
+    let live = true;
+    let source = null;
+    let timer = null;
+    let opened = false;
+    const connect = () => {
+      source = new EventSource(`/api/runs/${id}/events`);
+      source.onopen = () => {
+        if (!live) return;
+        setOpen(true);
+        if (opened) cb.current(); // a reconnect: catch up on what changed while away
+        opened = true;
+      };
+      source.addEventListener('changed', () => live && cb.current());
+      source.onerror = () => {
+        if (!live) return;
+        setOpen(false);
+        if (source.readyState === EventSource.CLOSED && !timer) timer = setTimeout(() => ((timer = null), live && connect()), 15000);
+      };
+    };
+    connect();
+    return () => {
+      live = false;
+      source?.close();
+      clearTimeout(timer);
+    };
+  }, [id]);
+  return open;
+}
+
 // useDismiss closes what is open (close(why)) on a pointer-down outside every ref, when focus moves
 // outside them, on Escape and when the user navigates (ADR 0025 "Overlay layer"). The trigger is
 // one of the refs, so its own click is its toggle. Escape is stopped here, so a dialog around an

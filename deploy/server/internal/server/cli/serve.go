@@ -161,6 +161,9 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	}
 	hub := dispatcher.NewHub(log)
 	wg.Go(func() { hub.Run(ctx, connect) })
+	// Run page streams (GET /api/runs/{id}/events) wait on this hub, keyed by run id.
+	runViews := dispatcher.NewHub(log)
+	wg.Go(func() { runViews.Listen(ctx, "mz_run_view", "run view listener", connect) })
 	wg.Go(func() {
 		(&leader.Leader{Connect: connect, Log: log}).Run(ctx, func(ctx context.Context) {
 			// A new term starts a new watchdog, in grace, and a new cron runner, scheduler, log
@@ -234,7 +237,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 		return b.AppName, "/api/org/brandings/" + strconv.FormatInt(b.ID, 10) + "/logo", nil
 	}))
 	srvAPI := api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
-		Hub: hub, PollStop: pollStop, Sealer: sealer, OIDC: &auth.OIDC{Client: oidcClient}, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
+		Hub: hub, RunViews: runViews, PollStop: pollStop, Sealer: sealer, OIDC: &auth.OIDC{Client: oidcClient}, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
 		LogRetentionDays: cfg.LogRetentionDays,
 		Backups:          backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) },
