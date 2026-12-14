@@ -32,8 +32,9 @@ type mixedJSON struct {
 }
 
 type deploymentCellJSON struct {
-	Live  deployedJSON `json:"live"`
-	Mixed *mixedJSON   `json:"mixed"`
+	Live       deployedJSON `json:"live"`
+	Mixed      *mixedJSON   `json:"mixed"`
+	Undeployed int          `json:"undeployed,omitempty"` // targets with no passed deployment, see undeployed
 }
 
 type deploymentItemJSON struct {
@@ -61,6 +62,18 @@ func toDeployed(r store.Run, runs map[int64]store.Run) deployedJSON {
 // liveOf returns the run most targets run, the newer (higher id) on a tie, and when targets
 // differ the newest other run and how many targets run it (KTD14). A 0 target has no build: it
 // counts in the total but never wins. live is 0 when no target has a build.
+// undeployed counts the targets with no passed lifecycle dispatch (0 in targets): new, failed,
+// skipped while offline or deleted. liveOf never counts them, so without this a cell would look
+// fully deployed when one is not.
+func undeployed(targets []int64) (n int) {
+	for _, r := range targets {
+		if r == 0 {
+			n++
+		}
+	}
+	return n
+}
+
 func liveOf(targets []int64) (live, mixed int64, count int) {
 	n := map[int64]int{}
 	for _, r := range targets {
@@ -117,7 +130,7 @@ func (s *Server) currentDeployments(c *call) error {
 		if live == 0 {
 			continue
 		}
-		d := deploymentCellJSON{Live: toDeployed(runs[live], runs)}
+		d := deploymentCellJSON{Live: toDeployed(runs[live], runs), Undeployed: undeployed(cell.TargetRuns)}
 		if mixed != 0 && sees(mixed) {
 			d.Mixed = &mixedJSON{Count: count, Total: len(cell.TargetRuns), RunID: mixed, BuildNumber: runs[mixed].BuildNumber}
 		}

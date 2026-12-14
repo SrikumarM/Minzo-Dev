@@ -33,7 +33,7 @@ export function DeployedGrid({ data }) {
 
 function Cell({ cell }) {
   if (!cell) return <span className="text-ink-2">-</span>;
-  const { live, mixed } = cell;
+  const { live, mixed, undeployed } = cell;
   return (
     <div className="flex flex-col gap-0.5">
       <p className="flex flex-wrap items-baseline gap-x-2">
@@ -53,6 +53,12 @@ function Cell({ cell }) {
           <a href={`/runs/${mixed.runId}`}>
             Mixed: {mixed.count} of {mixed.total} targets on {mixed.buildNumber}
           </a>
+        </p>
+      )}
+      {undeployed > 0 && (
+        <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-warn">
+          <Icon name="issues" size={14} />
+          {undeployed} {undeployed === 1 ? 'target has' : 'targets have'} no successful deployment
         </p>
       )}
     </div>

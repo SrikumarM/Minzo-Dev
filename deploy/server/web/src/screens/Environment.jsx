@@ -208,6 +208,11 @@ function Deployments({ id, env }) {
                       Mixed: {i.mixed.count} of {i.mixed.total} targets on {i.mixed.buildNumber}
                     </a>
                   )}
+                  {i.undeployed > 0 && (
+                    <span className="block text-[12.5px] text-warn">
+                      {i.undeployed} {i.undeployed === 1 ? 'target has' : 'targets have'} no successful deployment
+                    </span>
+                  )}
                 </td>
                 <td>
                   <span className="font-mono text-[12.5px]">{shortSha(i.live.sourceSha)}</span>

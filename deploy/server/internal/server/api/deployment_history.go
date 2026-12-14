@@ -18,7 +18,8 @@ type currentVersionJSON struct {
 	Artifacts []string `json:"artifacts"`
 	Approvers []string `json:"approvers"`
 	// Mixed is the "count of total targets on another build" line of a VM environment.
-	Mixed *mixedJSON `json:"mixed"`
+	Mixed      *mixedJSON `json:"mixed"`
+	Undeployed int        `json:"undeployed,omitempty"` // targets with no passed deployment, see undeployed
 }
 
 // liveCell is a pipeline's deployment cell of one environment with its live run decided.
@@ -81,7 +82,8 @@ func (s *Server) environmentCurrent(c *call) error {
 	items := []currentVersionJSON{}
 	for _, cell := range cells {
 		live := runs[cell.Live]
-		item := currentVersionJSON{PipelineID: cell.PipelineID, Pipeline: cell.Pipeline, Live: toDeployed(live, runs)}
+		item := currentVersionJSON{PipelineID: cell.PipelineID, Pipeline: cell.Pipeline, Live: toDeployed(live, runs),
+			Undeployed: undeployed(cell.TargetRuns)}
 		if item.Artifacts, err = artifactNames(c, s.pool, sourceOf(live)); err != nil {
 			return err
 		}

@@ -18,6 +18,17 @@ import (
 )
 
 // TestLiveOf covers KTD14's choice of the live build: 0 is a target with no build.
+func TestUndeployed(t *testing.T) {
+	for _, c := range []struct {
+		targets []int64
+		want    int
+	}{{[]int64{3, 3, 3}, 0}, {[]int64{0, 0, 3}, 2}, {[]int64{4, 0, 3}, 1}, {[]int64{0, 0}, 2}, {nil, 0}} {
+		if got := undeployed(c.targets); got != c.want {
+			t.Errorf("undeployed(%v) = %d, want %d", c.targets, got, c.want)
+		}
+	}
+}
+
 func TestLiveOf(t *testing.T) {
 	for _, c := range []struct {
 		name                    string
