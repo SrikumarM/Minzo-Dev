@@ -293,27 +293,31 @@ type Candidate struct {
 }
 
 // targetOf is the membership test of R18 as an SQL condition on a dispatches row: it has no
-// target, or its target is still a resource of agent (an SQL expression), whose row lookup ends
-// with lock. It tests target_name, which never changes, because deleting the resource clears
-// environment_resource_id: a target whose resource is gone fails the test until the watchdog fails
-// the dispatch with TargetRemoved.
+// target, or its target is still a resource of agent (an SQL expression), as the agent itself or
+// as an agent of the pool resource's pool (ADR 0067), whose row lookup ends with lock. It tests
+// target_name, which never changes, because deleting the resource clears environment_resource_id:
+// a target whose resource is gone fails the test until the watchdog fails the dispatch with
+// TargetRemoved.
 // It also holds the fork rule (R35, KTD10): a fork run's dispatch only for an agent that is a
-// resource of no environment outside fork_environments. That part takes no row lock: the claim's
-// FOR SHARE on the agent row orders it against Register, which upserts that row before it rewrites
-// the agent's environments.
+// resource of no environment outside fork_environments, itself or through its pool. That part
+// takes no row lock: the claim's FOR SHARE on the agent row orders it against Register, which
+// upserts that row before it rewrites the agent's environments, and against AddPoolResource,
+// which locks the pool's row and its agents' rows before it adds the pool.
 // shortcut: a fork deployment to a VM that also belongs to another environment is not left out
 // when its targets are snapshotted, so it fails at the watchdog's next pass, after other targets of
 // its batch may have run; fail it at the snapshot if fork deployments to shared VMs are seen (TD-62).
 func targetOf(agent, lock string) string {
 	return `((dispatches.target_name IS NULL OR EXISTS (SELECT 1 FROM environment_resources r
-		WHERE r.id = dispatches.environment_resource_id AND r.agent_id = ` + agent + ` ` + lock + `))
+		WHERE r.id = dispatches.environment_resource_id
+			AND (r.agent_id = ` + agent + ` OR r.pool_id = (SELECT pool_id FROM agents WHERE id = ` + agent + `)) ` + lock + `))
 		AND (dispatches.fork_environments IS NULL OR ` + forkAllows(agent, "dispatches.fork_environments") + `))`
 }
 
 // forkAllows is the fork rule as an SQL condition: agent (an SQL expression) is a resource of no
-// environment outside envs (an SQL bigint[] expression).
+// environment outside envs (an SQL bigint[] expression), neither itself nor through its pool.
 func forkAllows(agent, envs string) string {
-	return `NOT EXISTS (SELECT 1 FROM environment_resources f WHERE f.agent_id = ` + agent + `
+	return `NOT EXISTS (SELECT 1 FROM environment_resources f
+		WHERE (f.agent_id = ` + agent + ` OR f.pool_id = (SELECT pool_id FROM agents WHERE id = ` + agent + `))
 		AND NOT f.environment_id = ANY(` + envs + `))`
 }
 

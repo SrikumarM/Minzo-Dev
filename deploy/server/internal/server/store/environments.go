@@ -247,7 +247,8 @@ func DeleteEnvironment(ctx context.Context, tx pgx.Tx, id int64) error {
 	return affected(tx.Exec(ctx, "DELETE FROM environments WHERE id = $1", id))
 }
 
-// Resource is an agent's membership in an environment.
+// Resource is an agent's or a pool's membership in an environment (ADR 0067). A pool resource has
+// no agent: AgentID is 0, AgentState empty and Enabled false.
 type Resource struct {
 	ID          int64
 	AgentID     int64
@@ -256,14 +257,24 @@ type Resource struct {
 	Enabled     bool
 	Tags        []string
 	Environment int64
+	Kind        string // "agent" or "pool"
+	// A pool resource's pool, and how many agents it has and how many of them are online.
+	PoolID       int64
+	Pool         string
+	Agents       int
+	OnlineAgents int
 }
 
-const resourceCols = `r.id, r.agent_id, r.name, ` + agentState + `, a.enabled, r.tags, r.environment_id
-	FROM environment_resources r JOIN agents a ON a.id = r.agent_id`
+const resourceCols = `r.id, coalesce(r.agent_id, 0), r.name, CASE WHEN r.agent_id IS NULL THEN '' ELSE ` + agentState + ` END,
+	coalesce(a.enabled, false), r.tags, r.environment_id, CASE WHEN r.agent_id IS NULL THEN 'pool' ELSE 'agent' END,
+	coalesce(r.pool_id, 0), coalesce(po.name, ''), pa.n, pa.online
+	FROM environment_resources r LEFT JOIN agents a ON a.id = r.agent_id LEFT JOIN pools po ON po.id = r.pool_id
+	LEFT JOIN LATERAL (SELECT count(*) AS n, count(*) FILTER (WHERE online) AS online FROM agents WHERE pool_id = r.pool_id) pa ON true`
 
 func scanResource(row pgx.Row) (Resource, error) {
 	var r Resource
-	err := row.Scan(&r.ID, &r.AgentID, &r.Name, &r.AgentState, &r.Enabled, &r.Tags, &r.Environment)
+	err := row.Scan(&r.ID, &r.AgentID, &r.Name, &r.AgentState, &r.Enabled, &r.Tags, &r.Environment, &r.Kind,
+		&r.PoolID, &r.Pool, &r.Agents, &r.OnlineAgents)
 	return r, err
 }
 
@@ -296,36 +307,119 @@ func SetResourceTags(ctx context.Context, db DB, env, id int64, tags []string) (
 }
 
 // DeleteResource removes resource id from environment env and returns it without its agent
-// state; the agent stays in its pool.
+// state or pool counts; the agent, or the pool's agents, stay in their pool. A pool resource's
+// per-agent tags go with it.
 func DeleteResource(ctx context.Context, db DB, env, id int64) (Resource, error) {
 	var r Resource
 	err := db.QueryRow(ctx, `DELETE FROM environment_resources WHERE environment_id = $1 AND id = $2
-		RETURNING id, agent_id, name, tags, environment_id`, env, id).Scan(&r.ID, &r.AgentID, &r.Name, &r.Tags, &r.Environment)
+		RETURNING id, coalesce(agent_id, 0), name, tags, environment_id, CASE WHEN agent_id IS NULL THEN 'pool' ELSE 'agent' END,
+			coalesce(pool_id, 0)`, env, id).Scan(&r.ID, &r.AgentID, &r.Name, &r.Tags, &r.Environment, &r.Kind, &r.PoolID)
 	return r, one(err)
 }
 
-// Target is a resource of an environment with its agent's pool and flags, as a VM deployment
-// snapshots its targets.
+// Target is one agent a deployment may reach through a resource of an environment, with the
+// agent's pool and flags, as a deployment snapshots its targets. An agent resource is one target;
+// a pool resource is one target per agent of the pool, named after the agent, whose tags are the
+// pool resource's plus that agent's own there.
 type Target struct {
-	ResourceID int64
-	Name       string
-	Tags       []string
-	AgentID    int64
-	PoolID     int64
-	Enabled    bool
-	Online     bool
+	ResourceID   int64
+	Name         string
+	Tags         []string
+	AgentID      int64
+	PoolID       int64
+	Enabled      bool
+	Online       bool
+	Kind         string // "agent" or "pool": the kind of the resource
+	ResourceName string // the resource's name: Name for an agent resource, the pool's for a pool resource
 }
 
-// EnvironmentTargets returns the resources of environment env in project, with their agent's pool,
-// enabled and online flags, in id order. An environment that does not exist has none.
+// EnvironmentTargets returns the targets of environment env in project, enabled agents or not, in
+// resource id order and by agent name within a pool resource. An environment that does not exist
+// has none.
 func EnvironmentTargets(ctx context.Context, db DB, project, env string) ([]Target, error) {
-	rows, err := db.Query(ctx, `SELECT r.id, r.name, r.tags, a.id, a.pool_id, a.enabled, a.online
-		FROM environment_resources r JOIN agents a ON a.id = r.agent_id JOIN environments e ON e.id = r.environment_id
-		JOIN projects p ON p.id = e.project_id WHERE p.name = $1 AND e.name = $2 ORDER BY r.id`, project, env)
+	rows, err := db.Query(ctx, `WITH r AS (SELECT r.* FROM environment_resources r JOIN environments e ON e.id = r.environment_id
+			JOIN projects p ON p.id = e.project_id WHERE p.name = $1 AND e.name = $2)
+		SELECT r.id, r.name, r.tags, a.id, a.pool_id, a.enabled, a.online, 'agent', r.name
+			FROM r JOIN agents a ON a.id = r.agent_id
+		UNION ALL
+		SELECT r.id, a.name, r.tags || coalesce(t.tags, '{}'), a.id, a.pool_id, a.enabled, a.online, 'pool', r.name
+			FROM r JOIN agents a ON a.pool_id = r.pool_id
+			LEFT JOIN environment_resource_agent_tags t ON t.resource_id = r.id AND t.agent_id = a.id
+		ORDER BY 1, 2`, project, env)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Target])
+}
+
+// AddPoolResource adds pool to environment env as a resource named after the pool, with tags
+// (ADR 0067). A missing pool or environment is ErrNotFound; the pool already there, or another
+// resource of env with its name, is a Refusal of ErrConflict that says which.
+func AddPoolResource(ctx context.Context, tx pgx.Tx, env, pool int64, tags []string) (Resource, error) {
+	var name string
+	var there bool
+	if err := one(tx.QueryRow(ctx, `SELECT name, EXISTS (SELECT 1 FROM environment_resources WHERE environment_id = $2 AND pool_id = $1)
+		FROM pools WHERE id = $1 FOR UPDATE`, pool, env).Scan(&name, &there)); err != nil {
+		return Resource{}, err
+	}
+	// Checked first: the pool's resource also holds its name, which the insert would report instead.
+	if there {
+		return Resource{}, refuse(ErrConflict, "pool %q is already a resource of this environment", name)
+	}
+	// The pool row's lock keeps agents from registering into it meanwhile (LockPool). The claim holds
+	// its agent's row FOR SHARE, so a fork dispatch claimed by one of the pool's agents either
+	// commits before this resource or sees it (forkAllows).
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM agents WHERE pool_id = $1 FOR NO KEY UPDATE", pool); err != nil {
+		return Resource{}, err
+	}
+	var id int64
+	err := tx.QueryRow(ctx, `INSERT INTO environment_resources (environment_id, pool_id, name, tags)
+		SELECT id, $2, $3, $4 FROM environments WHERE id = $1 RETURNING id`, env, pool, name, nonNil(tags)).Scan(&id)
+	switch {
+	case errors.Is(conflict(err), ErrConflict):
+		return Resource{}, refuse(ErrConflict, "this environment already has a resource named %q", name)
+	case err != nil:
+		return Resource{}, one(err)
+	}
+	return scanResource(tx.QueryRow(ctx, "SELECT "+resourceCols+" WHERE r.id = $1", id))
+}
+
+// PoolAgent is an agent of a pool resource, with its state and its own tags in that environment.
+type PoolAgent struct {
+	AgentID int64
+	Name    string
+	State   string
+	Enabled bool
+	Tags    []string
+}
+
+// PoolResourceAgents returns the agents of pool resource id of environment env, by name. A
+// resource that is not a pool resource of env is ErrNotFound.
+func PoolResourceAgents(ctx context.Context, db DB, env, id int64) ([]PoolAgent, error) {
+	var ok bool
+	err := db.QueryRow(ctx, "SELECT true FROM environment_resources WHERE environment_id = $1 AND id = $2 AND pool_id IS NOT NULL",
+		env, id).Scan(&ok)
+	if err != nil {
+		return nil, one(err)
+	}
+	rows, err := db.Query(ctx, `SELECT a.id, a.name, `+agentState+`, a.enabled, coalesce(t.tags, '{}')
+		FROM environment_resources r JOIN agents a ON a.pool_id = r.pool_id
+		LEFT JOIN environment_resource_agent_tags t ON t.resource_id = r.id AND t.agent_id = a.id
+		WHERE r.id = $1 ORDER BY a.name`, id)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[PoolAgent])
+}
+
+// SetPoolAgentTags replaces the own tags of agent in pool resource id of environment env. An agent
+// that is not in the resource's pool, or a resource that is not a pool resource of env, is
+// ErrNotFound.
+func SetPoolAgentTags(ctx context.Context, db DB, env, id, agent int64, tags []string) error {
+	return affected(db.Exec(ctx, `INSERT INTO environment_resource_agent_tags (resource_id, agent_id, tags)
+		SELECT r.id, a.id, $4 FROM environment_resources r JOIN agents a ON a.pool_id = r.pool_id
+		WHERE r.environment_id = $1 AND r.id = $2 AND a.id = $3
+		ON CONFLICT (resource_id, agent_id) DO UPDATE SET tags = EXCLUDED.tags`, env, id, agent, nonNil(tags)))
 }
 
 // PoolHasForkAgent reports whether pool has an agent that the claim's fork rule allows for a fork

@@ -82,6 +82,9 @@ func ListPools(ctx context.Context, db DB, after int64, limit int) ([]Pool, erro
 type PoolUse struct {
 	Agents    int
 	Resources []PoolResource // its agents' environment resources, which go with the agents
+	// Environments are its own environment resources (ADR 0067): they block every delete, forced
+	// or not, until they are removed from their environments.
+	Environments []PoolResource
 	// Tokens are the live ones (not revoked, not expired) whose pools name it, in id order: they
 	// block a plain delete.
 	Tokens []string
@@ -91,14 +94,14 @@ type PoolUse struct {
 	ActiveDispatches int
 }
 
-// PoolResource is an environment resource of an agent of a pool.
+// PoolResource is an environment resource of an agent of a pool, or of the pool itself.
 type PoolResource struct {
 	Project, Environment, Name string
 }
 
 // InUse reports whether anything that blocks a plain delete refers to the pool.
 func (u PoolUse) InUse() bool {
-	return u.Agents > 0 || len(u.Tokens) > 0 || u.ActiveDispatches > 0
+	return u.Agents > 0 || len(u.Tokens) > 0 || u.ActiveDispatches > 0 || len(u.Environments) > 0
 }
 
 // LockPool returns the id and name of pool id and locks its row until tx ends, so no agent
@@ -131,7 +134,16 @@ func PoolUseOf(ctx context.Context, db DB, id int64, name string) (PoolUse, erro
 	if err != nil {
 		return u, err
 	}
-	u.Resources, err = pgx.CollectRows(rows, pgx.RowToStructByPos[PoolResource])
+	if u.Resources, err = pgx.CollectRows(rows, pgx.RowToStructByPos[PoolResource]); err != nil {
+		return u, err
+	}
+	rows, err = db.Query(ctx, `SELECT pj.name, e.name, er.name FROM environment_resources er
+		JOIN environments e ON e.id = er.environment_id JOIN projects pj ON pj.id = e.project_id
+		WHERE er.pool_id = $1 ORDER BY pj.name, e.name`, id)
+	if err != nil {
+		return u, err
+	}
+	u.Environments, err = pgx.CollectRows(rows, pgx.RowToStructByPos[PoolResource])
 	return u, err
 }
 
