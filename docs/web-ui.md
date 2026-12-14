@@ -381,8 +381,8 @@ Three panels over the window the toggle names, all three reading the key figures
 ### Agents
 
 - **Agents by pool:** idle, busy, offline and disabled counts per pool, each pool linking to Pools and agents filtered to it. Shown only to a user with `pools.view`, which is judged globally.
-- **Offline deployment targets.** Every agent that is enabled, offline, and a resource in one of this project's environments is listed by name with those environments. A deployment to that environment fails with `target offline: <name>` before batch 1 ([deployment-strategies.md](deployment-strategies.md#2-target-selection)), so the problem must show before a release is attempted.
-- **Data:** counts per pool on `GET /api/pools`. Offline targets come from `GET /api/environments/{id}/resources` for each of the project's environments, filtered to `enabled` and `agentStatus: offline`, so the agents of a pool resource are not listed here. The agent list is not used for this, because environment names repeat across projects.
+- **Offline deployment targets.** Every agent that is enabled, offline, and a resource in one of this project's environments, itself or through a pool resource, is listed by name with those environments. A deployment to that environment fails with `target offline: <name>` before batch 1 (unless it sets `offlineTargets: skip`) ([deployment-strategies.md](deployment-strategies.md#2-target-selection)), so the problem must show before a release is attempted.
+- **Data:** counts per pool on `GET /api/pools`. Offline targets come from `GET /api/environments/{id}/resources` for each of the project's environments, filtered to `enabled` and `agentStatus: offline`; for a pool resource with fewer online agents than agents, also from `GET /api/environments/{id}/resources/{resourceId}/agents`. The agent list is not used for this, because environment names repeat across projects.
 
 ### Recent runs
 

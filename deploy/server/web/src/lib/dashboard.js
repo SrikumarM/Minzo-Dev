@@ -44,14 +44,18 @@ export function expiry(iso, now = Date.now()) {
 }
 
 // offlineTargets lists each enabled offline agent among the environments' resources once, by name,
-// with every environment it is a target of. lists is [{environment, resources}].
+// with every environment it is a target of. lists is [{environment, resources}]; a pool resource
+// carries the agents of GET .../resources/{id}/agents as poolAgents, each a target of its own.
 export function offlineTargets(lists) {
   const byAgent = new Map();
   for (const { environment, resources } of lists) {
-    for (const r of resources) {
+    const agents = resources.flatMap((r) => (r.kind === 'pool' ? (r.poolAgents ?? []).map((a) => ({ ...a, agentStatus: a.state })) : [r]));
+    for (const r of agents) {
       if (!r.enabled || r.agentStatus !== 'offline') continue;
       if (!byAgent.has(r.agentId)) byAgent.set(r.agentId, { agentId: r.agentId, name: r.name, environments: [] });
-      byAgent.get(r.agentId).environments.push(environment);
+      // an agent may be both a resource and in a pool resource of one environment: list it once
+      const envs = byAgent.get(r.agentId).environments;
+      if (!envs.includes(environment)) envs.push(environment);
     }
   }
   return [...byAgent.values()].sort((a, b) => a.name.localeCompare(b.name));

@@ -51,11 +51,21 @@ test('offlineTargets lists enabled offline agents once, with every environment t
         { ...web04, id: 40 },
         { id: 41, name: 'db-01', agentId: 61, agentStatus: 'offline', enabled: false },
         { id: 42, name: 'app-02', agentId: 62, agentStatus: 'offline', enabled: true },
+        {
+          id: 43, name: 'iis', agentId: 0, agentStatus: '', enabled: false, kind: 'pool', poolId: 5, agents: 3, onlineAgents: 1,
+          poolAgents: [
+            { agentId: 70, name: 'iis-01', state: 'offline', enabled: true },
+            { agentId: 71, name: 'iis-02', state: 'offline', enabled: false },
+            { agentId: 72, name: 'iis-03', state: 'idle', enabled: true },
+            { agentId: 62, name: 'app-02', state: 'offline', enabled: true },
+          ],
+        },
       ],
     },
   ]);
   assert.deepEqual(got, [
     { agentId: 62, name: 'app-02', environments: [production] },
+    { agentId: 70, name: 'iis-01', environments: [production] },
     { agentId: 60, name: 'web-04', environments: [staging, production] },
   ]);
 });

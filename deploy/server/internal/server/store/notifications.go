@@ -218,11 +218,12 @@ func EnqueueRunEvent(ctx context.Context, db DB, event string, run, ref int64, d
 }
 
 // EnqueueAgentOffline queues agent.offline for the whole-project subscriptions of every project
-// whose environments list one of agents as a resource.
+// whose environments list one of agents as a resource, itself or through its pool (ADR 0067).
 func EnqueueAgentOffline(ctx context.Context, db DB, agents []int64) error {
 	_, err := db.Exec(ctx, `INSERT INTO notification_deliveries (channel_id, event, agent_id)
 		SELECT DISTINCT c.id, 'agent.offline', a.id FROM unnest($1::bigint[]) AS a(id)
-		JOIN environment_resources er ON er.agent_id = a.id JOIN environments e ON e.id = er.environment_id
+		JOIN environment_resources er ON er.agent_id = a.id OR er.pool_id = (SELECT pool_id FROM agents WHERE id = a.id)
+		JOIN environments e ON e.id = er.environment_id
 		JOIN notification_channels c ON c.project_id = e.project_id AND c.enabled
 		JOIN notification_subscriptions s ON s.channel_id = c.id AND s.pipeline_id IS NULL AND 'agent.offline' = ANY(s.events)`, agents)
 	return err

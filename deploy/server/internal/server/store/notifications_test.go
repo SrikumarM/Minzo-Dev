@@ -150,12 +150,22 @@ func TestEnqueueRunEvent(t *testing.T) {
 
 func TestEnqueueAgentOffline(t *testing.T) {
 	pool := storetest.New(t)
-	mustEnvironment(t, pool, "platform", "production")
+	prod := mustEnvironment(t, pool, "platform", "production")
+	staging := mustEnvironment(t, pool, "platform", "staging")
 	mustEnvironment(t, pool, "payments", "production")
 	mustPool(t, pool, "linux")
+	web := mustPool(t, pool, "web")
 	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"linux"}, AllowedEnvironments: []string{"platform/production"}})
 	reg, _ := mustRegister(t, pool, tok, "web-01", "linux", env("platform/production"))
 	loose, _ := mustRegister(t, pool, mustRegToken(t, pool, store.RegToken{Name: "t2", AllowedPools: []string{"linux"}}), "build-01", "linux")
+	// An agent reached through a pool resource notifies too, once although two environments of the
+	// project hold its pool.
+	pooled, _ := mustRegister(t, pool, mustRegToken(t, pool, store.RegToken{Name: "t3", AllowedPools: []string{"web"}}), "w-1", "web")
+	for _, e := range []int64{prod.ID, staging.ID} {
+		if _, err := addPoolResource(pool, e, web.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	in := mustChannel(t, pool, "platform", "ops")
 	mustSubscribe(t, pool, in.ID, nil, store.EventAgentOffline)
@@ -164,17 +174,23 @@ func TestEnqueueAgentOffline(t *testing.T) {
 	other := mustChannel(t, pool, "platform", "runs")
 	mustSubscribe(t, pool, other.ID, nil, store.EventRunFailed)
 
-	if err := store.EnqueueAgentOffline(ctx, pool, []int64{reg.AgentID, loose.AgentID}); err != nil {
+	if err := store.EnqueueAgentOffline(ctx, pool, []int64{reg.AgentID, loose.AgentID, pooled.AgentID}); err != nil {
 		t.Fatal(err)
 	}
 	var channel, agent int64
-	if n := queued(t, pool); n != 1 {
-		t.Fatalf("%d deliveries, want 1: only the project whose environment lists the agent, and only the channel that wants it", n)
+	if n := queued(t, pool); n != 2 {
+		t.Fatalf("%d deliveries, want 2: only the project whose environment lists the agent, and only the channel that wants it", n)
 	}
-	if err := pool.QueryRow(ctx, "SELECT channel_id, agent_id FROM notification_deliveries").Scan(&channel, &agent); err != nil ||
-		channel != in.ID || agent != reg.AgentID {
-		t.Errorf("delivery to channel %d for agent %d, %v", channel, agent, err)
+	rows, err := pool.Query(ctx, "SELECT channel_id, agent_id FROM notification_deliveries ORDER BY agent_id")
+	if err != nil {
+		t.Fatal(err)
 	}
+	for _, want := range []int64{reg.AgentID, pooled.AgentID} {
+		if !rows.Next() || rows.Scan(&channel, &agent) != nil || channel != in.ID || agent != want {
+			t.Errorf("delivery to channel %d for agent %d, want agent %d", channel, agent, want)
+		}
+	}
+	rows.Close()
 	if err := store.EnqueueAgentOffline(ctx, pool, nil); err != nil {
 		t.Errorf("no agents: %v", err)
 	}

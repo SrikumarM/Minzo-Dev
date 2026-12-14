@@ -74,7 +74,18 @@ export default function Dashboard({ project, query, session }) {
       const envs = (await allPages(get, '/api/environments')).filter((e) => e.project === project);
       const [list, lists] = await Promise.all([
         pools ? allPages(get, '/api/pools') : [],
-        Promise.all(envs.map(async (e) => ({ environment: e, resources: await allPages(get, `/api/environments/${e.id}/resources`) }))),
+        Promise.all(
+          envs.map(async (e) => {
+            const resources = await allPages(get, `/api/environments/${e.id}/resources`);
+            // A pool resource's agents are read only when some are offline, so a healthy pool costs nothing;
+            // one removed since the resources read lists none until the next poll.
+            for (const r of resources) {
+              if (r.kind === 'pool' && r.onlineAgents < r.agents)
+                r.poolAgents = (await get(`/api/environments/${e.id}/resources/${r.id}/agents`).catch(() => ({ items: [] }))).items;
+            }
+            return { environment: e, resources };
+          }),
+        ),
       ]);
       return { pools: list, targets: offlineTargets(lists) };
     },
