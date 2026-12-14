@@ -53,7 +53,7 @@ When a job starts, the server gives it the predefined values its run compiled wi
 `Build.BuildId`, `Build.BuildNumber`, `System.PlanId`, `System.JobId`, `System.JobName`,
 `System.JobAttempt`, `System.StageName` and `System.StageAttempt`. Matrix legs and parallel slots
 also get `System.JobPositionInPhase` and `System.TotalJobsInPhase`, and deployments get
-`Environment.Name`, `Strategy.Name` and, per VM target, `Environment.ResourceName` and
+`Environment.Name`, `Strategy.Name` and, per VM or pool target, `Environment.ResourceName` and
 `Environment.ResourceId` (since M7). Since M8 the agent adds the `Agent.*` values, the folder
 variables and `Strategy.CycleName`.
 
@@ -170,8 +170,8 @@ Set in deployment jobs only (see [yaml-reference.md](yaml-reference.md#deploymen
 |---|---|---|---|
 | `Environment.Name` | `production` | no | Environment name. |
 | `Environment.Id` | `5` | no | Environment id. Not set yet: it needs an environment lookup when the job starts. |
-| `Environment.ResourceName` | `web-01` | no | Target resource of this dispatch, in its lifecycle and outcome hook dispatches. `virtualMachine` targets only. |
-| `Environment.ResourceId` | `12` | no | Id of the target resource. `virtualMachine` targets only. |
+| `Environment.ResourceName` | `web-01` | no | Target resource of this dispatch, in its lifecycle and outcome hook dispatches. For a `pool` target, the agent's name. `virtualMachine` and `pool` targets only. |
+| `Environment.ResourceId` | `12` | no | Id of the target resource. For a `pool` target, the id of the pool resource, the same for every agent of the pool. `virtualMachine` and `pool` targets only. |
 
 ### Strategy
 

@@ -4,7 +4,7 @@
 
 This document explains how the platform turns a `deployment` job into dispatches. It covers which targets a job selects, how targets are batched, the order lifecycle hooks run in, and what happens when a target fails (the halt rule).
 
-Related: [yaml-reference.md](yaml-reference.md) (keys), [environments-and-approvals.md](environments-and-approvals.md) (checks and locks), [agents.md](agents.md) (how VMs join an environment), [artifacts-and-redeploy.md](artifacts-and-redeploy.md) (artifact download and deploying an earlier build again), [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) (how the scheduler carries it out).
+Related: [yaml-reference.md](yaml-reference.md) (keys), [environments-and-approvals.md](environments-and-approvals.md) (checks, locks and pool resources), [agents.md](agents.md) (how VMs join an environment), [artifacts-and-redeploy.md](artifacts-and-redeploy.md) (artifact download and deploying an earlier build again), [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) (how the scheduler carries it out).
 
 ## Contents
 
@@ -25,12 +25,13 @@ Related: [yaml-reference.md](yaml-reference.md) (keys), [environments-and-approv
 
 A `deployment` is a job that targets an environment. It accepts the same keys as a `job`, except `steps`. Steps live inside the lifecycle hooks of a deployment `strategy` instead.
 
-There are two shapes:
+There are three shapes:
 
 | Shape | `environment` value | Dispatches | Runs on |
 |---|---|---|---|
 | Without resources | `staging` (a name, no resource selector) | One lifecycle dispatch that runs the four lifecycle hooks, plus one `on.failure` or `on.success` dispatch | Any agent of the job's `pool` that meets the demands. The outcome hook runs on the same agent |
 | With VM resources | `{name, resourceType: virtualMachine, tags}`, or any of `resourceName`, `resourceId` and `tags` | One lifecycle dispatch per target, created in batches, plus `on.failure` / `on.success` dispatches | The agent registered as each target resource |
+| With pool resources | `{name, resourceType: pool, tags}`, with `resourceName` or `resourceId` optional | The same as with VM resources: one target per agent | Each agent of the environment's pool resources that is selected |
 
 The `environment` key accepts three forms:
 
@@ -43,7 +44,7 @@ environment:                            # full form
   tags: iis,web                         # resourceName / resourceId also allowed
 ```
 
-Both shapes share these rules:
+All shapes share these rules:
 
 - The environment checks run before the stage starts, for every environment its deployment jobs name: branch control, required template, approval, exclusive lock, in each environment's stored order. See [environments-and-approvals.md](environments-and-approvals.md#3-checks). A stage whose environments have no checks starts at once.
 - `checkout` is implicitly `none`. Add `checkout: self` or `checkout: <alias>` to a hook when you need sources.
@@ -97,9 +98,29 @@ Each target is a VM whose agent joined the environment at registration (`minzo-c
 
 A VM deployment needs no `pool`. Each target's dispatch is placed in the pool of the target's agent, pinned to that agent, and carries no demands.
 
+### Deployment with pool resources
+
+An admin can add a whole pool to an environment, on the environment's Resources tab ([environments-and-approvals.md](environments-and-approvals.md#pool-resources)). `resourceType: pool` then deploys to that pool's agents. Each agent is one target and runs its own hooks, exactly like a VM target. An agent that joins the pool later is a target of the next run, without any YAML change.
+
+```yaml
+- deployment: DeployWeb
+  environment:
+    name: production
+    resourceType: pool
+    tags: web                 # only agents tagged web; leave out for every agent
+  strategy:
+    rolling:
+      maxParallel: 2
+      deploy:           { steps: [ ... ] }
+      on:
+        failure:        { steps: [ ... ] }
+```
+
+A pool deployment, like a VM deployment, needs no `pool` of its own, cannot use `container`, `services` or a step `target` that names a container, and `rolling` does not warn. `resourceType: virtualMachine` never reaches the agents of a pool resource, and `resourceType: pool` never reaches a VM resource.
+
 ## 2. Target selection
 
-For a VM deployment the scheduler computes the target list once, when the job starts:
+For a VM or pool deployment the scheduler computes the target list once, when the job starts:
 
 ```
 targets := resources of env in the run's project
@@ -110,7 +131,7 @@ targets := resources of env in the run's project
            ORDER BY name                         (byte order)
 ```
 
-Rules:
+Rules for VM targets (pool targets follow the same rules, with the changes in [Pool targets](#pool-targets)):
 
 1. **Candidates.** Every resource of the named environment, in the run's project, is a candidate.
 2. **All listed tags.** A resource is a target only if it carries **every** tag in `tags`. `tags: iis,web` selects resources tagged `iis` *and* `web`. A resource tagged only `iis` is not selected. `tags` is split on commas; each tag is trimmed and compared ignoring case, and tag order does not matter. With no `tags`, every resource of the environment is a target.
@@ -119,7 +140,7 @@ Rules:
 5. **Sorted by name.** Targets are ordered by resource name, and batches follow that order. The sort is by bytes, not by locale: `web-10` sorts before `web-2`, and `Web-2` sorts before `web-01`, because upper-case letters come first. Zero-pad names (`web-02`, `web-10`) and keep one letter case when batch order matters.
 6. **Snapshot at job start.** The list is fixed when the job starts and stored with the job. A VM that registers or is retagged during the job does not change that job's targets; it takes part in the next run. A target removed during the job fails (see [Removed, disabled and moved targets](#removed-disabled-and-moved-targets)).
 7. **No target fails the job.** When no target is left, the job fails before any dispatch is created, with a message that names the environment and the selectors: `environment 'production' has no target with tags 'iis,web'`. A `resourceName` or `resourceId` adds `and resource name 'web-01'` or `and resource id 12`.
-8. **Offline enabled target fails the job before batch 1.** If any target's agent is enabled but `offline`, the job fails with `target offline: <names>` before any dispatch is created. No hook runs on any target, including `on.failure`. This rule prevents silent drift: the platform never deploys to part of a fleet while a member is unreachable.
+8. **Offline enabled target fails the job before batch 1.** If any target's agent is enabled but `offline`, the job fails with `target offline: <names>` before any dispatch is created. No hook runs on any target, including `on.failure`. This rule prevents silent drift: the platform never deploys to part of a fleet while a member is unreachable. To deploy to the rest anyway, set `offlineTargets: skip` (see [Offline targets](#offline-targets)).
 
 Worked example. Environment `production` has these resources:
 
@@ -137,7 +158,60 @@ Worked example. Environment `production` has these resources:
 - `tags: docker,orders` selects `api-01` only. The job runs.
 - `tags: iis,linux` selects nothing. The job fails with `environment 'production' has no target with tags 'iis,linux'`.
 
-To deploy while `web-04` is down, bring its agent back online, disable it, or take the resource out of the target set (edit its tags or remove it from the environment). See [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md).
+To deploy while `web-04` is down, bring its agent back online, disable it, take the resource out of the target set (edit its tags or remove it from the environment), or set `offlineTargets: skip`. See [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md).
+
+### Pool targets
+
+With `resourceType: pool` the candidates are the agents of the environment's pool resources, not the resources themselves:
+
+```
+targets := agents of the pool resources of env in the run's project
+           WHERE pool resource name = resourceName  (ignoring case, when given)
+             AND pool resource id = resourceId      (when given)
+             AND agent tags ⊇ requested tags        (compared ignoring case)
+             AND the agent is enabled
+           ORDER BY agent name                      (byte order)
+```
+
+- **Tags.** An agent's tags are the pool resource's tags plus that agent's own tags in that pool resource. With no `tags`, every agent of the pool is a target.
+- **One pool.** `resourceName` or `resourceId` picks one pool resource. A pool resource is named after its pool.
+- **Disabled agents** are left out with the same warning as VM targets.
+- **Names.** The target name, and `$(Environment.ResourceName)`, is the agent's name. `$(Environment.ResourceId)` is the pool resource's id, the same for every agent of that pool.
+- **Snapshot.** The agent list is fixed when the job starts. An agent that leaves the pool, or a pool resource that is removed, during the job fails that target with `TargetRemoved`.
+- The offline rule and `offlineTargets` apply as for VM targets.
+- **No target.** When nothing is left, the message says `pool resource target`: `environment 'production' has no pool resource target with tags 'web'`.
+
+Worked example. Pool `linux-web` is a resource of `production` with the tag `linux`. Its agents carry these own tags there:
+
+| Agent | Own tags | Tags for a deployment | State |
+|---|---|---|---|
+| `lnx-01` | `web` | `linux`, `web` | idle |
+| `lnx-02` | `web` | `linux`, `web` | idle |
+| `lnx-03` | none | `linux` | idle |
+| `lnx-04` | `web` | `linux`, `web` | disabled |
+
+- No `tags` selects `lnx-01`, `lnx-02`, `lnx-03`. `lnx-04` is left out with a warning.
+- `tags: web` selects `lnx-01`, `lnx-02`.
+- `tags: linux,web` selects the same two.
+
+### Offline targets
+
+`offlineTargets` says what an enabled target whose agent is offline does when the job starts. It works for VM and pool targets, and needs a resource type (set, or implied by `resourceName`, `resourceId` or `tags`).
+
+| Value | Effect |
+|---|---|
+| `fail` (default) | The job fails before batch 1 with `target offline: <names>` (rule 8) |
+| `skip` | Each offline target gets a `Skipped` row with the warning `target offline: <name>` before batch 1, and the other targets deploy. Skipped targets do not count when a `maxParallel` percentage is worked out. A job that skipped a target ends `SucceededWithIssues` at best. When every target is offline, the job fails with `target offline: <names>` |
+
+```yaml
+environment:
+  name: production
+  resourceType: virtualMachine
+  tags: iis,web
+  offlineTargets: skip      # in the example above: deploy to web-01 and web-02, skip web-04
+```
+
+A skipped target keeps its old version. Use `skip` only where part of the fleet may lag behind.
 
 ## 3. runOnce
 
@@ -154,7 +228,7 @@ strategy:
             REGISTRY_TOKEN: $(REGISTRY_TOKEN)   # secrets need explicit mapping
 ```
 
-Without resources, `runOnce` gives one lifecycle dispatch on one pool agent, then an outcome hook dispatch on that agent. With VM resources, it gives one lifecycle dispatch per target, all in batch 1. The halt rule still applies: `on.failure` runs on each failed target and the job fails. Because there is only one batch, nothing is skipped.
+Without resources, `runOnce` gives one lifecycle dispatch on one pool agent, then an outcome hook dispatch on that agent. With VM or pool resources, it gives one lifecycle dispatch per target, all in batch 1. The halt rule still applies: `on.failure` runs on each failed target and the job fails. Because there is only one batch, nothing is skipped.
 
 ## 4. rolling
 
@@ -271,7 +345,7 @@ The rule in words:
    - Batches `k+1` and later are **skipped**. Their dispatch rows exist with result `Skipped` and the warning `batch <k> failed`, so the UI dispatch grid shows them.
    - The job result becomes `Failed` after the `on.failure` dispatches finish.
 5. Targets that succeeded, in the failing batch or in earlier batches, get neither `on.failure` nor `on.success`. They keep the new version.
-6. The job result is the worst result of all its dispatches, outcome hooks included, from worst `Canceled`, `Failed`, `SucceededWithIssues`, `Succeeded`. `Skipped` rows do not count. A failed `on.success` therefore fails the job. With `continueOnError: true` on the job, `Failed` becomes `SucceededWithIssues`.
+6. The job result is the worst result of all its dispatches, outcome hooks included, from worst `Canceled`, `Failed`, `SucceededWithIssues`, `Succeeded`. `Skipped` rows do not count, except that a job which skipped an offline target (`offlineTargets: skip`) is never better than `SucceededWithIssues`. A failed `on.success` therefore fails the job. With `continueOnError: true` on the job, `Failed` becomes `SucceededWithIssues`.
 
 A deployment without resources follows the same rule with one target and one batch: `on.failure` after a failed lifecycle dispatch, `on.success` after a successful one.
 
@@ -308,7 +382,7 @@ For a rolling deployment:
 - `on.failure` is still queued for that agent. Outcome hooks are exempt from the 5-minute rule: each one waits for its agent until its `wait_until`, which is the time it was queued plus the job's `timeoutInMinutes` (`0` gives 360), on the database clock. A hook created late in a long rollout therefore still gets the full wait. It runs if the agent comes back before then.
 - If the agent does not come back in time, the `on.failure` dispatch is marked `Skipped` with the warning `on.failure did not run: its agent did not come back within the job timeout` (code `AgentLost`). The target's state is then unknown and needs manual work. See [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md).
 - An `on.success` dispatch whose agent does not come back in time fails with `AgentLost`, so the job fails.
-- Until the agent is online again, every later deployment that selects this target fails before batch 1 (`target offline: <name>`).
+- Until the agent is online again, every later deployment that selects this target fails before batch 1 (`target offline: <name>`), unless it sets `offlineTargets: skip`.
 
 Deleting an agent fails its queued dispatches, outcome hooks included, with `AgentLost` at once, and removes its resources.
 
@@ -318,7 +392,7 @@ The claim offers a target's dispatch only to an agent that is still that environ
 
 | Change after the job started | Effect |
 |---|---|
-| The resource was removed, the agent re-registered without the environment, or the resource now belongs to another agent, before the target's batch was created | The target gets a row that is already `Failed` with `TargetRemoved`. It is a failed target and halts the rollout. It gets no outcome hook |
+| The resource was removed, the agent re-registered without the environment, the resource now belongs to another agent, or a pool target's agent left the pool, before the target's batch was created | The target gets a row that is already `Failed` with `TargetRemoved`. It is a failed target and halts the rollout. It gets no outcome hook |
 | The same, while the target's dispatch is queued | The dispatch is never offered. The watchdog fails it with `TargetRemoved`, as a failed target. A queued outcome hook of that target fails the same way |
 | The target's agent was disabled while its lifecycle dispatch is queued | The watchdog fails it with `AgentDisabled` on its next pass, as a failed target. It gets no `on.failure`, because a disabled agent cannot claim it |
 | The target's agent was disabled while an outcome hook waits for it | The hook waits for its `wait_until` and then expires, as above |
@@ -353,11 +427,11 @@ stateDiagram-v2
     skipped --> [*]
 ```
 
-The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_success`. VM deployment dispatches also carry `batch_no`, `target_name` and `environment_resource_id`, and outcome hooks carry `wait_until`.
+The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_success`. VM and pool deployment dispatches also carry `batch_no`, `target_name` and `environment_resource_id`, and outcome hooks carry `wait_until`. For a pool target, `target_name` is the agent's name and `environment_resource_id` is the pool resource, so a pool's history is kept per pool resource and the run shows one row per agent.
 
 ## 9. job vs deployment vs matrix/parallel
 
-| | `job` | `job` + `strategy.matrix` / `parallel` | `deployment`, no resources | `deployment`, VM resources |
+| | `job` | `job` + `strategy.matrix` / `parallel` | `deployment`, no resources | `deployment`, VM or pool resources |
 |---|---|---|---|---|
 | Dispatches | 1 | 1 per matrix leg or parallel slot | 1 lifecycle dispatch, plus 1 outcome-hook dispatch | 1 lifecycle dispatch per target, plus outcome-hook dispatches |
 | Agent | Any pool agent that meets the demands | Any pool agent that meets the demands | Any pool agent that meets the demands; the outcome hook on the same agent | Pinned: the target's own agent |
@@ -398,6 +472,9 @@ The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_
 | A share of the fleet per batch | `strategy: { rolling: { maxParallel: "25%", ... } }` |
 | Only VMs that carry several tags | `environment: { name: production, resourceType: virtualMachine, tags: iis,web }` |
 | One specific VM | `environment: production.web-01` |
+| Every agent of a pool | Add the pool on the environment's Resources tab, then `environment: { name: production, resourceType: pool }` |
+| Only the tagged agents of a pool | `environment: { name: production, resourceType: pool, tags: web }` |
+| Deploy to the online targets when some are offline | `offlineTargets: skip` in the `environment` mapping |
 | A deployment that is not tied to a VM | `environment: staging` plus a `pool` |
 | Roll back a failed target | `on.failure` steps (run on that target's agent) |
 | Something after the whole fleet succeeded | `on.success` steps (one per target) |

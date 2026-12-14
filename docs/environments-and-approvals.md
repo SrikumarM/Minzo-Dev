@@ -2,14 +2,14 @@
 
 > Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)). The web UI's checks editor ships in M14; since M14b approvals are decided on the run page and the environment page has Deployments, Approvals and checks, and Resources tabs (sections 3 and 7, [web-ui.md](web-ui.md#8-environments)).
 
-Environments are server-side deployment targets. Each one holds VM resources (agents with tags) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the approve flow on the run page.
+Environments are server-side deployment targets. Each one holds VM resources (agents with tags), pool resources (whole pools, with tags per agent) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the approve flow on the run page.
 
 Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agents.md), [rbac.md](rbac.md), [api/rest.md](api/rest.md), [runbooks/approve-production-release.md](runbooks/approve-production-release.md).
 
 ## Contents
 
 1. [Concepts](#1-concepts)
-2. [VM resources](#2-vm-resources)
+2. [VM and pool resources](#2-vm-and-pool-resources)
 3. [Checks](#3-checks)
 4. [The "Pending Approval" lifecycle](#4-the-pending-approval-lifecycle)
 5. [Who can approve](#5-who-can-approve)
@@ -24,12 +24,13 @@ Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agent
 | Concept | Stored in | Notes |
 |---|---|---|
 | Environment | `environments` | A name, unique per project (`staging`, `production`), a `position` in the project's delivery path and a `production` flag. Pipelines reference it by name in a `deployment` job. Written `project/environment` where the project is not implied, for example in a registration token |
-| Resource | `environment_resources` | One VM: an agent plus a set of tags, named after the agent. Unique per (environment, agent), and its name unique per environment ignoring case |
+| Resource | `environment_resources` | One VM (an agent plus a set of tags, named after the agent) or, since migration 0067, one pool (a pool plus a set of tags, named after the pool). Exactly one of the agent and the pool is set. Unique per (environment, agent) and per (environment, pool), and its name unique per environment ignoring case, across both kinds |
+| Agent tags in a pool resource | `environment_resource_agent_tags` | An agent's own tags inside one pool resource, in that environment only (migration 0067). They go when the pool resource or the agent goes |
 | Check | `environment_checks` | `kind` + `config` (JSON) + `ordinal`. Kinds: `branch_control`, `required_template`, `approval`, `exclusive_lock` |
 | Approval | `approvals`, `approval_decisions` | Created when a stage reaches an `approval` check |
 | Lock | `environment_locks` | At most one holder (run, stage) per environment |
 
-Creating an environment needs `environments.create`, setting its production flag or reordering the project's delivery path `environments.edit`, editing its checks `environments.checks.edit`, and editing or removing its resources `environments.resources.edit` (Admin). Reading them needs `environments.view` (every built-in role except Own). All are judged in the environment's project; a caller who cannot read that project, or holds `environments.view` only at Own and did not create the environment, gets `404`. See [rbac.md](rbac.md).
+Creating an environment needs `environments.create`, setting its production flag or reordering the project's delivery path `environments.edit`, editing its checks `environments.checks.edit`, and editing or removing its resources `environments.resources.edit` (Admin). Adding a pool resource needs `environments.resources.edit` in the project **and** `pools.create`, because it changes how that organization-wide pool's agents may be used by fork runs of every project. Reading them needs `environments.view` (every built-in role except Own). All are judged in the environment's project; a caller who cannot read that project, or holds `environments.view` only at Own and did not create the environment, gets `404`. See [rbac.md](rbac.md).
 
 Create an environment:
 
@@ -58,7 +59,7 @@ On upgrade, migration 0039 backfills both. Positions follow creation order with 
 
 Both fields can be changed afterwards, with `environments.edit` (since 2026-11-23). `PATCH /api/environments/{id}` sets one environment's `production` flag, which is how a project the backfill left with no production environment says which one it is. `PUT /api/projects/{p}/environments/order` takes the project's environment ids in their new order and renumbers them from 1 in one transaction, so no reader ever sees half a reorder; the list must name each of the project's environments exactly once, and anything else is refused before a row is written. An environment created after the upgrade is still appended, which puts it after the project's production environment until the path is reordered.
 
-## 2. VM resources
+## 2. VM and pool resources
 
 A VM joins an environment when its agent registers. The agent stays a member of its pool; the environment resource is an extra membership. Registration never creates an environment; create it first.
 
@@ -109,15 +110,40 @@ curl -sS -X DELETE https://ci.example.internal/api/environments/7/resources/34 \
   -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo"
 ```
 
+### Pool resources
+
+An admin can add a whole pool to an environment instead of registering each agent with `--environment`. A deployment with `resourceType: pool` then reaches the pool's agents ([deployment-strategies.md](deployment-strategies.md#pool-targets)). Agents that join the pool later are included without any change.
+
+- **Adding.** On the environment's Resources tab, **Add pool** picks a pool that is not already a resource there, with optional tags. It needs `environments.resources.edit` on the project and `pools.create`. The pool resource is named after its pool, so it cannot share a name with an agent resource of the same environment.
+- **Tags.** The pool resource's tags apply to every agent of the pool. Each agent can also carry its own tags in that pool resource. An agent's tags for a deployment are both sets together. Own tags belong to this environment only; the same agent can carry other tags in another environment's pool resource.
+- **Removing.** **Remove** takes the pool resource out of the environment and drops its agents' own tags there. The agents stay in their pool.
+- **Pool delete.** A pool that is a resource of any environment cannot be deleted, plain or forced, until it is removed from those environments. The refusal names them ([api/rest.md](api/rest.md#delete-apipoolsid)).
+- **Forks.** The agents of a pool that is a resource of an environment are barred from fork runs of other environments, as VM resources are (see [Resources in deployments](#resources-in-deployments)). A pool that runs fork pull requests should not be added to an environment.
+- **Audit.** Adding a pool resource is audited as `environment.resource.add`. Its tags are audited as `environment.resource.update`, one agent's own tags as `environment.resource.agent.update`, and removing it as `environment.resource.remove`.
+
+Add a pool, then tag one of its agents:
+
+```bash
+# add pool 4 (linux-web) to environment 7, every agent tagged linux
+curl -sS -X POST https://ci.example.internal/api/environments/7/resources \
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
+  -H "Content-Type: application/json" -d '{"poolId": 4, "tags": ["linux"]}'
+
+# give agent 61 of that pool resource (id 40) its own tag web
+curl -sS -X PUT https://ci.example.internal/api/environments/7/resources/40/agents/61/tags \
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
+  -H "Content-Type: application/json" -d '{"tags": ["web"]}'
+```
+
 ### Resources in deployments
 
 Since M7 a VM deployment takes its targets from the environment's resources when the job starts, and rolls out to them in batches ([deployment-strategies.md](deployment-strategies.md#2-target-selection)):
 
-- **Selection.** The targets are the resources, in the run's project, that carry all the job's `tags`, narrowed by `resourceName` or `resourceId`, sorted by name. No target, or an enabled target whose agent is offline, fails the job before any dispatch.
+- **Selection.** The targets are the resources, in the run's project, that carry all the job's `tags`, narrowed by `resourceName` or `resourceId`, sorted by name. With `resourceType: pool` they are the agents of the pool resources instead, sorted by agent name. No target, or an enabled target whose agent is offline, fails the job before any dispatch, unless the job sets `offlineTargets: skip` ([deployment-strategies.md](deployment-strategies.md#offline-targets)).
 - **Disabled agents.** A resource whose agent is disabled is left out, with a warning on the job that names it. When an agent is disabled while its target's lifecycle dispatch is queued, the watchdog fails that dispatch with `AgentDisabled`, and the rollout halts.
-- **Membership at claim.** A target's dispatch is pinned to the target's agent and is offered only while the resource still belongs to that agent. The claim checks it under a lock in the same statement. An agent that re-registers without the environment loses the resource, and with it the pinned work. So a token without `production` cannot take over a production target's dispatches by re-registering its name.
+- **Membership at claim.** A target's dispatch is pinned to the target's agent and is offered only while the resource still belongs to that agent, or for a pool target, while the agent is still in that pool resource's pool. The claim checks it under a lock in the same statement. An agent that re-registers without the environment loses the resource, and with it the pinned work. So a token without `production` cannot take over a production target's dispatches by re-registering its name.
 - **Removed targets.** A resource removed, or moved to another agent, while its dispatch is queued fails that dispatch with `TargetRemoved`. One removed before its batch is created gets a `Failed` row with `TargetRemoved`. Either way the target counts as failed and the rollout halts.
-- **Forks.** A run from a fork deploys through its stage's checks like any run. Its dispatches are offered only to an agent that is a resource of no environment other than those its stage deploys to; the claim checks it in the same statement, so an agent that joins another environment while the dispatch waits cannot take it. A queued fork dispatch pinned to an agent that the rule now bars fails with `TargetRemoved` at the watchdog's next pass ([security.md](security.md#pull-requests-from-forks)).
+- **Forks.** A run from a fork deploys through its stage's checks like any run. Its dispatches are offered only to an agent that is a resource of no environment other than those its stage deploys to, either itself or through its pool; the claim checks it in the same statement, so an agent that joins another environment while the dispatch waits cannot take it. A queued fork dispatch pinned to an agent that the rule now bars fails with `TargetRemoved` at the watchdog's next pass ([security.md](security.md#pull-requests-from-forks)).
 
 ## 3. Checks
 

@@ -403,7 +403,7 @@ A deployment job's outputs carry an extra prefix in the `outputs['...']` key:
 | Deployment | Key form | Example key |
 |---|---|---|
 | No resources (one dispatch) | `<job>.<step>.<var>` | `DeployApi.meta.version` |
-| `virtualMachine` targets (one dispatch per target) | `<hook>_<resource>.<step>.<var>` | `deploy_web-01.meta.version` |
+| `virtualMachine` or `pool` targets (one dispatch per target) | `<hook>_<resource>.<step>.<var>`; for a `pool` target `<resource>` is the agent's name | `deploy_web-01.meta.version` |
 
 `<hook>` is the name of the hook that holds the step, as the Plan writes it: `preDeploy`,
 `deploy`, `routeTraffic`, `postRouteTraffic`, `onFailure` or `onSuccess`. An `on.failure` step

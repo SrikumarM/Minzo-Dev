@@ -1059,7 +1059,7 @@ jobs:
   built before container jobs, never claims the job. The Plan shows the demand.
 - `container`, `services` and any step `target`, even `target: host`, are compile errors in a
   `pool: server` job. `container`, `services` and a step `target` that names a container are
-  compile errors in a deployment to VM resources ([TD-223](tech-debt.md#register)).
+  compile errors in a deployment to VM or pool resources ([TD-223](tech-debt.md#register)).
 - A service needs a container alias: `services: { db: }` is a compile error.
 - The agent starts the containers in an `Initialize containers` step before the first step, and
   removes them when the job ends, also after a cancel or a timeout ([agents.md](agents.md#container-jobs)).
@@ -1120,7 +1120,7 @@ jobs:
 | `deployment` | string | required | Job name, unique in the stage. Same rules as `job`. |
 | `environment` | string \| mapping | required | See below. |
 | `strategy` | mapping | required | `runOnce` or `rolling`. |
-| `displayName`, `dependsOn`, `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `variables`, `pool`, `container`, `services`, `workspace`, `templateContext`, `uses` | | | Same as in [jobs](#jobs). `pool: server` is a compile error: a deployment's hooks run on agents. A VM deployment needs no `pool`, because its targets run on their own agents; it cannot use `container`, `services` or a step `target` that names a container ([TD-223](tech-debt.md#register)). |
+| `displayName`, `dependsOn`, `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `variables`, `pool`, `container`, `services`, `workspace`, `templateContext`, `uses` | | | Same as in [jobs](#jobs). `pool: server` is a compile error: a deployment's hooks run on agents. A VM or pool deployment needs no `pool`, because its targets run on their own agents; it cannot use `container`, `services` or a step `target` that names a container ([TD-223](tech-debt.md#register)). |
 | `steps` | — | — | Not allowed. Steps go in the strategy hooks. |
 | `strategy.matrix`, `strategy.parallel` | — | — | Not allowed on a deployment. |
 
@@ -1135,10 +1135,11 @@ jobs:
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | required | Environment name, in any letter case: the run records the spelling the environment is stored with, so `environment: Staging` finds `staging`. `${{ }}` allowed. |
-| `resourceName` | string | — | One resource by name. |
-| `resourceId` | number | — | One resource by id. |
-| `resourceType` | `virtualMachine` | `virtualMachine` when `resourceName`, `resourceId` or `tags` is set | Targets the environment's VM resources (agents that joined the environment). `Kubernetes` is rejected. |
-| `tags` | string | — | Comma-separated. Only resources whose tags include **all** listed tags are targets. List form TBD. |
+| `resourceName` | string | — | One resource by name. With `resourceType: pool`, one pool resource, which is named after its pool. |
+| `resourceId` | number | — | One resource by id. With `resourceType: pool`, one pool resource. |
+| `resourceType` | `virtualMachine` \| `pool` | `virtualMachine` when `resourceName`, `resourceId` or `tags` is set | `virtualMachine` targets the environment's VM resources (agents that joined the environment). `pool` targets the agents of the environment's pool resources. `Kubernetes` is rejected. |
+| `tags` | string | — | Comma-separated. Only resources whose tags include **all** listed tags are targets; with `resourceType: pool`, only agents whose tags include them all. List form TBD. |
+| `offlineTargets` | `fail` \| `skip` | `fail` | What an enabled target whose agent is offline does when the job starts. `fail` fails the job; `skip` leaves that target out and deploys to the rest. Only with a resource type, set or implied. |
 
 Targeting:
 
@@ -1147,7 +1148,24 @@ Targeting:
 - **`resourceType: virtualMachine`**, or any of `resourceName`, `resourceId` and `tags`, which
   imply it: the targets are the environment's resources that match `tags`, ordered by name.
   Each target's hooks run on that target's own agent. If an enabled target agent is offline when
-  the job starts, the job fails at once with `target offline: <name>`.
+  the job starts, the job fails at once with `target offline: <name>`. Agents of a pool resource
+  are never VM targets.
+- **`resourceType: pool`**: the targets are the agents of the environment's pool resources. An
+  admin adds a pool to the environment on its Resources tab
+  ([environments-and-approvals.md](environments-and-approvals.md#pool-resources)).
+  - `resourceName` or `resourceId` picks one pool resource. Without them, every pool resource of
+    the environment counts.
+  - An agent's tags are the pool resource's tags plus that agent's own tags in that pool resource.
+    `tags` keeps only the agents that carry all of them. Without `tags`, every agent is a target.
+  - Disabled agents are left out with a warning. Targets are ordered by agent name.
+  - Each agent runs the hooks, and `$(Environment.ResourceName)` is the agent's name.
+  - The name form `production.web-01` always means a VM resource.
+- **`offlineTargets: skip`**: an enabled target whose agent is offline gets a `Skipped` row with
+  the warning `target offline: <name>`, and the other targets deploy. A job that skipped a target
+  ends `SucceededWithIssues` at best. When every target is offline, the job fails with
+  `target offline: <names>`. The default, `fail`, fails the job as
+  above. `offlineTargets` without a resource type is an error: `offlineTargets needs resources to
+  target: set resourceType, resourceName, resourceId or tags`.
 
 ```yaml
 environment: staging                       # no targets: one pool agent
@@ -1158,6 +1176,15 @@ environment:
   name: production
   resourceType: virtualMachine
   tags: docker,orders
+```
+
+```yaml
+environment:
+  name: production
+  resourceType: pool
+  resourceName: linux-web                  # one pool resource; leave out for all of them
+  tags: web                                # only the agents tagged web
+  offlineTargets: skip                     # deploy to the online agents, skip the rest
 ```
 
 ### Strategies
@@ -1243,7 +1270,7 @@ deploy:
 ```
 
 Deployment output variables use the key forms `<job>.<step>.<var>` (no resources) and
-`<hook>_<resource>.<step>.<var>` (per target). See
+`<hook>_<resource>.<step>.<var>` (per target; for a pool target `<resource>` is the agent's name). See
 [expressions.md](expressions.md#dependencies-and-stagedependencies).
 
 ## steps
@@ -1675,12 +1702,12 @@ The compiler rejects these with a precise error at `file:line:col`. Nothing is s
 |---|---|
 | `pool.vmImage` | There are no hosted agents. Use a pool `name`. |
 | `strategy.canary` on a deployment | Only `runOnce` and `rolling` exist. |
-| `environment.resourceType: Kubernetes` | Only `virtualMachine` resources exist. |
+| `environment.resourceType: Kubernetes` | Only `virtualMachine` and `pool` resources exist. |
 | `resources.builds`, `resources.packages`, `resources.webhooks` | Not supported. |
 | `checkout.lfs` | Git LFS is not shipped. |
 | `checkout.fetchFilter`, `fetchTags: true`, `submodules` other than `false` | The git proxy serves only the pinned commit: no partial clone, no tags, no submodules. |
 | `retryCountOnTaskFailure` above `10` | The maximum is `10`. |
-| `container`, `services` or any step `target` (`target: host` too) in a `pool: server` job; `container`, `services` or a step `target` naming a container in a deployment to VM resources | Container jobs run on pool agents. `target` on a `checkout` step is an unknown key. |
+| `container`, `services` or any step `target` (`target: host` too) in a `pool: server` job; `container`, `services` or a step `target` naming a container in a deployment to VM or pool resources | Container jobs run on the agents of the job's pool, without `resourceType`. `target` on a `checkout` step is an unknown key. |
 | Unknown keys | Rejected with a did-you-mean suggestion. |
 | Unknown tasks or versions | Rejected with a did-you-mean suggestion. |
 | A task without `@Major` | "task 'X' needs a major version". |
