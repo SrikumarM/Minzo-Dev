@@ -140,9 +140,10 @@ export default function Agents({ session, query: address }) {
                     <td className="text-sm">
                       {a.environments.length === 0 && <span className="text-ink-2">-</span>}
                       {a.environments.map((m) => (
-                        <div key={`${m.project}/${m.environment}`} className="whitespace-nowrap">
+                        <div key={`${m.project}/${m.environment}/${m.pool ?? ''}`} className="whitespace-nowrap">
                           {`${m.project}/${m.environment}`}
                           {m.tags.length > 0 && <span className="text-ink-2">{` (${m.tags.join(', ')})`}</span>}
+                          {m.pool && <span className="text-ink-2">{` via pool ${m.pool}`}</span>}
                         </div>
                       ))}
                     </td>

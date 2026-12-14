@@ -109,6 +109,13 @@ func TestProjectUseOf(t *testing.T) {
 	}
 	exec(`INSERT INTO environment_resources (environment_id, agent_id, name)
 		SELECT e.id, $2, 'web-01' FROM environments e WHERE e.project_id = $1`, id, agent)
+	// And a pool resource (ADR 0067), which the preview names by its pool.
+	db, err := store.CreatePool(ctx, pool, "db", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO environment_resources (environment_id, pool_id, name)
+		SELECT e.id, $2, 'db' FROM environments e WHERE e.project_id = $1`, id, db.ID)
 
 	// Two users with a role here: only the one with no other role loses all access.
 	only, err := store.CreateUser(ctx, pool, "c.tan", "", "", "x", false)
@@ -166,7 +173,7 @@ func TestProjectUseOf(t *testing.T) {
 	if fmt.Sprint(u.SyncConnections) != "[synced]" {
 		t.Errorf("syncConnections %v, want [synced]", u.SyncConnections)
 	}
-	if fmt.Sprint(u.Resources) != "[{production web-01 web-01}]" {
+	if fmt.Sprint(u.Resources) != "[{production web-01  web-01} {production  db db}]" {
 		t.Errorf("resources %v", u.Resources)
 	}
 	if !u.InUse() {

@@ -353,8 +353,9 @@ func EnvironmentTargets(ctx context.Context, db DB, project, env string) ([]Targ
 }
 
 // AddPoolResource adds pool to environment env as a resource named after the pool, with tags
-// (ADR 0067). A missing pool or environment is ErrNotFound; the pool already there, or another
-// resource of env with its name, is a Refusal of ErrConflict that says which.
+// (ADR 0067). A missing pool or environment is ErrNotFound; the pool already there, an agent of it
+// already a resource of env, or another resource of env with its name, is a Refusal of ErrConflict
+// that says which.
 func AddPoolResource(ctx context.Context, tx pgx.Tx, env, pool int64, tags []string) (Resource, error) {
 	var name string
 	var there bool
@@ -371,6 +372,16 @@ func AddPoolResource(ctx context.Context, tx pgx.Tx, env, pool int64, tags []str
 	// commits before this resource or sees it (forkAllows).
 	if _, err := tx.Exec(ctx, "SELECT 1 FROM agents WHERE pool_id = $1 FOR NO KEY UPDATE", pool); err != nil {
 		return Resource{}, err
+	}
+	// One resource per agent and environment: Register refuses the other direction. A statement of
+	// its own, after the locks, so it sees a registration that committed while this one waited.
+	var vms string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(string_agg(a.name, ', ' ORDER BY a.name), '') FROM environment_resources r
+		JOIN agents a ON a.id = r.agent_id WHERE r.environment_id = $1 AND a.pool_id = $2`, env, pool).Scan(&vms); err != nil {
+		return Resource{}, err
+	}
+	if vms != "" {
+		return Resource{}, refuse(ErrConflict, "pool %q has agents that are already resources of this environment: %s; remove them first", name, vms)
 	}
 	var id int64
 	err := tx.QueryRow(ctx, `INSERT INTO environment_resources (environment_id, pool_id, name, tags)

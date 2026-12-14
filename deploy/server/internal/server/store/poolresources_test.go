@@ -4,6 +4,7 @@ package store_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -151,6 +152,66 @@ func TestPoolResource(t *testing.T) {
 	}
 	if u, err := store.PoolUseOf(ctx, pool, web.ID, "web"); err != nil || len(u.Environments) != 0 {
 		t.Fatalf("pool use after the resource's delete %+v, %v", u, err)
+	}
+}
+
+// TestPoolResourceMembership covers ADR 0067's one resource per agent and environment, refused in
+// both directions; the agent page's memberships through a pool resource; and an agent that
+// registers into another pool, which is a new agent, so no per-agent tags go stale.
+func TestPoolResourceMembership(t *testing.T) {
+	pool := storetest.New(t)
+	web := mustPool(t, pool, "web")
+	mustPool(t, pool, "other")
+	prod := mustEnvironment(t, pool, "platform", "production")
+	staging := mustEnvironment(t, pool, "platform", "staging")
+	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"web", "other"},
+		AllowedEnvironments: []string{"platform/production", "platform/staging"}})
+	w1, _ := mustRegister(t, pool, tok, "w-1", "web", env("staging"))
+	w2, _ := mustRegister(t, pool, tok, "w-2", "web")
+
+	if _, err := addPoolResource(pool, staging.ID, web.ID); !errors.Is(err, store.ErrConflict) ||
+		!strings.Contains(err.Error(), `pool "web" has agents that are already resources of this environment: w-1; remove them first`) {
+		t.Fatalf("pool added where its agent is a resource: err = %v", err)
+	}
+	res, err := addPoolResource(pool, prod.ID, web.ID, "iis")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetPoolAgentTags(ctx, pool, prod.ID, res.ID, w2.AgentID, []string{"blue"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := register(pool, tok, "w-2", "web", env("production")); !errors.Is(err, store.ErrConflict) ||
+		!strings.Contains(err.Error(), `pool "web" is a resource of environment "platform/production"; register without that environment`) {
+		t.Fatalf("agent registered where its pool is a resource: err = %v", err)
+	}
+
+	memberships := func(id int64) string {
+		t.Helper()
+		a, err := store.AgentByID(ctx, pool, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(a.Environments)
+	}
+	if got, want := memberships(w1.AgentID), "[{platform production [iis] web} {platform staging [] }]"; got != want {
+		t.Errorf("w-1 memberships %s, want %s", got, want)
+	}
+	if got, want := memberships(w2.AgentID), "[{platform production [iis blue] web}]"; got != want {
+		t.Errorf("w-2 memberships %s, want %s", got, want)
+	}
+
+	// The name in another pool is another agent: w-2's tags stay its own, still in pool web.
+	moved, _ := mustRegister(t, pool, tok, "w-2", "other")
+	if moved.AgentID == w2.AgentID {
+		t.Fatal("registering into another pool kept the agent")
+	}
+	var mine, theirs int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE agent_id = $1), count(*) FILTER (WHERE agent_id = $2)
+		FROM environment_resource_agent_tags`, w2.AgentID, moved.AgentID).Scan(&mine, &theirs); err != nil || mine != 1 || theirs != 0 {
+		t.Fatalf("tag rows: w-2 %d, the new agent %d, %v; want 1 and 0", mine, theirs, err)
+	}
+	if got := memberships(moved.AgentID); got != "[]" {
+		t.Errorf("the new agent's memberships %s, want none", got)
 	}
 }
 

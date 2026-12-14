@@ -95,6 +95,7 @@ type projectUseJSON struct {
 type projectResourceJSON struct {
 	Environment string `json:"environment"`
 	Agent       string `json:"agent"`
+	Pool        string `json:"pool,omitempty"` // a pool resource's pool; Agent is empty then
 	Name        string `json:"name"`
 }
 

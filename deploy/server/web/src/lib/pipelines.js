@@ -221,12 +221,15 @@ export function poolDeletionBlocker(u, scope) {
 // preview, each left out when its count is zero; size reads a byte count.
 export function projectDeletionItems(u, size) {
   const stored = [u.artifactBytes > 0 && `artifacts ${size(u.artifactBytes)}`, u.cacheBytes > 0 && `caches ${size(u.cacheBytes)}`].filter(Boolean);
-  const targets = u.resources.map((r) => `${r.environment}/${r.name}`);
+  const targets = u.resources.map((r) => `${r.environment}/${r.name}${r.pool ? ' (pool)' : ''}`);
+  const vms = u.resources.filter((r) => !r.pool).length;
+  const pools = u.resources.length - vms;
+  const kept = [vms > 0 && `the ${count(vms, 'agent')}`, pools > 0 && `the agents of ${count(pools, 'pool')}`].filter(Boolean).join(' and ');
   return [
     u.pipelines > 0 &&
       `${count(u.pipelines, 'pipeline')} with ${count(u.runs, 'run')}, their logs, test results and deployment history${stored.length > 0 ? ` (${names(stored)})` : ''}`,
     u.environments > 0 && `${count(u.environments, 'environment')} with their approval checks and locks`,
-    targets.length > 0 && `Deployment ${targets.length === 1 ? 'target' : 'targets'} ${names(targets)}: the ${count(targets.length, 'agent')} ${targets.length === 1 ? 'keeps' : 'keep'} running, without ${targets.length === 1 ? 'that target' : 'those targets'}`,
+    targets.length > 0 && `Deployment ${targets.length === 1 ? 'target' : 'targets'} ${names(targets)}: ${kept} ${vms === 1 && pools === 0 ? 'keeps' : 'keep'} running, without ${targets.length === 1 ? 'that target' : 'those targets'}`,
     u.connections > 0 && `${count(u.connections, 'connection')} with their repositories and sealed credentials`,
     u.variableGroups > 0 && `${count(u.variableGroups, 'variable group')} with their secrets`,
     u.secureFiles > 0 && `${count(u.secureFiles, 'secure file')}`,

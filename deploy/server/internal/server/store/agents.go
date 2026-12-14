@@ -41,19 +41,24 @@ type Agent struct {
 	Owner                  *int64 // the creator of that token: the agent's owner by plan R18
 }
 
-// Membership is an agent's resource in an environment.
+// Membership is an agent's resource in an environment: its own, or its pool's (ADR 0067), whose
+// tags are the pool resource's plus the agent's own there.
 type Membership struct {
 	Project     string   `json:"project"`
 	Environment string   `json:"environment"`
 	Tags        []string `json:"tags"`
+	Pool        string   `json:"pool,omitempty"` // the pool, when the agent is a resource there through it
 }
 
 const agentCols = `a.id, a.pool_id, p.name, a.name, a.hostname, a.os, a.arch, a.version, ` + agentState + `, a.enabled,
 	a.last_heartbeat_at, (SELECT d.id FROM dispatches d WHERE d.agent_id = a.id AND d.status = 'running'),
 	a.system_capabilities, a.user_capabilities, coalesce(a.update_requested_version, ''), a.update_status, a.update_error,
-	coalesce((SELECT jsonb_agg(jsonb_build_object('project', pr.name, 'environment', e.name, 'tags', r.tags) ORDER BY pr.name, e.name)
+	coalesce((SELECT jsonb_agg(jsonb_build_object('project', pr.name, 'environment', e.name,
+			'tags', CASE WHEN r.pool_id IS NULL THEN r.tags ELSE r.tags || coalesce((SELECT t.tags FROM environment_resource_agent_tags t
+				WHERE t.resource_id = r.id AND t.agent_id = a.id), '{}') END,
+			'pool', CASE WHEN r.pool_id IS NOT NULL THEN p.name END) ORDER BY pr.name, e.name)
 		FROM environment_resources r JOIN environments e ON e.id = r.environment_id JOIN projects pr ON pr.id = e.project_id
-		WHERE r.agent_id = a.id), '[]'),
+		WHERE r.agent_id = a.id OR r.pool_id = a.pool_id), '[]'),
 	a.registered_at, a.registration_token_id, (SELECT t.created_by FROM registration_tokens t WHERE t.id = a.registration_token_id)
 	FROM agents a JOIN pools p ON p.id = a.pool_id`
 
@@ -335,6 +340,23 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 		joins = append(joins, join{id, q, e.Tags})
 		ids = append(ids, id)
 		out.Environments = append(out.Environments, q)
+	}
+	// One resource per agent and environment: not one of its own where its pool is one (ADR 0067).
+	// The share lock waits for an AddPoolResource of the pool, which holds the row FOR UPDATE, and
+	// keeps one from starting, so the check (a statement of its own, to see that commit) is race-free.
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM pools WHERE id = $1 FOR KEY SHARE", out.PoolID); err != nil {
+		return out, err
+	}
+	var taken int64
+	err = tx.QueryRow(ctx, "SELECT environment_id FROM environment_resources WHERE pool_id = $1 AND environment_id = ANY($2) LIMIT 1",
+		out.PoolID, ids).Scan(&taken)
+	if err == nil {
+		j := joins[slices.IndexFunc(joins, func(j join) bool { return j.id == taken })]
+		return out, refuse(ErrConflict, "pool %q is a resource of environment %q; register without that environment and set this agent's tags on the pool resource",
+			out.Pool, j.name)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return out, err
 	}
 
 	caps := r.Capabilities

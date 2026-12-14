@@ -26,7 +26,7 @@ type ProjectUse struct {
 // ProjectResource is an environment resource of a project: an agent, or a pool (Agent empty),
 // attached to one of its environments, which the delete detaches. It is the mirror of PoolResource, which names the
 // project environments a pool delete empties.
-type ProjectResource struct{ Environment, Agent, Name string }
+type ProjectResource struct{ Environment, Agent, Pool, Name string }
 
 // InUse reports whether the project holds anything a plain delete would destroy.
 func (u ProjectUse) InUse() bool {
@@ -134,8 +134,8 @@ func ProjectUseOf(ctx context.Context, db DB, id int64, name string) (ProjectUse
 	if u.SyncConnections, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 		return u, err
 	}
-	rows, err = db.Query(ctx, `SELECT e.name, coalesce(a.name, ''), er.name FROM environment_resources er
-		LEFT JOIN agents a ON a.id = er.agent_id JOIN environments e ON e.id = er.environment_id
+	rows, err = db.Query(ctx, `SELECT e.name, coalesce(a.name, ''), coalesce(po.name, ''), er.name FROM environment_resources er
+		LEFT JOIN agents a ON a.id = er.agent_id LEFT JOIN pools po ON po.id = er.pool_id JOIN environments e ON e.id = er.environment_id
 		WHERE e.project_id = $1 ORDER BY e.name, a.name, er.name`, id)
 	if err != nil {
 		return u, err

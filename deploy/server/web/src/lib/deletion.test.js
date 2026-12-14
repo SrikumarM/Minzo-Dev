@@ -169,6 +169,14 @@ test('projectDeletionItems lists only what the preview counts, and always the au
   ]);
 });
 
+test('projectDeletionItems marks a pool resource and counts its agents apart', () => {
+  const items = projectDeletionItems(
+    { ...bareProject, resources: [{ environment: 'production', agent: 'web-01', name: 'web-01' }, { environment: 'production', agent: '', pool: 'db', name: 'db' }] },
+    size,
+  );
+  assert.equal(items[0], 'Deployment targets production/web-01, production/db (pool): the 1 agent and the agents of 1 pool keep running, without those targets');
+});
+
 test('projectDeletionBlocker names the run blockers and the permissions missing at All', () => {
   const all = () => 'all';
   assert.equal(projectDeletionBlocker({ ...bareProject, pipelines: 1, runs: 2, roleUsers: 1 }, all, 'platform'), '');
