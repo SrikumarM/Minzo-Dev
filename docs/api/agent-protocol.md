@@ -237,9 +237,11 @@ with next as (
    where id = any($1)                -- the matched candidates, oldest first
      and status = 'queued'
      and (pinned_agent_id is null or pinned_agent_id = $2)
-     and (target_name is null           -- a deployment target: still this agent's resource
+     and (target_name is null           -- a deployment target: still this agent's resource or its pool's
           or exists (select 1 from environment_resources r
-                      where r.id = environment_resource_id and r.agent_id = $2 for share))
+                      where r.id = environment_resource_id
+                        and (r.agent_id = $2 or r.pool_id = (select pool_id from agents where id = $2))
+                      for share))
    order by id
    limit 1
    for update skip locked)

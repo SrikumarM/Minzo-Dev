@@ -78,7 +78,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose in
 
 ## Verify
 
-- Run 1180 has `attempt` one higher than in step 2, and the environment's **Deployments** timeline lists the new deployment of run 1180. In an environment without VM resources, **Current version** may still name the newer run, because it takes the newest run by id.
+- Run 1180 has `attempt` one higher than in step 2, and the environment's **Deployments** timeline lists the new deployment of run 1180. In an environment without VM or pool resources, **Current version** may still name the newer run, because it takes the newest run by id.
 - Run 1180 is pinned (**Retain** on the run page), so retention keeps its artifacts and logs while it is live.
 - The **Download artifacts** step of every target succeeded. It extracts only an archive whose sha256 equals the one `GET /api/runs/1180` lists, the value noted in step 2. Its log names the run and the sha256: `Downloaded 12 files of the artifact drop of run 1180 (sha256 …) to …`.
 - Every target is `Succeeded`, and `on.success` ran on each one.

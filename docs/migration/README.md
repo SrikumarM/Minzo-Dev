@@ -251,7 +251,7 @@ so it does not report Windows container jobs.
 |---|---|---|
 | `pool.vmImage` | No hosted agents | `pool: <self-hosted pool name>` |
 | `strategy.canary` | Not supported | `rolling` with a small `maxParallel` |
-| `environment.resourceType: Kubernetes` | Not supported | `virtualMachine` resources, or `KubectlRun@1` (T3) |
+| `environment.resourceType: Kubernetes` | Not supported | `virtualMachine` or `pool` resources, or `KubectlRun@1` (T3) |
 | `resources.builds`, `resources.packages`, `resources.webhooks` | Not supported | `resources.pipelines`, or a script |
 | `checkout.lfs` | Not supported | A `script` step that runs git-lfs |
 | Container jobs on Windows agents | Later milestone | A Linux agent with Docker |

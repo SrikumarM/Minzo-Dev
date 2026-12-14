@@ -826,7 +826,7 @@ flowchart TD
 
     subgraph FORK["Fork pull request runs"]
         F1["Run waits for runs.authorize"] --> F2["Dispatch gets no secrets or connections"]
-        F2 --> F3["Claim only by an agent that is a resource of no<br/>environment outside the stage's own (fork_environments)"]
+        F2 --> F3["Claim only by an agent that is a resource of no<br/>environment outside the stage's own (fork_environments),<br/>itself or through its pool"]
     end
 ```
 
@@ -834,29 +834,33 @@ flowchart TD
 
 PNG: [flowcharts-detailed-07b-deployment-batches-loss-redeploy.png](diagrams/flowcharts-detailed-07b-deployment-batches-loss-redeploy.png)
 
-Shows how a deployment job rolls out. A deployment without virtual machine resources runs one
-lifecycle dispatch in its pool. A virtual machine deployment snapshots its targets, then creates
-dispatches batch by batch, each pinned to a target's agent. A failed batch halts the rollout, and
-the watchdog turns a lost agent into the same failure. Follows
+Shows how a deployment job rolls out. A deployment without a resource type runs one lifecycle
+dispatch in its pool. A VM or pool deployment snapshots its targets, then creates dispatches batch
+by batch, each pinned to a target's agent. A VM target is an agent that joined the environment. A
+pool target is an enabled agent of a pool resource, with the pool resource's tags plus its own. A
+failed batch halts the rollout, and the watchdog turns a lost agent into the same failure. Follows
 `internal/server/scheduler/deploy.go`, `internal/server/watchdog/watchdog.go`,
 `internal/server/store/agents.go` and `internal/server/api/artifacts.go`.
 
 Redeploy was removed on 2026-12-09, and `internal/server/runs/redeploy.go` no longer exists, so
 the chart no longer has its redeploy part. To deploy an earlier build again, rerun its deploy stage
-([8. Attempts and rerun](#8-attempts-and-rerun)). The PNG still shows the redeploy part until it is
-made again from this source.
+([8. Attempts and rerun](#8-attempts-and-rerun)). The PNG still shows the redeploy part, and lacks
+the pool branch and `offlineTargets`, until it is made again from this source.
 
 ```mermaid
 flowchart TD
     D0["Deployment instance starts"] --> D1{"Environment resource type"}
-    D1 -- "not virtualMachine" --> D2["One lifecycle dispatch in the job's pool"]
-    D1 -- "virtualMachine" --> D3["snapshotTargets: environment_resources<br/>matching tags, resourceName, resourceId,<br/>sorted by name"]
+    D1 -- "none" --> D2["One lifecycle dispatch in the job's pool"]
+    D1 -- "virtualMachine" --> D3["snapshotTargets: agent resources<br/>matching tags, resourceName, resourceId,<br/>sorted by name"]
+    D1 -- "pool" --> P1["snapshotTargets: each agent of the pool resources.<br/>resourceName, resourceId pick the pool resource.<br/>Tags: the resource's plus the agent's own.<br/>Sorted by agent name"]
     D3 --> D4{"Targets"}
-    D4 -- "none left, or one is offline" --> DF(["Instance Failed before any dispatch"])
+    P1 --> D4
+    D4 -- "none left, or one offline with offlineTargets fail,<br/>or every target offline" --> DF(["Instance Failed before any dispatch"])
     D4 -- "agent disabled" --> D5["Left out with a warning"]
+    D4 -- "offline, offlineTargets skip" --> D7["Skipped row in batch 1, warning target offline.<br/>Not counted in batchSize"]
     D4 --> D6["batchSize: runOnce = all targets,<br/>rolling = maxParallel number or percent,<br/>1 to N"]
     D6 --> B1["createBatch k: a dispatch per target,<br/>pinned to its agent and resource, hook lifecycle,<br/>batch_no k, steps preDeploy, deploy,<br/>routeTraffic, postRouteTraffic"]
-    B1 --> B2{"Target still the agent's resource?"}
+    B1 --> B2{"Target still the agent's resource,<br/>or its pool's?"}
     B2 -- "no" --> B3["Row inserted Failed, TargetRemoved"]
     B2 -- "yes" --> B4["Agent claims and runs"]
     B4 --> B5{"Every dispatch of batch k final?"}
@@ -866,7 +870,7 @@ flowchart TD
     B5 -- "all passed, last batch" --> OK["on_success hook dispatches<br/>on each target's agent"]
     HALT --> OF["on_failure hook for the failed targets,<br/>waits up to one job timeout for its agent"]
     OK --> END
-    OF --> END(["Instance completes with the worst result"])
+    OF --> END(["Instance completes with the worst result.<br/>SucceededWithIssues at best if a target was skipped"])
     B4 -. "agent dies" .-> WD
 
     subgraph WDG["Watchdog (leader, every 15 s)"]
@@ -1608,14 +1612,20 @@ erDiagram
 PNG: [flowcharts-detailed-15b-data-model-agents-envs.png](diagrams/flowcharts-detailed-15b-data-model-agents-envs.png)
 
 Shows the tables behind pools, agents, registration, environments, checks, approvals and locks.
-Locks are the table `environment_locks`, with one row per environment. Names and keys come from
-`migrations/0002_agents.sql`, `0007_checks.sql` and `0011_access.sql`.
+Locks are the table `environment_locks`, with one row per environment. A resource row names an
+agent or a pool, exactly one of them, and a pool resource keeps tags per agent. Names and keys come
+from `migrations/0002_agents.sql`, `0007_checks.sql`, `0011_access.sql` and
+`0067_environment_pool_resources.sql`. The PNG lacks the pool resource until it is made again from
+this source.
 
 ```mermaid
 erDiagram
     pools ||--o{ agents : "has"
     registration_tokens ||--o{ agents : "last registered"
     agents ||--o{ environment_resources : "is a resource of"
+    pools ||--o{ environment_resources : "is a resource of"
+    environment_resources ||--o{ environment_resource_agent_tags : "tags per agent"
+    agents ||--o{ environment_resource_agent_tags : "tagged in a pool resource"
     projects ||--o{ environments : "has"
     environments ||--o{ environment_resources : "has"
     environments ||--o{ environment_checks : "has ordered"
@@ -1667,8 +1677,14 @@ erDiagram
     environment_resources {
         bigint id PK
         bigint environment_id FK
-        bigint agent_id FK
+        bigint agent_id FK "or pool_id, exactly one"
+        bigint pool_id FK "ON DELETE RESTRICT"
         text name UK
+    }
+    environment_resource_agent_tags {
+        bigint resource_id PK
+        bigint agent_id PK
+        text tags "array, added to the resource's tags"
     }
     environment_checks {
         bigint id PK

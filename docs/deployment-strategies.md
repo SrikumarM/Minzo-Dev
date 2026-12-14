@@ -52,7 +52,7 @@ All shapes share these rules:
 - Steps can read `Environment.Name`, `Environment.ResourceName`, `Environment.ResourceId`, `Strategy.Name` and `Strategy.CycleName`. `Environment.Id` is not set yet. See [variables.md](variables.md#environment).
 - Every dispatch of the job takes the job's `timeoutInMinutes` (`0` gives 360) and `cancelTimeoutInMinutes` (`0` gives 60). Each counts for one dispatch from its claim, not for the whole rollout.
 - When the job starts, the scheduler checks the connections that the steps of all its hooks name, as for any job ([git-hosts.md](git-hosts.md#71-tokens)).
-- A deployment job of a run from a fork passes through its stage's checks like any other. Its dispatches go only to agents that are a resource of no environment other than those the stage deploys to. See [security.md](security.md#pull-requests-from-forks).
+- A deployment job of a run from a fork passes through its stage's checks like any other. Its dispatches go only to agents that are a resource of no environment other than those the stage deploys to, either themselves or through their pool. See [security.md](security.md#pull-requests-from-forks).
 
 ### Deployment without resources
 
@@ -298,7 +298,7 @@ Each hook takes `steps` only. A hook-level `pool` is a compile error, because ev
 
 ### Order per target
 
-The four lifecycle hooks run **in sequence inside one dispatch** on the target's agent. A failed hook skips the remaining lifecycle hooks of that target. The outcome hooks run later, as separate dispatches on the same agent, with or without VM resources. An outcome hook runs only when the job defines it.
+The four lifecycle hooks run **in sequence inside one dispatch** on the target's agent. A failed hook skips the remaining lifecycle hooks of that target. The outcome hooks run later, as separate dispatches on the same agent, with or without resources. An outcome hook runs only when the job defines it.
 
 ```mermaid
 flowchart LR

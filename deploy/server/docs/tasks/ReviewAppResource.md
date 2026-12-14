@@ -6,7 +6,7 @@
 >
 > Needs a **review-environment provider**: a server service that clones an environment resource
 > into a short-lived review resource, for example one per pull request. Environments hold only
-> VM resources today; backlog.
+> VM and pool resources today; backlog.
 
 ## Purpose
 
