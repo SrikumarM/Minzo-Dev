@@ -89,6 +89,8 @@ type poolUseJSON struct {
 	Tokens           []string           `json:"tokens"`    // live tokens naming it
 	DeletedTokens    []string           `json:"deletedTokens"`
 	ActiveDispatches int                `json:"activeDispatches"`
+	// Environments are its own environment resources (ADR 0067): they block every delete until removed.
+	Environments []poolResourceJSON `json:"environments"`
 }
 
 type poolResourceJSON struct {
@@ -98,10 +100,13 @@ type poolResourceJSON struct {
 }
 
 func toPoolUse(u store.PoolUse) poolUseJSON {
-	out := poolUseJSON{Agents: u.Agents, Resources: []poolResourceJSON{}, Tokens: u.Tokens,
+	out := poolUseJSON{Agents: u.Agents, Resources: []poolResourceJSON{}, Environments: []poolResourceJSON{}, Tokens: u.Tokens,
 		DeletedTokens: u.DeletedTokens, ActiveDispatches: u.ActiveDispatches}
 	for _, r := range u.Resources {
 		out.Resources = append(out.Resources, poolResourceJSON(r))
+	}
+	for _, r := range u.Environments {
+		out.Environments = append(out.Environments, poolResourceJSON(r))
 	}
 	return out
 }
@@ -170,6 +175,12 @@ func (s *Server) deletePool(c *call) error {
 		if err != nil {
 			return err
 		}
+		// Checked first, forced or not: force cannot detach a pool resource (ADR 0067), and the
+		// pool_in_use message below would offer it.
+		if len(u.Environments) > 0 {
+			return refused(http.StatusConflict, "pool_in_use", "pool %q is a resource of environments %s; remove it from them first",
+				name, poolEnvironments(u))
+		}
 		if force && u.ActiveDispatches > 0 {
 			return refused(http.StatusConflict, "active_dispatches",
 				"pool %q has %d queued or running jobs; cancel them or wait until they finish, then delete it", name, u.ActiveDispatches)
@@ -194,6 +205,15 @@ func (s *Server) deletePool(c *call) error {
 	}
 	c.w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// poolEnvironments names the environments a pool is a resource of, as project/environment.
+func poolEnvironments(u store.PoolUse) string {
+	names := make([]string, len(u.Environments))
+	for i, r := range u.Environments {
+		names[i] = r.Project + "/" + r.Environment
+	}
+	return strings.Join(names, ", ")
 }
 
 // poolUses lists what refers to a pool, for the pool_in_use message.

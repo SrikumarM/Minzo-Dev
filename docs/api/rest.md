@@ -92,7 +92,7 @@ Every error has the same body:
 | 409 | `busy` | An audit chain verify is already running in this server process ([POST /api/audit/verify](#post-apiauditverify)) |
 | 409 | `active_runs`, `active_run` | A pipeline or project force delete while a run of it has not finished, a run delete of an unfinished run ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/projects/{id}](#delete-apiprojectsid), [DELETE /api/runs/{id}](#delete-apirunsid)) |
 | 409 | `retained`, `redeploy_source` | A run delete of a pinned run, or of the source of a redeploy run ([DELETE /api/runs/{id}](#delete-apirunsid)) |
-| 409 | `pool_in_use`, `active_dispatches` | A pool delete while agents, tokens or jobs use the pool ([DELETE /api/pools/{id}](#delete-apipoolsid)) |
+| 409 | `pool_in_use`, `active_dispatches` | A pool delete while agents, tokens or jobs use the pool, or while it is a resource of an environment ([DELETE /api/pools/{id}](#delete-apipoolsid)) |
 | 409 | `project_in_use` | A project delete, without force, while anything at all is inside the project ([DELETE /api/projects/{id}](#delete-apiprojectsid)) |
 | 409 | `downstream_active`, `run_finishing` | A run, pipeline or project force delete while a run elsewhere still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid), [DELETE /api/projects/{id}](#delete-apiprojectsid)) |
 | 409 | `pipeline_disabled` | A queue on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
@@ -401,7 +401,7 @@ Permission: `projects.delete`, global role (since 2026-12-04). What the project 
  "ssoMappings": 1, "activeRuns": 0, "downstreamActive": 0, "finishing": 0}
 ```
 
-`resources` are the environment resources of the project's environments, the mirror of a pool preview's: the agents that lose a deployment target. `onlyHereUsers` are the users of `roleUsers` who hold no other role, so the delete leaves them with no access at all. `libraries` counts the template libraries applied to the project and `syncConnections` names the libraries whose git sync reads one of its connections. `ssoMappings` counts the `groupRoles` entries of all providers that name the project. `activeRuns`, `downstreamActive` and `finishing` are the three blockers; the run count and the byte totals are the same figures the retention screen shows.
+`resources` are the environment resources of the project's environments, the mirror of a pool preview's: the agents that lose a deployment target. A pool resource has `agent` `""` and the pool's name as `name`. `onlyHereUsers` are the users of `roleUsers` who hold no other role, so the delete leaves them with no access at all. `libraries` counts the template libraries applied to the project and `syncConnections` names the libraries whose git sync reads one of its connections. `ssoMappings` counts the `groupRoles` entries of all providers that name the project. `activeRuns`, `downstreamActive` and `finishing` are the three blockers; the run count and the byte totals are the same figures the retention screen shows.
 
 ## Pipelines
 
@@ -2007,14 +2007,40 @@ Permission: `environments.view` in the environment's project. Paginated, in id o
 ```json
 {
   "items": [
-    {"id": 31, "name": "web-01", "agentId": 57, "agentStatus": "idle", "enabled": true, "tags": ["iis", "web"]},
-    {"id": 34, "name": "web-04", "agentId": 60, "agentStatus": "offline", "enabled": true, "tags": ["iis", "web"]}
+    {"id": 31, "kind": "agent", "name": "web-01", "agentId": 57, "agentStatus": "idle", "enabled": true, "tags": ["iis", "web"]},
+    {"id": 34, "kind": "agent", "name": "web-04", "agentId": 60, "agentStatus": "offline", "enabled": true, "tags": ["iis", "web"]},
+    {"id": 40, "kind": "pool", "name": "linux-web", "agentId": 0, "agentStatus": "", "enabled": false, "tags": ["linux"],
+     "poolId": 4, "pool": "linux-web", "agents": 6, "onlineAgents": 5}
   ],
   "nextCursor": null
 }
 ```
 
-A resource is an agent's membership in the environment, created when the agent registers. `name` is the agent's name, unique in the environment ignoring case. `agentStatus` is the agent's `status` (`idle`, `busy`, `offline` or `disabled`, as in [GET /api/agents](#get-apiagents)) and `enabled` its enabled flag.
+A resource is an agent or a pool. `kind` says which: `agent` or `pool`.
+
+- An **agent** resource is the agent's membership in the environment, created when the agent registers. `name` is the agent's name. `agentStatus` is the agent's `status` (`idle`, `busy`, `offline` or `disabled`, as in [GET /api/agents](#get-apiagents)) and `enabled` its enabled flag.
+- A **pool** resource is a whole pool, added with [POST /api/environments/{id}/resources](#post-apienvironmentsidresources). `name` is the pool's name, `poolId` and `pool` name the pool, `agents` counts its agents and `onlineAgents` the ones online. `tags` are the tags every agent of the pool carries here; each agent's own tags are listed by [GET …/agents](#get-apienvironmentsidresourcesresourceidagents). A pool item has `agentId` `0`, `agentStatus` `""` and `enabled` `false`; an agent item has none of the pool keys.
+
+`name` is unique in the environment ignoring case, across both kinds.
+
+### POST /api/environments/{id}/resources
+
+Permission: `environments.resources.edit` in the environment's project **and** `pools.create`, global role; at Own, only on an environment the caller created. Adds a pool to the environment as a resource, so a deployment with `resourceType: pool` reaches its agents ([../environments-and-approvals.md](../environments-and-approvals.md#pool-resources)). Both permissions are needed because the pool's agents are then barred from fork runs of other environments, in every project.
+
+```json
+{"poolId": 4, "tags": ["linux"]}
+```
+
+`poolId` is required. `tags` is optional and is cleaned as in [PATCH](#patch-apienvironmentsidresourcesresourceid). The resource is named after the pool. Response `201 Created` with the resource, as an item of [GET /api/environments/{id}/resources](#get-apienvironmentsidresources).
+
+| Status | When |
+|---|---|
+| `400 bad_request` | No `poolId`, or an unexpected field |
+| `403 forbidden` | The caller lacks one of the two permissions |
+| `404 not_found` | No such environment, one the caller cannot see, or no such pool |
+| `409 conflict` | The pool is already a resource of the environment (`pool "linux-web" is already a resource of this environment`), or another resource has its name (`this environment already has a resource named "linux-web"`) |
+
+Audited as `environment.resource.add`. Agents register into an environment as before; there is no route to add one agent.
 
 ### PATCH /api/environments/{id}/resources/{resourceId}
 
@@ -2024,11 +2050,37 @@ Permission: `environments.resources.edit` in the environment's project; at Own, 
 {"tags": ["iis", "web", "eu"]}
 ```
 
-`tags` is required. Tags are trimmed; empty tags and repeats (ignoring case) are dropped. Response `200 OK` with the resource. An unknown resource is `404 not_found`. Audited as `environment.resource.update`.
+`tags` is required. Tags are trimmed; empty tags and repeats (ignoring case) are dropped. For a pool resource these are the tags every agent of the pool carries here; an agent's own tags are set with [PUT …/agents/{agentId}/tags](#put-apienvironmentsidresourcesresourceidagentsagentidtags). Response `200 OK` with the resource. An unknown resource is `404 not_found`. Audited as `environment.resource.update`.
 
 ### DELETE /api/environments/{id}/resources/{resourceId}
 
-Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Removes the resource from the environment. The agent stays in its pool, and joins again only when it re-registers with that environment. Response `204 No Content`. Audited as `environment.resource.remove`.
+Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Removes the resource from the environment. The agent stays in its pool, and joins again only when it re-registers with that environment. A removed pool resource takes its agents' own tags with it; the pool and its agents stay. Response `204 No Content`. Audited as `environment.resource.remove`.
+
+### GET /api/environments/{id}/resources/{resourceId}/agents
+
+Permission: `environments.view` in the environment's project. The agents of a pool resource, by name, each with its own tags in this pool resource. Not paginated: `nextCursor` is always `null`.
+
+```json
+{
+  "items": [
+    {"agentId": 61, "name": "lnx-01", "state": "idle", "enabled": true, "tags": ["web"]},
+    {"agentId": 63, "name": "lnx-03", "state": "offline", "enabled": true, "tags": []}
+  ],
+  "nextCursor": null
+}
+```
+
+`state` is the agent's `status`, as `agentStatus` above. `tags` are the agent's own tags here; for a deployment the agent also carries the pool resource's tags. A resource that is not a pool resource of the environment is `404 not_found`.
+
+### PUT /api/environments/{id}/resources/{resourceId}/agents/{agentId}/tags
+
+Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Replaces one agent's own tags in a pool resource.
+
+```json
+{"tags": ["web", "eu"]}
+```
+
+`tags` is required and is cleaned as in [PATCH](#patch-apienvironmentsidresourcesresourceid); `[]` clears them. Response `200 OK` with the agent, as an item of [GET …/agents](#get-apienvironmentsidresourcesresourceidagents). A resource that is not a pool resource of the environment, or an agent that is not in its pool, is `404 not_found`. Audited as `environment.resource.agent.update`. The change applies to jobs that start after it.
 
 ### GET /api/environments/{id}/deployments
 
@@ -2161,6 +2213,8 @@ A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9
 
 Permission: `pools.delete`, global role (since 2026-10-30). Deletes a pool that nothing uses. A pool with agents, one that a live registration token (not revoked, not expired) names in its pools, or one with queued or running jobs is `409 pool_in_use`; the message lists each use.
 
+A pool that is a resource of an environment ([POST /api/environments/{id}/resources](#post-apienvironmentsidresources)) cannot be deleted at all, with or without `force`: the answer is `409 pool_in_use`, `pool "linux-web" is a resource of environments platform/production; remove it from them first`. Remove the pool resource from those environments first; [GET …/delete-preview](#get-apipoolsiddelete-preview) lists them as `environments`.
+
 With `?force=true` and the pool's exact name in the body, `{"confirm": "linux-docker-prod"}`, the pool goes with its agents, each deleted as [DELETE /api/agents/{id}](#delete-apiagentsid) does, so their secrets stop working at once. Their environment resources go with them, so those deployment targets leave their environments. The pool is taken out of the pools of every registration token, revoked and expired ones too, on a plain delete as well; a token left with no pool is deleted, or revoked when an agent of another pool still names it as the one that registered it, so that agent keeps its owner. Queued or running jobs for the pool still block it: `409 active_dispatches`, cancel them or wait. Finished jobs keep their history without a pool.
 
 The caller needs the permissions that guard what goes, at All: `agents.delete` when the pool has agents, `regtokens.revoke` when a registration token is deleted; otherwise `403 forbidden` names the missing one.
@@ -2175,11 +2229,12 @@ Permission: `pools.delete`, global role (since 2026-10-30). What uses the pool, 
 
 ```json
 {"agents": 3, "resources": [{"project": "platform", "environment": "production", "name": "web-01"}],
+ "environments": [{"project": "platform", "environment": "staging", "name": "linux-docker-prod"}],
  "tokens": ["linux-rollout", "autoscaler"], "deletedTokens": ["linux-rollout", "old-rollout"],
  "activeDispatches": 0}
 ```
 
-`tokens` are the live registration tokens that name the pool, which block a plain delete; `deletedTokens` are the tokens, live or not, whose only pool it is, which any delete removes. The `robots` and `deletedRobots` fields of this answer went with the token merge ([ADR 0056](../adr/0056-tokens-merge-robots.md)). `resources` are the environment resources of its agents.
+`tokens` are the live registration tokens that name the pool, which block a plain delete; `deletedTokens` are the tokens, live or not, whose only pool it is, which any delete removes. The `robots` and `deletedRobots` fields of this answer went with the token merge ([ADR 0056](../adr/0056-tokens-merge-robots.md)). `resources` are the environment resources of its agents. `environments` are the environments where the pool itself is a resource; they block every delete, forced or not.
 
 ### GET /api/agent-packages
 
