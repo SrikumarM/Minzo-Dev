@@ -2,7 +2,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { artifactDownloadPath, stageLog } from './run.js';
-import { backTarget } from './router.js';
 
 test('artifactDownloadPath names the run and escapes the artifact name', () => {
   assert.equal(artifactDownloadPath(7, 'drop'), '/api/runs/7/artifacts/drop/download');
@@ -20,10 +19,4 @@ test('stageLog is undefined for a stage with no job to open; an earlier attempt 
   assert.equal(stageLog({ jobs: [] }), undefined);
   assert.equal(stageLog({ jobs: [{ name: 'pending', dispatches: [] }] }), undefined);
   assert.deepEqual(stageLog({ supersededAt: '2026-11-02T00:00:00Z', jobs: [job(5)] }), { dispatchId: 5, seq: null });
-});
-
-test('backTarget goes back in history after an in-app move and to the parent list otherwise', () => {
-  assert.equal(backTarget(0, '/guide'), '/guide');
-  assert.equal(backTarget(1, '/guide'), null);
-  assert.equal(backTarget(3, '/guide'), null);
 });

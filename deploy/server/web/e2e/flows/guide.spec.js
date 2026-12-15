@@ -22,7 +22,7 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
     await expect(page.getByRole('link', { name: ref, exact: true })).toHaveAttribute('href', /^\/guide\//);
   }
   await expect(page.getByRole('heading', { level: 2, name: /^Utility/ })).toBeVisible();
-  await expect(page.getByText('91 of 91 tasks')).toBeVisible();
+  await expect(page.getByText('96 of 96 pages')).toBeVisible();
   await noSideScroll(page);
   await shot(page, 'guide');
 
@@ -71,7 +71,7 @@ test('AE14: a task not in this build is left out, and /tasks opens the Guide, wh
   await page.getByRole('searchbox', { name: 'Search the Guide' }).fill('no task has this');
   await expect(page.getByText('Nothing in the Guide matches this search.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByText('91 of 91 tasks')).toBeVisible();
+  await expect(page.getByText('96 of 96 pages')).toBeVisible();
 
 
   // AE12: the Tasks screen is gone; its address opens the Guide, whose list has every task.
@@ -80,7 +80,7 @@ test('AE14: a task not in this build is left out, and /tasks opens the Guide, wh
   await expect(h1(page, 'Guide')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tasks' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'FileCopy@1', exact: true })).toHaveAttribute('href', '/guide/FileCopy');
-  await expect(page.getByText('91 of 91 tasks')).toBeVisible();
+  await expect(page.getByText('96 of 96 pages')).toBeVisible();
   await noSideScroll(page);
   await page.getByRole('link', { name: 'FileCopy@1', exact: true }).click();
   await expect(h1(page, 'FileCopy@1')).toBeVisible();
@@ -123,7 +123,7 @@ test('the wheel scrolls the page while the pointer is over a table, a short one 
 
 test('the home: search marks matches, the category narrows, Back keeps both, "/" and Enter work', async ({ page }) => {
   await page.goto('/guide');
-  await expect(page.getByText('91 of 91 tasks')).toBeVisible();
+  await expect(page.getByText('96 of 96 pages')).toBeVisible();
   const search = page.getByRole('searchbox', { name: 'Search the Guide' });
   await page.keyboard.press('/');
   await expect(search).toBeFocused();
@@ -144,9 +144,31 @@ test('the home: search marks matches, the category narrows, Back keeps both, "/"
 
   // references are searched too, and Enter opens the first result
   await page.goto('/guide');
+  const writing = page.getByRole('group', { name: 'Category' }).getByRole('button', { name: /^Writing pipelines/ });
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 }).last()).toHaveText(/^Writing pipelines/); // after the tasks
+  await writing.click();
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveCount(1);
+  await expect(page.getByText('5 of 96 pages')).toBeVisible();
+  await shot(page, 'guide-writing');
   await search.fill('expres');
   await page.keyboard.press('Enter');
   await expect(h1(page, 'Expressions')).toBeVisible();
+
+  // Back leaves the page for the home as it was, however many of its sections were visited
+  await page.goto('/guide?category=Utility');
+  await taskRow(page, 'FileCopy@1').getByRole('link').click();
+  await page.locator('details', { hasText: 'On this page' }).locator('summary').click();
+  await page.locator('details').getByRole('link', { name: 'Inputs', exact: true }).click();
+  await expect(page).toHaveURL('/guide/FileCopy#inputs');
+  await page.locator('details', { hasText: 'On this page' }).locator('summary').click();
+  await page.locator('details').getByRole('link', { name: 'Examples', exact: true }).click();
+  await expect(page).toHaveURL('/guide/FileCopy#examples');
+  await page.getByRole('button', { name: 'Back to the Guide' }).click();
+  await expect(page).toHaveURL('/guide?category=Utility');
+  // and from a page opened by its address, to the plain home
+  await page.goto('/guide/expressions#syntax');
+  await page.getByRole('button', { name: 'Back to the Guide' }).click();
+  await expect(page).toHaveURL('/guide');
 });
 
 test('a page: the outline follows the reader, code and headings copy, and the foot leads on', async ({ page, context }) => {

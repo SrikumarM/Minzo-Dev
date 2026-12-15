@@ -43,17 +43,17 @@ test('the title of a stage card opens its first job, and the toggle and the job 
   await expect(page.getByRole('navigation', { name: 'Jobs' })).toBeVisible();
 });
 
-test('the Back button of a Guide page goes back to the page it came from, else to the Guide', async ({ page }) => {
+test('the Back button of a Guide page goes to the Guide, with the search it was left with', async ({ page }) => {
   await page.goto('/guide');
-  await page.getByRole('searchbox', { name: 'Search tasks' }).fill('ArtifactPublish');
+  await page.getByRole('searchbox', { name: 'Search the Guide' }).fill('ArtifactPublish');
   await page.getByRole('link', { name: 'ArtifactPublish@1', exact: true }).click();
   await expect(page).toHaveURL('/guide/ArtifactPublish');
-  await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page).toHaveURL('/guide');
+  await page.getByRole('button', { name: 'Back to the Guide' }).click();
+  await expect(page).toHaveURL('/guide?q=ArtifactPublish');
 
-  // opened directly, there is no page of the app before it
+  // opened directly, there is no search to return to
   await page.goto('/guide/ArtifactPublish');
-  const back = page.getByRole('button', { name: 'Back' });
+  const back = page.getByRole('button', { name: 'Back to the Guide' });
   await back.focus();
   await expect(back).toBeFocused();
   await page.keyboard.press('Enter');

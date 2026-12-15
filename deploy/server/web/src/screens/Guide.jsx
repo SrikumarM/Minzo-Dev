@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Guide (plan R49-R54, R58): the task catalogue and the authoring references, read-only and outside
-// any project. /guide is the home: the references, then every task grouped by category in README
-// order. One search covers both and marks what it found, the category pills narrow the tasks, and
-// both live in the address (?q=&category=), so Back returns to the same list. /guide/{page} renders
+// any project. /guide is the home: every task grouped by category in README order, then the
+// references as a category of their own, Writing pipelines. One search covers both and marks what it
+// found, the category pills narrow the list, and both live in the address (?q=&category=), so Back
+// returns to the same list. /guide/{page} renders
 // one page from the server's block tree (ADR 0022 "Guide"): each block becomes a React element and
 // every string React text, so markup in a page shows as text and no HTML string is ever parsed (R54).
 // Beside it "On this page" follows the reader, code and headings have a copy button, and the foot
@@ -15,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronRight } from 'lucide-react';
 import { ApiError, api } from '../lib/api.js';
 import { byCategory, filterTasks, hits, neighbours, outline, plain } from '../lib/guide.js';
-import { goBack, navigate, useAction, usePoll } from '../hooks.js';
+import { navigate, useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { CopyButton } from '../ui/Copy.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -43,11 +44,17 @@ const REGISTER = [
   STACK,
 ].join(' ');
 
+// home is the Guide home as the user left it, with its search and category, which Back returns to.
+let home = '/guide';
+
 const pagePath = (page, anchor) => '/guide/' + encodeURIComponent(page) + (anchor ? '#' + encodeURIComponent(anchor) : '');
 
 export default function Guide({ page, session }) {
   return page ? <GuidePage page={page} /> : <GuideHome session={session} />;
 }
+
+// WRITING is the references' own category, after the tasks' ones.
+const WRITING = 'Writing pipelines';
 
 // a card that is one link: a reference on the home, the previous and the next page at a page's foot
 const CARD = 'flex min-w-0 items-center gap-2.5 rounded-panel border border-rule bg-panel px-4 py-3 text-ink no-underline shadow-card hover:border-live hover:text-live';
@@ -68,6 +75,7 @@ function GuideHome({ session }) {
     if (text.trim()) p.set('q', text.trim());
     if (category) p.set('category', category);
     const search = p.size ? `?${p}` : '';
+    home = '/guide' + search;
     if (search !== location.search) history.replaceState(null, '', location.pathname + search);
   }, [text, category]);
   useEffect(() => {
@@ -93,43 +101,25 @@ function GuideHome({ session }) {
           const q = text.trim().toLowerCase();
           const found = filterTasks(d.tasks, { text });
           const shown = filterTasks(found, { category });
-          const refs = category ? [] : d.references.filter((r) => r.title.toLowerCase().includes(q));
+          const refsFound = d.references.filter((r) => r.title.toLowerCase().includes(q));
+          const refs = !category || category === WRITING ? refsFound : [];
           const n = (c) => found.filter((t) => t.category === c).length;
           const pill = (id, label, count) => ({ id, label: <>{label} <span className="ml-1 text-xs font-normal tabular-nums">{count}</span></> });
           const open = (e) => {
             e.preventDefault();
-            const first = refs[0] ?? shown[0];
+            const first = shown[0] ?? refs[0]; // as the page lists them
             if (q && first) navigate(pagePath(first.page));
           };
           return (
             <>
               <form ref={box} role="search" onSubmit={open}>
-                <Toolbar searchLabel="Search the Guide" search={text} onSearch={setText} count={`${shown.length} of ${d.tasks.length} tasks`}>
+                <Toolbar searchLabel="Search the Guide" search={text} onSearch={setText} count={`${shown.length + refs.length} of ${d.tasks.length + d.references.length} pages`}>
                   <span className="text-sm text-ink-2 max-sm:hidden">
                     <kbd className="rounded-chip border border-edge px-1 font-mono text-xs">/</kbd> to search, <kbd className="rounded-chip border border-edge px-1 font-mono text-xs">Enter</kbd> opens the first result
                   </span>
                 </Toolbar>
               </form>
-              <Tabs label="Category" tabs={[pill('', 'All', found.length), ...byCategory(d.tasks).map((g) => pill(g.category, g.category, n(g.category)))]} value={category} onChange={setCategory} />
-              {refs.length > 0 && (
-                <section className="mb-[34px]" aria-labelledby="guide-refs">
-                  <h2 id="guide-refs" className={`${H2} mb-2.5`}>
-                    Writing pipelines
-                  </h2>
-                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(230px,100%),1fr))] gap-3">
-                    {refs.map((r) => (
-                      <li key={r.page} className="min-w-0">
-                        <a className={`${CARD} h-full font-semibold`} href={pagePath(r.page)}>
-                          <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0 text-ink-2" />
-                          <span className="min-w-0">
-                            <Marked text={r.title} q={q} />
-                          </span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
+              <Tabs label="Category" tabs={[pill('', 'All', found.length + refsFound.length), ...byCategory(d.tasks).map((g) => pill(g.category, g.category, n(g.category))), pill(WRITING, WRITING, refsFound.length)]} value={category} onChange={setCategory} />
               {!q && !category && session?.can('tasks.view') && <PluginTasks mayImport={session.can('tasks.import')} />}
               {shown.length === 0 && refs.length === 0 ? (
                 <div className={RULE}>
@@ -166,6 +156,26 @@ function GuideHome({ session }) {
                     </ul>
                   </section>
                 ))
+              )}
+              {refs.length > 0 && (
+                <section className={shown.length ? 'mt-[34px]' : undefined} aria-labelledby="guide-refs">
+                  <h2 id="guide-refs" className={`${H2} mb-2.5`}>
+                    {WRITING}
+                    <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{refs.length}</span>
+                  </h2>
+                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(230px,100%),1fr))] gap-3">
+                    {refs.map((r) => (
+                      <li key={r.page} className="min-w-0">
+                        <a className={`${CARD} h-full font-semibold`} href={pagePath(r.page)}>
+                          <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0 text-ink-2" />
+                          <span className="min-w-0">
+                            <Marked text={r.title} q={q} />
+                          </span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
             </>
           );
@@ -390,7 +400,7 @@ function GuidePage({ page }) {
     <>
       <PageHeader
         back={
-          <button type="button" className="icon mt-1 shrink-0" aria-label="Back" onClick={() => goBack('/guide')}>
+          <button type="button" className="icon mt-1 shrink-0" aria-label="Back to the Guide" onClick={() => navigate(home)}>
             <Glyph name="back" size={20} />
           </button>
         }
