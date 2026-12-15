@@ -46,7 +46,7 @@ export function Panel({ title, count, actions, poll, empty, emptyText, emptyActi
   // that header is stuck to the card, so it takes the card's fill, not the canvas's
   if (scroll)
     body = (
-      <div className="max-h-[440px] overflow-y-auto overscroll-contain [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[1] [&_thead_th]:bg-panel" tabIndex={0} aria-label={title ? `${title}, scrolls` : undefined}>
+      <div className="max-h-[440px] overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[1] [&_thead_th]:bg-panel" tabIndex={0} aria-label={title ? `${title}, scrolls` : undefined}>
         {body}
       </div>
     );

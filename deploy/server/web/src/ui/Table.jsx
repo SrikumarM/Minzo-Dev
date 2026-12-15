@@ -24,8 +24,10 @@ export function Table({ label, head, children, scroll = true }) {
   // scroll (default): one container scrolls both ways (so the sticky head is not nested inside a
   // second scroller, which would stop it sticking) with a capped height and an opaque head, which
   // keeps the column labels in view on a long table. scroll={false} lets the table grow unbounded.
+  // No overscroll-contain: Chrome applies it to a table with nothing to scroll too, so the wheel would
+  // not move the page while the pointer is over a row.
   const wrap = scroll
-    ? 'max-h-[calc(70vh/var(--zoom))] overflow-auto overscroll-contain [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[1] [&_thead_th]:bg-panel'
+    ? 'max-h-[calc(70vh/var(--zoom))] overflow-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[1] [&_thead_th]:bg-panel'
     : 'overflow-x-auto';
   return (
     <div className={wrap} role="region" aria-label={label} tabIndex={0}>
