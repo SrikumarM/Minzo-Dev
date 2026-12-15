@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { test, expect, as, seed } from '../setup.mjs';
+import { test, expect, as, seed, shot } from '../setup.mjs';
 
 // type replaces the code editor's text by pasting it, which the editor handles itself. fill() and
 // a native multi-line insertText make the browser write style attributes into the editable DOM,
@@ -231,6 +231,7 @@ test('indent guides follow the nesting, the status bar shows the caret and the k
   await whitespace.click();
   await expect(whitespace).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.cm-highlightSpace').first()).toBeAttached();
+  await shot(page, 'pipeline-editor');
 
   // the key list opens in a tab of its own
   const opened = page.waitForEvent('popup');

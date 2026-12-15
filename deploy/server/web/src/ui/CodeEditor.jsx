@@ -38,6 +38,7 @@ import { format, problems } from '../lib/yamlformat.js';
 import { completionsAt, contextAt } from '../lib/pipelineSchema.js';
 import { loadZoom, saveZoom, stepZoom, ZOOM_DEFAULT } from '../lib/editorzoom.js';
 import { Glyph } from './Glyph.jsx';
+import { Tip } from './Tip.jsx';
 
 // Indent guides are drawn as a background on each .cm-line (a class per level count and per active
 // guide, since the CSP refuses style attributes); levels past MAX_GUIDES share the last class.
@@ -624,7 +625,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
 
   return (
     <div className={full ? 'fixed inset-0 z-[55] flex flex-col bg-paper p-4' : undefined}>
-      <div className="mb-1.5 flex items-center justify-end gap-4 text-sm">
+      <div className="mb-1.5 flex items-center justify-end gap-1 text-sm">
         <div role="group" aria-label="Editor text size" className="mr-auto flex items-center gap-1 tabular-nums">
           <button type="button" className="text no-underline" onClick={() => bumpZoom(-1)} aria-label="Zoom out" title="Zoom out (Ctrl+-)">
             &#8722;
@@ -636,16 +637,21 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
             +
           </button>
         </div>
-        <button type="button" className="text" aria-pressed={showSpaces} onClick={() => setShowSpaces((s) => !s)}>
-          Show whitespace
-        </button>
-        <a className="text no-underline" href="/shortcuts" target="_blank" rel="noopener noreferrer">
-          Keyboard shortcuts
-        </a>
-        <button type="button" className="text no-underline" aria-pressed={full} onClick={() => setFull((v) => !v)} title={full ? 'Exit full screen (Esc)' : 'Full screen'}>
-          <Glyph name={full ? 'minimize' : 'maximize'} size={14} />
-          {full ? 'Exit full screen' : 'Full screen'}
-        </button>
+        <Tip label="Show whitespace">
+          <button type="button" className="icon aria-pressed:bg-live-tint aria-pressed:text-live" aria-label="Show whitespace" aria-pressed={showSpaces} onClick={() => setShowSpaces((s) => !s)}>
+            <Glyph name="whitespace" />
+          </button>
+        </Tip>
+        <Tip label="Keyboard shortcuts">
+          <a className="button w-[30px] border-transparent p-0 text-ink-2 hover:text-ink max-sm:w-11" aria-label="Keyboard shortcuts" href="/shortcuts" target="_blank" rel="noopener noreferrer">
+            <Glyph name="keyboard" />
+          </a>
+        </Tip>
+        <Tip label={full ? 'Exit full screen (Esc)' : 'Full screen'}>
+          <button type="button" className="icon" aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={() => setFull((v) => !v)}>
+            <Glyph name={full ? 'minimize' : 'maximize'} />
+          </button>
+        </Tip>
       </div>
       <div ref={host} data-editor="yaml" className={full ? 'min-h-0 flex-1' : undefined} />
       <div role="group" aria-label="Editor status" className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-ink-2 tabular-nums">
