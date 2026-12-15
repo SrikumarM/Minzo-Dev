@@ -403,3 +403,47 @@ test.describe('a stream the server turns away once', () => {
     await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeHidden();
   });
 });
+
+test('the bar between the jobs and the log changes their widths, also on a zoomed page, and is kept', async ({ page }) => {
+  await page.goto(`/runs/${seed().runs['deploy-halt'].id}`);
+  await jobsTab(page).click();
+  const bar = page.getByRole('separator', { name: 'Width of the jobs list' });
+  const width = async () => (await list(page).boundingBox()).width;
+  const drag = async (dx) => {
+    await bar.hover({ position: { x: 2, y: 100 } }); // scrolls to the bar and waits until it holds still
+    const b = await bar.boundingBox();
+    await page.mouse.down();
+    await page.mouse.move(b.x + 2 + dx, b.y + 100, { steps: 5 });
+    await page.mouse.up();
+  };
+  await expect(lines(page).getByText(/^Duration/)).toBeVisible(); // the log's first scroll is over
+  const first = await width();
+  await drag(120);
+  expect(Math.abs((await width()) - first - 120)).toBeLessThanOrEqual(3);
+  await shot(page, 'jobs-split');
+
+  const kept = await width();
+  await page.reload();
+  await jobsTab(page).click();
+  expect(Math.abs((await width()) - kept)).toBeLessThanOrEqual(1);
+  await bar.focus();
+  await page.keyboard.press('ArrowLeft');
+  expect(await width()).toBeLessThan(kept);
+
+  await drag(-2000); // neither side can be dragged away
+  expect(await width()).toBeGreaterThanOrEqual(199);
+  await drag(2000);
+  expect((await pane(page).boundingBox()).width).toBeGreaterThanOrEqual(318);
+  await bar.dblclick();
+  expect(Math.abs((await width()) - first)).toBeLessThanOrEqual(1);
+
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '0.75';
+  });
+  const small = await width();
+  await drag(90);
+  expect(Math.abs((await width()) - small - 90)).toBeLessThanOrEqual(3);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(bar).toBeHidden();
+});

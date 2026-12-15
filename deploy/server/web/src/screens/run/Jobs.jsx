@@ -3,8 +3,8 @@
 // Jobs: the jobs view of a run (docs/web-ui.md section 6, ADR 0026): on the left the stage, job,
 // dispatch and step list, on the right the dark log pane (JobPane). A step or a job opens in the
 // pane. A deployment job with VM targets shows one row per batch and one cell per target, with its
-// on.failure and on.success dispatches under the target. Below 640px the list and the pane are two
-// screens. A link with #step=3&line=20 (and &dispatch=N when the run has more than one dispatch)
+// on.failure and on.success dispatches under the target. The bar between the two (Splitter) changes
+// their widths. Below 640px the list and the pane are two screens. A link with #step=3&line=20 (and &dispatch=N when the run has more than one dispatch)
 // opens that step at that line.
 // Props: run, timeline, picked ({dispatchId, seq; seq null: the job itself; message: an error issue
 // to open at}), onPick({dispatchId, seq}); and optionally pipeline (its name, under the title),
@@ -16,6 +16,7 @@ import { parseAnchor } from '../../lib/logs.js';
 import { attemptsOf, dispatchGrid, firstLog, jobName, named, shortBranch } from '../../lib/run.js';
 import { statusOf } from '../../lib/status.js';
 import { Glyph } from '../../ui/Glyph.jsx';
+import { Splitter } from '../../ui/Splitter.jsx';
 import { Status } from '../../ui/Status.jsx';
 import { Duration } from '../../ui/Time.jsx';
 import { JobPane } from './JobPane.jsx';
@@ -92,7 +93,7 @@ export function Jobs({ run, timeline, history = [], picked, onPick, pipeline, on
   const sub = pipeline ?? (run && shortBranch(run.sourceBranch));
   const where = { picked, open, fold, flip, live, soleJob };
   return (
-    <div className="grid h-[min(calc(80dvh/var(--zoom)),820px)] min-h-[420px] overflow-hidden rounded-panel border border-rule bg-panel shadow-card max-sm:h-[calc(calc(100dvh/var(--zoom))-150px)] sm:grid-cols-[minmax(230px,320px)_minmax(0,1fr)]">
+    <div data-split className="grid h-[min(calc(80dvh/var(--zoom)),820px)] min-h-[420px] overflow-hidden rounded-panel border border-rule bg-panel shadow-card max-sm:h-[calc(calc(100dvh/var(--zoom))-150px)] sm:grid-cols-[clamp(200px,var(--split,320px),calc(100%-320px))_minmax(0,1fr)]">
       <nav aria-label="Jobs" className={`min-h-0 overflow-y-auto border-rule py-3 sm:border-r ${pane ? 'max-sm:hidden' : ''}`} onKeyDown={keys}>
         <div className="mb-3 flex items-start gap-1 px-4">
           {onBack && (
@@ -160,7 +161,8 @@ export function Jobs({ run, timeline, history = [], picked, onPick, pipeline, on
           </ul>
         )}
       </nav>
-      <div className={`min-h-0 min-w-0 ${pane ? '' : 'max-sm:hidden'}`}>
+      <div className={`relative min-h-0 min-w-0 ${pane ? '' : 'max-sm:hidden'}`}>
+        <Splitter name="ci.jobsWidth" label="Width of the jobs list" />
         {found ? (
           <JobPane
             key={found.dispatch.id}
