@@ -5,10 +5,10 @@
 // agents dialog shows the tags each agent registered with and edits none, and Remove takes the pool resource away. Without
 // pools.create there is no Add pool. The flow makes its own environment, pool and registered (never
 // connected, so offline) agent, and deletes them at the end, so later flows see the seed.
-import { test, expect, as, seed, pickOption } from '../setup.mjs';
+import { test, expect, as, seed, pickOption, shot } from '../setup.mjs';
 
 test.describe.configure({ mode: 'serial' });
-test.use({ storageState: as('admin') });
+test.use({ storageState: as('admin'), allowCalls: ['409 /api/environments/'] }); // a pool someone else added meanwhile
 
 const suffix = Math.random().toString(36).slice(2, 8);
 const env = `pools-${suffix}`;
@@ -71,8 +71,8 @@ test('Add pool adds the pool, its row counts the agents, and the picker leaves i
   await expect(page.getByText(/^No resources\./)).toBeVisible();
   await page.getByRole('button', { name: 'Add pool' }).click();
   let dialog = page.getByRole('dialog', { name: 'Add pool' });
-  await expect(dialog).toContainText("Fork runs can no longer use this pool's agents.");
-  await pickOption(dialog, 'Pool', pool);
+  await expect(dialog).toContainText('Fork runs can no longer use the agents of these pools.');
+  await pickOption(dialog, 'Pools', pool);
   await expect(dialog.getByLabel('Tags')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Add pool' }).click();
   await toast(page, `Pool ${pool} added to ${env}`);
@@ -86,12 +86,42 @@ test('Add pool adds the pool, its row counts the agents, and the picker leaves i
   // The pools load after the dialog opens: wait for a seeded one before counting ours out.
   await page.getByRole('button', { name: 'Add pool' }).click();
   dialog = page.getByRole('dialog', { name: 'Add pool' });
-  await dialog.getByRole('combobox', { name: 'Pool', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Pools', exact: true }).click();
   await expect(page.getByRole('option', { name: 'linux', exact: true })).toBeVisible();
   await expect(page.getByRole('option', { name: pool, exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape'); // the open list takes the first Escape
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
+});
+
+test('several pools are added at once, each with its own row; a refused one stays picked', async ({ page, playwright }) => {
+  const admin = await asAdmin(playwright);
+  const extra = [];
+  for (const name of [`${pool}-a`, `${pool}-b`, `${pool}-c`]) extra.push({ name, id: (await (await admin.post('/api/pools', { data: { name } })).json()).id });
+  const { id: envId } = await (await admin.post('/api/environments', { data: { project: 'web', name: `${env}-multi` } })).json();
+  try {
+    await page.goto(`/p/web/environments/${envId}`);
+    await page.getByRole('button', { name: 'Resources' }).click();
+    await page.getByRole('button', { name: 'Add pool' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add pool' });
+    for (const p of extra) await pickOption(dialog, 'Pools', p.name);
+    await shot(page, 'pools-add-several');
+
+    // someone else adds the second one meanwhile: the first is added, the refused one and the last stay
+    expect((await admin.post(`/api/environments/${envId}/resources`, { data: { poolId: extra[1].id } })).ok()).toBe(true);
+    await dialog.getByRole('button', { name: 'Add 3 pools' }).click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await toast(page, `Pool ${extra[0].name} added to ${env}-multi`);
+    await expect(dialog.getByRole('button', { name: /^Remove / })).toHaveCount(2);
+    await dialog.getByRole('button', { name: /^Remove / }).first().click();
+    await dialog.getByRole('button', { name: 'Add pool' }).click();
+    await expect(dialog).toBeHidden();
+    for (const p of extra) await expect(page.getByRole('button', { name: `Agents of pool ${p.name}`, exact: true })).toBeVisible();
+  } finally {
+    await admin.delete(`/api/environments/${envId}`);
+    for (const p of extra) await admin.delete(`/api/pools/${p.id}`);
+    await admin.dispose();
+  }
 });
 
 test("the agents dialog shows the pool's agent with the tags it registered with, and edits none", async ({ page }) => {

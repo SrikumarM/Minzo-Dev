@@ -15,7 +15,7 @@ import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
-import { Select } from '../ui/Select.jsx';
+import { MultiSelect } from '../ui/Select.jsx';
 import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
@@ -340,12 +340,11 @@ function Resources({ id, env, edit, addPool }) {
         <AddPool
           env={id}
           resources={list.data?.items ?? []}
-          onClose={(added) => {
-            setAdding(false);
-            if (!added) return;
-            toast(`Pool ${added} added to ${env}`);
+          onAdded={(names) => {
+            toast(`${names.length > 1 ? 'Pools' : 'Pool'} ${names.join(', ')} added to ${env}`);
             list.reload();
           }}
+          onClose={() => setAdding(false)}
         />
       )}
       {tagging && (
@@ -368,21 +367,39 @@ function Resources({ id, env, edit, addPool }) {
   );
 }
 
-// AddPool makes one of the organization's pools a resource of the environment, so a deployment
-// with resourceType: pool reaches its agents (ADR 0067). The server answers 409 when the pool is
-// already there or its name clashes with a resource; that message shows in the dialog.
-function AddPool({ env, resources, onClose }) {
+// AddPool makes pools of the organization resources of the environment, each a resource of its own,
+// so a deployment with resourceType: pool reaches their agents (ADR 0067). The pools are added one
+// by one. The server answers 409 when a pool is already there, its name clashes with a resource or
+// its agents are resources here: that message shows in the dialog, the pools before it are added and
+// the refused one and those after it stay picked. onAdded gets the names of the pools added.
+function AddPool({ env, resources, onAdded, onClose }) {
   const pools = usePoll(() => everyPage('/api/pools'), null);
-  const [pool, setPool] = useState('');
+  const [picked, setPicked] = useState([]);
   const act = useAction();
   const choices = poolChoices(pools.data?.items ?? [], resources);
   const submit = async () => {
-    if (await act.run(() => api(`/api/environments/${env}/resources`, { method: 'POST', body: { poolId: pool } }))) onClose(choices.find((c) => c.value === pool)?.label ?? 'pool');
+    const added = [];
+    const res = await act.run(async () => {
+      for (const poolId of picked) {
+        await api(`/api/environments/${env}/resources`, { method: 'POST', body: { poolId } });
+        added.push(poolId);
+      }
+    });
+    if (added.length) onAdded(added.map((id) => choices.find((c) => c.value === id)?.label ?? id));
+    if (res) onClose();
+    else setPicked(picked.filter((id) => !added.includes(id)));
   };
+  const none = pools.data && !choices.length && !picked.length;
   return (
-    <Dialog title="Add pool" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Add pool" busy={act.busy} submitDisabled={!pool} error={act.error ?? pools.error}>
-      <Select label="Pool" value={pool} onChange={setPool} options={choices} />
-      <p className="text-sm text-ink-2">Fork runs can no longer use this pool's agents.</p>
+    <Dialog title="Add pool" onClose={onClose} onSubmit={submit} submitLabel={picked.length > 1 ? `Add ${picked.length} pools` : 'Add pool'} busy={act.busy} submitDisabled={!picked.length} error={act.error ?? pools.error}>
+      {none ? (
+        <p>{pools.data.items.length ? 'Every pool is already a resource of this environment.' : 'There is no pool yet.'} Create a pool under Pools and agents, then add it here.</p>
+      ) : (
+        <>
+          <MultiSelect label="Pools" value={picked} onChange={setPicked} options={choices} />
+          <p className="text-sm text-ink-2">Each pool becomes a resource with its own row and history. Fork runs can no longer use the agents of these pools.</p>
+        </>
+      )}
     </Dialog>
   );
 }

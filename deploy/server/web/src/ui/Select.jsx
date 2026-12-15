@@ -122,7 +122,10 @@ function Combo({ label, hideLabel = false, options, source, toOption, picked, on
           }}
           onKeyDown={keys}
         />
-        <Glyph name="chevron" />
+        {/* at the right end, also when the chips push it to a line of its own */}
+        <span className="ml-auto inline-flex">
+          <Glyph name="chevron" />
+        </span>
       </div>
       <Popover
         id={`${id}-list`}

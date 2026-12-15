@@ -823,7 +823,7 @@ Route `/p/{project}/environments/{id}`. A back arrow to the list, the environmen
 
 | Action | Permission | Calls |
 |---|---|---|
-| **Add pool** (dialog: a pool not yet a resource here). The dialog says that fork runs can no longer use this pool's agents. | `environments.resources.edit` and `pools.create` | `POST /api/environments/{id}/resources` with `{poolId}`. A `409` means the pool is already here or its name is taken. |
+| **Add pool** (dialog: one or more pools not yet a resource here; each becomes a resource with its own row and history). The dialog says that fork runs can no longer use these pools' agents, and, when every pool is here already, says that instead of an empty list. | `environments.resources.edit` and `pools.create` | `POST /api/environments/{id}/resources` with `{poolId}`, once per pool. A `409` means the pool is already here, its name is taken or its agents are resources here: the pools before it are added, and it and those after it stay picked. |
 | **Edit tags** (on an agent's row; they apply to `virtualMachine` targets in this environment) | `environments.resources.edit` | `PATCH /api/environments/{id}/resources/{resourceId}` |
 | **Remove** (overflow). The confirmation says the agent stays in its pool; for a pool row, that the agents stay in the pool and keep their tags. | `environments.resources.edit` | `DELETE /api/environments/{id}/resources/{resourceId}` |
 
