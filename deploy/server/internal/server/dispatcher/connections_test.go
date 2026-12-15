@@ -105,6 +105,23 @@ func TestClaimConnections(t *testing.T) {
 		t.Fatalf("the stored message holds auth: %s", stored)
 	}
 
+	// A cloud connection comes with its provider, default region and credentials, and the stored
+	// message keeps none of them.
+	aws, region := "aws", "ap-southeast-1"
+	if _, err := store.CreateConnection(ctx, f.db, store.Connection{Project: "platform", Name: "prod-aws", Kind: "cloud", Provider: &aws, DefaultRegion: &region,
+		Auth:        gitprovider.SealAuth(sealer, gitprovider.Auth{Cloud: &protocol.CloudAuth{AccessKeyID: "AKIA1", SecretAccessKey: "cloud-secret"}}),
+		TriggerMode: "webhook", PollIntervalSeconds: 60}); err != nil {
+		t.Fatal(err)
+	}
+	answer, _, stored = claim(map[string]string{"prod-aws": "cloud"}, false)
+	if c := connections(answer)["prod-aws"]; c.Kind != "cloud" || c.Provider != aws || c.Region != region || c.Auth.Cloud == nil ||
+		c.Auth.Cloud.AccessKeyID != "AKIA1" || c.Auth.Cloud.SecretAccessKey != "cloud-secret" {
+		t.Fatalf("cloud connection %+v", c)
+	}
+	if strings.Contains(stored, "cloud-secret") {
+		t.Fatalf("the stored message holds auth: %s", stored)
+	}
+
 	// AE7: a fork run's job gets no connection.
 	if answer, _, _ = claim(refs, true); len(connections(answer)) != 0 {
 		t.Fatalf("a fork run's job got connections %s", answer["connections"])
