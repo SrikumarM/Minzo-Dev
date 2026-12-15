@@ -126,6 +126,58 @@ test('a job shows its header lines, its steps list Initialize job and Finalize j
   await expect(log.getByText(/^Result: /)).toBeVisible();
 });
 
+test('the log options hold for every step and, with the view and the step, over a reload', async ({ page }) => {
+  const { id } = seed().runs.params;
+  await openStep(page, 'params', /Show parameters/);
+  const log = lines(page);
+  const choose = async (name) => {
+    await pane(page).getByRole('button', { name: 'Log actions' }).click();
+    await page.getByRole('menuitem', { name }).click();
+  };
+  await choose('Show timestamps');
+  await choose('Do not wrap lines'); // they wrap by default
+  await choose('Expand all groups');
+
+  // Initialize job starts folded on its own, so an open group shows the choice came along
+  const same = async () => {
+    await expect(pane(page).getByRole('heading', { name: 'Initialize job' })).toBeVisible();
+    await expect(log.getByText(/Job timeout: \d+ minutes$/)).toBeVisible();
+    await expect(log.locator('time').first()).toBeVisible();
+    await pane(page).getByRole('button', { name: 'Log actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Hide timestamps' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Wrap lines', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+  };
+  await list(page).getByRole('button', { name: /Initialize job/ }).click();
+  await same();
+  await page.reload();
+  await same();
+
+  // a group closed by hand stays closed in its step
+  const header = log.locator('[data-kind="group"]').first().locator('[aria-expanded]');
+  await header.click();
+  await list(page).getByRole('button', { name: /Finalize job/ }).click();
+  await list(page).getByRole('button', { name: /Initialize job/ }).click();
+  await expect(header).toHaveAttribute('aria-expanded', 'false');
+
+  const view = (name) => page.getByRole('button', { name, exact: true });
+  for (const name of ['Graph', 'Stages']) {
+    await view(name).click();
+    await page.reload();
+    await expect(view(name)).toHaveAttribute('aria-pressed', 'true');
+  }
+
+  // a fresh visit starts over
+  await view('Graph').click();
+  await page.goto('/overview');
+  await page.goto(`/runs/${id}`);
+  await expect(view('Stages')).toHaveAttribute('aria-pressed', 'true');
+  await jobsTab(page).click();
+  await list(page).getByRole('button', { name: /Initialize job/ }).click();
+  await expect(log.locator('[data-kind="group"]')).toHaveCount(2);
+  await expect(log.locator('time')).toHaveCount(0);
+});
+
 test('search counts the hits, jumps between them and opens the group that holds one', async ({ page }) => {
   await openStep(page, 'params', /Initialize job/);
   const log = lines(page);

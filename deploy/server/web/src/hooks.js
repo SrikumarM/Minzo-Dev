@@ -32,6 +32,18 @@ export function useRoute() {
   return { ...match(url.pathname), path: url.pathname, query: url.searchParams };
 }
 
+// usePageState is useState kept in the browser's history entry: it survives a reload and Back, and is
+// gone once the user goes to another page. key is the page's own name for it.
+export function usePageState(key, initial) {
+  const [value, set] = useState(() => history.state?.[key] ?? initial);
+  const changed = useRef(false);
+  useEffect(() => {
+    if (changed.current) history.replaceState({ ...history.state, [key]: value }, '');
+    changed.current = true;
+  }, [value]);
+  return [value, set];
+}
+
 // SessionContext carries {me, roles, projects, catalogue, can(perm, project?)}; see app.jsx.
 export const SessionContext = createContext(null);
 export const useSession = () => useContext(SessionContext);

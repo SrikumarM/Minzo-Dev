@@ -49,7 +49,7 @@ export function Jobs({ run, timeline, history = [], picked, onPick, pipeline, on
   const [folded, setFolded] = useState(() => new Map()); // list rows the reader opened or closed
   const [live, setLive] = useState(null); // {id, steps}: the open dispatch's step records from its stream
   const [anchor, setAnchor] = useState(() => parseAnchor(location.hash));
-  const seen = useRef(null);
+  const seen = useRef(picked?.at ? anchor : null); // a step the user opened wins over the link the page came with
   const onLive = useCallback((id, steps) => setLive({ id, steps }), []);
 
   useEffect(() => {

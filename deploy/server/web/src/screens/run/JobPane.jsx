@@ -14,6 +14,7 @@ import { Archive, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { anchorHash, jobHeader, jobIssues, openByDefault, parseGroups, searchLines, visibleRows, waitLines } from '../../lib/logs.js';
 import { targetLine } from '../../lib/run.js';
+import { usePageState } from '../../hooks.js';
 import { useDispatchLog } from '../../logstream.jsx';
 import { useToast } from '../../ui/Toast.jsx';
 import { Dialog } from '../../ui/Dialog.jsx';
@@ -140,16 +141,20 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
   useEffect(() => log.ensure(seq), []);
 
   const tree = useMemo(() => parseGroups(lines), [lines]);
-  const [overrides, setOverrides] = useState(() => new Map());
+  // What the menu and the group headers set holds for every step of the run, also after a reload: all
+  // is Expand all (true) or Collapse all (false), folds the groups opened or closed by hand since, by step.
+  const [view, setView] = usePageState('log', { ts: settings.logTimestamps, wrap: settings.logWrap, all: null, folds: {} });
+  const { ts: showTs, wrap, all } = view;
+  const at = `${dispatch.id}:${seq}`;
+  const folds = view.folds[at];
   const ctx = { seq, live: running, newest: tree.groups.at(-1) };
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
-  const isOpen = (g) => (overrides.has(g.key) ? overrides.get(g.key) : openByDefault(g, ctx));
-  const rows = useMemo(() => visibleRows(tree.nodes, isOpen), [tree, overrides, running]);
-  const toggle = useCallback((g) => setOverrides((m) => new Map(m).set(g.key, !(m.has(g.key) ? m.get(g.key) : openByDefault(g, ctxRef.current)))), []);
-  const setAll = (open) => setOverrides(new Map(tree.groups.map((g) => [g.key, open])));
-  const [showTs, setShowTs] = useState(settings.logTimestamps);
-  const [wrap, setWrap] = useState(settings.logWrap);
+  const isOpen = (g) => folds?.[g.key] ?? all ?? openByDefault(g, ctx);
+  const rows = useMemo(() => visibleRows(tree.nodes, isOpen), [tree, folds, all, running]);
+  const fold = (v, keys) => ({ ...v, folds: { ...v.folds, [at]: { ...v.folds[at], ...keys } } });
+  const toggle = useCallback((g) => setView((v) => fold(v, { [g.key]: !(v.folds[at]?.[g.key] ?? v.all ?? openByDefault(g, ctxRef.current)) })), []);
+  const setAll = (open) => setView((v) => ({ ...v, all: open, folds: {} }));
 
   // the link to a line, or to the step
   const linkTo = (lineNo) => `${location.origin}${location.pathname}${location.search}${anchorHash({ step: seq, line: lineNo, dispatch: multi ? dispatch.id : null })}`;
@@ -243,7 +248,7 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
     (goal.mark ? setMark : setCurrent)(at);
     if (at) {
       const path = tree.where.get(at) ?? [];
-      if (path.length) setOverrides((m) => new Map([...m, ...path.map((k) => [k, true])]));
+      if (path.length) setView((v) => fold(v, Object.fromEntries(path.map((k) => [k, true]))));
       setJump({ lineNo: at, seq, n: goal.n });
     }
   }, [goal, lines, entry.cursor, entry.busy, entry.error, entry.dropped, complete]);
@@ -310,8 +315,8 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
           items={[
             ...(entries.length ? [{ label: 'View task inputs', onSelect: () => setInputs(true) }] : []),
             { label: 'Copy link', onSelect: () => copy(linkTo(null)) },
-            { label: showTs ? 'Hide timestamps' : 'Show timestamps', onSelect: () => setShowTs(!showTs) },
-            { label: wrap ? 'Do not wrap lines' : 'Wrap lines', onSelect: () => setWrap(!wrap) },
+            { label: showTs ? 'Hide timestamps' : 'Show timestamps', onSelect: () => setView((v) => ({ ...v, ts: !showTs })) },
+            { label: wrap ? 'Do not wrap lines' : 'Wrap lines', onSelect: () => setView((v) => ({ ...v, wrap: !wrap })) },
             { label: 'Expand all groups', onSelect: () => setAll(true) },
             { label: 'Collapse all groups', onSelect: () => setAll(false) },
             { label: 'Download log', href: raw, newTab: true },

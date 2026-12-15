@@ -17,7 +17,7 @@ import { runTitle } from '../lib/pipelines.js';
 import { projectPath } from '../lib/router.js';
 import { autoPick, banner, currentStages, finalFresh, myPin, pollMs, withAttempt } from '../lib/run.js';
 import { statusOf } from '../lib/status.js';
-import { navigate, useAction, usePoll, useRunEvents } from '../hooks.js';
+import { navigate, useAction, usePageState, usePoll, useRunEvents } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
@@ -93,11 +93,11 @@ function RunPage({ id, session, query }) {
   const pipes = usePoll(() => project && pipelinesOf(project), null, [project]);
   const rid = d?.run.redeployOfRunId;
   const source = usePoll(() => rid && api(`/api/runs/${rid}`), null, [rid]);
-  const [picked, setPicked] = useState(null);
+  const [picked, setPicked] = usePageState('picked', null);
   const lastAuto = useRef(null); // the log stays open on the step it followed once the run ends
-  const [tab, setTab] = useState('summary');
-  // A log anchor or a stage lamp (?stage=) opens the Jobs view.
-  const [view, setView] = useState(/(^|[#&])step=/.test(location.hash) || query?.get('stage') ? 'jobs' : 'stages');
+  const [tab, setTab] = usePageState('tab', 'summary');
+  // A log anchor or a stage lamp (?stage=) opens the Jobs view, until the user chooses another.
+  const [view, setView] = usePageState('view', /(^|[#&])step=/.test(location.hash) || query?.get('stage') ? 'jobs' : 'stages');
   const [dialog, setDialog] = useState(null); // 'queue', 'review', 'leases' or 'delete'
   const act = useAction();
 
