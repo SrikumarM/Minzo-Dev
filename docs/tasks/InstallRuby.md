@@ -1,6 +1,6 @@
 # InstallRuby@1
 
-> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-2 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -56,8 +56,8 @@ The reference task only selects from the tool cache; this one also fills the cac
 It does not use prebuilt archives: the public prebuilt Linux Rubies are built for one tool
 cache folder, `/opt/hostedtoolcache`, and cannot find their own libraries from the agent's
 `_work/_tool`. A source build puts each Ruby where it runs. Prebuilt archives from the server's
-externals mirror wait for that mirror ([TD-101](../tech-debt.md#register),
-[TD-175](../tech-debt.md#register)).
+externals mirror wait for that mirror (TD-101,
+TD-175).
 
 ## Examples
 

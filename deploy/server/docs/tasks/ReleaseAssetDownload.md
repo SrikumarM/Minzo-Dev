@@ -1,6 +1,6 @@
 # ReleaseAssetDownload@1
 
-> Status: implemented after v1, in batch T3-4 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-4 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -49,7 +49,7 @@ None. The task cannot set variables.
    - `specificVersion`: on GitHub, a `version` of digits only is the release id; any other
      `version` is the release name. GitLab's API has no release id, so there `version` is
      always the name. A name is looked up in the newest 1000 releases, 100 a page
-     ([TD-189](../tech-debt.md#register)).
+     (TD-189).
 2. It keeps the assets whose name `itemPattern` matches. The lines work as in
    `ArtifactDownload@1`: `**` for any folders, `*` and `?` within a name, and a line that
    starts with `!` keeps every name its pattern does not match. An asset is kept when any line

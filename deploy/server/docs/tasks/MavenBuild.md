@@ -1,6 +1,6 @@
 # MavenBuild@1
 
-> Status: implemented after v1, in the third Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the third Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -25,7 +25,7 @@ These inputs are compile errors until the work they need exists:
   Use `JaCoCo`.
 - `codeCoverageClassFilter`, `codeCoverageClassFilesDirectories` and
   `codeCoverageSourceDirectories`: they need changes to the POM, which the task does not make
-  ([TD-151](../tech-debt.md#register)). Configure the JaCoCo plugin in the POM instead.
+  (TD-151). Configure the JaCoCo plugin in the POM instead.
 - `mavenAuthenticateFeed: true`: the platform's package feeds are backlog. Put the credentials in
   the Maven settings.
 - `sonarQubeRunAnalysis: true`, `isJacocoCoverageReportXML` and `sqMavenPluginVersionChoice`:
@@ -98,7 +98,7 @@ None.
      after the goals.
 
    The reports stay in each module's `target` folder; they are not published to the run yet
-   ([TD-151](../tech-debt.md#register)).
+   (TD-151).
 4. It runs `mvn -f <mavenPOMFile> <options> <goals>` with the plugin goals above, in
    `$(System.DefaultWorkingDirectory)`. `options` and `goals` are split into words at spaces. A
    non-zero exit code fails the task.

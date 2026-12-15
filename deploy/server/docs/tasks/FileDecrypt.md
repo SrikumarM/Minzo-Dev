@@ -1,6 +1,6 @@
 # FileDecrypt@1
 
-> Status: implemented after v1, in the first Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the first Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -39,7 +39,7 @@ None.
 2. Decrypt `inFile` with `cipher` and `passphrase`, the way `openssl enc -d` of OpenSSL 1.1 and
    later does with its defaults: the key and IV come from `EVP_BytesToKey` with SHA-256 over the
    passphrase and the salt after the `Salted__` header (no salt when the file has none). A file
-   written with `-pbkdf2` or `-md md5` does not decrypt ([TD-148](../tech-debt.md#register)).
+   written with `-pbkdf2` or `-md md5` does not decrypt (TD-148).
 3. Write the result to `outFile`. The passphrase never appears in the log.
 4. The task fails when the cipher is unknown, the passphrase is wrong, or a file cannot be read
    or written.

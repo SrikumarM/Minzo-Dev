@@ -1,6 +1,6 @@
 # InstallProvisioningProfile@1
 
-> Status: implemented after v1, in batch macOS ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Not yet run on a real Mac: its tests run it against a fake `security` program ([TD-212](../tech-debt.md#register)).
+> Status: implemented after v1, in batch macOS (ADR 0028). Not yet run on a real Mac: its tests run it against a fake `security` program (TD-212).
 >
 > Tier: T3. Implemented after the v1 core.
 

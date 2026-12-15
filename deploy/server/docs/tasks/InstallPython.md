@@ -1,6 +1,6 @@
 # InstallPython@1
 
-> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the second Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -48,14 +48,14 @@ and can put it on `PATH` for the rest of the job.
    2. Download the newest fitting build for the agent's OS and architecture. On Linux the
       registry's builds are made for Ubuntu releases: the agent takes the build for its own
       `VERSION_ID` in `/etc/os-release`, else the build for the newest Ubuntu release, with a
-      warning. The server's externals mirror is not used yet ([TD-101](../tech-debt.md#register)).
+      warning. The server's externals mirror is not used yet (TD-101).
    3. Run the build's own setup script (`setup.sh`, or `setup.ps1` on Windows), which installs
       it into the tool cache and marks the folder complete. A PyPy build is extracted there
       instead, with a `bin/python` link to its interpreter on Linux.
    4. On macOS the task does not download CPython and fails with a message that says so: the
       registry's macOS builds install system-wide into `/Library/Frameworks` with `sudo`, which
       an agent running as the build user cannot do and which would share one install across
-      jobs ([TD-213](../tech-debt.md#register)). A CPython already in the tool cache is used, and
+      jobs (TD-213). A CPython already in the tool cache is used, and
       PyPy downloads as on Linux.
 3. With `disableDownloadFromRegistry: true` and no cached match, the task fails.
 4. Set the `pythonLocation` output. With `addToPath: true`, prepend the interpreter folder and

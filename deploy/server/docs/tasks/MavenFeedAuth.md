@@ -1,6 +1,6 @@
 # MavenFeedAuth@1
 
-> Status: implemented after v1, in batch T3-3 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-3 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -68,7 +68,7 @@ None.
 Two agents that run under one user share the file: each sees the other's entries while both
 jobs run, an agent that stops mid-job leaves its entries there, and when both jobs write the
 same id, the job that ends last can put back the other job's entry
-([TD-183](../tech-debt.md#register)). Give each agent a user of its own.
+(TD-183). Give each agent a user of its own.
 
 ## Examples
 

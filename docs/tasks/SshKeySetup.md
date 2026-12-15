@@ -1,6 +1,6 @@
 # SshKeySetup@1
 
-> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-1 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -18,7 +18,7 @@ the Gated tier.
 
 | Item | Value |
 |---|---|
-| Platforms | Linux and Windows. The OpenSSH client (`ssh-agent`, `ssh-add`) must be on the step's `PATH`; without it the task fails. On Windows that must be Git for Windows' OpenSSH (its `usr/bin` first on `PATH`): the system OpenSSH runs `ssh-agent` as a service and is not supported ([TD-169](../tech-debt.md)). |
+| Platforms | Linux and Windows. The OpenSSH client (`ssh-agent`, `ssh-add`) must be on the step's `PATH`; without it the task fails. On Windows that must be Git for Windows' OpenSSH (its `usr/bin` first on `PATH`): the system OpenSSH runs `ssh-agent` as a service and is not supported (TD-169). |
 | Automatic demands | None. The agent reports no capability for the OpenSSH client. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
@@ -56,7 +56,7 @@ own `env:` still wins over them.
    the same job started, so every key of the job stays loaded. An `ssh-agent` the agent process
    inherited is never used. It adds the key with `ssh-add -t <seconds>`, the time the job may
    still run, its cancel timeout included, or 24 hours for a job without a timeout
-   ([TD-174](../tech-debt.md)), so the key leaves the agent even when the job end cannot stop
+   (TD-174), so the key leaves the agent even when the job end cannot stop
    it. The passphrase
    reaches `ssh-add` through an askpass script in `Agent.TempDirectory` that answers once from
    the environment, so a wrong passphrase fails the task at once instead of being asked for
@@ -73,7 +73,7 @@ own `env:` still wins over them.
    deletes the key file with the rest of `Agent.TempDirectory`, and removes the `known_hosts`
    line and the config entry it added, leaving the rest of both files as it was. A cleanup that
    fails is a warning of the job. Two agents that run under one user on one machine share these
-   files while their jobs run ([TD-168](../tech-debt.md)).
+   files while their jobs run (TD-168).
 7. The task fails when the secure file is missing or not authorised, or when `ssh-add` rejects
    the key or the passphrase.
 

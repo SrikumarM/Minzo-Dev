@@ -1,6 +1,6 @@
 # Migrating from Azure Pipelines YAML
 
-> Status: implemented after v1 (2026-10-29). It was deferred from v1 on 2026-10-21, see [roadmap](../roadmap.md#post-v1-deferred-2026-10-21).
+> Status: implemented after v1 (2026-10-29). It was deferred from v1 on 2026-10-21, see roadmap.
 
 `minzo-migrate` is a one-time converter. It turns Azure Pipelines YAML files into the platform's `pipeline.yml` format and reports everything it cannot convert. This is the only document that names the source format. It does so only to say what the tool reads.
 

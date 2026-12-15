@@ -11,8 +11,8 @@ There are two places to set them up:
   started, and a rerun of either. Any signed-in user can add them.
 
 Both kinds go through the same queue. A failed send is retried for about twenty minutes, then
-given up. The screen shows the last result and its error. Design: [ADR 0036](adr/0036-notifications.md)
-and [ADR 0049](adr/0049-chat-notifications-and-backups-screen.md). API:
+given up. The screen shows the last result and its error. Design: ADR 0036
+and ADR 0049. API:
 [api/rest.md](api/rest.md#notifications).
 
 ## What a message says

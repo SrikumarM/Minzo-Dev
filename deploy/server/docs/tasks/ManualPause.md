@@ -1,6 +1,6 @@
 # ManualPause@1
 
-> Status: implemented after v1, in Tier 3 batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in Tier 3 batch T3-1 (ADR 0028).
 > It runs on the approval records and routes of `ManualApproval@1`; the web UI shows it as a pause.
 
 > Tier: T3. Implemented after the v1 core.
@@ -47,8 +47,8 @@ None.
    The run page shows **Review**, whose panel shows the pause with **Reject** and **Resume**, and
    the Dashboard's "Waiting for your review" lists it for every user who may decide it. The
    recipients are not resolved to users and get no extra rights; they are not told (TD-245 in
-   [../tech-debt.md](../tech-debt.md)); a project channel subscribed to `approval.waiting` is
-   ([ADR 0036](../adr/0036-notifications.md)).
+   ../tech-debt.md); a project channel subscribed to `approval.waiting` is
+   (ADR 0036).
 3. A user who holds `approvals.decide` in the run's project responds with
    `POST /api/approvals/{id}/approve` (resume) or `…/reject`. A user without it gets `403`
    (`no_permission`). One answer decides:

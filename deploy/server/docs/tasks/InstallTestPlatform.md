@@ -1,6 +1,6 @@
 # InstallTestPlatform@1
 
-> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the second Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -52,7 +52,7 @@ None.
 2. Reuse a complete copy of that version from the tool cache under
    `$(Agent.ToolsDirectory)/TestPlatform` when there is one.
 3. Otherwise get the package. For `nugetOrg` the agent downloads it from the public gallery;
-   the server's externals mirror is not used yet ([TD-101](../tech-debt.md#register)). For
+   the server's externals mirror is not used yet (TD-101). For
    `customFeed` it downloads from the feed. For `netShare` it reads the file from the share.
 4. Extract the package into the tool cache and mark the folder complete.
 5. Set the job variable `TestPlatform.Location` (environment `TESTPLATFORM_LOCATION`) to the

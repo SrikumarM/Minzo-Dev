@@ -1,9 +1,9 @@
 # HttpRequest@1
 
 > Status: implemented in milestone M12, on agents and in `pool: server`.
-> `waitForCompletion: 'true'` is a compile error ([TD-69](../tech-debt.md#register)). In
+> `waitForCompletion: 'true'` is a compile error (TD-69). In
 > `pool: server`, the `statusCode` output does not reach later jobs, and a secret variable in the
-> inputs fails the step ([TD-72](../tech-debt.md#register)).
+> inputs fails the step (TD-72).
 
 > Tier: T1. Implemented in v1.
 
@@ -44,7 +44,7 @@ Where to run it:
 | `headers` | — | multiLine | See [Default headers](#default-headers) | — | No | Request headers, as a JSON object of names to values. |
 | `body` | — | multiLine | — | — | No. Shown when `method` ≠ `GET` and `method` ≠ `HEAD` | Request body, usually JSON. |
 | `urlSuffix` | — | string | — | — | No | Path and query string appended to the base URL, such as `/releases/42` or `?state=open`. |
-| `waitForCompletion` | — | pickList | `false` | `true` (not supported in v1, compile error), `false` | Yes | `false`: the response decides the result. `true` would wait until the called service posts a completion event back to the server; v1 has no callback route ([TD-69](../tech-debt.md#register)). |
+| `waitForCompletion` | — | pickList | `false` | `true` (not supported in v1, compile error), `false` | Yes | `false`: the response decides the result. `true` would wait until the called service posts a completion event back to the server; v1 has no callback route (TD-69). |
 | `successCriteria` | — | string | — | — | No. Shown when `waitForCompletion` = `false` | Expression that must be true for success. `root` holds the response body parsed as JSON, or the body text when it is not JSON, for example `eq(root['status'], 'ok')`. An expression that does not parse is a compile error. |
 | `url` | — | string | — | An absolute `http` or `https` URL | No | *Extension.* Full request URL, for agent jobs. Setting it together with `serviceConnection`, or in a `pool: server` job, is a compile error. A connection's credentials never go to `url`. |
 | `expectedStatus` | — | string | — | Status codes and `NNN-NNN` ranges, comma-separated | No | *Extension.* Status codes the response must have, for example `'200'` or `'200,204-206'`. Empty means any `2xx`. |
@@ -76,7 +76,7 @@ When `headers` is not set or empty, the task sends this object, with its macros 
 
 | Output | Description |
 |---|---|
-| `statusCode` | *Extension.* HTTP status code of the last response, on an agent. Read it as `$(<stepName>.statusCode)`. In `pool: server` the status goes into the step's record message instead, and no later job can read it ([TD-72](../tech-debt.md#register)). |
+| `statusCode` | *Extension.* HTTP status code of the last response, on an agent. Read it as `$(<stepName>.statusCode)`. In `pool: server` the status goes into the step's record message instead, and no later job can read it (TD-72). |
 
 ## Behaviour
 
@@ -128,7 +128,7 @@ Secret values in headers, the URL or the body are masked in the log.
 - A run of a pull request from a fork receives no connections, so its step fails naming the
   connection.
 - A secret variable in any input fails the step, naming the variable: a server request takes
-  its credentials only from its generic connection ([TD-72](../tech-debt.md#register)).
+  its credentials only from its generic connection (TD-72).
 
 The expression syntax is the one in [../expressions.md](../expressions.md).
 

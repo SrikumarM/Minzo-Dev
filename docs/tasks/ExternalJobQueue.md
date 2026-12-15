@@ -1,6 +1,6 @@
 # ExternalJobQueue@1
 
-> Status: implemented after v1, in batch T3-5 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-5 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -79,7 +79,7 @@ for it to finish. The step passes or fails with the external job's result.
    queue, and for up to 2 minutes for it to appear. A downstream job that does not appear in
    that time is logged and not followed: it was not triggered, for example because of the
    upstream result. Each followed build is streamed and judged like the first, and its own
-   downstream jobs are followed in turn ([TD-198](../tech-debt.md#register)).
+   downstream jobs are followed in turn (TD-198).
 10. The step's result is the worst of the followed builds: `SUCCESS` passes; `UNSTABLE` fails
     when `failOnUnstableResult: true`, and otherwise passes with a warning (Succeeded with
     issues); any other result, such as `FAILURE`, `ABORTED` or `NOT_BUILT`, fails the task and

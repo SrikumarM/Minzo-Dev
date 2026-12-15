@@ -2,7 +2,7 @@
 
 > Status: implemented in v1. Every route on this page is served, and a test checks this page
 > against the server's route table. Task import is implemented after v1 (2026-10-29), with
-> plugin tasks ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)).
+> plugin tasks (ADR 0029).
 
 This is the JSON API that the web UI and automation scripts use. It lists every endpoint with its required permission and example requests and responses. The agent API is separate: see [agent-protocol.md](agent-protocol.md).
 
@@ -40,7 +40,7 @@ Field names in the response examples follow the data model. The examples show th
 | Item | Rule |
 |---|---|
 | Base URL | `https://ci.example.internal/api` |
-| Agent downloads | `GET /download/{name}` serves `minzo-client-linux-amd64` and `minzo-client-windows-amd64.exe` without sign-in, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (since 2026-11-01, [ADR 0041](../adr/0041-agent-downloads-page.md)); any other name is `404` ([../agents.md](../agents.md)) |
+| Agent downloads | `GET /download/{name}` serves `minzo-client-linux-amd64` and `minzo-client-windows-amd64.exe` without sign-in, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (since 2026-11-01, ADR 0041); any other name is `404` ([../agents.md](../agents.md)) |
 | Other paths | A `GET` outside `/api/` and `/download/` answers the web UI's page, never a JSON `404` ([../web-ui.md](../web-ui.md)) |
 | Format | JSON, UTF-8. Send `Content-Type: application/json` with a body |
 | Timestamps | RFC 3339, UTC: `2026-10-20T08:40:02Z` |
@@ -145,7 +145,7 @@ GET /api/agents?limit=50&cursor=eyJpZCI6NTd9
 
 ### First-run setup
 
-Three routes exist **only while the install has no enabled global Admin** ([ADR 0062](../adr/0062-first-run-admin-setup.md)). Every one of them answers `404 not_found` from the moment one exists, so on an install that has been set up they are not there at all. None needs a session; all need `X-Requested-With: minzo`. The two `POST`s are rate limited by client address, like login ([../rbac.md](../rbac.md#login-rate-limit)).
+Three routes exist **only while the install has no enabled global Admin** (ADR 0062). Every one of them answers `404 not_found` from the moment one exists, so on an install that has been set up they are not there at all. None needs a session; all need `X-Requested-With: minzo`. The two `POST`s are rate limited by client address, like login ([../rbac.md](../rbac.md#login-rate-limit)).
 
 ### GET /api/setup
 
@@ -215,7 +215,7 @@ Set-Cookie: __Host-mz_session=…; Path=/; HttpOnly; Secure; SameSite=Strict
 
 The cookie has no expiry date, so the browser drops it when it closes. When `mustChangePassword` is `true`, the client must call `POST /api/me/password` next.
 
-When the user has a second factor ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)), a right password answers `200` with `{"mfaRequired": true, "mfaToken": "…"}` and no cookie; the client sends the token and a code to `POST /api/auth/mfa` within five minutes.
+When the user has a second factor (ADR 0048), a right password answers `200` with `{"mfaRequired": true, "mfaToken": "…"}` and no cookie; the client sends the token and a code to `POST /api/auth/mfa` within five minutes.
 
 Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password or disabled user, all with the same body), `403 forbidden` (no `X-Requested-With`), `403 sso_required` (right password, but "require single sign-on" is on, a provider is enabled and the user is not a global Admin), `429 rate_limited`.
 
@@ -309,7 +309,7 @@ Notifications for the runs a user queued are not preferences: they are the calle
 
 ## Personal notifications
 
-Permission: a signed-in caller, own destinations only: the routes take no user id, and another user's destination is `404 not_found`. Design: [ADR 0049](../adr/0049-chat-notifications-and-backups-screen.md); set-up of each app: [../notifications.md](../notifications.md).
+Permission: a signed-in caller, own destinations only: the routes take no user id, and another user's destination is `404 not_found`. Design: ADR 0049; set-up of each app: [../notifications.md](../notifications.md).
 
 | Route | Does |
 |---|---|
@@ -432,7 +432,7 @@ Permission: `pipelines.view`. Paginated, in id order. At Own, only the pipelines
 
 `favourite` (since M14e) is `true` when the caller starred the pipeline ([below](#put-and-delete-apiprojectsppipelinesidfavourite)). `?favourite=true` lists only the pipelines the caller starred, in id order, and pages like the plain list. Any other value of `favourite` returns the plain list.
 
-`folder` is the pipeline's folder path, names separated by `/`, or `""` for the root (since M14b). The web UI builds the folder tree from the pipelines' folders and the folder records ([GET /api/projects/{p}/folders](#get-apiprojectspfolders)); a folder exists while a record or a pipeline uses it. Create and move store each segment in the spelling the project already uses for that path without case: the folder records first, then the pipelines' folders ([ADR 0025](../adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)).
+`folder` is the pipeline's folder path, names separated by `/`, or `""` for the root (since M14b). The web UI builds the folder tree from the pipelines' folders and the folder records ([GET /api/projects/{p}/folders](#get-apiprojectspfolders)); a folder exists while a record or a pipeline uses it. Create and move store each segment in the spelling the project already uses for that path without case: the folder records first, then the pipelines' folders (ADR 0025).
 
 `rulesError` says why the last read of the pipeline file on the default branch failed, or what it left out: an invalid cron, or a repository trigger the server cannot use. The pipeline then keeps its previous schedules and resource triggers ([../git-hosts.md](../git-hosts.md#rules-from-the-default-branch)). It is `null` when the last read succeeded. Pipeline-settings variables are not returned.
 
@@ -470,7 +470,7 @@ A run counts toward the rule when it is completed, built the default branch (a s
 | `failureStreak` | How many counted runs in a row failed, back to the newest counted run that did not |
 | `failingSince` | The `finishedAt` of the oldest run in that streak |
 
-Each failing pipeline costs a few more queries ([TD-91](../tech-debt.md#register)).
+Each failing pipeline costs a few more queries (TD-91).
 
 ### POST /api/projects/{p}/pipelines
 
@@ -602,13 +602,13 @@ Permission: `pipelines.edit`. Commits the pipeline's YAML file to a branch of it
 {"branch": "main", "commit": "3f2a…", "yaml": "trigger:\n  - main\n…", "message": "Run the tests on Linux"}
 ```
 
-`commit` is the full SHA the editor read the file at; the new commit's parent is that commit and the push is a fast-forward, so a branch that has new commits since is `409 conflict` and nothing on the host changes. `branch` defaults to the default branch. `message` defaults to "Update `<yamlPath>`", at most 2,000 bytes. `yaml` is at most the YAML size limit; it is not compiled first. The commit's author and committer are the caller: their display name, else their username, and their email, else `<username>@ci.invalid`. The host's branch policies apply: a protected branch or a token without write access refuses the push, which is `502 bad_gateway` with the host's reason ([TD-144](../tech-debt.md#register)). The push fires the host's webhook like any push, so the triggers it matches start runs; a commit to the default branch also queues a rules refresh. Response `200 OK` with `{"branch": "main", "commit": "<new SHA>"}`; the caller's draft of the pipeline is removed. Audited as `pipeline.yaml.commit`, with the project, the name, the repository, the branch, the path and the commit.
+`commit` is the full SHA the editor read the file at; the new commit's parent is that commit and the push is a fast-forward, so a branch that has new commits since is `409 conflict` and nothing on the host changes. `branch` defaults to the default branch. `message` defaults to "Update `<yamlPath>`", at most 2,000 bytes. `yaml` is at most the YAML size limit; it is not compiled first. The commit's author and committer are the caller: their display name, else their username, and their email, else `<username>@ci.invalid`. The host's branch policies apply: a protected branch or a token without write access refuses the push, which is `502 bad_gateway` with the host's reason (TD-144). The push fires the host's webhook like any push, so the triggers it matches start runs; a commit to the default branch also queues a rules refresh. Response `200 OK` with `{"branch": "main", "commit": "<new SHA>"}`; the caller's draft of the pipeline is removed. Audited as `pipeline.yaml.commit`, with the project, the name, the repository, the branch, the path and the commit.
 
 Errors: `400 bad_request` (a field that breaks its rule, or a `yaml` equal to the file at `commit`), `403 forbidden` (no `pipelines.edit`), `403 own_scope` (`pipelines.edit` at Own on a pipeline the caller did not create), `404 not_found`, `409 conflict` (the branch moved), `502 bad_gateway` (the host refused the push or could not be reached).
 
 ### Template libraries
 
-The template libraries (ADR 0027; the rules are in [../templates.md](../templates.md)). A library holds `.yml` and `.yaml` files with a linear history of versions; a pipeline reads them through a repository resource of `type: library`. Libraries are global, like pools ([ADR 0031](../adr/0031-global-template-libraries.md)): each applies to every project (`allProjects`) or to the projects in `projects`, and a pipeline reads only a library that applies to its project. The `templates.*` permissions are judged on the global role. A library is the caller's own when they created it.
+The template libraries (ADR 0027; the rules are in [../templates.md](../templates.md)). A library holds `.yml` and `.yaml` files with a linear history of versions; a pipeline reads them through a repository resource of `type: library`. Libraries are global, like pools (ADR 0031): each applies to every project (`allProjects`) or to the projects in `projects`, and a pipeline reads only a library that applies to its project. The `templates.*` permissions are judged on the global role. A library is the caller's own when they created it.
 
 ### GET /api/templates
 
@@ -757,7 +757,7 @@ Errors: `400 bad_request` (no `path`, no `name`, a `name` that breaks the rule, 
 
 ### DELETE /api/projects/{p}/folders?path=
 
-Permission: `pipelines.folders.delete`. Deletes the record at `path`, which is a query parameter because it holds `/`; the case typed does not matter. Only an empty folder is deleted: no pipeline in or below it, and no other record below it. Response `204 No Content`. Audited as `folder.delete` (project and path). A folder is renamed with [PATCH](#patch-apiprojectspfolderspath) but not moved into another folder, and one that holds pipelines cannot be deleted ([TD-113](../tech-debt.md#register)).
+Permission: `pipelines.folders.delete`. Deletes the record at `path`, which is a query parameter because it holds `/`; the case typed does not matter. Only an empty folder is deleted: no pipeline in or below it, and no other record below it. Response `204 No Content`. Audited as `folder.delete` (project and path). A folder is renamed with [PATCH](#patch-apiprojectspfolderspath) but not moved into another folder, and one that holds pipelines cannot be deleted (TD-113).
 
 Errors: `400 bad_request` (no `path`), `403 forbidden` (no `pipelines.folders.delete`), `403 own_scope` (`pipelines.view` is All and `pipelines.folders.delete` is Own, and the record is another user's: the caller sees it but may not delete it), `404 not_found` (no record at `path`, such as a folder only a pipeline uses, or `pipelines.view` is Own and the record is another user's), `409 folder_not_empty` (a pipeline or a child record is below the path).
 
@@ -778,7 +778,7 @@ Permission: `runs.view`; the pipeline must also be visible under `pipelines.view
 }
 ```
 
-The server takes the pipeline's latest 50 runs that the caller sees under `runs.view`. For each stage name one of them ran, the item has the stage in the newest of those runs: `run` (a run item, as in [`GET /api/runs`](#get-apiruns) without `stages`), and the stage's `status`, `result`, `startedAt` and `finishedAt`. Those items come first, in stage order. A stage still `pending` has not run. Then come the stage names that the pipeline's visible runs had but none of the 50 ran, in name order, with every other field `null` ([TD-97](../tech-debt.md#register)).
+The server takes the pipeline's latest 50 runs that the caller sees under `runs.view`. For each stage name one of them ran, the item has the stage in the newest of those runs: `run` (a run item, as in [`GET /api/runs`](#get-apiruns) without `stages`), and the stage's `status`, `result`, `startedAt` and `finishedAt`. Those items come first, in stage order. A stage still `pending` has not run. Then come the stage names that the pipeline's visible runs had but none of the 50 ran, in name order, with every other field `null` (TD-97).
 
 ### GET /api/projects/{p}/pipelines/{id}/branches
 
@@ -906,7 +906,7 @@ Errors: `403 forbidden` (no `runs.queue` in `{p}`), `404 not_found` (no such pip
 
 ## New pipeline wizard
 
-The New pipeline page ([../web-ui.md](../web-ui.md#21-the-new-pipeline-wizard)) uses five routes, all since M14e ([ADR 0026](../adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). They read the git host and the server's own files. None of them stores anything, writes an audit row or writes to a repository: the user commits the pipeline file, and the wizard checks the file the host holds. Creating the pipeline is the existing [`POST /api/projects/{p}/pipelines`](#post-apiprojectsppipelines).
+The New pipeline page ([../web-ui.md](../web-ui.md#21-the-new-pipeline-wizard)) uses five routes, all since M14e (ADR 0026). They read the git host and the server's own files. None of them stores anything, writes an audit row or writes to a repository: the user commits the pipeline file, and the wizard checks the file the host holds. Creating the pipeline is the existing [`POST /api/projects/{p}/pipelines`](#post-apiprojectsppipelines).
 
 ### GET /api/pipeline-schema
 
@@ -993,7 +993,7 @@ Permission: `pipelines.create` in the connection's project, and the connection m
 }
 ```
 
-`defaultBranch` is `""` for an empty repository. Repositories whose path is not a valid repository path are left out. Each kind is read through its host's own list call ([../git-hosts.md](../git-hosts.md#11-listing-repositories)). Without `q`, a page holds at most `limit` items. With `q`, the server reads up to 5 host pages of 100 from the cursor and stops once `limit` repositories match, so a page may hold more than `limit` items and `nextCursor` may be set after a short page: keep offering more while it is not `null`. A filter scans at most 500 repositories per call, so a token that sees thousands may not list them all; the typed path in the wizard still works ([TD-131](../tech-debt.md#register)). With `all=true` the server reads host pages of 100 until the last one, at most 20 (`ms-git-repos` answers every repository in one call), and the whole call counts once against the limit below; past 2000 repositories `truncated` is `true` ([TD-147](../tech-debt.md#register)).
+`defaultBranch` is `""` for an empty repository. Repositories whose path is not a valid repository path are left out. Each kind is read through its host's own list call ([../git-hosts.md](../git-hosts.md#11-listing-repositories)). Without `q`, a page holds at most `limit` items. With `q`, the server reads up to 5 host pages of 100 from the cursor and stops once `limit` repositories match, so a page may hold more than `limit` items and `nextCursor` may be set after a short page: keep offering more while it is not `null`. A filter scans at most 500 repositories per call, so a token that sees thousands may not list them all; the typed path in the wizard still works (TD-131). With `all=true` the server reads host pages of 100 until the last one, at most 20 (`ms-git-repos` answers every repository in one call), and the whole call counts once against the limit below; past 2000 repositories `truncated` is `true` (TD-147).
 
 `generic-git` has no list API: it answers `200` with `{"items": [], "nextCursor": null, "listable": false, "truncated": false}`.
 
@@ -1041,7 +1041,7 @@ Only the text check carries `graph`, the reduced stage and job DAG the editor's 
 | `candidates` | Every `.yml` and `.yaml` file at that commit, whatever its name, in path order, at most 500. The wizard lists them so the user picks the pipeline file. The list comes from the fetched commit's tree, so it is the same for every git connection kind |
 | `candidatesTruncated` | `true` when the commit has more than 500 such files and `candidates` holds the first 500; absent otherwise |
 
-`branch` and `yamlPath` go together. `branch` is a branch name, with or without `refs/heads/`. `yamlPath` is a clean path inside the repository, at most 255 characters, naming a `.yml` or `.yaml` file. The check fetches only the newest commit of the branch. Repository resources of the same connection are pinned and read from throwaway mirrors, at most 5; a repository resource of another connection is not read, so a pipeline that needs one shows a diagnostic ([TD-132](../tech-debt.md#register)).
+`branch` and `yamlPath` go together. `branch` is a branch name, with or without `refs/heads/`. `yamlPath` is a clean path inside the repository, at most 255 characters, naming a `.yml` or `.yaml` file. The check fetches only the newest commit of the branch. Repository resources of the same connection are pinned and read from throwaway mirrors, at most 5; a repository resource of another connection is not read, so a pipeline that needs one shows a diagnostic (TD-132).
 
 Errors:
 
@@ -1089,7 +1089,7 @@ Permission: `runs.view` in project `?project=`. The project's runs that the call
 | `branch` | Optional. The run's branch by its short name, so `main` matches `refs/heads/main` |
 | `pinned` | Optional. `true` keeps only runs that hold a pin ([retention leases](#get-apirunsidleases)). Any other value is ignored |
 
-A filter text over 200 bytes is `400 bad_request`. The filters combine with AND. There is no filter by tag, because runs have no tags ([TD-126](../tech-debt.md#register)).
+A filter text over 200 bytes is `400 bad_request`. The filters combine with AND. There is no filter by tag, because runs have no tags (TD-126).
 
 ```json
 {
@@ -1110,7 +1110,7 @@ A filter text over 200 bytes is `400 bad_request`. The filters combine with AND.
 }
 ```
 
-Each item is the run object plus `startedAt` and `finishedAt`, as in [`GET /api/runs/{id}`](#get-apirunsid), and `stages` (since M14b): the stage strip, each stage's `name`, `status` (`pending`, `waiting`, `running` or `completed`) and `result`, in plan order. A queued run has no stages yet, so `stages` is `[]`. Since M14e each item also has `pinned`, `true` when the run holds a pin, and the run object's `requestedFor` and `attempt`; `stages` shows the current attempt of each stage. A text filter (`q`) looks only at the newest 5,000 runs that the other filters leave, from the cursor, and then keeps the matches: a match older than that is not found, a page may be shorter than `limit`, and `nextCursor` is set only when the page is full ([TD-127](../tech-debt.md#register)). A caller with no role anywhere gets `403 forbidden`; a caller who cannot read the project gets `404 not_found`. Without `pipelineId` the query is slower on a server with many projects ([TD-89](../tech-debt.md#register)).
+Each item is the run object plus `startedAt` and `finishedAt`, as in [`GET /api/runs/{id}`](#get-apirunsid), and `stages` (since M14b): the stage strip, each stage's `name`, `status` (`pending`, `waiting`, `running` or `completed`) and `result`, in plan order. A queued run has no stages yet, so `stages` is `[]`. Since M14e each item also has `pinned`, `true` when the run holds a pin, and the run object's `requestedFor` and `attempt`; `stages` shows the current attempt of each stage. A text filter (`q`) looks only at the newest 5,000 runs that the other filters leave, from the cursor, and then keeps the matches: a match older than that is not found, a page may be shorter than `limit`, and `nextCursor` is set only when the page is full (TD-127). A caller with no role anywhere gets `403 forbidden`; a caller who cannot read the project gets `404 not_found`. Without `pipelineId` the query is slower on a server with many projects (TD-89).
 
 ### GET /api/runs/facets
 
@@ -1193,7 +1193,7 @@ Each bucket, and each of `current` and `previous`, holds:
 
 `projects` is one row per project the caller sees with a run in the window, busiest first, at most 100 rows, each with `project`, `runs`, `succeeded`, `canceled`, `completed`, `successRate` and `medianSeconds` over the **current** window only, counted exactly as a bucket's. It is empty with `project`.
 
-The day sums seek `runs_created_at_idx` (migration 0040), but the time-to-fix pairing bounds its runs on `runs.finished_at`, which has no index, so that pass still scans the runs of the projects it covers ([TD-290](../tech-debt.md#register)); and a health row numbers a project's whole run history although the answer is capped ([TD-291](../tech-debt.md#register)). Both are marked `shortcut:` in `store/stats.go`.
+The day sums seek `runs_created_at_idx` (migration 0040), but the time-to-fix pairing bounds its runs on `runs.finished_at`, which has no index, so that pass still scans the runs of the projects it covers (TD-290); and a health row numbers a project's whole run history although the answer is capped (TD-291). Both are marked `shortcut:` in `store/stats.go`.
 
 ### GET /api/runs/{id}
 
@@ -1268,7 +1268,7 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
 | `repositories` | The repositories the run pinned, `self` first and then the Plan's repository resources in order (since M14e): the `alias`, the repository `path`, the name of the `connection` it is reached by, the pinned `ref` (absent in the stored resource when the YAML gave a SHA, then `""`) and the `sha`. A pipeline resource is not listed. The run page shows it, so the UI keeps no knowledge of hosts. Always a list |
 | `artifacts` | The artifacts the run published, by name: `name`, `size` in bytes, the archive's `sha256`, `createdAt` (the commit time), `pruned`, `true` once retention pruned it, `stage` (since M14b), the stage of the job that published it, or `""` when none is recorded, and `attempt` (since M14e), the attempt of that stage, and `file`, the file name of an artifact that was published as a single file and stored as it is, or `""` for a folder's tar.gz, and `warning`, present only on a tar.gz artifact whose agent does not report the capability `singleFileArtifacts` (an agent older than ADR 0043 packs a single file into a tar.gz). A name that a rerun published again is listed once, from the newest attempt. A pruned artifact cannot be downloaded, and its run cannot be redeployed ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). Always a list |
 
-Queue-time variables are stored with the run but never returned. Run tags do not exist, so `tags` is not returned ([TD-58](../tech-debt.md#register)). [GET /api/runs/{id}/artifacts/{name}/download](#get-apirunsidartifactsnamedownload) downloads one of the artifacts from the browser.
+Queue-time variables are stored with the run but never returned. Run tags do not exist, so `tags` is not returned (TD-58). [GET /api/runs/{id}/artifacts/{name}/download](#get-apirunsidartifactsnamedownload) downloads one of the artifacts from the browser.
 
 `gitStatus` lists the statuses this run owns on the git host, one entry per target, and is always a list. It is empty when the connection does not report status, and for a run that does not own its commit's status: when another run owns it, the entry is on that run ([../git-hosts.md](../git-hosts.md#53-one-status-when-several-runs-share-a-commit)). Delivery goes through an outbox ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)).
 
@@ -1370,7 +1370,7 @@ A stage stopped by an environment check shows the reason on its job instances:
 | `attempt` | On a stage and on a job instance (since M14e): 1, then one more per rerun of the stage. The job instances of a stage attempt carry the stage's attempt |
 | `supersededAt` | On a stage, only with `?attempts=all` and only on an attempt a rerun replaced: when it was replaced. Left out on the current attempt |
 | `checks` | On a stage (since M14e): how many checks are configured now on the environments of the stage's started deployment jobs. For a stage that got past its gate these are the checks it passed. `0` for a stage that deploys nowhere, and for one whose deployment has not started. It counts today's checks, not the ones that ran |
-| `rerunBlocked` | On a current stage of a completed run (since M14e): the reason a rerun of the stage would run on inputs retention removed, the sentence the UI shows on the disabled Rerun buttons. Left out when nothing is gone ([TD-118](../tech-debt.md#register)) |
+| `rerunBlocked` | On a current stage of a completed run (since M14e): the reason a rerun of the stage would run on inputs retention removed, the sentence the UI shows on the disabled Rerun buttons. Left out when nothing is gone (TD-118) |
 | `carried` | On a job instance (since M14e): `true` when a `failed` rerun kept the result of a job instance that had passed. Its dispatches are those of the instance it was carried from, and it ran nothing in this attempt |
 | `stages[].startedAt`, `stages[].finishedAt`, `jobs[].startedAt`, `jobs[].finishedAt` | When the stage or job instance started and completed (since M14b). `null` until then |
 | `dependsOn` | The names of the stages the stage depends on, from the plan (since M14b). Always a list; `[]` for a stage with no dependency |
@@ -1381,7 +1381,7 @@ A stage stopped by an environment check shows the reason on its job instances:
 | `batchNo` | The batch of a VM deployment's dispatch, from 1. Left out otherwise |
 | `resource` | The target resource of a VM deployment's dispatch. Left out otherwise |
 | `agent` | The agent that claimed the dispatch, else the agent it is pinned to, else `null`. Also `null` when that agent was deleted |
-| `header` | What the claim saw (since M14e): `pool`, `agent`, `agentId`, `os`, `arch`, `agentVersion`, `image` when the job has a container (since 2026-10-29) and `capabilities`, a count. It is a snapshot taken at the claim, so a renamed or deleted agent keeps its old name there ([TD-123](../tech-debt.md#register)). `null` for a dispatch no agent has claimed yet, and for one claimed before M14e |
+| `header` | What the claim saw (since M14e): `pool`, `agent`, `agentId`, `os`, `arch`, `agentVersion`, `image` when the job has a container (since 2026-10-29) and `capabilities`, a count. It is a snapshot taken at the claim, so a renamed or deleted agent keeps its old name there (TD-123). `null` for a dispatch no agent has claimed yet, and for one claimed before M14e |
 | `artifacts` | How many artifacts the dispatch published (since M14e) |
 | `steps` | The dispatch's step records, by `seq`. `[]` until its agent reports one, and for a dispatch no agent ran |
 | `seq` | The step's position in the job, from 1. The `stepSeq` of its log lines. Since M14e seq 0 is the record `Initialize job` and seq `steps+1` is `Finalize job`, both written by the agent ([agent-protocol.md](agent-protocol.md#standard-records)); a job run by an older agent has neither |
@@ -1435,7 +1435,7 @@ Audited as `run.stage.start`, with the project, pipeline, run number and stage.
 
 ### POST /api/runs/{id}/stages/{name}/rerun
 
-Permission: `runs.rerun` in the run's project (since M14e, [ADR 0026](../adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). Gives a stage of a finished run a new attempt and reopens the run. A caller who cannot see the run gets `404 not_found`. One who holds `runs.rerun` only at Own on a run that is not theirs, one they neither requested nor created the pipeline of, gets `403 own_scope`. `{name}` is the stage name as the plan writes it, in the same letter case.
+Permission: `runs.rerun` in the run's project (since M14e, ADR 0026). Gives a stage of a finished run a new attempt and reopens the run. A caller who cannot see the run gets `404 not_found`. One who holds `runs.rerun` only at Own on a run that is not theirs, one they neither requested nor created the pipeline of, gets `403 own_scope`. `{name}` is the stage name as the plan writes it, in the same letter case.
 
 ```json
 {"mode": "failed"}
@@ -1459,9 +1459,9 @@ Response `202 Accepted` with the run object as it is now, plus the stage's new a
 What happens, in one transaction under the run's lock:
 
 - The stage's current rows and its jobs are marked superseded, and a new attempt of the stage and of every job instance is created as a run start creates them. In `failed` mode each job instance that had `Succeeded` or `SucceededWithIssues` is created already completed, with its result, times and issues copied. The jobs that read its outputs read them from the instance it was carried from.
-- Every stage that depends on the stage, directly or not, and whose result is `Skipped`, gets a new attempt too, so the run goes on after a failed stage is fixed. A dependent that already ran, with any other result, is left alone; rerun it by hand ([TD-117](../tech-debt.md#register)).
+- Every stage that depends on the stage, directly or not, and whose result is `Skipped`, gets a new attempt too, so the run goes on after a failed stage is fixed. A dependent that already ran, with any other result, is left alone; rerun it by hand (TD-117).
 - The run is reopened: `status` `running`, `result`, `finishedAt` and any cancel request cleared, `waitingReason` cleared, and `attempt` one higher. The scheduler then runs the new rows as it runs any pending stage. A rerun stage that deploys asks its environment's checks again ([../environments-and-approvals.md](../environments-and-approvals.md#reruns)).
-- The commit status posted to the git host is recomputed when the run reopens and again when it completes. The `run_finished` trigger event is queued the first time the run completes only; a later completion queues `run_waiting` instead, so a pipeline resource trigger never fires twice for one run ([TD-129](../tech-debt.md#register)).
+- The commit status posted to the git host is recomputed when the run reopens and again when it completes. The `run_finished` trigger event is queued the first time the run completes only; a later completion queues `run_waiting` instead, so a pipeline resource trigger never fires twice for one run (TD-129).
 
 Audited as `run.rerun`, with the project, pipeline, run number, stage, mode, new attempt and the names of the cascaded stages.
 
@@ -1470,14 +1470,14 @@ Audited as `run.rerun`, with the project, pipeline, run number, stage, mode, new
 | `code` | When |
 |---|---|
 | `fork_not_authorized` | The run is a fork pull request run that no user has authorized yet. Checked first |
-| `rerun_in_progress` | The run is not completed, and it has been rerun before (`attempt` above 1): another rerun is still running. One rerun at a time ([TD-117](../tech-debt.md#register)) |
+| `rerun_in_progress` | The run is not completed, and it has been rerun before (`attempt` above 1): another rerun is still running. One rerun at a time (TD-117) |
 | `run_not_finished` | The run is not completed, and has never been rerun |
 | `plan_unavailable` | The run has no readable plan, such as a run that did not compile |
 | `stage_not_rerunnable` | The stage did not run to a result that can be rerun. `Succeeded`, `SucceededWithIssues`, `Failed` and `Canceled` can; a `Skipped` or unfinished stage cannot |
 | `no_failed_jobs` | `mode` is `failed`, and the stage has no `Failed` or `Canceled` job instance |
-| `inputs_gone` | A stage the rerun reads from, one it does not re-attempt, has a dispatch whose logs and variables retention purged, or an artifact retention pruned. The message names the stages. The timeline shows the same reason as `rerunBlocked`, so the UI disables the buttons ([TD-118](../tech-debt.md#register)) |
+| `inputs_gone` | A stage the rerun reads from, one it does not re-attempt, has a dispatch whose logs and variables retention purged, or an artifact retention pruned. The message names the stages. The timeline shows the same reason as `rerunBlocked`, so the UI disables the buttons (TD-118) |
 
-An unknown stage is `404 not_found`. The check of `inputs_gone` is per stage, not per artifact or variable the rerun reads, and a purge that lands after it still fails the step that reads it ([TD-118](../tech-debt.md#register)).
+An unknown stage is `404 not_found`. The check of `inputs_gone` is per stage, not per artifact or variable the rerun reads, and a purge that lands after it still fails the step that reads it (TD-118).
 
 ### GET /api/runs/{id}/change
 
@@ -1498,7 +1498,7 @@ Permission: `runs.view` in the run's project (since M14e). The commit the run bu
 
 `shortSha` is the first 8 characters. `parent` is the first parent, or `""` for a root commit, whose paths are measured from the empty tree. `paths` holds at most 200 paths and `totalPaths` the number the commit changed, which may be larger. When the mirror lacks the parent, `paths` is `[]`.
 
-Errors: `404 not_found` (no such run, or one the caller cannot see) and `404 commit_unavailable` when the server no longer holds the run's commit: mirrors are never garbage collected today, but a run without a commit, or a mirror that was removed, answers it ([TD-41](../tech-debt.md#register)).
+Errors: `404 not_found` (no such run, or one the caller cannot see) and `404 commit_unavailable` when the server no longer holds the run's commit: mirrors are never garbage collected today, but a run without a commit, or a mirror that was removed, answers it (TD-41).
 
 ### DELETE /api/runs/{id}
 
@@ -1597,7 +1597,7 @@ Permission: `runs.view` in the run's project. Redirects (`302 Found`, `Cache-Con
 
 ### GET /api/runs/{id}/tests
 
-Permission: `runs.view` in the run's project, as for the run's logs; under Own scope only a run the caller may read (since the fifth Tier 2 batch, [ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Returns the test runs and coverage summaries the run's jobs published, for the run page's **Tests** tab. A test run comes without its failed cases; [the next route](#get-apirunsidteststestrunid) reads them. The agent sends them through the agent protocol's [tests route](agent-protocol.md#post-dispatchesidtests).
+Permission: `runs.view` in the run's project, as for the run's logs; under Own scope only a run the caller may read (since the fifth Tier 2 batch, ADR 0028). Returns the test runs and coverage summaries the run's jobs published, for the run page's **Tests** tab. A test run comes without its failed cases; [the next route](#get-apirunsidteststestrunid) reads them. The agent sends them through the agent protocol's [tests route](agent-protocol.md#post-dispatchesidtests).
 
 ```json
 {
@@ -1641,7 +1641,7 @@ Permission: as above. Returns the failed cases one test run of the run kept, at 
 
 ### GET /api/dispatches/{id}/logs
 
-Permission: `runs.view` in the project of the dispatch's run. Stored log lines of one dispatch, as its agent masked them and the server masked them again before storing them, in step and line order. A dispatch that does not exist, has no run, or belongs to a run the caller cannot see is `404 not_found`. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)).
+Permission: `runs.view` in the project of the dispatch's run. Stored log lines of one dispatch, as its agent masked them and the server masked them again before storing them, in step and line order. A dispatch that does not exist, has no run, or belongs to a run the caller cannot see is `404 not_found`. A substring or another encoding of a secret is not masked (TD-03).
 
 Paginated as in [Pagination](#pagination), with other limits: `limit` defaults to 1,000 and a value above 5,000 is treated as 5,000. A `limit` that is not a whole number from 1, or a cursor the server did not issue, is `400 bad_request`. Since M14e a cursor may name step 0, the job's `Initialize job` step, and the lines of a job run by the newer agent start there. `nextCursor` is set when the page is full, so the last page can be followed by an empty one. Lines a running dispatch stores later appear after the cursor, so a client can poll with its last cursor.
 
@@ -1684,7 +1684,7 @@ Seq 0 is `Initialize job` and seq `steps+1` is `Finalize job`; both are ordinary
 {"step": 3, "lines": [12, 40, 41], "more": false}
 ```
 
-At most 200 line numbers come back, and `more` is `true` when other lines match. The UI then jumps to a line with the page route. `q` is at most 200 bytes, needs `step` and must be valid UTF-8 without NUL (the database cannot hold either), else `400 bad_request`. A search runs under a 2 s database limit; one that takes longer is `422 unprocessable` ([TD-121](../tech-debt.md#register)).
+At most 200 line numbers come back, and `more` is `true` when other lines match. The UI then jumps to a line with the page route. `q` is at most 200 bytes, needs `step` and must be valid UTF-8 without NUL (the database cannot hold either), else `400 bad_request`. A search runs under a 2 s database limit; one that takes longer is `422 unprocessable` (TD-121).
 
 #### Raw download
 
@@ -1694,7 +1694,7 @@ A dispatch stores at most 1,000,000 lines; the server refuses lines past that ca
 
 ### GET /api/dispatches/{id}/logs?stream=1 (SSE)
 
-Permission: `runs.view` in the project of the dispatch's run, as for the paged route. A Server-Sent Events stream of the dispatch's log: every stored line, then new lines while the dispatch runs (since M14, [ADR 0021](../adr/0021-web-ui-spa-embed-and-live-logs.md)). The route's gates run first, so a missing session is a JSON `401` and an unreadable dispatch a JSON `404` before any stream byte.
+Permission: `runs.view` in the project of the dispatch's run, as for the paged route. A Server-Sent Events stream of the dispatch's log: every stored line, then new lines while the dispatch runs (since M14, ADR 0021). The route's gates run first, so a missing session is a JSON `401` and an unreadable dispatch a JSON `404` before any stream byte.
 
 ```http
 GET /api/dispatches/90211/logs?stream=1&after=3:40
@@ -1737,9 +1737,9 @@ data: {"status":"completed","result":"Succeeded"}
 How it runs:
 
 - **Resume.** The stream starts after `Last-Event-ID`, which a browser's `EventSource` sends on its own reconnects, else after `?after=<stepSeq>:<lineNo>`, for a new `EventSource`, which cannot set the header. The header wins. A malformed value of either is `400 bad_request`: `Last-Event-ID and after must be <stepSeq>:<lineNo>`. The resume key is the table's primary key, so any replica serves a reconnect with no repeated and no missing line.
-- **Polling.** Each stream reads the dispatch state and step records, then the lines after its position 200 at a time, once a second ([TD-86](../tech-debt.md#register)). A line can take up to about 2.2 s to arrive. A stream holds no database connection between polls.
+- **Polling.** Each stream reads the dispatch state and step records, then the lines after its position 200 at a time, once a second (TD-86). A line can take up to about 2.2 s to arrive. A stream holds no database connection between polls.
 - **Lifetime.** The server ends a stream after 5 minutes without `end`, and at shutdown. The client reconnects with `?after=` through the normal gates, which bounds how long a revoked session can read a log.
-- **Cap.** Each replica allows 1,000 open streams, with no per-user cap ([TD-87](../tech-debt.md#register)). Above that the answer is `503 unavailable`: `this server has too many open log streams; retry in 5 s`. Retry after 5 s with `?after=`.
+- **Cap.** Each replica allows 1,000 open streams, with no per-user cap (TD-87). Above that the answer is `503 unavailable`: `this server has too many open log streams; retry in 5 s`. Retry after 5 s with `?after=`.
 - **Errors after the first byte** end the stream without a JSON body; the server logs them. Each write has a 10 s deadline.
 
 A completed dispatch also streams: every stored line, its step records and `end`. The web UI reads a completed dispatch through the paged route instead.
@@ -1762,7 +1762,7 @@ Permission: `approvals.view`. The approvals of runs in the projects where the ca
 | `runId` | Optional (since M14b). Only that run's approvals, of every status unless `status` is given, each with its `decisions`. The run page reads it. A run that does not exist, a value that is not a number, or a run the caller cannot see under `runs.view` is `404 not_found` |
 | `decidable` | Optional (since M14b). `true` lists only the pending approvals the caller can decide now (`canApprove` `true`) across the projects they see, oldest first. It sets `status` to `pending`. The Dashboard reads it. Any other value is ignored |
 
-The Own filter and `decidable=true` keep or drop items after the page is read, so a page can come back with fewer than `limit` items, or none, while `nextCursor` is not `null`. Keep paging until `nextCursor` is `null` ([TD-92](../tech-debt.md#register)).
+The Own filter and `decidable=true` keep or drop items after the page is read, so a page can come back with fewer than `limit` items, or none, while `nextCursor` is not `null`. Keep paging until `nextCursor` is `null` (TD-92).
 
 ```json
 {
@@ -1794,7 +1794,7 @@ The Own filter and `decidable=true` keep or drop items after the page is read, s
 }
 ```
 
-There is no `project` filter and no route that reads a single approval; a client filters on the items' `project`, or reads one run's approvals with `runId` ([TD-81](../tech-debt.md#register)).
+There is no `project` filter and no route that reads a single approval; a client filters on the items' `project`, or reads one run's approvals with `runId` (TD-81).
 
 | Field | Meaning |
 |---|---|
@@ -1803,7 +1803,7 @@ There is no `project` filter and no route that reads a single approval; a client
 | `stageAttempt` | The attempt of the stage the approval was asked for (since M14e). A rerun of a gated stage asks again, as a new approval with a higher `stageAttempt`; the earlier ones stay in the list ([../environments-and-approvals.md](../environments-and-approvals.md#reruns)) |
 | `environment`, `job` | The environment of an `environment` approval, or the job of a `manual` one. The other is left out |
 | `status` | `pending`, `approved`, `rejected`, `expired`, or `canceled` (the run was canceled, `runLatest` canceled it, the check was removed, or its stage completed) |
-| `requestedBy` | The run's requester: the user who queued it by hand or asked for the redeploy. `null` for a run started by a trigger (TD-59 in [../tech-debt.md](../tech-debt.md)) |
+| `requestedBy` | The run's requester: the user who queued it by hand or asked for the redeploy. `null` for a run started by a trigger (TD-59 in ../tech-debt.md) |
 | `requestedAt`, `expiresAt` | When the approval was created, and when it expires: `timeoutMinutes` after creation for an environment approval; the step's timeout, capped by the job's, for a manual one |
 | `minApprovals`, `approvals` | Approves needed and approves given. A manual approval needs 1 |
 | `instructions` | The check's or the step's `instructions` |
@@ -2106,16 +2106,16 @@ Permission: `environments.view` in the environment's project. The environment's 
 | `requestedBy` | The username of the run's requester, or `null` for a run started by a trigger |
 | `startedAt`, `finishedAt` | When the first instance started, and when the last finished. `finishedAt` is `null` until the deployment is completed |
 | `attempt` | The attempt of the stage that deployed (since M14e). A rerun of a deploying stage is a new deployment with a higher `attempt`; the earlier one stays in the history |
-| `sourceBranch`, `sourceSha` | The run's branch and commit (since the deployment history, [ADR 0038](../adr/0038-deployment-history.md)). A redeploy run carries its source's |
+| `sourceBranch`, `sourceSha` | The run's branch and commit (since the deployment history, ADR 0038). A redeploy run carries its source's |
 | `redeployOfRunId` | The source run of a redeploy run, whose artifacts and commit were deployed; `null` for any other run |
 | `approvers` | The usernames that approved the environment's approval check of the stage, in the order they approved; `[]` when there was none |
 | `artifacts` | The names of the artifacts deployed: the run's own, or the source run's for a redeploy; `[]` when it has none |
 
-A deployment is one deployment job of one stage attempt of one run to this environment, with all its instances. Only jobs that started count. Job instances that a `failed` rerun carried over are not a deployment of the new attempt. The rows are grouped at read time ([TD-95](../tech-debt.md#register)).
+A deployment is one deployment job of one stage attempt of one run to this environment, with all its instances. Only jobs that started count. Job instances that a `failed` rerun carried over are not a deployment of the new attempt. The rows are grouped at read time (TD-95).
 
 ### GET /api/environments/{id}/current
 
-Permission: `environments.view` in the environment's project (since the deployment history, [ADR 0038](../adr/0038-deployment-history.md)). The version live in the environment, one entry per pipeline that has deployed there, in pipeline id order. It reads the cells that [`GET /api/projects/{p}/deployments/current`](#get-apiprojectspdeploymentscurrent) draws, so the two agree, and at Own it keeps only the entries whose live run is the caller's. Not paginated.
+Permission: `environments.view` in the environment's project (since the deployment history, ADR 0038). The version live in the environment, one entry per pipeline that has deployed there, in pipeline id order. It reads the cells that [`GET /api/projects/{p}/deployments/current`](#get-apiprojectspdeploymentscurrent) draws, so the two agree, and at Own it keeps only the entries whose live run is the caller's. Not paginated.
 
 ```json
 {
@@ -2177,7 +2177,7 @@ How the live run is chosen. The newest started deployment job of the pipeline to
 - **VM cell:** the job has a `targets` snapshot (`resourceType: virtualMachine` or `pool`; each agent of a pool resource is one target, matched by resource and agent name). Each target of the snapshots of that job's instances in that run runs the build of its newest lifecycle dispatch of this pipeline that ended `Succeeded` or `SucceededWithIssues`. `live` is the build most targets run, the newer on a tie. A target with no such dispatch, or whose resource was deleted, counts in `total` but never wins; `undeployed` (left out when 0) is how many such targets there are, so a cell never reads as fully deployed when one is not.
 - **Pool cell:** any other job. `live` is the newest run whose started deployment jobs to the environment all ended `Succeeded` or `SucceededWithIssues`.
 
-Every query stays inside the project: environments and resources match by the project's environment rows, never by name alone. A deployment job to an environment name the project has no row for is left out. Each call reads the project's whole deployment history ([TD-88](../tech-debt.md#register)). Deploying, pending approval, waiting for the lock and the last failed attempt are not returned ([TD-83](../tech-debt.md#register)).
+Every query stays inside the project: environments and resources match by the project's environment rows, never by name alone. A deployment job to an environment name the project has no row for is left out. Each call reads the project's whole deployment history (TD-88). Deploying, pending approval, waiting for the lock and the last failed attempt are not returned (TD-83).
 
 Since M14e a deployment of a stage attempt that a rerun replaced still counts while it `Succeeded`, so the environment keeps naming what was deployed while the rerun waits for its approval or runs.
 
@@ -2232,11 +2232,11 @@ Permission: `pools.delete`, global role (since 2026-10-30). What uses the pool, 
  "activeDispatches": 0}
 ```
 
-`tokens` are the live registration tokens that name the pool, which block a plain delete; `deletedTokens` are the tokens, live or not, whose only pool it is, which any delete removes. The `robots` and `deletedRobots` fields of this answer went with the token merge ([ADR 0056](../adr/0056-tokens-merge-robots.md)). `resources` are the environment resources of its agents. `environments` are the environments where the pool itself is a resource; they block every delete, forced or not.
+`tokens` are the live registration tokens that name the pool, which block a plain delete; `deletedTokens` are the tokens, live or not, whose only pool it is, which any delete removes. The `robots` and `deletedRobots` fields of this answer went with the token merge (ADR 0056). `resources` are the environment resources of its agents. `environments` are the environments where the pool itself is a resource; they block every delete, forced or not.
 
 ### GET /api/agent-packages
 
-Permission: `agents.view`, global role. Lists the files of the server's agents folder that `GET /download/{name}` serves and that exist (since 2026-11-01, [ADR 0041](../adr/0041-agent-downloads-page.md)). Not paginated, in a fixed order: the Linux binary, the Linux package, `install-agent.sh`, the Windows binary, `install-agent.ps1`. A missing file is left out, so an empty folder answers an empty list.
+Permission: `agents.view`, global role. Lists the files of the server's agents folder that `GET /download/{name}` serves and that exist (since 2026-11-01, ADR 0041). Not paginated, in a fixed order: the Linux binary, the Linux package, `install-agent.sh`, the Windows binary, `install-agent.ps1`. A missing file is left out, so an empty folder answers an empty list.
 
 ```json
 {
@@ -2250,11 +2250,11 @@ Permission: `agents.view`, global role. Lists the files of the server's agents f
 
 `serverUrl` is `MZ_PUBLIC_URL`, or `""` when unset. `arch` and `version` are left out for the install scripts; the Linux package carries the Linux binary's version. A binary's `version` is its `.version` file, else the server's own version. `sha256` is hashed by the server and re-read when the file's size or modification time changes.
 
-Each name is resolved exactly as `GET /download/{name}` resolves it: the default version when one is set and holds that file, else the newest uploaded version ([ADR 0058](../adr/0058-uploaded-agent-versions.md)), and the copy in `MZ_AGENT_DIR` only when nothing is uploaded under that name. For an uploaded file, `sha256` and `size` are the values recorded when the server stored it.
+Each name is resolved exactly as `GET /download/{name}` resolves it: the default version when one is set and holds that file, else the newest uploaded version (ADR 0058), and the copy in `MZ_AGENT_DIR` only when nothing is uploaded under that name. For an uploaded file, `sha256` and `size` are the values recorded when the server stored it.
 
 ### GET /api/agent-versions
 
-Permission: `agents.view`, global role. Lists the uploaded agent versions with their files (since 2026-11-21, [ADR 0058](../adr/0058-uploaded-agent-versions.md)). Not paginated; newest upload first.
+Permission: `agents.view`, global role. Lists the uploaded agent versions with their files (since 2026-11-21, ADR 0058). Not paginated; newest upload first.
 
 ```json
 {
@@ -2287,7 +2287,7 @@ Permission: `agents.view`, global role. Lists the uploaded agent versions with t
 
 ### POST /api/agent-versions/{name}
 
-Permission: `agents.versions`, global role, **session only**. Stores the request body as the agent file `{name}`, which carries the version (since 2026-11-21, [ADR 0058](../adr/0058-uploaded-agent-versions.md)). The body is the file itself, not a form or JSON. Answers `201` with the stored file's row.
+Permission: `agents.versions`, global role, **session only**. Stores the request body as the agent file `{name}`, which carries the version (since 2026-11-21, ADR 0058). The body is the file itself, not a form or JSON. Answers `201` with the stored file's row.
 
 `{name}` must be one of these five, and the version must be one to four dotted numbers with an optional alphanumeric suffix holding no dot, at most 40 characters:
 
@@ -2315,7 +2315,7 @@ Permission: `agents.versions`, global role, **session only**. Marks the default 
 
 ### DELETE /api/agent-versions/{version}
 
-Permission: `agents.versions`, global role, **session only**. Deletes a version and queues its files for deletion from the bucket in the same transaction (since 2026-11-21, [ADR 0058](../adr/0058-uploaded-agent-versions.md)). Answers `204`.
+Permission: `agents.versions`, global role, **session only**. Deletes a version and queues its files for deletion from the bucket in the same transaction (since 2026-11-21, ADR 0058). Answers `204`.
 
 | Answer | When |
 |---|---|
@@ -2326,7 +2326,7 @@ Deleting the newest version is allowed: which version is current is derived from
 
 ### DELETE /api/agent-versions/{version}/{name}
 
-Permission: `agents.versions`, global role, **session only**. Deletes one file (one platform) of a version and queues its object for deletion in the same transaction, leaving the version's other files in place (since 2026-12-01, [ADR 0058](../adr/0058-uploaded-agent-versions.md)). The version row goes once its last file is deleted. Answers `204`.
+Permission: `agents.versions`, global role, **session only**. Deletes one file (one platform) of a version and queues its object for deletion in the same transaction, leaving the version's other files in place (since 2026-12-01, ADR 0058). The version row goes once its last file is deleted. Answers `204`.
 
 | Answer | When |
 |---|---|
@@ -2423,7 +2423,7 @@ reports the version asked for, swaps it and restarts. Response `202 Accepted`. A
 `agent.update.request` with `{version, from, rollback}`, where `rollback` is true when the version
 asked for is older than the one the agent reports.
 
-The body is optional (since 2026-11-21, [ADR 0058](../adr/0058-uploaded-agent-versions.md)):
+The body is optional (since 2026-11-21, ADR 0058):
 
 ```json
 {"version": "1.4.0"}
@@ -2513,7 +2513,7 @@ Rules, each `400 bad_request` when broken:
 - `maxUses`, when given, is at least 1; left out means no limit.
 - Every listed pool and environment exists (since M14b). The message names the first that does not: `pool "windows-iis-prod" does not exist` or `environment "platform/production" does not exist`. A token with `autoCreate: true` is exempt from the pool check, not from the environment check.
 
-Repeated pools or environments are stored once. `autoCreate` lets registration create a listed pool that does not exist. `startDisabled` holds every agent the token registers or re-registers until an admin enables it. `ownAgentsOnly` lets the token re-register an agent name only when it registered that name itself: a second use of the name through another token is refused with the unknown-token answer, which is how an autoscaler's token is kept from taking over a hand-registered machine ([ADR 0056](../adr/0056-tokens-merge-robots.md)). Its agents are listed by [`GET /api/agents?registeredBy={id}`](#get-apiagents). Audited as `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke` and `regtoken.renew` (old and new expiry, and the days).
+Repeated pools or environments are stored once. `autoCreate` lets registration create a listed pool that does not exist. `startDisabled` holds every agent the token registers or re-registers until an admin enables it. `ownAgentsOnly` lets the token re-register an agent name only when it registered that name itself: a second use of the name through another token is refused with the unknown-token answer, which is how an autoscaler's token is kept from taking over a hand-registered machine (ADR 0056). Its agents are listed by [`GET /api/agents?registeredBy={id}`](#get-apiagents). Audited as `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke` and `regtoken.renew` (old and new expiry, and the days).
 
 `regtokens.create` is never granted at Own, and the edit reuses it: a token takes over any agent name in its pools, whoever registered it, so Own could not confine what the token does.
 
@@ -2574,7 +2574,7 @@ X-Requested-With: minzo
 | `kind` | Create only. It cannot change |
 | `provider` | `cloud` only, create only. One of `aws`, `azure`, `oci`. Required on a cloud connection, refused on every other kind, and never changes: it decides which `auth.cloud` fields mean anything |
 | `defaultRegion` | `cloud` only. Optional default region; a task's `region` input overrides it. `""` or `null` clears it. Refused on every other kind |
-| `name` | 1 to 100 characters, unique in the project in any letter case, without a comma: a feed task input lists connection names separated by commas ([TD-157](../tech-debt.md#register)) |
+| `name` | 1 to 100 characters, unique in the project in any letter case, without a comma: a feed task input lists connection names separated by commas (TD-157) |
 | `url` | `https://` with a host, and no user info, query or fragment, on every kind but `ssh` and `cloud`. On `ssh` it is `ssh://<host>` or `ssh://<host>:<port>` (port 1 to 65535, default 22), with nothing else, and a host that does not start with `-`. A `cloud` connection has no `url`; any value sent is ignored and stored as `""` |
 | `auth` | Write-only. Its shape depends on the kind (below); on create, a missing `auth` counts as `{}`. Any other field, or a missing required one, is `400 bad_request` |
 
@@ -2602,7 +2602,7 @@ Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `gen
 | `webhookUrl` | read-only | `<MZ_PUBLIC_URL>/api/hooks/{id}`, the address to give the git host |
 | `pollState` | read-only | A summary over the connection's polled repositories ([../git-hosts.md](../git-hosts.md#3-polling)), below |
 | `webhookLastAt` | read-only | When a verified webhook delivery last arrived; absent until one has |
-| `webhookSilent` | read-only | `true` in `webhook` mode when a pipeline older than 15 minutes uses the connection and no delivery ever arrived ([ADR 0044](../adr/0044-silent-webhook-connections-warn-and-suggest-poll.md)); absent otherwise |
+| `webhookSilent` | read-only | `true` in `webhook` mode when a pipeline older than 15 minutes uses the connection and no delivery ever arrived (ADR 0044); absent otherwise |
 | `statusState` | read-only | The delivery state of the connection's run statuses ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)), below |
 
 `pollState` fields. Each is `null` until a poll has set it.
@@ -2638,7 +2638,7 @@ The `auth` token needs the scopes for the connection's mode: read for git, pull 
 
 ### Notifications
 
-Permission: `notifications.view` to list, `notifications.edit` for every change and for a test send, both judged in the project `{p}` of the path ([../rbac.md](../rbac.md)). A channel and a subscription belong to one project and are reached through that project's path only; one of another project is `404 not_found`. Design and delivery rules: [ADR 0036](../adr/0036-notifications.md).
+Permission: `notifications.view` to list, `notifications.edit` for every change and for a test send, both judged in the project `{p}` of the path ([../rbac.md](../rbac.md)). A channel and a subscription belong to one project and are reached through that project's path only; one of another project is `404 not_found`. Design and delivery rules: ADR 0036.
 
 | Route | Does |
 |---|---|
@@ -2673,7 +2673,7 @@ An email channel has `"kind": "email"` and `"recipients": ["dev@example.com"]` i
 - `delivery.pending` counts the messages waiting to be sent or retried. `lastOk`, `lastAt` and `lastError` describe the newest message that was sent or given up (`lastOk` is `null` before the first); `lastError` says why it was given up, and never holds a URL or a password.
 - The test route answers `200` with `{"ok": true}` or `{"ok": false, "error": "the webhook answered 400: invalid_payload"}`: a refusal by the receiver is a result, not an API error. It sends one `Test notification` message in the channel's kind. Each user may test 10 times a minute (`429 rate_limited`).
 - A subscription is `{"channelId": 3, "pipelineId": null, "events": ["run.failed", "approval.waiting"]}`. `pipelineId: null` is the whole project; a pipeline id narrows it to that pipeline of the project. A channel has at most one subscription for each scope (`409 conflict`; change its `events` instead). `channelId` and `pipelineId` that name nothing in the project are `422 unprocessable`.
-- `events` names one or more of `run.failed`, `run.succeeded` (opt-in: nothing sends it unless named), `approval.waiting`, `deployment.finished` and `agent.offline`; anything else is `400 bad_request`. `agent.offline` applies to the whole project (see [ADR 0036](../adr/0036-notifications.md)): it cannot be named on a pipeline subscription.
+- `events` names one or more of `run.failed`, `run.succeeded` (opt-in: nothing sends it unless named), `approval.waiting`, `deployment.finished` and `agent.offline`; anything else is `400 bad_request`. `agent.offline` applies to the whole project (see ADR 0036): it cannot be named on a pipeline subscription.
 - Writes are audited as `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` and `notification.subscription.create`, `…update` and `…delete`. A webhook URL and a bot token are audited as `"***"`.
 - Breaking change in migration 0031: `format` is gone. A `webhook` channel of format `slack` or `teams` became a channel of that kind, one of format `json` stayed `webhook`.
 
@@ -2721,7 +2721,7 @@ Permission: `securefiles.view` to list, `securefiles.upload` and `securefiles.de
 | `POST /api/secure-files` | Uploads a file as `multipart/form-data` with the fields `project`, `name` and `file`. Response `201 Created` with its metadata |
 | `DELETE /api/secure-files/{id}` | Deletes a file. Response `204 No Content` |
 
-- A file is at most 1 MiB (`413 too_large`, [TD-65](../tech-debt.md#register)). A request without the three fields, or not `multipart/form-data`, is `400 bad_request`.
+- A file is at most 1 MiB (`413 too_large`, TD-65). A request without the three fields, or not `multipart/form-data`, is `400 bad_request`.
 - `name` is unique in the project in any letter case (`409 conflict`). It must be a valid file name on Linux and Windows, as an artifact name must ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md)), because the agent writes the file under it: `../x` or `a/b` is `422 unprocessable`. A new name of digits only, such as `42`, is `422 unprocessable` too, because a step's `secureFile` input may name a file by its id. Files that already have such a name keep working.
 - No route returns a file's content to a user. Agents fetch a file through `SecureFileDownload@1` ([agent-protocol.md](agent-protocol.md#post-dispatchesidsecure-file)).
 - Uploads and deletes are audited as `securefile.upload` and `securefile.delete` with the project, name and size, never the content.
@@ -2756,9 +2756,9 @@ Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler 
 | `version`, `friendlyName`, `description`, `category` | A plugin task's version and what its `task.yaml` says of it; absent on a built-in task |
 | `inputs` | The task's inputs, for the YAML editor's completion and task assistant ([GET /api/pipeline-schema](#get-apipipeline-schema)). Each has `name`, and `type`, `required`, `default` and `options` when set. Inputs the agent does not support, and the unsupported values of an option list, are left out; `omitempty`, so a task with no inputs has no `inputs` key. A plugin task's `options` are its option keys, sorted |
 
-The fuller input docs stay on a built-in task's page in the [Guide](#guide); a plugin task still has no Guide page ([TD-220](../tech-debt.md#register)).
+The fuller input docs stay on a built-in task's page in the [Guide](#guide); a plugin task still has no Guide page (TD-220).
 
-Items have no `id`: a plugin task is named by its name, as in YAML, and an import is never undone ([TD-218](../tech-debt.md#register)).
+Items have no `id`: a plugin task is named by its name, as in YAML, and an import is never undone (TD-218).
 
 #### POST /api/tasks/import
 
@@ -2785,7 +2785,7 @@ Returns `201` with the task as [GET /api/tasks](#get-apitasks) lists it:
 | `409 conflict` | Another task id has this name in any case, or this id was imported under another name |
 | `503 unavailable` | The server's object store cannot hold task bundles |
 
-The server holds the whole body in memory while it checks it ([TD-217](../tech-debt.md#register)). The import is audited as `task.import`, with the task id, name, version, sha256 and size.
+The server holds the whole body in memory while it checks it (TD-217). The import is audited as `task.import`, with the task id, name, version, sha256 and size.
 
 ### /api/users
 
@@ -2819,7 +2819,7 @@ HTTP/1.1 201 Created
 - In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Since M14b, `PATCH` changes the profile and the role assignments only: a body with `disabled` is `400 bad_request`, as an unknown field. Use the disable and enable routes.
 - Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back. Disabling or enabling a user who already is so answers `200` and writes no audit row.
 - A password reset returns `{"oneTimePassword": "…"}`, ends the user's sessions and deletes their API tokens.
-- A delete frees the username for reuse ([ADR 0052](../adr/0052-delete-user-and-users-tabs.md)). Its roles, sessions, API tokens, sign-in identities, second factor, stars and personal notification channels are deleted first. A user that nothing in the history names is then removed outright. A user that runs, approvals, leases or audit entries name cannot be removed without orphaning that history, so the row is kept as a tombstone instead: marked deleted and disabled, its email and password cleared, and its username suffixed with `#<id>` so the plain name is free. Either way a new account can take the name. A deleted user is `404` on every `/api/users/{id}` route and leaves the list; to keep an account but stop sign-in, disable it instead (reversible). A `confirm` that is not the username exactly is `400 confirm_mismatch`; deleting yourself is `409 own_account`.
+- A delete frees the username for reuse (ADR 0052). Its roles, sessions, API tokens, sign-in identities, second factor, stars and personal notification channels are deleted first. A user that nothing in the history names is then removed outright. A user that runs, approvals, leases or audit entries name cannot be removed without orphaning that history, so the row is kept as a tombstone instead: marked deleted and disabled, its email and password cleared, and its username suffixed with `#<id>` so the plain name is free. Either way a new account can take the name. A deleted user is `404` on every `/api/users/{id}` route and leaves the list; to keep an account but stop sign-in, disable it instead (reversible). A `confirm` that is not the username exactly is `400 confirm_mismatch`; deleting yourself is `409 own_account`.
 - Audited as `user.create`, `user.update` (the changed profile fields), `role.assign` and `role.revoke` (one row per assignment added or removed), `user.disable`, `user.enable`, `user.delete` (the username and roles) and `user.password_reset`.
 
 Guards ([../rbac.md](../rbac.md#guards)):
@@ -2984,7 +2984,7 @@ Permission: `audit.verify`, global role. Walks the whole chain in sequence order
 
 `anchor` is `<seq>:<hash>`, a sequence from 1 and 64 hex digits, taken from an `audit head` server log line or an earlier verify. With it, the verify also fails with `anchor missing` when the chain no longer holds that row with that hash. Only a verify without an anchor stores its result for [GET /api/audit/chain](#get-apiauditchain); an anchored one only returns it. A malformed anchor is `400 bad_request`: `anchor must be <sequence>:<64 hex digits>`.
 
-One verify runs at a time in each server process: a second call while one runs answers `409 busy`. A full walk takes about 20 s at 2 million rows ([TD-93](../tech-debt.md#register)). The command `minzo-server audit verify [--anchor <seq>:<hash>]` runs the same verify from the shell and exits 0 for a verified chain, 1 for a broken one and 2 for any error.
+One verify runs at a time in each server process: a second call while one runs answers `409 busy`. A full walk takes about 20 s at 2 million rows (TD-93). The command `minzo-server audit verify [--anchor <seq>:<hash>]` runs the same verify from the shell and exits 0 for a verified chain, 1 for a broken one and 2 for any error.
 
 ### GET /api/audit/chain
 
@@ -2992,7 +2992,7 @@ Permission: `audit.view`, global role. The result of the last verify, with the u
 
 ## Guide
 
-The Guide serves the task pages and the authoring references that ship with the server, as block trees the browser renders without HTML (since M14b, [ADR 0022](../adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The pages are the server's embedded copies of `docs/tasks/*.md`, `yaml-reference.md`, `expressions.md`, `variables.md` and `logging-commands.md`, parsed once, on the first Guide request. If they do not parse, both routes answer `500 internal`; no other route is affected.
+The Guide serves the task pages and the authoring references that ship with the server, as block trees the browser renders without HTML (since M14b, ADR 0022). The pages are the server's embedded copies of `docs/tasks/*.md`, `yaml-reference.md`, `expressions.md`, `variables.md` and `logging-commands.md`, parsed once, on the first Guide request. If they do not parse, both routes answer `500 internal`; no other route is affected.
 
 ### GET /api/guide
 
@@ -3072,7 +3072,7 @@ No session, no API token, no `X-Requested-With`. The route sits outside the rout
 |---|---|---|---|
 | `github` | `X-Hub-Signature-256: sha256=<hex>`: HMAC-SHA256 of the raw body with the webhook secret | `X-GitHub-Delivery` | `push`; `pull_request` with action `opened`, `reopened`, `synchronize`, `closed`, `ready_for_review`, `converted_to_draft`, or `edited` with a new base |
 | `gitlab` | `X-Gitlab-Token`, equal to the secret | `Idempotency-Key`, else `X-Gitlab-Event-UUID` | `Push Hook`, `Tag Push Hook`; `Merge Request Hook` with action `open`, `reopen`, `update`, `close` or `merge` |
-| `ms-git-repos` | `Authorization: Basic …` whose password is the secret; the user name is ignored | The payload's `id` | `git.push`; `git.pullrequest.created`, `git.pullrequest.updated` and `git.pullrequest.merged`, except pull requests from forks ([TD-31](../tech-debt.md#register)) |
+| `ms-git-repos` | `Authorization: Basic …` whose password is the secret; the user name is ignored | The payload's `id` | `git.push`; `git.pullrequest.created`, `git.pullrequest.updated` and `git.pullrequest.merged`, except pull requests from forks (TD-31) |
 | `generic-git` | `X-Signature-256: sha256=<hex>`: HMAC-SHA256 of the raw body with the webhook secret | `X-Delivery-Id`, optional | A push only (below) |
 
 `gitlab` and `ms-git-repos` are verified from the headers before the body is read. `github` and `generic-git` sign the body, so it is read first, up to 25 MiB.
@@ -3110,7 +3110,7 @@ A delivery id seen on that connection in the last 10 minutes, on any replica, is
 
 ## Retention
 
-Since 2026-11-01 ([ADR 0037](../adr/0037-retention-policy-and-pruner.md)). A retention policy says how many finished runs, and for how long, the leader keeps, and how long and how large a pipeline's build cache may grow. It exists at three levels: the global default, a project and a pipeline, each field falling back to the next wider level and then to the built-in default (keep every run, keep cache entries 7 days, no cache size limit). Concepts and the rules for which runs are never deleted are in [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention-policy). The permissions are `retention.view`, `retention.edit` (both judged in the project) and `retention.defaults.edit` (global; held by Admin only unless a role is given it), see [../rbac.md](../rbac.md).
+Since 2026-11-01 (ADR 0037). A retention policy says how many finished runs, and for how long, the leader keeps, and how long and how large a pipeline's build cache may grow. It exists at three levels: the global default, a project and a pipeline, each field falling back to the next wider level and then to the built-in default (keep every run, keep cache entries 7 days, no cache size limit). Concepts and the rules for which runs are never deleted are in [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention-policy). The permissions are `retention.view`, `retention.edit` (both judged in the project) and `retention.defaults.edit` (global; held by Admin only unless a role is given it), see [../rbac.md](../rbac.md).
 
 A policy level is this object. Every field is optional on a write; `null` or a missing field inherits, `0` means no limit.
 
@@ -3191,7 +3191,7 @@ Permission: `retention.view`. The dry run for one pipeline, as the project route
 
 ## Backups
 
-Since 2026-11-05 ([ADR 0047](../adr/0047-database-backup-and-restore.md)). The server backs up its own database to S3 destinations on a schedule, encrypted to a public key whose private half it never holds. The operator guide is [../backup-and-restore.md](../backup-and-restore.md). Every route is global and needs `backups.view`, `backups.manage` or `backups.restore`; only Admin holds them by default ([../rbac.md](../rbac.md)). Every change writes an audit row: `backup.destination.create`, `.update`, `.delete`, `.test`, `backup.job.create`, `.update`, `.delete`, `.run`, `backup.restore_start`, then `backup.restore` or `backup.restore_failed`.
+Since 2026-11-05 (ADR 0047). The server backs up its own database to S3 destinations on a schedule, encrypted to a public key whose private half it never holds. The operator guide is [../backup-and-restore.md](../backup-and-restore.md). Every route is global and needs `backups.view`, `backups.manage` or `backups.restore`; only Admin holds them by default ([../rbac.md](../rbac.md)). Every change writes an audit row: `backup.destination.create`, `.update`, `.delete`, `.test`, `backup.job.create`, `.update`, `.delete`, `.run`, `backup.restore_start`, then `backup.restore` or `backup.restore_failed`.
 
 A job is of one **kind**, fixed when it is created (since 2026-12-09, migration 0064). `database` is the encrypted `pg_dump` backup described here. `audit` backs up the audit log **incrementally**: each run writes only the sealed rows added since the job's last successful run, as JSON lines encrypted the same way, into a file of its own named `<prefix>/<job>/<UTC time>-<run>-seq<from>-<to>.minzo-audit`. A file holds at most 50,000 rows; when more are waiting, as on the first run over a long history, the run queues another, so the backlog drains in one pass as several files with consecutive ranges. A run that finds no new rows succeeds and stores no file. An audit job never deletes its files (its `keepLast` is ignored), because each file holds only its own rows. An audit backup cannot be restored; it is viewed with [Load](#audit-log-backups-load) on the Audit log. After a database restore, the audit log and each audit job's history go back to the backup's point, so the next audit run exports sequences again that an earlier file already holds; the new file has a new name and overwrites nothing.
 
@@ -3199,7 +3199,7 @@ While a restore runs, every API call answers `503` with code `maintenance` until
 
 ### GET /api/backups/destinations
 
-Permission: `backups.view`. `{"items": [...]}`, each `{"id", "name", "type", "path", "bucket", "prefix", "region", "endpoint", "jobs", "updatedAt"}`, by name. `type` is `s3` or `local` ([ADR 0050](../adr/0050-local-backup-destinations.md)); a local destination has only `path`, its folder under `MZ_BACKUP_DIR`, and empty S3 fields. `jobs` counts the jobs that use it. No credential is stored: a destination is reached with the artifact store's (`AWS_*`); an empty `region` or `endpoint` uses `MZ_S3_REGION` or `MZ_S3_ENDPOINT`.
+Permission: `backups.view`. `{"items": [...]}`, each `{"id", "name", "type", "path", "bucket", "prefix", "region", "endpoint", "jobs", "updatedAt"}`, by name. `type` is `s3` or `local` (ADR 0050); a local destination has only `path`, its folder under `MZ_BACKUP_DIR`, and empty S3 fields. `jobs` counts the jobs that use it. No credential is stored: a destination is reached with the artifact store's (`AWS_*`); an empty `region` or `endpoint` uses `MZ_S3_REGION` or `MZ_S3_ENDPOINT`.
 
 ### POST /api/backups/destinations
 
@@ -3223,14 +3223,14 @@ Permission: `backups.view`. `{"items": [...], "database": "ci"}`. Each item is `
 
 ### GET /api/backups/database
 
-Permission: `backups.view`. Read-only: the database's size and every table of the server's schema, for the Overview tab of Database backups ([ADR 0049](../adr/0049-chat-notifications-and-backups-screen.md)). One catalogue query; no table data is read.
+Permission: `backups.view`. Read-only: the database's size and every table of the server's schema, for the Overview tab of Database backups (ADR 0049). One catalogue query; no table data is read.
 
 ```json
 {"database": "ci", "totalBytes": 48234496, "postgresVersion": "16.4",
  "tables": [{"name": "log_lines", "totalBytes": 20971520, "tableBytes": 15728640, "indexBytes": 5193728, "estimatedRows": 81234}, …]}
 ```
 
-`tables` is sorted by `totalBytes` (the table, its indexes and TOAST: `pg_total_relation_size`), largest first. `tableBytes` is `pg_relation_size` and `indexBytes` `pg_indexes_size`. `estimatedRows` is the planner's estimate (`reltuples`), or the live-row count of `pg_stat_user_tables` for a table never analysed. Tables of other schemas are not listed ([TD-282](../tech-debt.md#register)).
+`tables` is sorted by `totalBytes` (the table, its indexes and TOAST: `pg_total_relation_size`), largest first. `tableBytes` is `pg_relation_size` and `indexBytes` `pg_indexes_size`. `estimatedRows` is the planner's estimate (`reltuples`), or the live-row count of `pg_stat_user_tables` for a table never analysed. Tables of other schemas are not listed (TD-282).
 
 ### POST /api/backups/jobs
 
@@ -3293,7 +3293,7 @@ The same view of a file from the caller's computer, sent as `multipart/form-data
 
 ## Single sign-on and second factor
 
-Since 2026-11-06 ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)); since 2026-12-02 a provider may speak plain OAuth 2.0 instead ([ADR 0063](../adr/0063-oauth2-provider-kind.md)). Sign-in through OpenID Connect or OAuth 2.0 providers, and a TOTP second factor for local accounts. The set-up guide is [../sso.md](../sso.md). The provider and settings routes are global and need `auth.view` or `auth.manage`; only Admin holds them by default ([../rbac.md](../rbac.md)). Audit rows: `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete`, `auth.settings_update`, `auth.login` (with `"via": "oidc"`), `auth.login_failed`, `auth.mfa_failed`, `user.identity_link`, `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_reset`.
+Since 2026-11-06 (ADR 0048); since 2026-12-02 a provider may speak plain OAuth 2.0 instead (ADR 0063). Sign-in through OpenID Connect or OAuth 2.0 providers, and a TOTP second factor for local accounts. The set-up guide is [../sso.md](../sso.md). The provider and settings routes are global and need `auth.view` or `auth.manage`; only Admin holds them by default ([../rbac.md](../rbac.md)). Audit rows: `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete`, `auth.settings_update`, `auth.login` (with `"via": "oidc"`), `auth.login_failed`, `auth.mfa_failed`, `user.identity_link`, `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_reset`.
 
 ### GET /api/auth/sso
 
@@ -3311,7 +3311,7 @@ Permission: none; the provider redirects the browser here, so no `X-Requested-Wi
 
 Permission: none. Needs `X-Requested-With: minzo`. Body `{"token": "…", "code": "123456"}`; `code` is a 6-digit TOTP code or a recovery code (`abcd-efgh-ijkl-mnop`, case and dashes ignored). Counts against the login limits. Answers like a login: `200` with the session cookie and `{"user": …}`. A code works once. `401 unauthorized` for a wrong or used code, `401 mfa_expired` for an expired or forged token or one from before a password change, `429 rate_limited`. After five wrong 6-digit codes in a row the factor locks for a growing time (doubling from one minute, capped at a day), and every code attempt answers `429 rate_limited` until the lock passes; this is per user, so it holds across addresses, and a recovery code is neither counted nor blocked, so the owner keeps a way in.
 
-Since 2026-11-11 ([ADR 0051](../adr/0051-two-step-resync-and-self-reset.md)) the body may add `"code2"`: then `code` and `code2` are two consecutive TOTP codes, the second the one the app shows now, and the call resyncs the device's clock (up to 10 minutes either way) and signs in. Codes at or before the last accepted one are refused with `401 unauthorized`. The audit row is `auth.login` with `"mfa": "resync"`.
+Since 2026-11-11 (ADR 0051) the body may add `"code2"`: then `code` and `code2` are two consecutive TOTP codes, the second the one the app shows now, and the call resyncs the device's clock (up to 10 minutes either way) and signs in. Codes at or before the last accepted one are refused with `401 unauthorized`. The audit row is `auth.login` with `"mfa": "resync"`.
 
 ### GET /api/auth/providers
 
@@ -3339,7 +3339,7 @@ Permission: `auth.manage`. For an `"oidc"` provider it fetches the discovery doc
 
 ### GET /api/auth/settings
 
-Permission: any of `auth.view`, `security.view` or `mfa.view`. The row backs three Organization-preferences tabs with three permissions (Single sign-on, Security, MFA), so the route is only signed-in and the handler admits any of the three and refuses a caller with none, as `GET /api/roles` does for `roles.view` (rebrand). The sign-in settings and the sign-in policy ([ADR 0057](../adr/0057-sign-in-screen-and-policy.md)):
+Permission: any of `auth.view`, `security.view` or `mfa.view`. The row backs three Organization-preferences tabs with three permissions (Single sign-on, Security, MFA), so the route is only signed-in and the handler admits any of the three and refuses a caller with none, as `GET /api/roles` does for `roles.view` (rebrand). The sign-in settings and the sign-in policy (ADR 0057):
 
 ```json
 {
@@ -3358,7 +3358,7 @@ Permission: any of `auth.view`, `security.view` or `mfa.view`. The row backs thr
 
 Permission: the route is only signed-in and the handler judges each changed field (rebrand). A caller with none of `auth.manage`, `security.manage` or `mfa.manage` is refused outright, so a no-op write (which still audits) needs a manage. Then each changed key needs its own: `requireSso` needs `auth.manage`, `requireMfa` needs `mfa.manage`, and every policy field needs `security.manage`; a changed key whose permission is not held is `403`, and nothing is written. Body as the answer, and any subset of it: a key left out keeps its stored value. Answers the whole row. `requireSso` refuses password sign-in to users who are not global Admins while a provider is enabled. `requireMfa` makes local accounts set up a second factor before anything else.
 
-Each number has a range it must be inside, and `400 bad_request` names the first one that is not. The settings that replaced a value once fixed in the server binary cannot be switched off or widened without limit. The rebrand added stricter options on top of those — more password rules, and account lockout — and those an administrator turns on: a boolean defaults `false`, and `lockoutThreshold` is `0` for "off" ([ADR 0057](../adr/0057-sign-in-screen-and-policy.md)).
+Each number has a range it must be inside, and `400 bad_request` names the first one that is not. The settings that replaced a value once fixed in the server binary cannot be switched off or widened without limit. The rebrand added stricter options on top of those — more password rules, and account lockout — and those an administrator turns on: a boolean defaults `false`, and `lockoutThreshold` is `0` for "off" (ADR 0057).
 
 | Key | Type | Default | Range | What it decides |
 |---|---|---|---|---|
@@ -3531,7 +3531,7 @@ Permission: a signed-in session. Body `{"code": "…"}`, a current code or a rec
 
 ### POST /api/me/mfa/resync
 
-Permission: a signed-in session. Body `{"code1": "123456", "code2": "234567"}`, two consecutive codes, `code2` the one the app shows now. Finds the device's clock drift within 10 minutes and checks later codes with it ([ADR 0051](../adr/0051-two-step-resync-and-self-reset.md)). Counts against the username login limits. `204`, `400 bad_request` without both codes, `400 bad_code` when no drift fits, the codes were used already or no factor is on. Audit `user.mfa_resync` with `offsetSteps`.
+Permission: a signed-in session. Body `{"code1": "123456", "code2": "234567"}`, two consecutive codes, `code2` the one the app shows now. Finds the device's clock drift within 10 minutes and checks later codes with it (ADR 0051). Counts against the username login limits. `204`, `400 bad_request` without both codes, `400 bad_code` when no drift fits, the codes were used already or no factor is on. Audit `user.mfa_resync` with `offsetSteps`.
 
 ### POST /api/me/mfa/reset
 
@@ -3547,7 +3547,7 @@ Permission: `mfa.manage`, a signed-in session, with the guards of a password res
 
 ## MCP
 
-Since 2026-11-21 ([ADR 0059](../adr/0059-mcp-endpoint.md)). One route, which speaks the Model Context Protocol to an assistant such as Claude Code or Claude Desktop. The tool list, the client configuration, a `curl` smoke test and the prompt-injection warning are in [mcp.md](mcp.md); this page carries only the route.
+Since 2026-11-21 (ADR 0059). One route, which speaks the Model Context Protocol to an assistant such as Claude Code or Claude Desktop. The tool list, the client configuration, a `curl` smoke test and the prompt-injection warning are in [mcp.md](mcp.md); this page carries only the route.
 
 ### POST /api/mcp
 
@@ -3560,13 +3560,13 @@ An action tool (`queue_run`, `cancel_run`, `rerun_stage`) writes an `mcp.tool` a
 ## Open items
 
 - `{p}` is the project name.
-- Settled after v1 (2026-10-29), with plugin tasks: `POST /api/tasks/import` takes the bundle zip as its body, and `GET /api/tasks` lists plugin tasks with `plugin`, `version`, `friendlyName`, `description` and `category` ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)).
+- Settled after v1 (2026-10-29), with plugin tasks: `POST /api/tasks/import` takes the bundle zip as its body, and `GET /api/tasks` lists plugin tasks with `plugin`, `version`, `friendlyName`, `description` and `category` (ADR 0029).
 - **TBD:** the identifier `ms-git-repos` itself (O2).
-- **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. Since M14b `PATCH /api/projects/{p}/pipelines/{id}` exists but changes only `folder`; the full edit (A6) is still open, and it must answer `409 conflict` on a duplicate `statusName` ([TD-79](../tech-debt.md#register)).
-- Settled in M14b: permissions are catalogue ids, granted at All or Own, and `GET /api/permissions` lists them; `GET /api/me` carries `effective`; roles are created, edited and deleted through `/api/roles`, with the `locked`, `in_use` and `escalation` refusals and no clone route; user disable and enable have their own routes, and `PATCH /api/users/{id}` refuses `disabled`; `/api/regtokens` holds registration tokens, and the separate autoscaler kind it once kept apart merged into it in M1 ([ADR 0056](../adr/0056-tokens-merge-robots.md)); create checks that each pool and environment exists; the audit chain routes and their shared body; the Guide routes and block trees, and `GET /api/tasks` without `inputs`; pipeline `folder`, the folder move and the Stages, Branches and Analytics routes; a create naming a connection the caller cannot see answers `404` instead of `422`; run `sourceMessage` (TD-77), the runs list stage strip (part of TD-76), artifact `stage`, and stage and job times and `dependsOn` in the timeline; the approval `runId` and `decidable` filters (part of TD-81); `GET /api/environments?project=` with `lastDeployment`, and `GET /api/environments/{id}/deployments` (TD-82); checks validation stays `422` for an unknown `approverRoles` role, not the `400` the plan's R30 named.
+- **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. Since M14b `PATCH /api/projects/{p}/pipelines/{id}` exists but changes only `folder`; the full edit (A6) is still open, and it must answer `409 conflict` on a duplicate `statusName` (TD-79).
+- Settled in M14b: permissions are catalogue ids, granted at All or Own, and `GET /api/permissions` lists them; `GET /api/me` carries `effective`; roles are created, edited and deleted through `/api/roles`, with the `locked`, `in_use` and `escalation` refusals and no clone route; user disable and enable have their own routes, and `PATCH /api/users/{id}` refuses `disabled`; `/api/regtokens` holds registration tokens, and the separate autoscaler kind it once kept apart merged into it in M1 (ADR 0056); create checks that each pool and environment exists; the audit chain routes and their shared body; the Guide routes and block trees, and `GET /api/tasks` without `inputs`; pipeline `folder`, the folder move and the Stages, Branches and Analytics routes; a create naming a connection the caller cannot see answers `404` instead of `422`; run `sourceMessage` (TD-77), the runs list stage strip (part of TD-76), artifact `stage`, and stage and job times and `dependsOn` in the timeline; the approval `runId` and `decidable` filters (part of TD-81); `GET /api/environments?project=` with `lastDeployment`, and `GET /api/environments/{id}/deployments` (TD-82); checks validation stays `422` for an unknown `approverRoles` role, not the `400` the plan's R30 named.
 - Settled in M14: the SSE event format, resume with `Last-Event-ID` or `?after=`, the keepalive, the 5-minute lifetime and the per-replica cap ([GET /api/dispatches/{id}/logs?stream=1](#get-apidispatchesidlogsstream1-sse)); run `project`; `GET /api/runs` with `project` and `pipelineId` only; the pipeline `lastRun` and `failing=true` with `failedRun`; the parameters route, which reads declarations without a compile; `canApprove` and `cannotApproveReason` on approval items and decision answers; `GET /api/projects/{p}/deployments/current` with the live run and the mixed line; `GET /api/tasks` without `id`. The web UI's other additions are deferred with tech-debt ids ([../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs)): runs list filters and the stage summary (TD-76), `sourceMessage` (TD-77), `waitedSeconds` (TD-78), pipeline edit (TD-79), artifact download (TD-80), approval filters and a single-approval read (TD-81), the environment deployments route and list fields (TD-82), the other deployed-where lines (TD-83), a single-pipeline `GET` (TD-84).
-- Settled in M14e: the runs list filters and `facets` (resolves [TD-76](../tech-debt.md#register)); `requestedFor`, `attempt`, `pinned` and `repositories` on runs; the timeline's attempts, `checks`, `carried`, `header`, `artifacts`, step `kind` and `inputs`; the rerun route and its `409` codes; the retention lease routes and the pin rules; the commit and changed paths of a run; pipeline favourites; the log `step`, `q`, `format=raw` and `ts` parameters and the step 0 cursor; the five routes of the New pipeline wizard. Not built: run tags ([TD-126](../tech-debt.md#register)), a rerun that cascades to stages that already ran ([TD-117](../tech-debt.md#register)), and writing a starter to a repository ([TD-130](../tech-debt.md#register)).
-- Settled in M11: the variable group and secure file routes. A group or file belongs to one project and needs no pipeline linking ([TD-64](../tech-debt.md#register)).
+- Settled in M14e: the runs list filters and `facets` (resolves TD-76); `requestedFor`, `attempt`, `pinned` and `repositories` on runs; the timeline's attempts, `checks`, `carried`, `header`, `artifacts`, step `kind` and `inputs`; the rerun route and its `409` codes; the retention lease routes and the pin rules; the commit and changed paths of a run; pipeline favourites; the log `step`, `q`, `format=raw` and `ts` parameters and the step 0 cursor; the five routes of the New pipeline wizard. Not built: run tags (TD-126), a rerun that cascades to stages that already ran (TD-117), and writing a starter to a repository (TD-130).
+- Settled in M11: the variable group and secure file routes. A group or file belongs to one project and needs no pipeline linking (TD-64).
 - Settled in M6: the connection routes and `auth` per kind, `pollState` as a summary over the connection's repositories, the webhook headers, delivery ids and answers (`202` for a repeated delivery), `branch` as `main` or `refs/heads/main`, and `statusName` as 1 to 100 characters of any kind (the hosts limit the check name: [../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).
 - Settled in M7: the status values of runs, stages, job instances and dispatches ([Status values](#status-values)); the timeline shape, with step records left to M8; `gitStatus.state` as one platform-wide set that each host maps to its own names; `gitStatus` listing only the statuses the run owns, so a run that does not own its commit's status shows none; the shape of `statusState`; the cancel, authorize and stage start routes and their `409` cases.
 - Settled in M8: the step records in the timeline; the logs route's query parameters, only `limit` and `cursor`, with no filter by step or start line (M14e added `step`, `q`, `format` and `ts`).

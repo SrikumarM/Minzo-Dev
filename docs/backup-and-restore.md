@@ -4,8 +4,8 @@ Minzo Dev can back up its own PostgreSQL database to S3 buckets on a schedule. Y
 command line, into a fresh container, or from the web UI while the server runs. Each backup is
 encrypted to a public key. The server never holds the private key, so someone who takes the server
 or the bucket cannot read the backups. The design is in
-[ADR 0047](adr/0047-database-backup-and-restore.md) and
-[ADR 0047](adr/0047-database-backup-and-restore.md), and the routes are in
+ADR 0047 and
+ADR 0047, and the routes are in
 [api/rest.md](api/rest.md#backups).
 
 Files are written and read in format 2. A server that does not know a file's format refuses it
@@ -87,7 +87,7 @@ No credential is entered in the UI or stored in the database.
 
 ### Local folder
 
-Since 2026-11-10 ([ADR 0050](adr/0050-local-backup-destinations.md)). A local destination is a
+Since 2026-11-10 (ADR 0050). A local destination is a
 folder on the server's host, under `MZ_BACKUP_DIR` (default `/var/lib/minzo/backups`, the `backups`
 volume in `docker-compose.yml`).
 
@@ -106,7 +106,7 @@ with the final name is always complete. Keep the newest, history, **Test** (writ
 > (`docker volume inspect <project>_backups`).
 
 With more than one server replica, the folder is on the leader's host only: use an S3 bucket
-there ([TD-284](tech-debt.md#register)).
+there (TD-284).
 
 ## 3. Add a backup job
 
@@ -186,7 +186,7 @@ Before anything changes, the server checks that the key opens the backup, that t
 from a newer server, and that the master key matches ([The master key](#the-master-key)). Then:
 
 1. **Maintenance mode.** Every API call answers `503`, and the UI shows a banner. On a server with
-   several replicas, only the replica that received the restore stops answering ([TD-272](tech-debt.md#register)).
+   several replicas, only the replica that received the restore stops answering (TD-272).
    Restore with one replica running.
 2. **Safety backup.** The current database is backed up to the job's destination, with the job's
    public key. It is listed as a "Safety" row in the history after the restore.

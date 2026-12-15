@@ -1,6 +1,6 @@
 # HelmRun@1
 
-> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-2 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -20,7 +20,7 @@ from connections.
 
 These inputs are compile errors:
 
-- Cloud connections are not built yet ([TD-179](../tech-debt.md#register)):
+- Cloud connections are not built yet (TD-179):
   `connectionType: Cloud`, `cloudConnection`, `cloudResourceGroup`, `kubernetesCluster`,
   `useClusterAdmin`, `cloudConnectionForRegistry`, `cloudResourceGroupForRegistry`,
   `cloudContainerRegistry`, `chartNameForRegistry`, `chartPathForRegistry` and `remoteRepo`,
@@ -75,7 +75,7 @@ These inputs are compile errors:
 | `privatekey` | — | secureFile | — | — | When `enableTls` = `true` and `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Secure file with the client key. |
 | `tillernamespace` | — | string | — | — | No. Shown when `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Namespace where Tiller runs (Helm 2 only). |
 | `failOnStderr` | — | boolean | `false` | — | No. Shown when `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Fail the task when Helm writes to standard error. |
-| `publishPipelineMetadata` | — | boolean | `true` | — | No. Shown when `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Attach the chart and release details to the run's deployment record. Accepted and not used: the server keeps no deployment record yet ([TD-181](../tech-debt.md#register)). |
+| `publishPipelineMetadata` | — | boolean | `true` | — | No. Shown when `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Attach the chart and release details to the run's deployment record. Accepted and not used: the server keeps no deployment record yet (TD-181). |
 | `chartNameForRegistry` | — | string | — | — | When `command` = `package` or `command` = `push` | Chart name to use in the registry. |
 | `chartPathForRegistry` | — | filePath | — | — | When `command` = `package` or `command` = `push` | Path to the chart folder to package or push to the registry. |
 
@@ -98,7 +98,7 @@ These inputs are compile errors:
      values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`,
      `refresh-token`, `client-secret`) in the log.
    - `None`: Helm reads the agent's own `KUBECONFIG` or `~/.kube/config`.
-   - `Cloud`: not built ([TD-179](../tech-debt.md#register)).
+   - `Cloud`: not built (TD-179).
 2. The chart is `chartName` with `chartType: Name`, else `chartPath`; `package` always takes
    `chartPath`. With `updatedependency: true`, `install` and `package` run
    `helm dependency update <chartPath>` first.
@@ -122,7 +122,7 @@ These inputs are compile errors:
      `arguments` come last.
 4. Set `helmExitCode` and `helmOutput`, the standard output, masked. A non-zero exit code
    fails the task. With `failOnStderr: true`, output on standard error fails it too.
-5. `publishPipelineMetadata` records nothing yet ([TD-181](../tech-debt.md#register)).
+5. `publishPipelineMetadata` records nothing yet (TD-181).
 6. The temporary kubeconfig is deleted when the command ends.
 
 ## Examples

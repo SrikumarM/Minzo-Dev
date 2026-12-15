@@ -64,7 +64,7 @@ scripts, and to recover an install whose administrators are locked out.
 >   database with an enabled Admin and no project passes all four. **The long flag
 >   `--i-understand-this-is-demo-data` is the only protection against running the command on real
 >   work.** Do not put it in a script or an alias that can reach a database you care about
->   ([TD-124](tech-debt.md#register)).
+>   (TD-124).
 
 `minzo-server seed-demo --i-understand-this-is-demo-data` writes sample data so a new install can be
 shown with every screen filled. It reads `MZ_DATABASE_URL` and `MZ_MASTER_KEY` (it seals the demo
@@ -106,8 +106,8 @@ pipeline that has none:
   of the pool and agent, and log lines in the shapes the agent writes: the two Initialize groups,
   section lines, command lines, task statistics, a failing step with an error line and a group of
   40 lines, and one step of 600 lines (`web-ci` run 5, "Compile the application"). The seed writes
-  these lines by hand ([TD-136](tech-debt.md#register)), and its artifacts are rows without objects
-  in the bucket ([TD-137](tech-debt.md#register)).
+  these lines by hand (TD-136), and its artifacts are rows without objects
+  in the bucket (TD-137).
 - Reruns: `web-ci` run 3 has a second attempt of its Test stage, rerun in `failed` mode with two
   carried jobs, and `web-release` run 1 has a second attempt of its Build stage that published a
   second `drop`. Both runs are completed with `attempt` 2. A redeploy run of `web-release` run 1.
@@ -120,7 +120,7 @@ running job and the job that waits for an approval only look alive while the ser
 Start the demo server with `MZ_HEARTBEAT_TIMEOUT=720h`, or the watchdog marks the demo agents
 offline after 45 s and fails the running job. The queued run is a fork pull request waiting for
 authorization, because the scheduler starts any other queued run at once
-([TD-125](tech-debt.md#register)).
+(TD-125).
 
 ```sh
 minzo-server migrate
@@ -133,7 +133,7 @@ MZ_HEARTBEAT_TIMEOUT=720h minzo-server serve
 
 When old and new replicas serve at the same time, a browser that loaded the web UI from one
 replica can ask another for a hashed web asset that only the first one has, and get a `404`
-([TD-99](tech-debt.md#register)). Reload any browser tab that loaded during the upgrade window
+(TD-99). Reload any browser tab that loaded during the upgrade window
 once every replica runs the new version.
 
 ### Upgrading to M14 (migration 0010)
@@ -160,7 +160,7 @@ and What's deployed where read them.
 
 Migration `0011_access.sql` replaces the fixed permissions with role grants over the permission
 catalogue, adds the `user` and `own` roles, robots, item creators, pipeline folders, run commit
-subjects and the audit hash chain ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)).
+subjects and the audit hash chain (ADR 0022).
 Every role keeps the access it had ([rbac.md](rbac.md#migration-from-m14)).
 
 1. Back up the database first. The migration drops the tables `role_permissions` and
@@ -186,7 +186,7 @@ Every role keeps the access it had ([rbac.md](rbac.md#migration-from-m14)).
 
 Migration `0012_names_folders_renew.sql` makes project, pool and environment names unique
 without case, adds the `pipeline_folders` table and grants the new permissions
-([ADR 0025](adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)). It only moves forward: an older server refuses the database
+(ADR 0025). It only moves forward: an older server refuses the database
 afterwards, so upgrade the servers before the agents.
 
 1. Upgrade all replicas together, or stop every old replica before you start a new one. Once 0012
@@ -204,7 +204,7 @@ afterwards, so upgrade the servers before the agents.
 
 Migration `0013_attempts_leases_favourites_logs.sql` adds stage attempts, retention pins, pipeline
 favourites, the step kind and inputs of job logs and the dispatch header, and grants the new
-permissions `runs.rerun` and `runs.retain` ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)).
+permissions `runs.rerun` and `runs.retain` (ADR 0026).
 It only moves forward: an older server refuses the database afterwards, so upgrade the servers
 before the agents.
 
@@ -212,8 +212,8 @@ before the agents.
    replica does not know attempts: it would read the superseded rows of a stage that was rerun, and
    its scheduler would count them. Make no rerun until every replica runs the new version. The
    server does not hold a rerun back while versions are mixed, because replicas do not report their
-   version ([TD-140](tech-debt.md#register)), so the upgrade procedure is the guard. Reload any
-   browser tab that loaded during the window ([TD-99](tech-debt.md#register)).
+   version (TD-140), so the upgrade procedure is the guard. Reload any
+   browser tab that loaded during the window (TD-99).
 2. Every role that holds `runs.queue` gets `runs.rerun` and `runs.retain` at the same scope, and the
    role matrix reloads on every replica ([rbac.md](rbac.md#migration-0013-m14e)). A role without
    `runs.queue` gets neither. Existing runs get attempt 1 and can be rerun.
@@ -229,7 +229,7 @@ before the agents.
 ### Upgrading across the token merge
 
 Robots are gone as a separate kind: they are registration tokens with **Only its own agents** set,
-and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-tokens-merge-robots.md)).
+and migration `0035_tokens_merge_robots.sql` converts them (ADR 0056).
 
 1. **Back up the database first.** The migration drops `registration_tokens.kind` and both of its
    CHECK constraints, so there is no rollback script: rolling back means restoring the backup and
@@ -283,19 +283,19 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
 | `MZ_S3_PUBLIC_ENDPOINT` | `MZ_S3_ENDPOINT` | No | Endpoint the agents dial: an absolute `http` or `https` URL. Presigned URLs sign this host, so set it when agents reach the store under another name or port than the server, for example `http://localhost:8333` while the server uses `http://objects:8333`. |
 | `MZ_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
 | `MZ_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
-| `MZ_GIT_CACHE_DIR` | `/var/lib/minzo/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
+| `MZ_GIT_CACHE_DIR` | `/var/lib/minzo/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink (TD-41). The server image creates the default folder owned by uid 65532, the server user. |
 | `MZ_STATE_DIR` | `/var/lib/minzo` | No | Folder for the small files the server writes for an operator to read, so far only `setup-token`, the first-run setup token of an install with no administrator (mode `0600`, deleted when claimed; [First-run setup](#first-run-setup)). Written only while the install has no enabled global Admin, so on every other install the folder is never touched. A missing or read-only folder is a warning at start, not a refusal: the token is in the log line too. The server image creates the default folder owned by uid 65532, the server user. |
-| `MZ_BACKUP_DIR` | `/var/lib/minzo/backups` | No | Folder that local backup destinations are folders in ([ADR 0050](adr/0050-local-backup-destinations.md), [backup-and-restore.md](backup-and-restore.md#local-folder)). Read when a backup, test or restore uses a local destination, not at start, so an install with S3 destinations only needs no folder. The server image creates the default folder owned by uid 65532 with mode `0700`, and `docker-compose.yml` mounts the volume `backups` there. A local backup sits on the same host as the database, so it does not survive losing that host: copy it off the host. With several replicas the folder is the leader's only ([TD-284](tech-debt.md#register)). |
+| `MZ_BACKUP_DIR` | `/var/lib/minzo/backups` | No | Folder that local backup destinations are folders in (ADR 0050, [backup-and-restore.md](backup-and-restore.md#local-folder)). Read when a backup, test or restore uses a local destination, not at start, so an install with S3 destinations only needs no folder. The server image creates the default folder owned by uid 65532 with mode `0700`, and `docker-compose.yml` mounts the volume `backups` there. A local backup sits on the same host as the database, so it does not survive losing that host: copy it off the host. With several replicas the folder is the leader's only (TD-284). |
 | `MZ_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `MZ_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `MZ_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
-| `MZ_AGENT_DIR` | `/usr/share/minzo/agents` | No | **Fallback** folder for `/download/<name>`, consulted **per file name, and only while nothing is imported under that name** on Agent binaries > Versions ([ADR 0058](adr/0058-uploaded-agent-versions.md)). The image fills it from `deploy/server/agents/`, which holds only `install-agent.sh` and `install-agent.ps1` (copied there by `make-deploy-bundle.ps1`); agent binaries are imported on the dashboard, never placed here ([agents.md](agents.md#building-and-publishing-agent-binaries)). Files are served without sign-in, with SHA-256 at `<name>.sha256`; the server re-reads a file's SHA-256 when its size or modification time changes, so a replaced file needs no restart. The Agent binaries page lists the files present (`GET /api/agent-packages`, [ADR 0041](adr/0041-agent-downloads-page.md)). |
+| `MZ_AGENT_DIR` | `/usr/share/minzo/agents` | No | **Fallback** folder for `/download/<name>`, consulted **per file name, and only while nothing is imported under that name** on Agent binaries > Versions (ADR 0058). The image fills it from `deploy/server/agents/`, which holds only `install-agent.sh` and `install-agent.ps1` (copied there by `make-deploy-bundle.ps1`); agent binaries are imported on the dashboard, never placed here ([agents.md](agents.md#building-and-publishing-agent-binaries)). Files are served without sign-in, with SHA-256 at `<name>.sha256`; the server re-reads a file's SHA-256 when its size or modification time changes, so a replaced file needs no restart. The Agent binaries page lists the files present (`GET /api/agent-packages`, ADR 0041). |
 | `MZ_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
-| `MZ_SESSION_TTL` | `12h` | No | The idle timeout a session starts with: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. **The database value wins after the upgrade to [ADR 0057](adr/0057-sign-in-screen-and-policy.md).** The server that first applies migration 0036 writes this value into the sign-in policy's `sessionIdleMinutes` once, so an operator who had set it keeps it; after that the policy is edited on Organization preferences > Single sign-on and this variable is ignored. A value the policy would refuse is clamped to the nearer end of its range, never dropped: `2m` is stored as the 5-minute floor and `30d` as the 7-day ceiling, so the upgrade can only keep or tighten the timeout you had, never loosen it. The absolute lifetime, 7 days after login, is the policy's `sessionAbsoluteHours`. |
+| `MZ_SESSION_TTL` | `12h` | No | The idle timeout a session starts with: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. **The database value wins after the upgrade to ADR 0057.** The server that first applies migration 0036 writes this value into the sign-in policy's `sessionIdleMinutes` once, so an operator who had set it keeps it; after that the policy is edited on Organization preferences > Single sign-on and this variable is ignored. A value the policy would refuse is clamped to the nearer end of its range, never dropped: `2m` is stored as the 5-minute floor and `30d` as the 7-day ceiling, so the upgrade can only keep or tighten the timeout you had, never loosen it. The absolute lifetime, 7 days after login, is the policy's `sessionAbsoluteHours`. |
 | `MZ_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
 | `MZ_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | `true` lets steps use the Gated tasks, which log in to another machine over SSH or WinRM: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` ([tasks/README.md](tasks/README.md)). The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. While it is `false` the compiler refuses such a step (`task 'SshCommand@1' logs in to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true`), and the scheduler fails a job that holds one when it starts, so a run compiled before a restart that turned it off does not run it. These tasks break the agent's pull-only model on purpose ([security.md](security.md#remote-login-tasks)). Every replica must have the same value. |
-| `MZ_MCP_ENABLED` | — | No | **No longer a setting** (migration 0063). The Model Context Protocol endpoint, `POST /api/mcp` ([api/mcp.md](api/mcp.md), [ADR 0059](adr/0059-mcp-endpoint.md)), is turned on or off in **Organization preferences › MCP**, stored in the database, so a change applies at once on every replica with no restart. The variable is read once only: at the startup that applies migration 0063, `false` turns the endpoint off, so an install that had it off keeps it off. After that it is ignored; remove it from `.env`. |
-| `MZ_SMTP_HOST` | — | No | Mail server for email notification channels ([ADR 0036](adr/0036-notifications.md)). **These `MZ_SMTP_*` variables are now a one-time bootstrap only** (migration 0060): at the first startup that finds the `email_settings` row still unwritten and `MZ_SMTP_HOST` set, their values are imported into the database once, after which email is configured in **Organization preferences > Email** (`org.settings.manage`) and the variables are ignored — so an admin who later clears the host there is never overridden by a restart. Empty and no stored row leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured`. Webhook channels need no mail server. |
+| `MZ_MCP_ENABLED` | — | No | **No longer a setting** (migration 0063). The Model Context Protocol endpoint, `POST /api/mcp` ([api/mcp.md](api/mcp.md), ADR 0059), is turned on or off in **Organization preferences › MCP**, stored in the database, so a change applies at once on every replica with no restart. The variable is read once only: at the startup that applies migration 0063, `false` turns the endpoint off, so an install that had it off keeps it off. After that it is ignored; remove it from `.env`. |
+| `MZ_SMTP_HOST` | — | No | Mail server for email notification channels (ADR 0036). **These `MZ_SMTP_*` variables are now a one-time bootstrap only** (migration 0060): at the first startup that finds the `email_settings` row still unwritten and `MZ_SMTP_HOST` set, their values are imported into the database once, after which email is configured in **Organization preferences > Email** (`org.settings.manage`) and the variables are ignored — so an admin who later clears the host there is never overridden by a restart. Empty and no stored row leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured`. Webhook channels need no mail server. |
 | `MZ_SMTP_PORT` | `587`, or `465` with `MZ_SMTP_TLS=tls` | No | The mail server's port, 1 to 65535. Read only when `MZ_SMTP_HOST` is set. |
 | `MZ_SMTP_TLS` | `starttls`, or `tls` when `MZ_SMTP_PORT` is `465` | No | `starttls`: the connection upgrades to TLS before the login or the message, and the send fails when the server does not offer STARTTLS. `tls`: the connection is encrypted from the first byte (implicit TLS, usually port 465). `none`: no encryption, for a relay on a trusted network; with `MZ_SMTP_USERNAME` set, the login is then refused unless the server is on the same host, since the password would cross the network in clear text. The server certificate is always checked against `MZ_SMTP_HOST`. |
 | `MZ_SMTP_USERNAME` | — | No | Login name (SMTP `AUTH PLAIN`). Set it together with `MZ_SMTP_PASSWORD`, or neither. |
@@ -313,7 +313,7 @@ Error messages never show the password in `MZ_DATABASE_URL` or the value of `MZ_
 
 One setting of the design is post-v1, and no code reads it: `MZ_EXTERNALS_DIR`, the folder
 of runtimes the server would serve to agents, such as `mingit-x64.zip`, together with the agent's
-externals route ([TD-101](tech-debt.md#register)). Plugin tasks do not need it: their `node`
+externals route (TD-101). Plugin tasks do not need it: their `node`
 handler takes a Node.js 24 verified from the upstream mirror, from the agent's tool cache or
 downloaded there. `MZ_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
 v1 (ADR 0028).
@@ -333,7 +333,7 @@ an agent lost at the same time shows offline that much later than the usual 60 s
 **Object storage credentials** are not platform variables. The S3 client reads the standard SDK
 environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), the
 shared credential files or an instance role. Only the server needs them; agents use presigned URLs
-([ADR 0003](adr/0003-presigned-object-storage-urls.md)). The server presigns, reads object sizes
+(ADR 0003). The server presigns, reads object sizes
 and deletes objects, so the credentials need `PutObject`, `GetObject` and `DeleteObject` on the
 bucket. On a versioned bucket, add a lifecycle rule that expires noncurrent versions and delete
 markers, or pruned and swept objects keep using space.
@@ -366,11 +366,11 @@ openssl rand -base64 32
 ```
 
 > Losing `MZ_MASTER_KEY` makes every stored secret and connection credential unreadable. Key
-> rotation is not designed yet ([tech-debt.md](tech-debt.md)).
+> rotation is not designed yet (tech-debt.md).
 
 ### Retention policy (migration 0025)
 
-Three housekeeping windows prune the *contents* of finished runs, for every project alike, and are set in the web UI or the API, not by environment variable (Organization, Data retention defaults; [api/rest.md](api/rest.md#retention)): the log-retention window (log lines), the artifact-retention window and the kept-runs count (artifacts). The log window still has an `MZ_LOG_RETENTION_DAYS` fallback until an admin sets it; the artifact window and kept-runs count have no env var and fall back to a built-in default (30 days, 10 runs). Since 2026-11-01 ([ADR 0037](adr/0037-retention-policy-and-pruner.md)) a separate, database-held policy decides which whole runs are deleted, and how long and how large a pipeline's cache may be. It is set the same way, globally (Organization, Data retention defaults), per project (Project settings, Retention) and per pipeline (the pipeline's edit screen), each field inheriting from the next wider level:
+Three housekeeping windows prune the *contents* of finished runs, for every project alike, and are set in the web UI or the API, not by environment variable (Organization, Data retention defaults; [api/rest.md](api/rest.md#retention)): the log-retention window (log lines), the artifact-retention window and the kept-runs count (artifacts). The log window still has an `MZ_LOG_RETENTION_DAYS` fallback until an admin sets it; the artifact window and kept-runs count have no env var and fall back to a built-in default (30 days, 10 runs). Since 2026-11-01 (ADR 0037) a separate, database-held policy decides which whole runs are deleted, and how long and how large a pipeline's cache may be. It is set the same way, globally (Organization, Data retention defaults), per project (Project settings, Retention) and per pipeline (the pipeline's edit screen), each field inheriting from the next wider level:
 
 | Policy field | Built-in default | Replaces |
 |---|---|---|
@@ -386,19 +386,19 @@ An upgrade changes nothing until a policy sets a limit: runs are kept for ever a
 
 ### Database backups (migration 0029)
 
-Migration 0029 adds the backup destinations, jobs and history ([ADR 0047](adr/0047-database-backup-and-restore.md)). No setting is added: destinations and jobs are configured in the web UI and reach their buckets with the artifact store's credentials and, unless a destination overrides them, `MZ_S3_ENDPOINT` and `MZ_S3_REGION`. Backups need `pg_dump`, `pg_restore` and `psql` 17 or newer in the server image (the Dockerfile installs `postgresql-client`). Jobs run on the leader, one backup at a time, and their cron is read in UTC. See [backup-and-restore.md](backup-and-restore.md).
+Migration 0029 adds the backup destinations, jobs and history (ADR 0047). No setting is added: destinations and jobs are configured in the web UI and reach their buckets with the artifact store's credentials and, unless a destination overrides them, `MZ_S3_ENDPOINT` and `MZ_S3_REGION`. Backups need `pg_dump`, `pg_restore` and `psql` 17 or newer in the server image (the Dockerfile installs `postgresql-client`). Jobs run on the leader, one backup at a time, and their cron is read in UTC. See [backup-and-restore.md](backup-and-restore.md).
 
 ### Single sign-on and two-step sign-in (migration 0030)
 
-Migration 0030 adds the sign-in providers, the sign-in settings, provider links, the second factor and its recovery codes, a `via` column on sessions and a `source` column on role assignments ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md)). No setting is added: providers and the two settings are configured in the web UI. Single sign-on needs `MZ_PUBLIC_URL`, the base of the redirect URI `<MZ_PUBLIC_URL>/api/auth/oidc/callback`. See [sso.md](sso.md).
+Migration 0030 adds the sign-in providers, the sign-in settings, provider links, the second factor and its recovery codes, a `via` column on sessions and a `source` column on role assignments (ADR 0048). No setting is added: providers and the two settings are configured in the web UI. Single sign-on needs `MZ_PUBLIC_URL`, the base of the redirect URI `<MZ_PUBLIC_URL>/api/auth/oidc/callback`. See [sso.md](sso.md).
 
 ### Local backup destinations (migration 0032)
 
-Migration 0032 gives a backup destination a `type`, `s3` (every existing destination) or `local`, and a `path`, the folder of a local destination under `MZ_BACKUP_DIR` ([ADR 0050](adr/0050-local-backup-destinations.md)). One check per type replaces the bucket length check of 0029. Mount a volume at `MZ_BACKUP_DIR` before adding a local destination; the compose file does. Forward only, like every migration.
+Migration 0032 gives a backup destination a `type`, `s3` (every existing destination) or `local`, and a `path`, the folder of a local destination under `MZ_BACKUP_DIR` (ADR 0050). One check per type replaces the bucket length check of 0029. Mount a volume at `MZ_BACKUP_DIR` before adding a local destination; the compose file does. Forward only, like every migration.
 
 ### Two-step sign-in clock drift (migration 0033)
 
-Migration 0033 adds `offset_steps` to the second factor, the drift of a user's authenticator clock in 30-second steps that a resync measured, from -20 to 20 ([ADR 0051](adr/0051-two-step-resync-and-self-reset.md)). Existing factors get 0, which checks codes as before. Forward only, like every migration.
+Migration 0033 adds `offset_steps` to the second factor, the drift of a user's authenticator clock in 30-second steps that a resync measured, from -20 to 20 (ADR 0051). Existing factors get 0, which checks codes as before. Forward only, like every migration.
 
 ### Values fixed by the design
 
@@ -411,7 +411,7 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Watchdog interval | 15 s, leader only |
 | Watchdog grace after a gap | One `MZ_HEARTBEAT_TIMEOUT`, after its first pass or any pass more than two intervals after the last complete one |
 | Unreported claim | Requeued, or failed with `AgentLost` once started, 30 s after the claim or the start |
-| Claim candidates | The 100 oldest queued dispatches of the pool per attempt ([TD-38](tech-debt.md#register)) |
+| Claim candidates | The 100 oldest queued dispatches of the pool per attempt (TD-38) |
 | Leader lock | Retried every 5 s; the leader pings every 5 s (3 s deadline); its session's `idle_session_timeout` is 15 s |
 | Wake-up listener | Pings after 5 s without a notification (3 s deadline); reconnects after 1 s, doubling to 30 s |
 | Registration token expiry | Required, at most 365 days |
@@ -425,7 +425,7 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Git commands | 10 min timeout each |
 | Git proxy request body | At most 10 MiB after gzip inflation |
 | Run display name | At most 255 characters |
-| Login rate limit | Per minute, by default: 5 for one username from one address, 5 for one address, 50 for one username from all addresses. Sign-in policy settings since [ADR 0057](adr/0057-sign-in-screen-and-policy.md), each with a range ([rbac.md](rbac.md#login-rate-limit)) |
+| Login rate limit | Per minute, by default: 5 for one username from one address, 5 for one address, 50 for one username from all addresses. Sign-in policy settings since ADR 0057, each with a range ([rbac.md](rbac.md#login-rate-limit)) |
 | Session lifetime | 7 days after login by default (`sessionAbsoluteHours`, 1 to 720); the idle timeout is `sessionIdleMinutes`, seeded from `MZ_SESSION_TTL`. Neither can be switched off |
 | API token lifetime | 90 days by default, at most 365, chosen per token; both are sign-in policy settings (`tokenDefaultDays`, `tokenMaxDays`), which also bound a registration token's expiry |
 | Session and login-counter cleanup | Every 10 min. The same pass deletes webhook delivery ids older than 10 min and processed trigger events older than 30 days |
@@ -436,10 +436,10 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Run retention pass | Leader only, at each leader term start and then hourly (every minute while a backlog is left). It deletes at most 2,000 runs per pass, 20 to a transaction with 100 ms between transactions, through the run delete path, then sweeps due objects. It does nothing while no policy sets `keepRuns` or `keepDays`. Each pass is logged, and each deleted run is audited as `run.delete` with `by: retention` |
 | Presigned artifact URL | Valid 15 min, for one object and one method |
 | Uncommitted upload | Due for deletion 15 min + max(1 h, its size at 1 MiB/s) after the presign. The first daily pass more than 5 min after that deletes the object |
-| Artifact caps | 100 uploads per dispatch, 1,000 artifacts per run, `properties` at most 16 KiB, one archive at most 5 GiB ([TD-15](tech-debt.md#register)); a download stops past 64 GiB expanded or 1,000,000 entries |
-| Cache entries | `PipelineCache@1`: one entry at most 5 GiB, a key at most 1,024 bytes. The artifact retention pass deletes entries saved more than `cacheDays` ago (default 7 days; [Retention policy](#retention-policy-migration-0025)), and the least recently used beyond `cacheMaxMb`, and queues their objects for deletion ([TD-73](tech-debt.md#register)) |
+| Artifact caps | 100 uploads per dispatch, 1,000 artifacts per run, `properties` at most 16 KiB, one archive at most 5 GiB (TD-15); a download stops past 64 GiB expanded or 1,000,000 entries |
+| Cache entries | `PipelineCache@1`: one entry at most 5 GiB, a key at most 1,024 bytes. The artifact retention pass deletes entries saved more than `cacheDays` ago (default 7 days; [Retention policy](#retention-policy-migration-0025)), and the least recently used beyond `cacheMaxMb`, and queues their objects for deletion (TD-73) |
 | `pool: server` HTTP requests | `HttpRequest@1` requests leave from 16 workers on the leader. A request's timeout is the smallest of its `timeoutSeconds`, 300 s and the job's remaining time; an attempt with no result 30 s after that timeout is sent again |
-| Live log streams | Each polls the database once a second; `: keepalive` after 15 s without an event; ends after 5 minutes; at most 1,000 open per replica, then `503` ([TD-87](tech-debt.md#register)) |
+| Live log streams | Each polls the database once a second; `: keepalive` after 15 s without an event; ends after 5 minutes; at most 1,000 open per replica, then `503` (TD-87) |
 | Run event streams | `GET /api/runs/{id}/events`, one per open run page. Woken by the `mz_run_view` notification, not by polling; at most one `changed` event a second; `: keepalive` after 15 s; ends after 5 minutes. Counted in the same 1,000 open streams per replica as the log streams |
 | Web UI refresh | Lists and the Dashboard every 15 s; the run page every 5 s until the run is final; nothing while the tab is hidden |
 | Notification delivery | 2 workers per replica send from a queue table; a claimed row is leased for 1 min, and an idle worker looks again after 2 s. A webhook post or an SMTP conversation times out after 20 s, a webhook redirect is not followed, and a webhook body is at most 64 KiB. A failed send waits 10 s, doubling to 10 min, and gives up at the 8th failure (about 20 minutes); a refusal that would repeat, such as a webhook answering `400` or `404` or a mail server answering `5xx`, gives up at once. Finished and given-up rows are deleted after 14 days. A user may test-send 10 times a minute |
@@ -496,7 +496,7 @@ Behaviour:
 - Heartbeat interval and poll wait come from the server; there are no agent flags for them.
 - The agent downloads no externals in v1. A Windows agent needs Git for Windows 2.31 or later on
   `PATH` (2.35 for a sparse checkout); it also gives `BashScript@1` its bash. Downloading MinGit
-  from the server is post-v1 ([TD-101](tech-debt.md#register)).
+  from the server is post-v1 (TD-101).
 
 ### Agent environment variables
 

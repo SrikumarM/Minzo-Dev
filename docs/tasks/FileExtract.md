@@ -8,7 +8,7 @@
 
 Extracts every archive that matches a set of patterns into one destination folder. v1 reads
 zip, tar and gzip-compressed tar archives, and since the installer tasks
-([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)) bzip2-compressed tar archives.
+(ADR 0028) bzip2-compressed tar archives.
 
 ## Platforms & demands
 

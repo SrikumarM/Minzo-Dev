@@ -1,6 +1,6 @@
 # SshCommand@1
 
-> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> Status: implemented after v1, in batch Gated (ADR 0028). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
 > Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
@@ -15,7 +15,7 @@ Runs shell commands, a script file or an inline script on a remote machine over 
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows agents. The target runs an SSH server; `script` and `inline` need a POSIX shell there. |
-| Requirements | The OpenSSH client, `ssh` (and `scp` for `script` and `inline`), on the step's `PATH`. A connection with a passphrase or a password needs OpenSSH 8.4 or later, and on Windows Git for Windows' OpenSSH first on the `PATH` ([TD-204](../tech-debt.md#register)). |
+| Requirements | The OpenSSH client, `ssh` (and `scp` for `script` and `inline`), on the step's `PATH`. A connection with a passphrase or a password needs OpenSSH 8.4 or later, and on Windows Git for Windows' OpenSSH first on the `PATH` (TD-204). |
 | Automatic demands | None. The task is built into the agent. |
 | Pool | Agent pools. Not available in `pool: server`. |
 | Server setting | `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. |
@@ -87,7 +87,7 @@ Differences from the reference behaviour:
 - The agent uses the OpenSSH client, not an SSH library, so the handshake timeout is whole
   seconds.
 - `interactiveSession: true` is a compile error: no remote prompt is answered.
-- Each command line is its own SSH connection ([TD-205](../tech-debt.md#register)).
+- Each command line is its own SSH connection (TD-205).
 - `script` and `inline` need a POSIX shell (`chmod`, `rm`) on the target.
 
 ## Examples

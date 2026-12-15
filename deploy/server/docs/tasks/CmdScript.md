@@ -1,6 +1,6 @@
 # CmdScript@1
 
-> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-1 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -48,7 +48,7 @@ the later steps.
    environment of the later steps of the job. It logs the name of each variable it sets, not
    the value. Variables that the file removed stay set. A value with a character outside ASCII
    is skipped with a warning, because `SET` writes in the console code page
-   ([TD-163](../tech-debt.md#register)).
+   (TD-163).
 4. Output lines go through the `##mz` command parser, then the secret masker, then to the log.
 5. The step result:
    - Exit code `0`: Succeeded.

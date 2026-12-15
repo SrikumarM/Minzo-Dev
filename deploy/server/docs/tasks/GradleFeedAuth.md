@@ -1,6 +1,6 @@
 # GradleFeedAuth@1
 
-> Status: implemented after v1, in batch T3-3 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-3 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -69,7 +69,7 @@ None. The task sets the job environment variable `GRADLE_FEED_AUTH_FILE`, descri
    already configured is replaced.
 7. When the job ends, the agent deletes the init script and the auth file. An agent that stops
    mid-job leaves the script in the Gradle user home; it does nothing without the variable
-   ([TD-184](../tech-debt.md#register)).
+   (TD-184).
 8. The task grants no access. The connection token must already be allowed to read or publish
    on each feed. The secret masker hides the tokens in the log.
 

@@ -1,10 +1,10 @@
 # Agents
 
-> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b and merged back into registration tokens in M1 ([ADR 0056](adr/0056-tokens-merge-robots.md)). Container jobs are implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md). Externals are not in v1 (post-v1).
+> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b and merged back into registration tokens in M1 (ADR 0056). Container jobs are implemented after v1 (2026-10-29), in ADR 0030. Externals are not in v1 (post-v1).
 
 `minzo-client` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux, Windows and macOS, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
 
-Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-protocol.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [security.md](security.md), [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md), [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md).
+Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-protocol.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [security.md](security.md), [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md), ADR 0013.
 
 ## Contents
 
@@ -30,7 +30,7 @@ Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-p
 
 ## Concepts
 
-The agent only makes **outbound HTTPS** calls to the server ([ADR 0001](adr/0001-pull-model-long-poll.md)). Targets need no inbound ports, no SSH keys and no remote-management passwords.
+The agent only makes **outbound HTTPS** calls to the server (ADR 0001). Targets need no inbound ports, no SSH keys and no remote-management passwords.
 
 | Concept | What it is | Example |
 |---|---|---|
@@ -72,7 +72,7 @@ Demands come from three places:
    ```
 
 2. Task manifests (`demands:` in `task.yaml`). See [plugin-sdk.md](plugin-sdk.md).
-3. Automatic demands from the task manifests: `bash` for `BashScript@1` (Git for Windows on Windows), `docker` for `Docker@1` and `ComposeServices@1`, and `Agent.OS -equals Windows` for the IIS tasks. Since M12 the server adds them to every dispatch that any agent of the pool may claim; a dispatch pinned to one deployment target or hook agent gets none. A demand that depends on an input value, such as `pwsh`, is not added ([TD-74](tech-debt.md#register)), so list it in `pool.demands` on a mixed pool. See [tasks/README.md](tasks/README.md#calling-a-task).
+3. Automatic demands from the task manifests: `bash` for `BashScript@1` (Git for Windows on Windows), `docker` for `Docker@1` and `ComposeServices@1`, and `Agent.OS -equals Windows` for the IIS tasks. Since M12 the server adds them to every dispatch that any agent of the pool may claim; a dispatch pinned to one deployment target or hook agent gets none. A demand that depends on an input value, such as `pwsh`, is not added (TD-74), so list it in `pool.demands` on a mixed pool. See [tasks/README.md](tasks/README.md#calling-a-task).
 
 A demand is `name` (the capability exists) or `name -equals value` (it exists and equals the value). Names, the operator and values ignore case; the value is the rest of the text, trimmed. A demand that does not parse never matches, and the server logs it once per dispatch.
 
@@ -121,7 +121,7 @@ The server serves the agent files without sign-in, so a machine can fetch the ag
 | `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-Each unversioned name resolves to the default version set on **Agent binaries > Versions** (Set as default), or to the newest version imported there when none is set or the default has no file of that name, streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). The server image carries no agent binaries: until a version is imported, the binary and package URLs answer `404`, so import one before you install the first agent. The image does carry the two install scripts in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time, as the fallback while no script version is imported; `Range` requests work for those, not for an imported file. Any other name is `404`. Signed-in users with `binaries.view` find these files, with their version, size and SHA-256 and the install commands, on **Agent binaries** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)). [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how they are built and imported.
+Each unversioned name resolves to the default version set on **Agent binaries > Versions** (Set as default), or to the newest version imported there when none is set or the default has no file of that name, streamed out of the bucket (ADR 0058). The server image carries no agent binaries: until a version is imported, the binary and package URLs answer `404`, so import one before you install the first agent. The image does carry the two install scripts in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time, as the fallback while no script version is imported; `Range` requests work for those, not for an imported file. Any other name is `404`. Signed-in users with `binaries.view` find these files, with their version, size and SHA-256 and the install commands, on **Agent binaries** in the sidebar (ADR 0041). [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how they are built and imported.
 
 ## Registration tokens
 
@@ -214,7 +214,7 @@ An autoscaling group boots machines for as long as it runs, and each new VM runs
 
 > **Warning.** Anyone holding the value can register agents into the token's pools until it expires, is revoked or is rotated. Keep it in the autoscaler's secret store, never in a VM image, and rotate it after any suspected exposure.
 
-Before [ADR 0056](adr/0056-tokens-merge-robots.md) this was a separate kind, the robot, with its own screen, its own four permissions and no expiry at all. Migration 0035 turned every robot into a token with **Only its own agents** on and an expiry 365 days after the upgrade; see [configuration.md](configuration.md#upgrading-across-the-token-merge).
+Before ADR 0056 this was a separate kind, the robot, with its own screen, its own four permissions and no expiry at all. Migration 0035 turned every robot into a token with **Only its own agents** on and an expiry 365 days after the upgrade; see [configuration.md](configuration.md#upgrading-across-the-token-merge).
 
 The agents one token registered are listed by `GET /api/agents?registeredBy={id}`, which matches the token that last registered each agent.
 
@@ -290,7 +290,7 @@ Exit codes of `minzo-client`:
 | `0` | Done, or stopped by a signal or the service manager |
 | `1` | Failure, including a refused registration |
 | `2` | Usage error |
-| `3` | `run`: the server refused the agent's secret. Run `configure` again. The Linux and Windows services do not restart on this code; the macOS LaunchAgent restarts once a minute ([TD-210](tech-debt.md#register)) |
+| `3` | `run`: the server refused the agent's secret. Run `configure` again. The Linux and Windows services do not restart on this code; the macOS LaunchAgent restarts once a minute (TD-210) |
 
 `run` logs to standard error. As a Windows service it logs to the Windows Event Log instead (Application log, source `minzo`). As a macOS LaunchAgent its standard error goes to `~/Library/Logs/minzo.log`.
 
@@ -420,7 +420,7 @@ The token stays readable in the instance's user-data for the life of the VM. Giv
 
 ### Windows service
 
-`minzo-client service install`, run as Administrator, creates or updates the SCM service `minzo` (`<product>` for a branded install). Elevated `configure` and the service mode were checked by hand only; the automated Windows runner is [TD-13](tech-debt.md#register).
+`minzo-client service install`, run as Administrator, creates or updates the SCM service `minzo` (`<product>` for a branded install). Elevated `configure` and the service mode were checked by hand only; the automated Windows runner is TD-13.
 
 | Setting | Value |
 |---|---|
@@ -441,13 +441,13 @@ Restart-Service minzo
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='minzo'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\<product>` for the fleet install above: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` instead does a **self-contained** install under `-Dir` (default the script's own folder), with the config and `_work` there and a per-agent service named `minzo.<pool>.<name>` (see [Self-contained install](#self-contained-install-several-agents-on-one-host)), from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Dir`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). Run it on an interactive console with only `-Url`, or with no parameters, and it prompts for whatever is missing — a missing `-Url` or `-Pool`, the agent name (default the computer name), then `-Token` read as a secure string; in a non-interactive session a missing required value throws instead of prompting. The Windows binary **embeds MinGit** ([ADR 0034](adr/0034-agent-self-update.md), [TD-101](tech-debt.md#register)): when no `git` is on `PATH`, the agent unpacks the bundled git under `<work>/_externals` and puts it on `PATH` at startup, so checkout works with no Git install. A `git` already on `PATH` wins. The bundled git supplies no `bash`, so install Git for Windows 2.31 or later (2.35 for a sparse checkout) only to run `BashScript@1`, whose bash the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\<product>` for the fleet install above: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` instead does a **self-contained** install under `-Dir` (default the script's own folder), with the config and `_work` there and a per-agent service named `minzo.<pool>.<name>` (see [Self-contained install](#self-contained-install-several-agents-on-one-host)), from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Dir`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). Run it on an interactive console with only `-Url`, or with no parameters, and it prompts for whatever is missing — a missing `-Url` or `-Pool`, the agent name (default the computer name), then `-Token` read as a secure string; in a non-interactive session a missing required value throws instead of prompting. The Windows binary **embeds MinGit** (ADR 0034, TD-101): when no `git` is on `PATH`, the agent unpacks the bundled git under `<work>/_externals` and puts it on `PATH` at startup, so checkout works with no Git install. A `git` already on `PATH` wins. The bundled git supplies no `bash`, so install Git for Windows 2.31 or later (2.35 for a sparse checkout) only to run `BashScript@1`, whose bash the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
 ## macOS install
 
-> Built in batch macOS and not yet run on a real Mac ([TD-212](tech-debt.md#register)). The LaunchAgent, the `xcode` capability and the Apple tasks are tested on Linux against fake `launchctl`, `xcodebuild` and `security` programs.
+> Built in batch macOS and not yet run on a real Mac (TD-212). The LaunchAgent, the `xcode` capability and the Apple tasks are tested on Linux against fake `launchctl`, `xcodebuild` and `security` programs.
 
 On macOS the agent runs as the build user, not as a service account: Xcode signs with that user's keychains and runs simulators in that user's session. Give the build user automatic login, so the session exists after a restart, and run everything below as that user, not with `sudo`.
 
@@ -474,7 +474,7 @@ mkdir -p ~/bin && cp minzo-client-darwin-arm64 ~/bin/minzo-client
 1. Writes `~/Library/LaunchAgents/minzo.plist`. The plist runs `<binary> run` with `MZ_AGENT_CONFIG_DIR` set to the config folder and `PATH` as it was during install, because launchd's own `PATH` lacks folders such as Homebrew's. It starts at load and restarts after a failure exit, at most once a minute. On a stop launchd sends SIGTERM and, after 300 s, SIGKILL, which gives a running job its stop grace ([Running jobs](#running-jobs)). `ProcessType` `Interactive` keeps macOS from throttling builds as background work. Standard error goes to `~/Library/Logs/minzo.log`.
 2. Boots out a loaded `minzo` and runs `launchctl bootstrap gui/<uid>` on the plist, which starts the agent.
 
-Running it again rewrites the plist and restarts the agent. `minzo-client service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused secret (exit `3`) the agent starts again once a minute until you run `configure` again or uninstall it ([TD-210](tech-debt.md#register)).
+Running it again rewrites the plist and restarts the agent. `minzo-client service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused secret (exit `3`) the agent starts again once a minute until you run `configure` again or uninstall it (TD-210).
 
 ```bash
 launchctl print gui/$(id -u)/minzo
@@ -488,7 +488,7 @@ macOS prerequisites:
 - `git` 2.31 or later on `PATH`; the one of Xcode or the Command Line Tools is new enough
 - Xcode for the Apple tasks, selected with `sudo xcode-select -s /Applications/Xcode.app`. `XcodeBuild@1` picks another installed Xcode by version from `XCODE_<version>_DEVELOPER_DIR`, an agent environment variable or a pipeline variable, or by path with `xcodeVersion: specifyPath`.
 
-On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `InstallDocker@1`, `InstallHelm@1` and `InstallKubectl@1` download macOS builds. `InstallPython@1` downloads PyPy but not CPython, whose macOS builds install system-wide with `sudo`; it takes CPython only from the tool cache ([TD-213](tech-debt.md#register)). `ImageSign@1` refuses macOS. The tasks whose pages list only Linux and Windows have not been checked on macOS, and none of the tasks was run on a real Mac.
+On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `InstallDocker@1`, `InstallHelm@1` and `InstallKubectl@1` download macOS builds. `InstallPython@1` downloads PyPy but not CPython, whose macOS builds install system-wide with `sudo`; it takes CPython only from the tool cache (TD-213). `ImageSign@1` refuses macOS. The tasks whose pages list only Linux and Windows have not been checked on macOS, and none of the tasks was run on a real Mac.
 
 ## Self-contained install (several agents on one host)
 
@@ -496,7 +496,7 @@ By default a host runs one agent at fixed, shared paths: the `minzo` systemd uni
 system user, the one `minzo` Windows service, the OS default config folder. That is the right posture
 for an unattended fleet VM, and it is unchanged. But to run **several agents on one build box** — say
 one per pool — use the **self-contained** install instead, which is what `install-agent.sh` and
-`install-agent.ps1` now do ([ADR 0066](adr/0066-multi-agent-per-server.md)). It installs the way the
+`install-agent.ps1` now do (ADR 0066). It installs the way the
 Azure agent does: the binary, `_work` and the config all live under one folder you pick, owned by and
 (on Linux and macOS) run as the user who installs it. Put the script in another folder for another
 agent.
@@ -591,7 +591,7 @@ There are no unversioned copies and no `.sha256` or `.version` sidecars: the das
 ### Importing a build on the dashboard
 
 The dashboard is the only way to publish agent binaries, with no server rebuild and no restart
-([ADR 0058](adr/0058-uploaded-agent-versions.md)). A holder of `binaries.manage` opens
+(ADR 0058). A holder of `binaries.manage` opens
 **Agent binaries > Versions**, drops in the files of one version from `dist/`, and the server keeps
 them in the artifact bucket. `build-agents.sh` already puts the version in each file name, where
 `<version>` is one to four dotted numbers with an optional alphanumeric suffix holding no dot, such
@@ -608,7 +608,7 @@ through downloading would break that agent's checksum. Import a new version inst
 
 **The server cannot check that a binary is the version its name claims.** The binaries are built
 without ldflags, so nothing inside the file carries a version; the server checks the name and the
-file's leading bytes, and that is all ([TD-289](tech-debt.md#register)). The first agent told to
+file's leading bytes, and that is all (TD-289). The first agent told to
 update is what verifies it: it runs `<new binary> version` and, on a mismatch, keeps its old
 binary and reports the failure, which appears as a failure count on the version row. **Watch that
 count before updating the rest of the fleet.** Nothing verifies the install scripts or the
@@ -714,7 +714,7 @@ The agent runs two loops. It starts polling only after its first heartbeat is ac
 
 An agent killed while the watchdog runs normally shows offline 45 to 60 s after its last heartbeat. After a leader change, add the time to hand over the lock (about 20 s when the leader's host dies) and the grace.
 
-A network partition that cuts every agent off from every replica still marks the whole fleet offline once the grace ends ([TD-40](tech-debt.md#register)).
+A network partition that cuts every agent off from every replica still marks the whole fleet offline once the grace ends (TD-40).
 
 | Timer | Value | Side |
 |---|---|---|
@@ -775,7 +775,7 @@ The .NET installer keeps its versions side by side in `_tool/dotnet/`, with one
 `<packageType>-<version>.complete` marker per install. To free space, stop the agent and delete
 folders from `_tool`; a later job downloads what it needs again. The installers download from
 the upstream sites named on each task page until the server's externals mirror exists
-([TD-101](tech-debt.md#register)), so the agent needs outbound HTTPS to them.
+(TD-101), so the agent needs outbound HTTPS to them.
 
 Every installer download follows the same rules:
 
@@ -802,14 +802,14 @@ Every installer download follows the same rules:
 
 ## Running jobs
 
-The executor is implemented in milestone M8 ([ADR 0016](adr/0016-agent-executor-spool-and-job-reports.md)). It runs `checkout` and the Tier 1 tasks built into the agent since M12 ([tasks/README.md](tasks/README.md)); any other task fails its step with `the task <name>@<version> is not available on this agent`.
+The executor is implemented in milestone M8 (ADR 0016). It runs `checkout` and the Tier 1 tasks built into the agent since M12 ([tasks/README.md](tasks/README.md)); any other task fails its step with `the task <name>@<version> is not available on this agent`.
 
 - **One job at a time.** An agent claims one dispatch, runs it, completes it, and only then polls again. The server allows one running dispatch per agent. A deployment target that is busy delays its batch.
 - **Steps.** For each step in order the agent evaluates `condition` (empty means `succeeded()`) with `Agent.JobStatus`, expands `$(var)` macros in the inputs and `env:`, builds the environment ([variables.md](variables.md#environment-variable-mapping)), and runs the task. It applies `timeoutInMinutes`, `retryCountOnTaskFailure` and `continueOnError`. A step past its timeout is stopped and fails with `the step timed out after N minutes`. A failed task step runs again up to `retryCountOnTaskFailure` times, at most 10; each attempt's log starts with `Attempt n of m`, and only the last attempt's variables and issues count. A step is never retried after its timeout, a cancel or a stop.
 - **Step account.** Steps run as the agent's service account: `minzo` on Linux, LocalSystem on Windows, the build user on macOS. See [security.md](security.md#pipeline-code-on-the-agent).
 - **Logs.** Each output line goes through the `##mz` parser, then the secret masker, then a spool file in `<work>/_spool`, from which one uploader sends batches: 1 s after a batch's first line, at 200 lines, or at the step's end. While the server cannot be reached the lines wait in the spool. A dispatch keeps at most 1,000,000 lines: the last one is a marker that says so, and the job gets a warning. See [logging-commands.md](logging-commands.md) and [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidlogs).
 - **Process trees.** Each step process starts in its own process tree, which the agent can kill whole:
-  - Linux and macOS: its own process group (`setpgid`). A kill sends SIGTERM to the group, then SIGKILL after 5 s. A process that leaves the group with `setsid` or `setpgid` escapes the kill ([TD-55](tech-debt.md#register)). On Linux systemd kills it when the service stops. On macOS launchd kills only the processes left in the agent's own process group, so such a process outlives the LaunchAgent.
+  - Linux and macOS: its own process group (`setpgid`). A kill sends SIGTERM to the group, then SIGKILL after 5 s. A process that leaves the group with `setsid` or `setpgid` escapes the kill (TD-55). On Linux systemd kills it when the service stops. On macOS launchd kills only the processes left in the agent's own process group, so such a process outlives the LaunchAgent.
   - Windows: a Job Object with kill-on-close, so the tree dies even when the agent does. The process starts suspended and resumes once it is in the Job Object.
   - A process a step leaves running in the background, such as a test service, lives until the job ends, so later steps can use it. The agent kills every step's tree at the end of the job. A background process that keeps the step's output open holds the step for 2 s at most after its main process exits. What it prints after that is discarded, not logged, and does not stop it.
 - **Cancel.** A run cancel arrives in the heartbeat response's `cancel` list; the job's own timeout, counted from the claim, acts the same. The agent kills the job's process trees, runs the remaining steps whose condition is true with `canceled()` true within `cancelTimeoutInMinutes` minus 30 s, and completes `Canceled`. If the dispatch is still running `cancelTimeoutInMinutes` after the cancel request, the server fails it with `TimedOut`. See [api/agent-protocol.md](api/agent-protocol.md#cancel-and-timeout).
@@ -819,7 +819,7 @@ The executor is implemented in milestone M8 ([ADR 0016](adr/0016-agent-executor-
 
 ## Container jobs
 
-Since 2026-10-29 a job can run its steps in containers on a Linux agent with Docker: `container:`, `services:` and step `target:` ([yaml-reference.md](yaml-reference.md#container-jobs), [ADR 0030](adr/0030-container-jobs-same-path-mounts.md)). The compiler gives such a job the demand `containerJobs`. Only an agent that runs container jobs reports that capability: on Linux, when the docker CLI is on its `PATH`. So a Windows or macOS agent, or an agent built before container jobs, never claims one; Windows container jobs are open item O6.
+Since 2026-10-29 a job can run its steps in containers on a Linux agent with Docker: `container:`, `services:` and step `target:` ([yaml-reference.md](yaml-reference.md#container-jobs), ADR 0030). The compiler gives such a job the demand `containerJobs`. Only an agent that runs container jobs reports that capability: on Linux, when the docker CLI is on its `PATH`. So a Windows or macOS agent, or an agent built before container jobs, never claims one; Windows container jobs are open item O6.
 
 Requirements:
 
@@ -839,7 +839,7 @@ What the agent does, in the `Initialize containers` step the server puts first i
 6. A step that runs in a container starts each process with `docker exec -i --workdir <dir> --user <agent uid>:<agent gid> -e NAME … <container> <command>`, so files it writes in the work folder belong to the agent's account.
 7. At the end of the job, also after a cancel, a timeout or a failed `Initialize containers`: `docker rm -f` of the containers labeled with the install id and the dispatch id, then `docker network rm` of the network. When `minzo-client run` starts, and when each job starts, a Linux agent removes every container and network labeled with its install id: what a job left when the agent stopped or when that removal failed. A Docker daemon the agent cannot reach is skipped without a warning.
 
-The folders are mounted at their own paths, so `Pipeline.Workspace`, `Build.SourcesDirectory`, `Agent.TempDirectory`, `Agent.ToolsDirectory` and every other folder variable mean the same path in a container and on the host. A value never reaches `docker`'s arguments: each `-e NAME` takes its value from the environment the agent gives the `docker` CLI, so a secret is never in a process list. A name that starts with `DOCKER_`, such as a `DOCKER_HOST` for a Docker-in-Docker service, would change the agent's own `docker` CLI there, so it goes into a `--env-file` of mode 0600 in `Agent.TempDirectory`, which the agent deletes when the `docker` command ends; such a value cannot hold a line break. A container step's environment is the step's `env:` and the variables the agent maps for a host step ([variables.md](variables.md#environment-variable-mapping)), without the agent's own environment; `PATH` is the image's, with the folders earlier steps prepended. `HOME` is `<Agent.TempDirectory>/home`, which the agent creates in `Initialize containers` and which the job's end empties with the temp folder. The agent's uid has no home and no user name in the image, so a tool that looks up its user, such as `ssh`, may print "No user exists for uid" ([TD-225](tech-debt.md#register)). With `mountReadOnly.work: true`, `HOME` is read-only too. `-e` and the env of a container resource set the container's environment when it is created.
+The folders are mounted at their own paths, so `Pipeline.Workspace`, `Build.SourcesDirectory`, `Agent.TempDirectory`, `Agent.ToolsDirectory` and every other folder variable mean the same path in a container and on the host. A value never reaches `docker`'s arguments: each `-e NAME` takes its value from the environment the agent gives the `docker` CLI, so a secret is never in a process list. A name that starts with `DOCKER_`, such as a `DOCKER_HOST` for a Docker-in-Docker service, would change the agent's own `docker` CLI there, so it goes into a `--env-file` of mode 0600 in `Agent.TempDirectory`, which the agent deletes when the `docker` command ends; such a value cannot hold a line break. A container step's environment is the step's `env:` and the variables the agent maps for a host step ([variables.md](variables.md#environment-variable-mapping)), without the agent's own environment; `PATH` is the image's, with the folders earlier steps prepended. `HOME` is `<Agent.TempDirectory>/home`, which the agent creates in `Initialize containers` and which the job's end empties with the temp folder. The agent's uid has no home and no user name in the image, so a tool that looks up its user, such as `ssh`, may print "No user exists for uid" (TD-225). With `mountReadOnly.work: true`, `HOME` is read-only too. `-e` and the env of a container resource set the container's environment when it is created.
 
 Where each step runs, unless its `target` says otherwise:
 
@@ -850,7 +850,7 @@ Where each step runs, unless its `target` says otherwise:
 
 `Docker@1` and `ComposeServices@1` in a container need the `docker` CLI in the image and `mapDockerSocket: true`; give them `target: host` to use the agent's own Docker instead.
 
-Stopping a step that runs in a container ends its `docker exec` client; a process it started inside the container may run on until the job's end removes the container ([TD-224](tech-debt.md#register)).
+Stopping a step that runs in a container ends its `docker exec` client; a process it started inside the container may run on until the job's end removes the container (TD-224).
 
 `mapDockerSocket`, `options` and `volumes` give the container control of the host's Docker daemon or of host folders, which equals root on the host. Avoid them on shared agents. See [security.md](security.md#pipeline-code-on-the-agent).
 
@@ -858,7 +858,7 @@ Stopping a step that runs in a container ends its `docker exec` client; a proces
 
 **Git on Windows is built in.** The Windows binary embeds MinGit (git-for-windows), downloaded and verified against its sha256 by `build-agents.sh` at build time and linked in with `//go:embed` on a `-tags mingit` build. At startup, when the host has no `git` on `PATH`, the agent unpacks the bundled git once under `<work>/_externals/mingit-<version>` (reused after, keyed by version) and prepends only its `cmd` folder to `PATH`, so checkout and the `git` capability work with no Git install and no network. A `git` already on `PATH` wins, and only `cmd` is added, so MinGit's own bash does not become the agent's `bash` capability. The Linux binary embeds nothing and uses the distribution's git.
 
-No other externals ship this way yet ([TD-101](tech-debt.md#register)). Plugin tasks do not use externals: the `node` handler takes a Node.js 24 verified from the upstream mirror, from the tool cache or downloaded there ([plugin-sdk.md](plugin-sdk.md#execution-handlers)).
+No other externals ship this way yet (TD-101). Plugin tasks do not use externals: the `node` handler takes a Node.js 24 verified from the upstream mirror, from the tool cache or downloaded there ([plugin-sdk.md](plugin-sdk.md#execution-handlers)).
 
 A server-hosted externals mirror stays a later design (post-v1): `GET /api/agent/v1/externals/{name}`, served from `MZ_EXTERNALS_DIR`, would let agents fetch other tools without internet. See [configuration.md](configuration.md).
 
@@ -912,7 +912,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | Agent online, jobs stay queued | Demands not met, wrong pool, or agent busy | Compare job demands with the agent's capabilities; add `--capability`, a user capability, or install the tool |
 | Agent shows `offline` | Service stopped, host down, or no outbound HTTPS | `systemctl status minzo` / `Get-Service minzo`; check the firewall and proxy to the server URL |
 | `minzo-client run` exits with code 3, logging that the server refused its secret | The agent was deleted, or re-registered by another `configure` with the same name | Re-run `configure` on this host with a valid token |
-| Many agents offline at once | Network partition between agents and the server, or a long outage | The watchdog waits one heartbeat timeout after its own gaps; a partition it cannot tell apart ([TD-40](tech-debt.md#register)) |
+| Many agents offline at once | Network partition between agents and the server, or a long outage | The watchdog waits one heartbeat timeout after its own gaps; a partition it cannot tell apart (TD-40) |
 | Deployment fails with `target offline: web-04` | An enabled target agent is not online | Bring it online, take it out of the target set, or set `offlineTargets: skip` to deploy to the rest. See [deployment-strategies.md](deployment-strategies.md#2-target-selection) |
 | Dispatch failed with `AgentLost` | No heartbeat for 45 s during a job, or the agent was deleted or re-registered | [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md) |
 | Step fails with `the task <name>@<version> is not available on this agent` | The agent has no runner for the task, or the step runs a plugin task and the agent was built before plugin tasks | Upgrade the agent, or use a script step ([tasks/README.md](tasks/README.md)) |
@@ -931,13 +931,13 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 
 ## Open items
 
-Milestone M5 settled the hold-until-enabled flag (`startDisabled`), the re-registration rule, the default `--name` and `--work`, the service accounts, drain (disabling an agent), empty token scopes and an absent `maxUses`, the system capability list and the precedence of capabilities. See [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md).
+Milestone M5 settled the hold-until-enabled flag (`startDisabled`), the re-registration rule, the default `--name` and `--work`, the service accounts, drain (disabling an agent), empty token scopes and an absent `maxUses`, the system capability list and the precedence of capabilities. See ADR 0013.
 
 - **TBD:** the agent's own log file. It logs to standard error, or to the Event Log as a Windows service.
 - **TBD:** demand operators beyond `-equals`.
 - **TBD:** joining several environments from the command line (the register API takes a list), and creating an environment at registration.
 - **TBD:** ARM64 agent builds and their downloads.
-- Settled after v1 (2026-10-29), with container jobs: Linux only, by the demand `containerJobs`; the agent's folders mounted at their own paths; `mapDockerSocket` off by default; values passed to `docker` by name ([Container jobs](#container-jobs), [ADR 0030](adr/0030-container-jobs-same-path-mounts.md)).
-- Settled in M15, revised after v1: the Windows binary now embeds MinGit, so a Windows agent runs checkout with no Git for Windows install ([Externals](#externals), [TD-101](tech-debt.md#register)); Git for Windows is still needed only for `BashScript@1`. Dashboard self-update and checksums were added after v1 ([ADR 0034](adr/0034-agent-self-update.md)).
+- Settled after v1 (2026-10-29), with container jobs: Linux only, by the demand `containerJobs`; the agent's folders mounted at their own paths; `mapDockerSocket` off by default; values passed to `docker` by name ([Container jobs](#container-jobs), ADR 0030).
+- Settled in M15, revised after v1: the Windows binary now embeds MinGit, so a Windows agent runs checkout with no Git for Windows install ([Externals](#externals), TD-101); Git for Windows is still needed only for `BashScript@1`. Dashboard self-update and checksums were added after v1 (ADR 0034).
 - Settled in M8: the temp, tools and spool folders ([Workspace layout](#workspace-layout)); steps run as the agent's service account ([security.md](security.md#pipeline-code-on-the-agent)); the stop grace, the report deadline and the requeue cap.
-- Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused secret), TD-212 (macOS support never run on a real Mac), TD-223 (no containers in a deployment to VM or pool resources), TD-224 (a stopped container step's process runs until the job ends), TD-225 (the agent's user has no name in a container image). TD-01 (watchdog grace), TD-16 (agent self-update) and TD-37 (placeholder runner) are resolved.
+- Tracked in tech-debt.md: TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused secret), TD-212 (macOS support never run on a real Mac), TD-223 (no containers in a deployment to VM or pool resources), TD-224 (a stopped container step's process runs until the job ends), TD-225 (the agent's user has no name in a container image). TD-01 (watchdog grace), TD-16 (agent self-update) and TD-37 (placeholder runner) are resolved.

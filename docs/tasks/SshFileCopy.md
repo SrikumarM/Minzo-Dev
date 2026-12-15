@@ -1,6 +1,6 @@
 # SshFileCopy@1
 
-> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> Status: implemented after v1, in batch Gated (ADR 0028). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
 > Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
@@ -15,7 +15,7 @@ Copies files that match glob patterns from the agent to a folder on a remote mac
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows agents. The target runs an SSH server with SFTP. |
-| Requirements | The OpenSSH client, `ssh` and `sftp`, on the step's `PATH`. A connection with a passphrase or a password needs OpenSSH 8.4 or later, and on Windows Git for Windows' OpenSSH first on the `PATH` ([TD-204](../tech-debt.md#register)). A clean, or `overwrite: false`, runs a shell command on the target: a POSIX shell, or Windows PowerShell with `isWindowsOnTarget: true`. |
+| Requirements | The OpenSSH client, `ssh` and `sftp`, on the step's `PATH`. A connection with a passphrase or a password needs OpenSSH 8.4 or later, and on Windows Git for Windows' OpenSSH first on the `PATH` (TD-204). A clean, or `overwrite: false`, runs a shell command on the target: a POSIX shell, or Windows PowerShell with `isWindowsOnTarget: true`. |
 | Automatic demands | None. The task is built into the agent. |
 | Pool | Agent pools. Not available in `pool: server`. |
 | Server setting | `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. |
@@ -37,7 +37,7 @@ Copies files that match glob patterns from the agent to a folder on a remote mac
 | `overwrite` | — | boolean | `true` | — | No | Replace files that already exist under `targetFolder`. When `false`, such a file is left as it is. |
 | `failOnEmptySource` | — | boolean | `false` | — | No | Fail the task when no file matches `contents`. |
 | `flattenFolders` | — | boolean | `false` | — | No | Copy every file straight into `targetFolder`, dropping its relative folder path. |
-| `concurrentUploads` | — | string | `10` | — | No | Accepted and ignored: the files go up one after another ([TD-205](../tech-debt.md#register)). |
+| `concurrentUploads` | — | string | `10` | — | No | Accepted and ignored: the files go up one after another (TD-205). |
 | `delayBetweenUploads` | — | string | `50` | — | No | Accepted and ignored, as `concurrentUploads`. |
 
 ## Outputs
@@ -83,7 +83,7 @@ ends.
 Differences from the reference behaviour:
 
 - `concurrentUploads` and `delayBetweenUploads` are ignored: one `sftp` session uploads the
-  files one after another ([TD-205](../tech-debt.md#register)).
+  files one after another (TD-205).
 - With `overwrite: false`, an existing file is left as it is and logged. It does not fail the
   task.
 - A Windows target is cleaned and listed with Windows PowerShell, which the Windows OpenSSH

@@ -59,7 +59,7 @@ reusable stages, steps and scripts. App pipelines reference it through
   groups. They reach a script only through an explicit `env:` mapping.
 - Image references point at an internal registry (`registry.internal/*`).
 - Every pipeline here uses only v1 features. Post-v1 items (container jobs, plugin tasks,
-  tier-2/3 tasks) are listed in [../docs/roadmap.md](../docs/roadmap.md).
+  tier-2/3 tasks) are listed in ../docs/roadmap.md.
 - The IIS site and its app pool share the application name.
 - Deploy stages never read Build-stage output variables. A redeploy removes the Build stage,
   so deploy-time inputs must come from the artifact or from parameters.

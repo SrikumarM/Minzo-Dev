@@ -1153,7 +1153,7 @@ can re-register only agents it registered itself. The value is shown once; only 
 stored. Follows `internal/server/api/regtokens.go`,
 `internal/server/api/regtokens_renew.go`, `internal/server/store/regtokens.go`,
 `internal/server/store/agents.go` (Register), `migrations/0011_access.sql` and
-`migrations/0035_tokens_merge_robots.sql` ([ADR 0056](adr/0056-tokens-merge-robots.md)).
+`migrations/0035_tokens_merge_robots.sql` (ADR 0056).
 
 ```mermaid
 flowchart TD

@@ -363,7 +363,7 @@ TBD: whether later steps in the same job see the new value in `Build.BuildNumber
 ## build.addbuildtag
 
 Adds a tag to the run. The message is the tag. Not in v1: runs carry no tags, so a pipeline
-resource's `tags` filter pins no run ([TD-58](tech-debt.md#register),
+resource's `tags` filter pins no run (TD-58,
 [yaml-reference.md](yaml-reference.md#pipeline-resources)).
 
 ```bash
@@ -444,7 +444,7 @@ echo "##[endgroup]"
 
 ## Standard step output
 
-Since M14e the agent writes the same frame around every job and step, so a log reads the same whatever the task, and a reader can find the setup, each step's command and result, and the totals ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). The lines go through the same masked path as a script's own output and are never parsed as logging commands. The frame adds about 30 lines to a step, and the log limits do not change ([Rules](#rules), and [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidlogs)).
+Since M14e the agent writes the same frame around every job and step, so a log reads the same whatever the task, and a reader can find the setup, each step's command and result, and the totals (ADR 0026). The lines go through the same masked path as a script's own output and are never parsed as logging commands. The frame adds about 30 lines to a step, and the log limits do not change ([Rules](#rules), and [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidlogs)).
 
 A job log is a list of steps. Step 0 and the last step belong to the agent: the job message has no step for them ([api/agent-protocol.md](api/agent-protocol.md#standard-records)).
 

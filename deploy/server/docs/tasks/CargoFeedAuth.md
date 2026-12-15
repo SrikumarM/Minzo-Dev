@@ -1,6 +1,6 @@
 # CargoFeedAuth@1
 
-> Status: implemented after v1, in batch T3-3 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-3 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -43,7 +43,7 @@ None. The tokens reach `cargo` as job environment variables, described below.
    `[registries.<name>]` table, and each `<name> = { index = "..." }` line of a
    `[registries]` table. A missing file fails the task. The task reads a subset of TOML: one
    key per line, and strings without escape sequences
-   ([TD-185](../tech-debt.md#register)).
+   (TD-185).
 2. With `feedConnection` and `registryNames` set:
    - Assign the `feedConnection` token to each registry in `registryNames`. A name that
      `configFile` does not declare fails the task, except `crates-io`.

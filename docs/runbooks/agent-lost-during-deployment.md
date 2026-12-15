@@ -123,6 +123,6 @@ How the platform reacts to a lost agent:
 | Situation | Escalate to |
 |---|---|
 | The same host loses its agent repeatedly | Host owner or infrastructure team |
-| Many agents go `AgentLost` at the same time | Platform admin: likely a server, database, network or watchdog problem, not the targets. The watchdog waits one heartbeat timeout after its own outages, but a network partition between the agents and every server replica still marks them all offline ([TD-40](../tech-debt.md#register)) |
+| Many agents go `AgentLost` at the same time | Platform admin: likely a server, database, network or watchdog problem, not the targets. The watchdog waits one heartbeat timeout after its own outages, but a network partition between the agents and every server replica still marks them all offline (TD-40) |
 | Target state unknown and users affected | Incident commander. Take the target out of the load balancer first |
 | Contacts | TBD |

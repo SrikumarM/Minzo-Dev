@@ -1,6 +1,6 @@
 # TestPlatformRun@1
 
-> Status: implemented after v1, in the fifth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the fifth Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -71,9 +71,9 @@ diagnostics. It publishes the results to the run's Tests tab.
 | `distributionBatchType` | — | pickList | `basedOnTestCases` | `basedOnTestCases` (number of tests and agents), `basedOnExecutionTime` (past running time), `basedOnAssembly` (test assemblies) | No | How the task groups tests into batches. In a `strategy: parallel` job, each agent takes free batches until none are left. |
 | `batchingBasedOnAgentsOption` | — | pickList | `autoBatchSize` | `autoBatchSize` (work out the size), `customBatchSize` (give a size) | No. Shown when `distributionBatchType` = `basedOnTestCases`. | Batch size rule. The automatic size is the number of tests divided by the number of agents. |
 | `customBatchSizeValue` | — | string | `10` | A whole number | Yes, when `distributionBatchType` = `basedOnTestCases` and `batchingBasedOnAgentsOption` = `customBatchSize` | Tests per batch. |
-| `batchingBasedOnExecutionTimeOption` | — | pickList | `autoBatchSize` | `autoBatchSize` (work out the time), `customTimeBatchSize` (give a time per batch) | No. Shown when `distributionBatchType` = `basedOnExecutionTime`. | Batch time rule. Batches are built so each takes about the same time. Accepted and not read: the platform keeps no past running times, and assemblies are split by position ([TD-160](../tech-debt.md#register)). |
+| `batchingBasedOnExecutionTimeOption` | — | pickList | `autoBatchSize` | `autoBatchSize` (work out the time), `customTimeBatchSize` (give a time per batch) | No. Shown when `distributionBatchType` = `basedOnExecutionTime`. | Batch time rule. Batches are built so each takes about the same time. Accepted and not read: the platform keeps no past running times, and assemblies are split by position (TD-160). |
 | `customRunTimePerBatchValue` | — | string | `60` | Seconds | Yes, when `distributionBatchType` = `basedOnExecutionTime` and `batchingBasedOnExecutionTimeOption` = `customTimeBatchSize` | Running time per batch, in seconds. |
-| `dontDistribute` | — | boolean | `False` | `true`, `false` | No | In a `strategy: parallel` job, run every selected test on every agent instead of splitting them. No effect in a job without parallelism. The task cannot tell a matrix leg from a parallel slot, so a matrix job sets `dontDistribute: true` to run every test in each leg ([TD-160](../tech-debt.md#register)). |
+| `dontDistribute` | — | boolean | `False` | `true`, `false` | No | In a `strategy: parallel` job, run every selected test on every agent instead of splitting them. No effect in a job without parallelism. The task cannot tell a matrix leg from a parallel slot, so a matrix job sets `dontDistribute: true` to run every test in each leg (TD-160). |
 
 ### Reporting options
 
@@ -107,7 +107,7 @@ None.
    `failOnMinTestsNotRun: true`.
 4. When `System.TotalJobsInPhase` is above 1 and `dontDistribute` is not set, keep every
    N-th assembly from this copy's `System.JobPositionInPhase`. Every `distributionBatchType`
-   splits by assembly this way ([TD-160](../tech-debt.md#register)).
+   splits by assembly this way (TD-160).
 5. Run the runner once with the assemblies and `/logger:trx`, `/ResultsDirectory`,
    `runSettingsFile` (`/Settings`), `pathtoCustomTestAdapters` (`/TestAdapterPath`),
    `runInParallel` (`/Parallel`), `runTestsInIsolation` (`/InIsolation`),

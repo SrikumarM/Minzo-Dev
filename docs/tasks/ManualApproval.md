@@ -1,6 +1,6 @@
 # ManualApproval@1
 
-> Status: implemented in milestone M10 ([ADR 0018](../adr/0018-environment-checks-approvals-and-locks.md)).
+> Status: implemented in milestone M10 (ADR 0018).
 > The request appears in `GET /api/approvals` and is answered through the approvals API
 > ([../api/rest.md](../api/rest.md#approvals)); the SPA inbox arrives with the web UI (M14).
 
@@ -29,7 +29,7 @@ belong on the environment as an approval check, which YAML cannot change. See
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `notifyUsers` | — | string | — | — | Yes. An empty string `''` is allowed. | Users or groups to tell that the run is waiting, comma-separated or one per line. Shown on the approval as given; nothing is sent to them yet ([TD-245](../tech-debt.md#register)). |
+| `notifyUsers` | — | string | — | — | Yes. An empty string `''` is allowed. | Users or groups to tell that the run is waiting, comma-separated or one per line. Shown on the approval as given; nothing is sent to them yet (TD-245). |
 | `approvers` | — | string | — | — | No | Usernames who may respond, comma-separated. Holders of `approvals.decide` in the run's project may always respond. An entry that names no user, a group or a role included, is ignored with a warning on the job. |
 | `allowApproversToApproveTheirOwnRuns` | — | boolean | `true` | — | No | Let the user who queued the run respond to it. `false` refuses that user, holders of `approvals.decide` included. |
 | `instructions` | — | multiLine | — | — | No | Text shown to the person who responds. |
@@ -44,7 +44,7 @@ None.
 1. The scheduler runs the task inline in the server when it reaches the `pool: server` job. It
    creates a pending approval of kind `manual`, which names the job instead of an environment.
 2. The job waits. The request is listed by `GET /api/approvals` with its `instructions` and
-   `notifyUsers`. A project channel subscribed to `approval.waiting` is told ([ADR 0036](../adr/0036-notifications.md)); the users in `notifyUsers` are not yet ([TD-245](../tech-debt.md#register)).
+   `notifyUsers`. A project channel subscribed to `approval.waiting` is told (ADR 0036); the users in `notifyUsers` are not yet (TD-245).
 3. A user who holds `approvals.decide` in the run's project, or is listed in `approvers`,
    answers with `POST /api/approvals/{id}/approve` or `…/reject`. Anyone else gets `403`. One
    answer decides:
@@ -54,7 +54,7 @@ None.
 4. The user who queued the run, or asked for the redeploy, may respond only when
    `allowApproversToApproveTheirOwnRuns` is `true`; otherwise they get `409`, even when they hold
    `approvals.decide`. A run started by a trigger has no requester, so this rule refuses nobody
-   for it (TD-59 in [../tech-debt.md](../tech-debt.md)).
+   for it (TD-59 in ../tech-debt.md).
 5. The step's `timeoutInMinutes`, capped by the job's deadline, limits the wait; the approval's
    `expiresAt` shows it. The wait never exceeds 30 days. When the time runs out, the approval
    becomes `expired`:

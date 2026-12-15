@@ -1,6 +1,6 @@
 # InstallNode@1
 
-> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the second Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -46,7 +46,7 @@ None.
    `$(Agent.ToolsDirectory)/node` that fits the range, and stop there.
 3. Otherwise read `<nodejsMirror>/index.json` and pick the newest release that fits and has a
    build for the agent. The server's externals mirror is not used yet
-   ([TD-101](../tech-debt.md#register)).
+   (TD-101).
 4. Download the archive for the agent's OS and architecture (`tar.gz` on Linux, `zip` on
    Windows), or the 32-bit build when
    `force32bit: true`. A failed download is tried again up to `retryCountOnDownloadFails`

@@ -66,7 +66,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
 ## Rollback
 
-- **Before deployment starts** (the stage waits for the lock): cancel the run. This needs `runs.cancel`. A lock wait has no timeout of its own: it ends when the holding run's stage finishes or that run is canceled. A holding run whose job still waits in the queue for an agent keeps the lock until it is canceled ([TD-48](../tech-debt.md#register)), so cancel the run that holds the stage.
+- **Before deployment starts** (the stage waits for the lock): cancel the run. This needs `runs.cancel`. A lock wait has no timeout of its own: it ends when the holding run's stage finishes or that run is canceled. A holding run whose job still waits in the queue for an agent keeps the lock until it is canceled (TD-48), so cancel the run that holds the stage.
 
   ```bash
   curl -sS -X POST https://ci.example.internal/api/runs/1234/cancel \

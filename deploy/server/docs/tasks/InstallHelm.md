@@ -1,6 +1,6 @@
 # InstallHelm@1
 
-> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-2 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -39,7 +39,7 @@ None.
 3. Otherwise download `https://get.helm.sh/helm-v<version>-<os>-<arch>.<tar.gz|zip>` and check
    it against the sha256 Helm publishes next to it (`.sha256sum`). A checksum that does not
    match fails the task; a missing checksum file is a warning. The server's externals mirror is
-   not used yet ([TD-101](../tech-debt.md#register)). An agent with no internet access cannot
+   not used yet (TD-101). An agent with no internet access cannot
    resolve `latest` and fails; give it a pinned version that is already in its tool cache.
 4. Extract `helm` into the tool cache, mark the folder complete, and prepend it to `PATH` for
    the later steps of the job.

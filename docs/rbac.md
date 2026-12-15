@@ -1,6 +1,6 @@
 # Access control (RBAC)
 
-> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, the run redeploy route in M9, the approvals and environment checks routes with the approval rules in M10, and the runs list, task list, parameters and current deployments routes in M14. Milestone M14b replaced the four fixed roles with roles that admins define as grants over a fixed permission catalogue, each scoped All or Own ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). Milestone M14e added the permissions `runs.rerun` and `runs.retain` and the routes of reruns, retention leases, favourites and the New pipeline wizard ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)).
+> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, the run redeploy route in M9, the approvals and environment checks routes with the approval rules in M10, and the runs list, task list, parameters and current deployments routes in M14. Milestone M14b replaced the four fixed roles with roles that admins define as grants over a fixed permission catalogue, each scoped All or Own (ADR 0022). Milestone M14e added the permissions `runs.rerun` and `runs.retain` and the routes of reruns, retention leases, favourites and the New pipeline wizard (ADR 0026).
 
 This document describes the permission catalogue, roles and their grants, the All and Own scopes, project-scoped roles, the guards on role and user changes, how M14 roles were migrated, authentication (passwords, sessions, API tokens) and the audit log.
 
@@ -144,7 +144,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 Notes:
 
 - `dashboard.view` and `projects.view` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, and the sidebar's project list needs only a signed-in user.
-- `tasks.import` guards `POST /api/tasks/import` and the **Import task** button on the Guide home, since plugin tasks were built after v1 (2026-10-29, [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)). `minzo-server task import` runs on the server host and needs no role.
+- `tasks.import` guards `POST /api/tasks/import` and the **Import task** button on the Guide home, since plugin tasks were built after v1 (2026-10-29, ADR 0029). `minzo-server task import` runs on the server host and needs no role.
 - A Developer or User cannot approve a production release or redeploy a historic build, even for pipelines they own.
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
 - Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
@@ -190,7 +190,7 @@ A user holds at most one global role and at most one role in each project. A new
 Each permission is judged in one of three ways (the Judged column above):
 
 - **Project:** inside a project, a user's project role is used instead of their global role, even when it is lower: a global Admin who is a Viewer in `platform` holds only Viewer's grants there. Outside the projects where they hold a role, their global role applies.
-- **Global:** template libraries (since [ADR 0031](adr/0031-global-template-libraries.md)), pools, agents, registration tokens, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global role wherever they are asked, so a user who holds only project roles cannot reach them, and a global Admin lowered to Viewer in `platform` can still change their own role back. The `role.revoke` row is the record when they do.
+- **Global:** template libraries (since ADR 0031), pools, agents, registration tokens, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global role wherever they are asked, so a user who holds only project roles cannot reach them, and a global Admin lowered to Viewer in `platform` can still change their own role back. The `role.revoke` row is the record when they do.
 - **Any:** `guide.view` takes the widest scope over every role the user holds, globally or in any project.
 
 | User | Global role | Project role | Effective in `platform` | Effective in `payments` |
@@ -256,7 +256,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
 | `POST /api/agents/{id}/update`, `POST /api/pools/{id}/agents/update` | `agents.update` |
 | `GET /api/agent-packages`, `GET /api/agent-versions` | `binaries.view` |
-| `POST /api/agent-versions/{name}`, `DELETE /api/agent-versions/{version}` | `binaries.manage`; session only, so an API token cannot publish a binary the fleet will run ([ADR 0058](adr/0058-uploaded-agent-versions.md)) |
+| `POST /api/agent-versions/{name}`, `DELETE /api/agent-versions/{version}` | `binaries.manage`; session only, so an API token cannot publish a binary the fleet will run (ADR 0058) |
 | `GET /api/tasks` | `tasks.view` |
 | `POST /api/tasks/import` | `tasks.import` |
 | `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |
@@ -357,13 +357,13 @@ Migration `0013_attempts_leases_favourites_logs.sql` adds the permissions `runs.
 
 ## Migration 0022 (global template libraries)
 
-Migration `0022_global_template_libraries.sql` makes template libraries global ([ADR 0031](adr/0031-global-template-libraries.md)) and the catalogue judges `templates.view`, `templates.create`, `templates.edit` and `templates.delete` on the global role. A role's grants belong to the role, not to the assignment it is used through, so the smallest correct mapping changes no grant: every role keeps its `templates.*` grants at the same scope, and they now apply through a user's global role. A user whose global role held them keeps the same access, now to every library rather than to one project's. A user who reached templates only through a project role loses them, as with pools; an admin gives such a user a global role that holds the template permissions. Own still means the libraries the user created.
+Migration `0022_global_template_libraries.sql` makes template libraries global (ADR 0031) and the catalogue judges `templates.view`, `templates.create`, `templates.edit` and `templates.delete` on the global role. A role's grants belong to the role, not to the assignment it is used through, so the smallest correct mapping changes no grant: every role keeps its `templates.*` grants at the same scope, and they now apply through a user's global role. A user whose global role held them keeps the same access, now to every library rather than to one project's. A user who reached templates only through a project role loses them, as with pools; an admin gives such a user a global role that holds the template permissions. Own still means the libraries the user created.
 
 A library applying to a project changes what that project's pipelines may run, so `templates.*` on the global role is not enough to widen it: adding a project needs `pipelines.edit` in that project, and every project needs the template permission and `pipelines.edit` both at All on the global role. Push and pull need `pipelines.edit` in the connection's project too. A library renamed by the migration keeps its old name refused in its project, so the library that kept the name cannot be read there through it ([templates.md](templates.md#upgrade-to-global-libraries-migration-0022)).
 
 ## Migration 0025 (retention policies)
 
-Migration `0025_retention_policies.sql` adds the permissions `retention.view`, `retention.edit` and the global-default edit ([ADR 0037](adr/0037-retention-policy-and-pruner.md)). It grants `retention.view` at All to every role that holds `runs.view` at All (`release_manager`, `developer`, `viewer`, `user` and custom roles with that grant; not `own`). The retention-edit permissions have no default grant: only Admin, which holds the whole catalogue, changes a retention policy until an admin gives the permission to a role. A role with `retention.edit` in one project changes that project's and its pipelines' policies; the global default needs `retentiondefaults.edit` in a global assignment. Then it raises `rbac_state.version`.
+Migration `0025_retention_policies.sql` adds the permissions `retention.view`, `retention.edit` and the global-default edit (ADR 0037). It grants `retention.view` at All to every role that holds `runs.view` at All (`release_manager`, `developer`, `viewer`, `user` and custom roles with that grant; not `own`). The retention-edit permissions have no default grant: only Admin, which holds the whole catalogue, changes a retention policy until an admin gives the permission to a role. A role with `retention.edit` in one project changes that project's and its pipelines' policies; the global default needs `retentiondefaults.edit` in a global assignment. Then it raises `rbac_state.version`.
 
 Migration `0055_split_borrowed_perms.sql` (rebrand part B) splits two features off a borrowed permission so a role can grant each on its own. The view cascade (`rbac.View`) takes a permission's area from its first dot-segment, so each split uses a new first segment: Agent binaries moves from `agents.view`/`agents.versions` to [`binaries.view`/`binaries.manage`](#permission-matrix), and the global default retention policy moves from `retention.defaults.edit` (an edit permission with no view, whose `retention` segment also mis-cascaded into the project `retention.view`) to [`retentiondefaults.view`/`retentiondefaults.edit`](#permission-matrix). The migration renames the action grants in place and gives the new view to every role that already held the host permission, so no one loses access.
 
@@ -383,7 +383,7 @@ Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-pref
 ### Login rate limit
 
 Every login attempt counts against three limits, shared by all server replicas. Each is a sign-in
-policy setting (Organization preferences > Single sign-on, [ADR 0057](adr/0057-sign-in-screen-and-policy.md));
+policy setting (Organization preferences > Single sign-on, ADR 0057);
 the defaults are what the server enforced before they were settings, and the ranges are floors a
 holder of `auth.manage` cannot go below:
 
@@ -455,7 +455,7 @@ The command refuses while any enabled global Admin exists. When every admin is l
 
 ### First-run setup
 
-An install with no enabled global Admin mints a **setup token** at start, logs it once, and leaves it in `<MZ_STATE_DIR>/setup-token` (mode `0600`). `/signup` turns that token into the first global Admin, who then adds everyone else from User management > Users, exactly as before. `minzo-server setup-token` prints the current token and `setup-token --rotate` replaces it ([configuration.md](configuration.md#commands), [ADR 0062](adr/0062-first-run-admin-setup.md)).
+An install with no enabled global Admin mints a **setup token** at start, logs it once, and leaves it in `<MZ_STATE_DIR>/setup-token` (mode `0600`). `/signup` turns that token into the first global Admin, who then adds everyone else from User management > Users, exactly as before. `minzo-server setup-token` prints the current token and `setup-token --rotate` replaces it ([configuration.md](configuration.md#commands), ADR 0062).
 
 The three routes it uses (`GET /api/setup`, `POST /api/setup/verify`, `POST /api/setup`) are **outside RBAC by design**: there is no account yet to hold a permission, which is the whole problem they solve. They carry a different guard instead, and only that guard:
 
@@ -471,7 +471,7 @@ OIDC providers (Entra ID, Keycloak, Okta, Google and others) sign users in and m
 
 ## Migration 0024 (notifications)
 
-Migration `0024_notifications.sql` adds `notifications.view` and `notifications.edit` ([ADR 0036](adr/0036-notifications.md)). Both are judged in the project and are not ownable: a channel is shared by the project, so Own could not confine it. Every role that holds `connections.view` at All gets `notifications.view`, and every role that holds `connections.edit` at All gets `notifications.edit`. A role that holds either only at Own gets neither, since the new permissions have no Own scope. Admin needs no rows. The migration raises `rbac_state.version`, so replicas reload the matrix on their next request.
+Migration `0024_notifications.sql` adds `notifications.view` and `notifications.edit` (ADR 0036). Both are judged in the project and are not ownable: a channel is shared by the project, so Own could not confine it. Every role that holds `connections.view` at All gets `notifications.view`, and every role that holds `connections.edit` at All gets `notifications.edit`. A role that holds either only at Own gets neither, since the new permissions have no Own scope. Admin needs no rows. The migration raises `rbac_state.version`, so replicas reload the matrix on their next request.
 
 ## Audit log
 
@@ -515,7 +515,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
 | Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
-| Registration tokens | `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke`, `regtoken.renew`. Rows written before the token merge also carry `robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke`; the log is a hash chain, so they are never rewritten ([ADR 0056](adr/0056-tokens-merge-robots.md)) |
+| Registration tokens | `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke`, `regtoken.renew`. Rows written before the token merge also carry `robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke`; the log is a hash chain, so they are never rewritten (ADR 0056) |
 | Environments | `environment.create`, `environment.update`, `environment.reorder`, `environment.checks.update`, `environment.resource.add`, `environment.resource.update`, `environment.resource.remove`, `environment.rollback` |
 | Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `folder.create`, `folder.delete` |
 | Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts) |
@@ -530,8 +530,8 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 `connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.rerun` records the project, pipeline, run number, stage, mode, the stage's new attempt and the names of the cascaded stages. `run.retain` records the project, pipeline, run number, the pin's id and its note; `run.release` records them with the pin's id and kind, and the target of both is the run. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.create` records the project, the name, and the `position` and `production` the environment was created with. `environment.update` records the project, the environment's name and its new `production` flag; `environment.reorder` targets the project and records the project and the environment `ids` in their new order. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor. `variablegroup.create`, `variablegroup.update` and `variablegroup.delete` record the project and name, and the first two the variables, each secret as `"***"`. `securefile.upload` and `securefile.delete` record the project, name and size, never the content.
 
-Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. `pipeline.update` records a folder move, the only pipeline edit (old and new folder). No new permission covers them: connection fields need `connections.edit`, and `statusName` is set when the pipeline is created (`pipelines.create`) and cannot be changed ([TD-79](tech-debt.md#register)).
+Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. `pipeline.update` records a folder move, the only pipeline edit (old and new folder). No new permission covers them: connection fields need `connections.edit`, and `statusName` is set when the pipeline is created (`pipelines.create`) and cannot be changed (TD-79).
 
 ## Open items
 
-None. Milestone M4 settled the eight items this page listed: project roles lower global ones, the API token endpoints and lifetime, the `MZ_SESSION_TTL` default, the CSRF rule for tokens, the forced first password change, the argon2id parameters, the audit read endpoint and the cookie name. See [ADR 0012](adr/0012-sessions-tokens-and-route-permissions.md).
+None. Milestone M4 settled the eight items this page listed: project roles lower global ones, the API token endpoints and lifetime, the `MZ_SESSION_TTL` default, the CSRF rule for tokens, the forced first password change, the argon2id parameters, the audit read endpoint and the cookie name. See ADR 0012.

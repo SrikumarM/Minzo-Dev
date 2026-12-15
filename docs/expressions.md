@@ -330,7 +330,7 @@ reader's `dependsOn`. A job or stage that only a dependency depends on is not th
 | Job condition or job variable, later stage | `stageDependencies.<stage>.<job>.outputs['<step>.<var>']` | Output variable from a job of another stage. |
 
 In a redeploy run, made from M9 until redeploy was removed on 2026-12-09, the build stages and
-jobs are removed from the Plan ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)). Their results and
+jobs are removed from the Plan (ADR 0005). Their results and
 outputs read as `''`, and a status function that names one, such as `succeeded('Build')`, is
 `false`, not an error.
 

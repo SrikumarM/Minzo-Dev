@@ -1,6 +1,6 @@
 # TestResultsPublish@1
 
-> Status: implemented after v1, in the fifth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the fifth Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -72,7 +72,7 @@ Format notes: `NUnit` reads `<test-run>` (NUnit 3) and `<test-results>` (NUnit 2
 `<assemblies>` and `<assembly>`; `TRX` takes each failed case's class from the file's test
 definitions; `CTest` reads the `Test.xml` that `ctest -T Test` writes, with the test's output as
 the stack. A file is read as UTF-8 whatever encoding it declares, so a UTF-16 file does not parse
-([TD-158](../tech-debt.md#register)).
+(TD-158).
 
 ## Examples
 

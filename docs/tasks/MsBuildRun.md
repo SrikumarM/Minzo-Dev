@@ -1,6 +1,6 @@
 # MsBuildRun@1
 
-> Status: implemented after v1, in the third Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the third Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -68,7 +68,7 @@ None.
    `/clp:PerformanceSummary`, which prints the time each project took at the end of the log.
    MSBuild runs in the folder of the matched file. The first build that fails stops the task.
 5. MSBuild's error and warning lines, `file(line,col): error CODE: text`, are reported as
-   run issues with their file, line and code, once each ([TD-150](../tech-debt.md#register)).
+   run issues with their file, line and code, once each (TD-150).
 6. A non-zero exit code fails the task.
 
 ## Examples

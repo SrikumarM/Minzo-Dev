@@ -1,6 +1,6 @@
 # Template libraries
 
-A template library keeps pipeline templates on the server, with a version history, so a team can write templates without a git repository. A library is global, like a pool: it belongs to no project, and it applies to every project or to the projects you choose. Pipelines of those projects can use it beside git template repositories. **Sync** copies a library to a git repository for backup and review, or reads it back. The design is in [ADR 0027](adr/0027-template-libraries-code-editor-and-run-back-link.md) and [ADR 0031](adr/0031-global-template-libraries.md).
+A template library keeps pipeline templates on the server, with a version history, so a team can write templates without a git repository. A library is global, like a pool: it belongs to no project, and it applies to every project or to the projects you choose. Pipelines of those projects can use it beside git template repositories. **Sync** copies a library to a git repository for backup and review, or reads it back. The design is in ADR 0027 and ADR 0031.
 
 ## Create and edit a library
 

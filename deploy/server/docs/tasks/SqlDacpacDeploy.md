@@ -1,6 +1,6 @@
 # SqlDacpacDeploy@1
 
-> Status: implemented after v1, in the sixth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the sixth Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -54,7 +54,7 @@ None.
      relative.
    - SqlPackage is `sqlpackage` on the step's `PATH`, else the `SqlPackage.exe` of the newest
      `%ProgramFiles%\Microsoft SQL Server\<nnn>\DAC\bin` folder
-     ([TD-153](../tech-debt.md#register)). When neither exists, the task fails.
+     (TD-153). When neither exists, the task fails.
    - The target comes from `TargetMethod`: `/TargetServerName`, `/TargetDatabaseName` and, for
      `sqlServerAuthentication`, `/TargetUser` and `/TargetPassword`; or
      `/TargetConnectionString`; or only the profile. The whole connection string is masked in

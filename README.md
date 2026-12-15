@@ -920,10 +920,10 @@ Every guide lives in [docs/](docs/). The task pages and the pipeline references 
 | [security.md](docs/security.md) | The threat model, secret masking, the audit log hash chain, and remote-login tasks |
 | [architecture.md](docs/architecture.md) | Components, data flow and storage |
 | [flowcharts.md](docs/flowcharts.md), [flowcharts-detailed.md](docs/flowcharts-detailed.md) | The main flows as diagrams, from the big picture down to each state machine ([diagrams/](docs/diagrams/) holds the images) |
-| [adr/](docs/adr/) | Architecture decision records: why each major design choice was made |
-| [plans/](docs/plans/) | The implementation plans behind each milestone |
-| [roadmap.md](docs/roadmap.md) | What is built, and what is planned or deferred |
-| [tech-debt.md](docs/tech-debt.md) | Known shortcuts and limits, each with its trigger to fix |
+| adr/ | Architecture decision records: why each major design choice was made |
+| plans/ | The implementation plans behind each milestone |
+| roadmap.md | What is built, and what is planned or deferred |
+| tech-debt.md | Known shortcuts and limits, each with its trigger to fix |
 | [TRADEMARKS.md](docs/TRADEMARKS.md) | Naming rules and the trademark statement |
 
 ### Examples

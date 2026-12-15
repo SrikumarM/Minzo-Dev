@@ -1,6 +1,6 @@
 # InstallDocker@1
 
-> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-2 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -46,7 +46,7 @@ None.
 3. Otherwise download the static archive for the agent's OS and architecture from the upstream
    site: `https://download.docker.com/<linux|win>/static/<releaseType>/<x86_64|aarch64>/docker-<version>.<tgz|zip>`.
    After a network or server error the download is tried twice more. The server's externals
-   mirror is not used yet ([TD-101](../tech-debt.md#register)), so the agent needs access to
+   mirror is not used yet (TD-101), so the agent needs access to
    that site, through the service's proxy settings when it has one.
 4. The site publishes no checksums for these archives, so the download is not verified and
    the task logs a warning. A `docker-<version>.<tgz|zip>.sha256` file next to the archive, as

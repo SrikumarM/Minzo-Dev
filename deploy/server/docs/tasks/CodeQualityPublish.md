@@ -1,6 +1,6 @@
 # CodeQualityPublish@1
 
-> Status: implemented after v1, in batch T3-5 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-5 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -42,7 +42,7 @@ None.
 4. It reads the quality gate of each analysis (`GET /api/qualitygates/project_status`) and
    logs its status, the project's dashboard link and each gate condition. The run page has no
    summary section or run properties yet, so the log replaces them
-   ([TD-197](../tech-debt.md#register)). The variable `CodeQuality.QualityGateStatus` holds
+   (TD-197). The variable `CodeQuality.QualityGateStatus` holds
    the worst status of the job's analyses (`ERROR`, `WARN`, `OK` or `NONE`) for later steps.
 5. A failed quality gate (`ERROR`) adds a warning and ends the step Succeeded with issues, but
    it does not fail the step. To stop the run on a failed gate, check

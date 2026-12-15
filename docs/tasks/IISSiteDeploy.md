@@ -1,7 +1,7 @@
 # IISSiteDeploy@1
 
 > Status: implemented in milestone M12. The Web Deploy inputs `SetParametersFile` and
-> `AdditionalArguments` are compile errors ([TD-70](../tech-debt.md#register)).
+> `AdditionalArguments` are compile errors (TD-70).
 
 > Tier: T1. Implemented in v1.
 
@@ -30,11 +30,11 @@ backup of what is there. It runs on the target server's own agent, inside a depl
 | `WebSiteName` | — | string | — | — | Yes | Existing IIS site to deploy into. |
 | `VirtualApplication` | — | string | — | — | No | Existing application under the site, for example `/api`. When set, the task deploys into that application's folder instead of the site root. |
 | `Package` | — | filePath | `$(System.DefaultWorkingDirectory)\**\*.zip` | — | Yes | Zip package or folder to deploy. Wildcards are allowed, and the pattern must match exactly one item. |
-| `SetParametersFile` | — | filePath | — | — | No | Web Deploy `SetParameters.xml` whose values fill the package's declared parameters. Not supported in v1, because the task has no Web Deploy engine: setting it is a compile error ([TD-70](../tech-debt.md#register)). |
+| `SetParametersFile` | — | filePath | — | — | No | Web Deploy `SetParameters.xml` whose values fill the package's declared parameters. Not supported in v1, because the task has no Web Deploy engine: setting it is a compile error (TD-70). |
 | `RemoveAdditionalFilesFlag` | — | boolean | `false` | — | No | Delete files in the target folder that the package does not contain. |
 | `ExcludeFilesFromAppDataFlag` | — | boolean | `false` | — | No | Leave the `App_Data` folder untouched: nothing in it is changed or deleted. |
 | `TakeAppOfflineFlag` | — | boolean | `false` | — | No | Put `app_offline.htm` in the target folder for the length of the deployment. |
-| `AdditionalArguments` | — | string | — | — | No | Extra Web Deploy arguments, such as `-disableLink:AppPoolExtension`. Not supported in v1, because the task has no Web Deploy engine: setting it is a compile error ([TD-70](../tech-debt.md#register)). |
+| `AdditionalArguments` | — | string | — | — | No | Extra Web Deploy arguments, such as `-disableLink:AppPoolExtension`. Not supported in v1, because the task has no Web Deploy engine: setting it is a compile error (TD-70). |
 | `XmlTransformation` | — | boolean | `false` | — | No | Apply the `*.Release.config` and `*.<environment>.config` XDT transforms to their base `.config` files. Runs before substitution. |
 | `XmlVariableSubstitution` | — | boolean | `false` | — | No | Replace the values of `appSettings`, `applicationSettings` and `connectionStrings` entries, and of `parameters.xml`, with variables of the same name. |
 | `JSONFiles` | — | multiLine | — | — | No | JSON files to substitute variables into, one per line, relative to the package root. A variable named with dots, such as `Data.DefaultConnection.ConnectionString`, sets a nested key. |

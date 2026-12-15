@@ -1,6 +1,6 @@
 # ImageSign@1
 
-> Status: implemented after v1, in batch T3-5 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-5 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -13,7 +13,7 @@ repository.
 
 The `sign` command's only plugin reaches the key vault through a `cloud` connection. That part
 needs a provider adapter, and adapters are backlog, so `command: sign` is a compile error
-([TD-200](../tech-debt.md#register)). `install` and `verify` work.
+(TD-200). `install` and `verify` work.
 
 ## Platforms & demands
 
@@ -25,7 +25,7 @@ needs a provider adapter, and adapters are backlog, so `command: sign` is a comp
 | Pool | Agent pools. Not available in `pool: server`. |
 
 These inputs are compile errors, because cloud connections are not built yet
-([TD-200](../tech-debt.md#register)):
+(TD-200):
 
 - `plugin: cloudKeyVault`, its only value. `plugin` defaults to `cloudKeyVault` when
   `command: sign`, so `command: sign` fails to compile whether `plugin` is set or left out.
@@ -46,7 +46,7 @@ the Allowed values column means any value.
 | `version` | — | string | `1.3.2` | A released version, such as `1.3.2`, `1.3` or `1`, with or without a leading `v` | When `command` = `install` and `isCustomVersion` = `false` | CLI version to install. `1.3` or `1` installs the newest stable release that fits. |
 | `url` | — | string | — | An `https` URL of a release archive (`.tar.gz`, or `.zip`) | When `command` = `install` and `isCustomVersion` = `true` | Where to download a custom CLI build. |
 | `checksum` | — | string | — | A SHA-256 hex digest | When `command` = `install` and `isCustomVersion` = `true` | Expected SHA-256 of the archive at `url`. |
-| `artifactRefs` | — | string | — | Comma-separated references, each `<registry>/<repository>@<digest>` | When `command` = `verify` or `sign` | Images to sign or verify. The agent does not track image pushes, so there is no default ([TD-201](../tech-debt.md#register)). |
+| `artifactRefs` | — | string | — | Comma-separated references, each `<registry>/<repository>@<digest>` | When `command` = `verify` or `sign` | Images to sign or verify. The agent does not track image pushes, so there is no default (TD-201). |
 | `trustPolicy` | — | filePath | — | — | When `command` = `verify` | Trust policy JSON file, relative to the repository. |
 | `trustStore` | — | filePath | — | — | When `command` = `verify` | Trust store folder, relative to the repository, laid out as `x509/<type>/<name>/<certificate files>`, with `<type>` `ca`, `signingAuthority` or `tsa`. |
 | `signatureFormat` | — | pickList | `cose` | `cose`, `jws` | No. Shown when `command` = `sign` | Envelope format of the signature. Unused while `sign` is a compile error. |
@@ -83,13 +83,13 @@ None.
      (`.zip` on Windows) and checks it against the release's checksums file,
      `notation_<version>_checksums.txt`. A checksum that does not match fails the task; a
      missing checksums file is a warning. The server's externals mirror is not used yet
-     ([TD-101](../tech-debt.md#register)).
+     (TD-101).
    - With `isCustomVersion: true`, downloads `url`, which must be `https`, and checks it against
      `checksum`; a mismatch fails the task. The build is cached under `custom-<checksum>`, so a
      different build never reuses it. The archive holds `notation` at its root or in one top
      folder.
    - Puts the CLI on `PATH` for the rest of the job.
-3. `sign`: a compile error ([TD-200](../tech-debt.md#register)). The agent refuses it too. The
+3. `sign`: a compile error (TD-200). The agent refuses it too. The
    reference downloads the key vault plugin `kvPluginVersion`, gets vault access through
    `kvServiceConection`, and signs each reference with `keyid` in `signatureFormat`; none of
    that runs here.

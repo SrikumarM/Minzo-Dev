@@ -1,6 +1,6 @@
 # Artifacts and deploying an earlier build
 
-> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Redeploy and rollback were removed on 2026-12-09: rerun the deploy stage instead ([Part 2](#part-2-deploying-an-earlier-build-again)). A person downloads an artifact from the run page, which links to `GET /api/runs/{id}/artifacts/{name}/download` ([api/rest.md](api/rest.md#get-apirunsidartifactsnamedownload)). Since M14e artifacts belong to a stage attempt, and retention names the reasons a run is kept as leases ([Attempts](#attempts), [Retention leases](#retention-leases)).
+> Status: implemented in milestone M9 (ADR 0017). Redeploy and rollback were removed on 2026-12-09: rerun the deploy stage instead ([Part 2](#part-2-deploying-an-earlier-build-again)). A person downloads an artifact from the run page, which links to `GET /api/runs/{id}/artifacts/{name}/download` ([api/rest.md](api/rest.md#get-apirunsidartifactsnamedownload)). Since M14e artifacts belong to a stage attempt, and retention names the reasons a run is kept as leases ([Attempts](#attempts), [Retention leases](#retention-leases)).
 
 This document describes how build artifacts are stored, verified and kept immutable in S3-compatible object storage. It also covers how to deploy an earlier build's exact artifacts again, without rebuilding, by rerunning its deploy stage.
 
@@ -23,7 +23,7 @@ Related: [deployment-strategies.md](deployment-strategies.md), [environments-and
 
 # Part 1: Artifacts
 
-Agents never hold object-storage credentials ([ADR 0003](adr/0003-presigned-object-storage-urls.md)). The server holds them and hands out presigned URLs for one object at a time. A URL is valid for 15 minutes, for one object and one method.
+Agents never hold object-storage credentials (ADR 0003). The server holds them and hands out presigned URLs for one object at a time. A URL is valid for 15 minutes, for one object and one method.
 
 ## Storage layout
 
@@ -34,7 +34,7 @@ One artifact is one object in the bucket `MZ_S3_BUCKET`. A folder is a gzipped t
 ```
 
 A single file is stored as it is, under its own name and extension and with a `Content-Type`
-from the extension, so `dev-build.zip` stays a zip ([ADR 0043](adr/0043-single-file-artifacts-stored-as-is.md)):
+from the extension, so `dev-build.zip` stays a zip (ADR 0043):
 
 ```
 <project>/<pipeline>/<runId>/<artifact>/<dispatchId>/<file name>
@@ -130,7 +130,7 @@ Rules:
 - **Names.** An `ArtifactPublish@1` step with an empty `artifact` gets the name `<job>_<dispatchId>_<step>`. The `publish:` shorthand needs `artifact`. Name rules are in [tasks/ArtifactPublish.md](tasks/ArtifactPublish.md).
 - **Several copies of a job.** Each matrix leg, parallel slot and deployment target is a dispatch of its own. When they all publish, put a value that differs per copy in the name, such as `drop-$(System.JobPositionInPhase)` or `logs-$(Environment.ResourceName)`; otherwise the second copy fails with `409 conflict`. Copies of one stage attempt share the rule; a rerun does not conflict with them.
 - **Links.** The archive keeps links that stay inside `targetPath`. A link whose target is absolute or leaves `targetPath` fails the step, naming the link.
-- **Caps.** A dispatch may start at most 100 uploads, a run may hold at most 1,000 artifacts, `properties` may hold at most 16 KiB, and one archive may be at most 5 GiB ([TD-15](tech-debt.md#register)). Each refusal names the cap.
+- **Caps.** A dispatch may start at most 100 uploads, a run may hold at most 1,000 artifacts, `properties` may hold at most 16 KiB, and one archive may be at most 5 GiB (TD-15). Each refusal names the cap.
 
 Agents reach the object-storage endpoint (`MZ_S3_PUBLIC_ENDPOINT`) directly with the presigned URL. Allow outbound HTTPS from agents to that endpoint as well as to the server.
 
@@ -182,11 +182,11 @@ The server decides which run a download reads, in `resolve` and again in `presig
 | `current` | The run itself. In a redeploy run, the source run |
 | Pick by rule: `latest`, `latestFromBranch`, a pipeline resource with or without `version`, the retention keep set | Only completed runs that are neither pull request runs nor redeploy runs |
 | An explicit run id (`pipelineId`) | Any run of the pipeline that `definition` names, in the run's project, under the rules below |
-| A run of another project | Refused: "downloads from another project's runs are not supported" ([TD-57](tech-debt.md#register)) |
+| A run of another project | Refused: "downloads from another project's runs are not supported" (TD-57) |
 | A fork pull request run reading another run | Refused: a fork run reads only its own artifacts |
 | Any run reading a fork pull request run | Refused: a fork run's artifacts are readable only by that run |
 | A redeploy run picking its run by rule (`latest`, `latestFromBranch`, `specificBuildWithTriggering` without a pin) | Refused: "a redeploy deploys only pinned bytes" |
-| A `tags` filter | Refused: runs carry no tags ([TD-58](tech-debt.md#register)) |
+| A `tags` filter | Refused: runs carry no tags (TD-58) |
 | A pruned artifact | Not listed and not downloadable |
 
 URLs are issued only to the agent running the dispatch, under its job token. The agent masks each URL in the job's logs.
@@ -209,7 +209,7 @@ A rerun ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) g
 - **The newest attempt wins by name.** The run's artifact list, a download by name, and `resolve` take, for each name, the row of the newest attempt. The older row stays in the database, with its object, until retention prunes the run. A name that only an earlier attempt published is still listed and still downloadable.
 - **A carried job publishes nothing.** A `failed` rerun keeps the job instances that passed. They do not run again, so their artifacts stay those of the earlier attempt, and the newest-attempt rule finds them there.
 - **Retention prunes every attempt of a run together.** A run is pruned or kept as a whole ([Retention](#retention)); there is no pruning of one attempt.
-- **A rerun of an old run is refused when its inputs are gone.** When a stage the rerun reads from, one it does not re-attempt, has a dispatch whose logs and variables retention purged (purging deletes the dispatch's run variables with its logs), or an artifact retention pruned, the rerun is `409 inputs_gone` and the stage card shows its Rerun buttons disabled, with the reason as the tooltip. The check is per stage, not per artifact the rerun reads ([TD-118](tech-debt.md#register)).
+- **A rerun of an old run is refused when its inputs are gone.** When a stage the rerun reads from, one it does not re-attempt, has a dispatch whose logs and variables retention purged (purging deletes the dispatch's run variables with its logs), or an artifact retention pruned, the rerun is `409 inputs_gone` and the stage card shows its Rerun buttons disabled, with the reason as the tooltip. The check is per stage, not per artifact the rerun reads (TD-118).
 
 ## Retention
 
@@ -262,7 +262,7 @@ The list is in that priority order, with `pin` first, then `environment`, `envir
 - A pin keeps the run's artifacts and its logs. The prune pass leaves a pinned run alone, and the log purge by dispatch age skips the dispatches of a pinned run. The derived kinds keep artifacts only: the logs of a run that is kept by a derived lease still go `MZ_LOG_RETENTION_DAYS` after its dispatches finished.
 - The prune pass checks for a pin again under the run's row lock, so a pin made while the pass runs keeps the run.
 
-**The keep rule is per pipeline, not per branch.** The reference keeps recent runs for each branch. Here one number bounds storage for a pipeline, so one-off pull request branches cannot multiply it ([TD-128](tech-debt.md#register)).
+**The keep rule is per pipeline, not per branch.** The reference keeps recent runs for each branch. Here one number bounds storage for a pipeline, so one-off pull request branches cannot multiply it (TD-128).
 
 Rollback reach is `MZ_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `MZ_ARTIFACT_KEEP_RUNS` extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to. A rerun also needs the logs of the stages it reads from, which only a pin keeps past `MZ_LOG_RETENTION_DAYS` ([Part 2](#part-2-deploying-an-earlier-build-again)).
 
@@ -270,7 +270,7 @@ Log retention is a separate setting (`MZ_LOG_RETENTION_DAYS`, see [configuration
 
 ### Retention policy
 
-Since 2026-11-01 ([ADR 0037](adr/0037-retention-policy-and-pruner.md)) the leader also deletes whole runs, as a policy says; the pass above only prunes the artifacts of runs it leaves in place. The policy has a global default, a project override and a pipeline override ([api/rest.md](api/rest.md#retention)).
+Since 2026-11-01 (ADR 0037) the leader also deletes whole runs, as a policy says; the pass above only prunes the artifacts of runs it leaves in place. The policy has a global default, a project override and a pipeline override ([api/rest.md](api/rest.md#retention)).
 
 - **What a limit means.** `keepRuns` N keeps the newest N finished runs of each pipeline; `keepDays` D keeps a run for D days after it finished; `0` or unset at every level means no limit. A run is deleted only when it is outside every limit that is set: beyond the newest N **and** older than D days. With only one limit set, that one decides; with neither, no run is deleted. Counting is per pipeline, over finished runs of any result.
 - **Never deleted.** The run delete route's guard and the retention leases above decide it, in one query shared by the pruner and the dry run: a run with a pin (a lease with no expiry; there is no other pin concept), a run that is an environment's current deployment, a redeploy source, a run an unfinished or redeploy-source run reads as a resource, the newest successful run of each pipeline (the rollback base), and every run that has not finished. The pruner checks the same guard again under each run's row lock, so a pin made after the query still wins. A redeploy run is deleted before its source; the source follows on a later pass.
@@ -316,16 +316,16 @@ To put an environment back on an earlier build, open that build's run and rerun 
 - **The inputs must still exist.** When retention pruned an artifact the stage reads, or purged the logs and variables of a stage it reads from, the rerun answers `409 inputs_gone` and the Rerun buttons are disabled ([Attempts](#attempts)). Derived leases keep artifacts only, and logs go `MZ_LOG_RETENTION_DAYS` after their dispatches finished. Pin a release run you may want to go back to ([Retention leases](#retention-leases)): a pin keeps both.
 - **The current version may not follow.** In an environment without VM or pool resources, the Deployments tab's **Current version** and the `environment` lease take the newest run by id whose deployment passed. After a rerun of an older run they can keep naming the newer run, and the older run may lose its derived leases. Pin the run you went back to.
 
-Redeploy runs made before 2026-12-09 stay as history. They keep `isRedeploy`, `redeployOfRunId`, `Build.Reason` `Redeploy` and the "Redeploy of" label. Their source run keeps the `redeploy_source` lease, and deleting it answers `409 redeploy_source`. A `current` download in such a run still reads its source run, and a download by rule there is still refused. The audit log keeps its `run.redeploy` and `environment.rollback` rows. How redeploy worked is in [ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md) and [ADR 0039](adr/0039-environment-rollback.md).
+Redeploy runs made before 2026-12-09 stay as history. They keep `isRedeploy`, `redeployOfRunId`, `Build.Reason` `Redeploy` and the "Redeploy of" label. Their source run keeps the `redeploy_source` lease, and deleting it answers `409 redeploy_source`. A `current` download in such a run still reads its source run, and a download by rule there is still refused. The audit log keeps its `run.redeploy` and `environment.rollback` rows. How redeploy worked is in ADR 0005 and ADR 0039.
 
 ## Open items
 
 - **Settled in M9:** URL lifetime (15 minutes); spooling to a temporary file; the auto-name format; `properties` stored with the artifact; a pipeline resource's `version` is the build number; cross-project downloads are refused; retention through `MZ_ARTIFACT_RETENTION_DAYS` (30) and `MZ_ARTIFACT_KEEP_RUNS` (10).
 - **Settled in M14e:** artifacts per stage attempt with the newest attempt winning by name; retention leases, the pin, and one rule for the pruner and the leases screen; an environment's newest successful deployment is kept ([Attempts](#attempts), [Retention leases](#retention-leases)).
-- **TD-118:** the check that refuses a rerun whose inputs are gone is per stage, not per artifact. See [tech-debt.md](tech-debt.md#register).
-- **TD-128:** leases are per pipeline, not per branch. See [tech-debt.md](tech-debt.md#register).
-- **TD-15:** no multipart upload, so one artifact is limited to 5 GiB. See [tech-debt.md](tech-debt.md#register).
-- **TD-41:** git mirrors are never garbage collected; reruns of old runs rely on that for their pinned checkouts. See [tech-debt.md](tech-debt.md#register).
+- **TD-118:** the check that refuses a rerun whose inputs are gone is per stage, not per artifact. See tech-debt.md.
+- **TD-128:** leases are per pipeline, not per branch. See tech-debt.md.
+- **TD-15:** no multipart upload, so one artifact is limited to 5 GiB. See tech-debt.md.
+- **TD-41:** git mirrors are never garbage collected; reruns of old runs rely on that for their pinned checkouts. See tech-debt.md.
 - **TD-57:** no grant lets one project read another project's artifacts.
 - **TD-58:** runs carry no tags, so `tags` filters match no run.
 - Not built: object-store keys for task bundles (post-v1). `PipelineCache@1` archives share the bucket under `cache/` ([tasks/PipelineCache.md](tasks/PipelineCache.md)).

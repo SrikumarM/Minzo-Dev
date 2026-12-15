@@ -1,6 +1,6 @@
 # Runbook: rotate a registration token and an agent key
 
-> Status: the routes and commands below are implemented in milestone M5; a token's rotate and edit in M14b and M1 ([ADR 0056](../adr/0056-tokens-merge-robots.md)). The **Tokens** and **Pools and agents** screens do the same as the API calls shown.
+> Status: the routes and commands below are implemented in milestone M5; a token's rotate and edit in M14b and M1 (ADR 0056). The **Tokens** and **Pools and agents** screens do the same as the API calls shown.
 
 Use this runbook to replace the registration token that new agents use, to rotate the token an autoscaler holds, to replace the key of an existing agent, or to contain a leaked credential. Each procedure keeps the fleet deploying while you rotate.
 

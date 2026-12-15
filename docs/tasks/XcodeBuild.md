@@ -1,6 +1,6 @@
 # XcodeBuild@1
 
-> Status: implemented after v1, in batch macOS ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Not yet run on a real Mac: its tests run it against fake `xcodebuild`, `xcpretty` and `security` programs ([TD-212](../tech-debt.md#register)).
+> Status: implemented after v1, in batch macOS (ADR 0028). Not yet run on a real Mac: its tests run it against fake `xcodebuild`, `xcpretty` and `security` programs (TD-212).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -100,7 +100,7 @@ None.
      profile for all devices (`developer-id` for a macOS app), `development` for a profile with
      devices that allows a debugger (always for a macOS app), `ad-hoc` for one with devices that
      does not, and `app-store` for one without devices. An archive without an embedded profile
-     fails the task. Only the main app's profile is read ([TD-211](../tech-debt.md#register)).
+     fails the task. Only the main app's profile is read (TD-211).
 
    With `signingOption: manual` the written plist also has `signingStyle: manual`, and for
    `auto` a `provisioningProfiles` entry from the app's bundle ID to the profile's name.

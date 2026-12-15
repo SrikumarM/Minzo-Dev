@@ -1,6 +1,6 @@
 # GitReleaseManage@1
 
-> Status: implemented after v1, in batch T3-4 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-4 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -99,7 +99,7 @@ None.
    `target`, and the log says so. The list stops at 250 commits, as in the reference task, and
    then ends with "The list stops at 250 commits.". On `github` a compare of more than 250
    commits keeps the oldest 250, so the newest are left out; `gitlab` keeps the newest 250
-   ([TD-191](../tech-debt.md#register)). The changelog goes after the release notes, with a
+   (TD-191). The changelog goes after the release notes, with a
    blank line between, in this format:
    - `commitBased`: a `## Changes` heading, then one line per commit, newest first:
      `- <first 7 characters of the SHA> <first line of the message>`. With no commits the list

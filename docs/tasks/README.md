@@ -50,7 +50,7 @@ Rules:
   agent of the pool may claim; a dispatch pinned to one deployment target gets none, so a
   wrong target fails at the step instead of waiting. A demand that would depend on an input
   value or on the agent's platform, such as `pwsh`, is not added
-  ([TD-74](../tech-debt.md#register)).
+  (TD-74).
 - The step keys that every step accepts (`displayName`, `name`, `condition`,
   `continueOnError`, `enabled`, `env`, `timeoutInMinutes`, `retryCountOnTaskFailure`,
   `target`) work with every task. See [../yaml-reference.md](../yaml-reference.md).
@@ -100,7 +100,7 @@ Every task below has a full reference page now. The tier decides when it is impl
 | Dep | deprecated at the source; spec only, not planned | 20 |
 
 A task ships once it is built, whatever its tier: it then has a manifest and the agent or the
-server runs it ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Using a task that has
+server runs it (ADR 0028). Using a task that has
 not shipped is a compile error: "task not implemented yet". Every T2 task is built, in six
 batches:
 
@@ -137,7 +137,7 @@ Tier 3 is built the same way. These batches are built:
   `ExternalJobArtifactDownload@1`, over the `generic` connection kind.
 - macOS: `XcodeBuild@1`, `InstallSigningCertificate@1` and `InstallProvisioningProfile@1`, with
   macOS agent support and the `xcode` capability ([agents.md](../agents.md#macos-install)).
-  They are not yet run on a real Mac ([TD-212](../tech-debt.md#register)).
+  They are not yet run on a real Mac (TD-212).
 - Gated: `SshCommand@1` and `SshFileCopy@1` over a new `ssh` connection kind, and
   `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and
   `SqlRemoteDacpacDeploy@1` over PowerShell remoting on Windows agents. The server rejects them

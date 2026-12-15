@@ -1,6 +1,6 @@
 # InstallDotNet@1
 
-> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the second Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -59,7 +59,7 @@ None.
    Windows) from the upstream release URL, and check it against the sha512 the release index
    publishes. Each request stops after `requestTimeout` milliseconds. The release index is
    read from the internet: an agent without internet access cannot use this task until the
-   server's externals mirror exists ([TD-101](../tech-debt.md#register)).
+   server's externals mirror exists (TD-101).
 4. Extract into `installationPath`. Versions installed into the same folder sit side by side.
    - Under `$(Agent.ToolsDirectory)` the install survives the job, so later runs on the same
      agent reuse it.

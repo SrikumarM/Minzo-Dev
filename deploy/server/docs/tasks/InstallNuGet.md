@@ -1,6 +1,6 @@
 # InstallNuGet@1
 
-> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the second Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -37,7 +37,7 @@ None.
 2. Otherwise read the published list of client releases from the upstream distribution site
    and pick the newest release that fits `versionSpec`. An empty `versionSpec` selects the
    newest release that is not a preview. The server's externals mirror is not used yet
-   ([TD-101](../tech-debt.md#register)).
+   (TD-101).
 3. Download `nuget.exe` from the upstream distribution site into the tool cache and mark the
    folder complete. On Linux the task also writes a `nuget` script there that runs
    `mono nuget.exe`.

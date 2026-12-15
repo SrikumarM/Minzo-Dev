@@ -1,6 +1,6 @@
 # RemoteWindowsFileCopy@1
 
-> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> Status: implemented after v1, in batch Gated (ADR 0028). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
 > Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
@@ -53,7 +53,7 @@ None.
    `New-PSDrive -Credential`. A drive path such as `D:\sites` maps to the admin share
    `\\<machine>\D$` and the folder `\\<machine>\D$\sites`. A share path is used as written, for
    every machine, and its `\\host\share` part is the share connected to. Any other path, such as
-   `$env:windir\app`, fails the task ([TD-207](../tech-debt.md#register)).
+   `$env:windir\app`, fails the task (TD-207).
 4. With `CleanTargetBeforeCopy: true`, it deletes everything in the target folder, when it exists.
    A junction or symbolic link in it is deleted itself; what it points to is left alone.
 5. It copies with `robocopy <source folder> <target folder> /E /NP /R:3 /W:5

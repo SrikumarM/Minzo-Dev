@@ -1,6 +1,6 @@
 # InstallSigningCertificate@1
 
-> Status: implemented after v1, in batch macOS ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Not yet run on a real Mac: its tests run it against fake `security` and `openssl` programs ([TD-212](../tech-debt.md#register)).
+> Status: implemented after v1, in batch macOS (ADR 0028). Not yet run on a real Mac: its tests run it against fake `security` and `openssl` programs (TD-212).
 >
 > Tier: T3. Implemented after the v1 core.
 
@@ -93,7 +93,7 @@ Read them as `$(<stepName>.signingIdentity)` and `$(<stepName>.keychainPath)`.
 
 `security` takes passwords only as arguments: `create-keychain -p`, `unlock-keychain -p`,
 `import -P` and `set-key-partition-list -k`. The log masks them, but another user of the Mac can
-read them in the process list while the command runs ([TD-209](../tech-debt.md#register)).
+read them in the process list while the command runs (TD-209).
 
 ## Examples
 

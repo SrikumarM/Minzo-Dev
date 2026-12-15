@@ -1,6 +1,6 @@
 # IISRemoteDeploy@1
 
-> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> Status: implemented after v1, in batch Gated (ADR 0028). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
 > Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
@@ -62,7 +62,7 @@ create or update the site, its binding and its app pool on each machine first.
 | `AppPoolPassword` | — | string | — | — | No. Shown when `AppPoolIdentity` = `SpecificUser` | Password for the `SpecificUser` identity. Pass it as a secret variable. |
 | `AppCmdCommands` | — | multiLine | — | — | No | Extra `appcmd.exe` command lines, one per line. |
 | `DeployInParallel` | — | boolean | `true` | — | No | Deploy to all targets at once. Otherwise one target at a time. |
-| `ResourceFilteringMethod` | — | pickList | `machineNames` | `machineNames`, `tags` | No | Whether `MachineFilter` lists machine names or tags. `tags` is a compile error: the machines of `EnvironmentName` are a plain list with no tags ([TD-206](../tech-debt.md#register)). |
+| `ResourceFilteringMethod` | — | pickList | `machineNames` | `machineNames`, `tags` | No | Whether `MachineFilter` lists machine names or tags. `tags` is a compile error: the machines of `EnvironmentName` are a plain list with no tags (TD-206). |
 | `MachineFilter` | — | string | — | — | No | Subset of the targets to deploy to: machine names, comma-separated, matched without case against the `host:port` entry or its host. Empty means all of them. A filter that matches none fails the task. |
 
 ## Outputs
@@ -106,7 +106,7 @@ None.
    - run each line of `AppCmdCommands` with `appcmd.exe`.
 
    On the target, `appcmd.exe` gets the app pool and folder passwords on its command line
-   ([TD-208](../tech-debt.md#register)).
+   (TD-208).
 6. With `DeployInParallel: true`, the targets run at the same time; otherwise one after another,
    and the first target that fails stops the task before the next one starts. Each line of a
    target's output is prefixed with `[<machine>]` in the log.

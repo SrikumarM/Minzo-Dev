@@ -1,6 +1,6 @@
 # GradleBuild@1
 
-> Status: implemented after v1, in the third Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the third Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -23,7 +23,7 @@ The task applies no analysis plugin yet. The `sonarQubeRunAnalysis` option is no
 the build script. `sonarQubeRunAnalysis: true`, `checkStyleRunAnalysis`, `findBugsRunAnalysis`,
 `pmdRunAnalysis` and `spotBugsAnalysis` set to `true` are compile errors, as are
 `sqGradlePluginVersionChoice`, `sonarQubeGradlePluginVersion`, `spotBugsGradlePluginVersionChoice`
-and `spotbugsGradlePluginVersion` ([TD-152](../tech-debt.md#register)). Apply the other plugins in
+and `spotbugsGradlePluginVersion` (TD-152). Apply the other plugins in
 the build script instead. FindBugs does not run on current JDKs: use SpotBugs.
 
 ## Inputs

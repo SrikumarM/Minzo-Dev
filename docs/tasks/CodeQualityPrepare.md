@@ -1,6 +1,6 @@
 # CodeQualityPrepare@1
 
-> Status: implemented after v1, in batch T3-5 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-5 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -75,7 +75,7 @@ None.
    `System.DefaultWorkingDirectory`, with `/k:` `projectKey`, `/n:` `projectName` when set, and
    `/v:` `projectVersion`. The download of the bundled version is checked against its known
    sha256; another version is downloaded without a check, with a warning
-   ([TD-196](../tech-debt.md#register)). A non-zero exit code fails the task.
+   (TD-196). A non-zero exit code fails the task.
 5. With `scannerMode: cli`, it puts the standalone scanner (the build without a Java runtime) in
    the tool cache for `CodeQualityAnalyze@1`, checked against the sha256 published next to it.
    With `configMode: manual` the project inputs become `sonar.projectKey`, `sonar.projectName`,

@@ -1,12 +1,12 @@
 # Plugin SDK
 
-> Status: implemented after v1 (2026-10-29), in [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md). It was deferred from v1 on 2026-10-21, see [roadmap](roadmap.md#post-v1-deferred-2026-10-21).
+> Status: implemented after v1 (2026-10-29), in ADR 0029. It was deferred from v1 on 2026-10-21, see roadmap.
 
 This document explains how to add your own task to the platform. It covers the `task.yaml` manifest, the execution handlers, the environment a task process receives, the Node and PowerShell SDKs, bundle import and versioning.
 
-Related: [tasks/README.md](tasks/README.md) (built-in catalogue), [logging-commands.md](logging-commands.md), [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip), [api/rest.md](api/rest.md#post-apitasksimport), [examples/plugins/webhook-notify](../examples/plugins/webhook-notify/), [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md).
+Related: [tasks/README.md](tasks/README.md) (built-in catalogue), [logging-commands.md](logging-commands.md), [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip), [api/rest.md](api/rest.md#post-apitasksimport), [examples/plugins/webhook-notify](../examples/plugins/webhook-notify/), ADR 0029.
 
-Built-in tasks use the same manifest format with `execution.native: {}` (ADR 0007, see [adr/](adr/)). The SDK has no dependency on any other CI product's task runtime.
+Built-in tasks use the same manifest format with `execution.native: {}` (ADR 0007, see adr/). The SDK has no dependency on any other CI product's task runtime.
 
 ## Contents
 
@@ -123,7 +123,7 @@ Outputs are set at runtime with `setVariable(name, value, {output: true})`. Late
 | `secureFile` | Name of a secure file in the library | `INPUT_<NAME>` holds the path of the file, which the agent downloads to `MZ_TEMP` before the task starts, readable by the agent's user only |
 | `connection:<kind>` | Name of a service connection of that kind | `INPUT_<NAME>` plus `MZ_CONNECTION_<INPUTNAME>_*` |
 
-A plugin input takes `connection:registry`, `connection:package-feed`, `connection:kubernetes`, `connection:generic` or `connection:git` (any git host with an API), the kinds the claim delivers to a step. `connection:ssh` is refused: remote login stays behind `MZ_ALLOW_REMOTE_LOGIN_TASKS`. A connection input names one connection; a comma-separated list is a compile error. A `connection:git` input takes a `github`, `gitlab` or `ms-git-repos` connection, and the agent checks the kind again when the step starts. A secure file or connection name must be known when the job starts, as for built-in tasks ([TD-67](tech-debt.md#register), [TD-75](tech-debt.md#register)).
+A plugin input takes `connection:registry`, `connection:package-feed`, `connection:kubernetes`, `connection:generic` or `connection:git` (any git host with an API), the kinds the claim delivers to a step. `connection:ssh` is refused: remote login stays behind `MZ_ALLOW_REMOTE_LOGIN_TASKS`. A connection input names one connection; a comma-separated list is a compile error. A `connection:git` input takes a `github`, `gitlab` or `ms-git-repos` connection, and the agent checks the kind again when the step starts. A secure file or connection name must be known when the job starts, as for built-in tasks (TD-67, TD-75).
 
 Connection kinds:
 
@@ -304,7 +304,7 @@ The bundle rules:
 - A version is imported once. Importing the same id and version again is refused (`409 exists`; the CLI exits 1), whatever the content: a bundle never changes. Raise the version instead.
 - An id keeps its name: another id under a name taken in any case, or the same id under a new name, is refused.
 
-The task then appears on the Guide home in the web UI and in `GET /api/tasks`. An imported task cannot be removed yet ([TD-218](tech-debt.md#register)).
+The task then appears on the Guide home in the web UI and in `GET /api/tasks`. An imported task cannot be removed yet (TD-218).
 
 ## Agent cache
 
@@ -320,7 +320,7 @@ It checks the zip against the `sha256` the job message pins and keeps it at:
 _work/_tasks/<name>_<id>/<version>.zip
 ```
 
-Every step that runs the task checks the cached zip against the pinned `sha256` again, and downloads it again when it does not match, with a warning. Then it extracts the zip, with the rules of every agent extraction (no entry outside the folder, no link that leaves it), into a new folder under the job's temp folder (`_work/_temp/task-<name>-<random>`), which the job empties at its end. Extracted files are never reused by another step or job, so an earlier job cannot change what a later one runs, and neither can a server that serves other content under the same id and version. The agent never prunes old zips ([TD-219](tech-debt.md#register)). Native tasks have no bundle.
+Every step that runs the task checks the cached zip against the pinned `sha256` again, and downloads it again when it does not match, with a warning. Then it extracts the zip, with the rules of every agent extraction (no entry outside the folder, no link that leaves it), into a new folder under the job's temp folder (`_work/_temp/task-<name>-<random>`), which the job empties at its end. Extracted files are never reused by another step or job, so an earlier job cannot change what a later one runs, and neither can a server that serves other content under the same id and version. The agent never prunes old zips (TD-219). Native tasks have no bundle.
 
 ## Versioning
 
@@ -391,7 +391,7 @@ on:
 
 ## Decisions
 
-Settled when the plugin tasks were built after v1 ([ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)):
+Settled when the plugin tasks were built after v1 (ADR 0029):
 
 - **Handler choice:** the server pins every handler the manifest lists; the agent tries `process` (when its `platforms` list the agent), then `node`, then `pwsh` (when on `PATH`), then `powershell` (Windows only). See [Execution handlers](#execution-handlers).
 - **`process` target names:** the target as written; on Windows `<target>.exe` when the target has no extension and that file exists.

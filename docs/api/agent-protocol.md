@@ -1,10 +1,10 @@
 # Agent protocol (v1)
 
-> Status: implemented in v1. Every route below is served except the externals download, which is post-v1 ([TD-101](../tech-debt.md#register)). The task bundle download is implemented after v1 (2026-10-29), with plugin tasks ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)). Container jobs, and with them the job message's `container`, `services` and `targets` and the step fields `target` and `initContainers`, are implemented after v1 (2026-10-29), in [ADR 0030](../adr/0030-container-jobs-same-path-mounts.md).
+> Status: implemented in v1. Every route below is served except the externals download, which is post-v1 (TD-101). The task bundle download is implemented after v1 (2026-10-29), with plugin tasks (ADR 0029). Container jobs, and with them the job message's `container`, `services` and `targets` and the step fields `target` and `initContainers`, are implemented after v1 (2026-10-29), in ADR 0030.
 
 This document defines the HTTPS protocol between `minzo-client` and `minzo-server`: registration, heartbeat, the long-poll job claim, the JobMessage, timeline and log upload, variables, completion, artifacts, task bundles, externals and the git proxy. The agent only makes outbound calls (ADR 0001).
 
-Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md), [../logging-commands.md](../logging-commands.md), [../security.md](../security.md), [ADR 0013](../adr/0013-agent-registration-claims-and-liveness.md).
+Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md), [../logging-commands.md](../logging-commands.md), [../security.md](../security.md), ADR 0013.
 
 ## Contents
 
@@ -59,7 +59,7 @@ GET  /externals/{name}                                      (post-v1)
 
 ## Authentication
 
-New agents authenticate with an Ed25519 key ([ADR 0033](../adr/0033-agent-key-sign-in.md)).
+New agents authenticate with an Ed25519 key (ADR 0033).
 `configure` sends the base64 public key at registration and stores the private key in `agent.key`.
 Before other calls the agent posts a signed `{agentId,iat,exp}` assertion to `POST /token`; `exp`
 is at most five minutes after `iat`. The server rejects expired, future or replayed assertions and
@@ -67,7 +67,7 @@ returns a one-hour `mza_` bearer token. An existing `mzs_` agent uses `POST /key
 its public key; the server then deletes the legacy secret.
 
 Every heartbeat includes the running agent version. Its reply may include
-`update: {version,url,sha256}` for a dashboard-requested same-server update, sent to an idle agent whose version differs from the requested one. **The offered update is the version the agent was asked for, not the newest the server holds**, so it may be a downgrade ([ADR 0058](../adr/0058-uploaded-agent-versions.md)); without a version named, the request is refused for an agent that is not older than the newest release ([ADR 0034](../adr/0034-agent-self-update.md)).
+`update: {version,url,sha256}` for a dashboard-requested same-server update, sent to an idle agent whose version differs from the requested one. **The offered update is the version the agent was asked for, not the newest the server holds**, so it may be a downgrade (ADR 0058); without a version named, the request is refused for an agent that is not older than the newest release (ADR 0034).
 
 | Endpoint | `Authorization` | `X-Job-Token` |
 |---|---|---|
@@ -259,7 +259,7 @@ returning d.id, d.message || jsonb_build_object('protocol', 'v1', 'dispatchId', 
           case when d.fork_environments is null then d.connection_refs end;
 ```
 
-Known limits: a matching dispatch behind more than 100 queued ones this agent cannot run waits until older ones clear ([TD-38](../tech-debt.md#register)), and every new dispatch wakes every poll held on its pool ([TD-39](../tech-debt.md#register)).
+Known limits: a matching dispatch behind more than 100 queued ones this agent cannot run waits until older ones clear (TD-38), and every new dispatch wakes every poll held on its pool (TD-39).
 
 ## JobMessage
 
@@ -360,11 +360,11 @@ A lifecycle dispatch of a VM deployment target:
 | `auth.privateKey`, `auth.passphrase` | On an `ssh` connection, with `auth.username`: the private key in PEM or OpenSSH text and its optional passphrase. An `ssh` connection has this pair or `auth.password`, never both. The SSH tasks write the key to a 0600 file in `Agent.TempDirectory` and delete it when the step ends |
 | `auth.knownHosts` | On an `ssh` connection, optional: `known_hosts` lines that pin the host key. Not a secret |
 
-The stored job message keeps `connections: {}`; the dispatch keeps only the names and kinds. The agent adds each token, each password, each `username:password`, each ssh private key and passphrase (a multi-line key line by line too), each value of a generic connection's `headers`, the credential values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`, `refresh-token`, `client-secret`) and a cloud connection's secret fields to its masker before the first step runs, with their base64 forms, so a Basic auth header is masked too. The server's masking pass hides the same values in every text the agent sends ([../security.md](../security.md#5-masking-pass-2-server)). A step whose input names a connection the job did not receive fails, naming the input and the connection. A name that only a step sets at run time is not delivered ([TD-75](../tech-debt.md#register)).
+The stored job message keeps `connections: {}`; the dispatch keeps only the names and kinds. The agent adds each token, each password, each `username:password`, each ssh private key and passphrase (a multi-line key line by line too), each value of a generic connection's `headers`, the credential values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`, `refresh-token`, `client-secret`) and a cloud connection's secret fields to its masker before the first step runs, with their base64 forms, so a Basic auth header is masked too. The server's masking pass hides the same values in every text the agent sends ([../security.md](../security.md#5-masking-pass-2-server)). A step whose input names a connection the job did not receive fails, naming the input and the connection. A name that only a step sets at run time is not delivered (TD-75).
 
 ### Containers
 
-A container job's `container`, each `services` entry and each `targets` entry is a container object (since 2026-10-29, [ADR 0030](../adr/0030-container-jobs-same-path-mounts.md)). The server copies it from the Plan's `resources.containers` item, or from a job's inline container, and expands the `$(var)` macros of `endpoint` with the job's variables:
+A container job's `container`, each `services` entry and each `targets` entry is a container object (since 2026-10-29, ADR 0030). The server copies it from the Plan's `resources.containers` item, or from a job's inline container, and expands the `$(var)` macros of `endpoint` with the job's variables:
 
 ```json
 "container": {"alias": "sdk", "image": "registry.internal/sdk:8.0", "endpoint": "internal-registry",
@@ -460,7 +460,7 @@ The run timeline in the REST API shows these records ([rest.md](rest.md#get-apir
 
 ### Standard records
 
-Since M14e the agent writes two records that are not steps of the job message, so a job log reads from start to end ([ADR 0026](../adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md), [../logging-commands.md](../logging-commands.md#standard-step-output)).
+Since M14e the agent writes two records that are not steps of the job message, so a job log reads from start to end (ADR 0026, [../logging-commands.md](../logging-commands.md#standard-step-output)).
 
 | `seq` | `name` | `kind` | When |
 |---|---|---|---|
@@ -499,11 +499,11 @@ A dispatch stores at most 1,000,000 lines, the two standard steps included. Only
 
 **Idempotency.** Line `i` of the batch is stored as `line_no = fromLine + i`. The primary key is `(dispatch_id, step_seq, line_no)` and a line that already exists is not inserted again. A batch that is resent after a timeout therefore creates no duplicates. The agent must never send different text for a line number it has already sent.
 
-**Batching.** The agent writes every masked line to a spool file, `<work>/_spool/<dispatchId>.jsonl`, and one uploader sends the spool in order ([ADR 0016](../adr/0016-agent-executor-spool-and-job-reports.md)). A batch holds the lines of one step. It is sent at 200 lines, before its JSON would pass about 768 KiB, 1 s after its first line, or when its step ends, whichever comes first. Queued step records and secret variables go before the next batch. While the server cannot be reached the lines wait in the spool, so a slow server never holds up the step. The agent removes the spool when the job ends, and empties `_spool` when it starts.
+**Batching.** The agent writes every masked line to a spool file, `<work>/_spool/<dispatchId>.jsonl`, and one uploader sends the spool in order (ADR 0016). A batch holds the lines of one step. It is sent at 200 lines, before its JSON would pass about 768 KiB, 1 s after its first line, or when its step ends, whichever comes first. Queued step records and secret variables go before the next batch. While the server cannot be reached the lines wait in the spool, so a slow server never holds up the step. The agent removes the spool when the job ends, and empties `_spool` when it starts.
 
 **Line rules on the agent.** A trailing `\r` is removed. A line longer than 32 KiB is cut, with room for a secret across the cut, and the rest of it up to the next newline is dropped; after masking it is cut to 32 KiB. A `##[debug]` line is sent only when `System.Debug` is `true`. The agent sends 999,999 lines of a dispatch, then sends `[the log ends here: this job reached its limit of 1,000,000 log lines]` as the last line, adds a job warning, and drops later lines. The step runs on.
 
-**Masking.** The agent masks before sending. The server masks every line again before it cuts and stores it, with the secrets of the run's project's variable groups, the run's secret variables and the job token the request presents. It masks the step names, issues and `inputs` values of `timeline`, the issues and outputs of `complete`, the text properties of an artifact `commit`, and the titles, names and failure texts of `tests` the same way. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)). See [../security.md](../security.md#5-masking-pass-2-server).
+**Masking.** The agent masks before sending. The server masks every line again before it cuts and stores it, with the secrets of the run's project's variable groups, the run's secret variables and the job token the request presents. It masks the step names, issues and `inputs` values of `timeline`, the issues and outputs of `complete`, the text properties of an artifact `commit`, and the titles, names and failure texts of `tests` the same way. A substring or another encoding of a secret is not masked (TD-03). See [../security.md](../security.md#5-masking-pass-2-server).
 
 ## POST /dispatches/{id}/variables
 
@@ -542,13 +542,13 @@ Fetches a secure file for a `SecureFileDownload@1` step. It needs `Authorization
 
 Answer `200 OK`: `{"name": "release.keystore", "content": "<base64>"}`, with the file's name as uploaded and its bytes (at most 1 MiB).
 
-- `secureFile` is the file's name, in any letter case, or its id. A file with that name wins over a file with that id, so an id never hides a file named after it. A `SecureFileDownload` step of this dispatch's stored job message must have the same text, in any letter case, in its `secureFile` input, so a runtime `$(variable)` in that input is refused ([TD-67](../tech-debt.md#register)).
+- `secureFile` is the file's name, in any letter case, or its id. A file with that name wins over a file with that id, so an id never hides a file named after it. A `SecureFileDownload` step of this dispatch's stored job message must have the same text, in any letter case, in its `secureFile` input, so a runtime `$(variable)` in that input is refused (TD-67).
 - The file must belong to the project of the dispatch's run, and the run must not be from a fork.
 - Any file the job may not have, missing or deleted ones included, is `404 not_found` with `secure file '<secureFile>' is not available to this job`, so a job cannot probe for others. A file that does not open with the server's key is `422 unprocessable` naming it. A wrong job token is `401 job_token_invalid`.
 
 ## POST /dispatches/{id}/tests
 
-Since the fifth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Reports one test run or one coverage summary that a task step of the job published: `TestResultsPublish@1`, `CoveragePublish@1`, `TestPlatformRun@1`, and the test publishing of the build tasks. The agent reads the result files itself and sends only totals and the first failed cases; the run page's **Tests** tab reads them through [`GET /api/runs/{id}/tests`](rest.md#get-apirunsidtests). It needs `Authorization` and `X-Job-Token`.
+Since the fifth Tier 2 batch (ADR 0028). Reports one test run or one coverage summary that a task step of the job published: `TestResultsPublish@1`, `CoveragePublish@1`, `TestPlatformRun@1`, and the test publishing of the build tasks. The agent reads the result files itself and sends only totals and the first failed cases; the run page's **Tests** tab reads them through [`GET /api/runs/{id}/tests`](rest.md#get-apirunsidtests). It needs `Authorization` and `X-Job-Token`.
 
 ```json
 {
@@ -648,7 +648,7 @@ The server also ends dispatches that never ran without failing them: a queued di
 
 ## Artifacts: presign and commit
 
-The three artifact routes carry the dispatch id in the body and need the job token, like the job report routes. A token that is not valid for a running dispatch of the agent gets `401 job_token_invalid` before the server touches the object store. A presigned URL is valid for 15 minutes, for one object and one method. Design: [ADR 0017](../adr/0017-artifact-records-resolve-and-redeploy-runs.md).
+The three artifact routes carry the dispatch id in the body and need the job token, like the job report routes. A token that is not valid for a running dispatch of the agent gets `401 job_token_invalid` before the server touches the object store. A presigned URL is valid for 15 minutes, for one object and one method. Design: ADR 0017.
 
 Publish:
 
@@ -685,7 +685,7 @@ Sequence diagrams: [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#p
 
 ## Cache: restore, save and commit
 
-The three cache routes serve `PipelineCache@1` ([../tasks/PipelineCache.md](../tasks/PipelineCache.md)). Like the artifact routes, they carry the dispatch id in the body and need the job token. A key or a restore key is 1 to 1,024 bytes of UTF-8 text. Design: [ADR 0020](../adr/0020-tier1-tasks-connections-cache-and-server-http.md).
+The three cache routes serve `PipelineCache@1` ([../tasks/PipelineCache.md](../tasks/PipelineCache.md)). Like the artifact routes, they carry the dispatch id in the body and need the job token. A key or a restore key is 1 to 1,024 bytes of UTF-8 text. Design: ADR 0020.
 
 A run reads two scopes: its own branch ref (`refs/pull/<n>/head` for a pull request run), then `refs/heads/` plus the pipeline's default branch. It saves only into its own branch scope. The object key is `cache/<pipelineId>/<sha256(scope|key)>/<dispatchId>.tar.gz`.
 
@@ -715,11 +715,11 @@ The agent checks the zip against `task.sha256` from the job message and caches i
 
 ## GET /externals/{name} (post-v1)
 
-Not served, and the agent downloads no externals: a Windows agent needs Git for Windows on `PATH` ([../agents.md](../agents.md#windows-install)). Plugin tasks do not use it: the `node` handler takes Node.js 24 from the agent's tool cache, or downloads it there from the upstream mirror ([../plugin-sdk.md](../plugin-sdk.md#execution-handlers)). The design: it downloads a runtime the agent needs, such as `mingit-x64.zip`, from the server, for agents without internet access, and the agent fetches missing ones at startup ([TD-101](../tech-debt.md#register)).
+Not served, and the agent downloads no externals: a Windows agent needs Git for Windows on `PATH` ([../agents.md](../agents.md#windows-install)). Plugin tasks do not use it: the `node` handler takes Node.js 24 from the agent's tool cache, or downloads it there from the upstream mirror ([../plugin-sdk.md](../plugin-sdk.md#execution-handlers)). The design: it downloads a runtime the agent needs, such as `mingit-x64.zip`, from the server, for agents without internet access, and the agent fetches missing ones at startup (TD-101).
 
 ## Git smart-HTTP proxy
 
-Agents never hold checkout credentials (ADR 0002); the only git token a job receives is a separate connection a `connection:git` task input names ([Connections](#connections)). Agents fetch through the server, which serves its bare mirrors with `git http-backend`. The proxy denies by default ([ADR 0014](../adr/0014-git-mirrors-proxy-and-trigger-queue.md)).
+Agents never hold checkout credentials (ADR 0002); the only git token a job receives is a separate connection a `connection:git` task input names ([Connections](#connections)). Agents fetch through the server, which serves its bare mirrors with `git http-backend`. The proxy denies by default (ADR 0014).
 
 URL: `/api/agent/v1/git/{dispatchId}/{alias}.git/…`, as given in `repositories[].url`. `{alias}` is a repository alias the run pinned: `self` or a repository resource.
 
@@ -758,7 +758,7 @@ The header `AUTHORIZATION: bearer <jobToken>` reaches git through the `GIT_CONFI
 - `clean: true` runs `git reset --hard` and `git clean -ffdx` in an existing repository, or empties the folder before `git init`.
 - An existing `.git` is reused: stale `*.lock` files are removed, and a header an earlier `persistCredentials` left is removed before the fetch.
 - `persistCredentials: true` writes the header into `.git/config` after the checkout, as `http.<proxy URL>.extraheader`, so git sends it to the proxy and to no other host. The token stops working when the job ends.
-- `fetchFilter`, `fetchTags: true` and `submodules` other than `false` are compile errors, because the proxy serves only the pinned commit: no partial clone, no tags, no submodules ([TD-54](../tech-debt.md#register)).
+- `fetchFilter`, `fetchTags: true` and `submodules` other than `false` are compile errors, because the proxy serves only the pinned commit: no partial clone, no tags, no submodules (TD-54).
 
 ## Cancel and timeout
 
@@ -802,12 +802,12 @@ The reports of a job (the spool drain) end with the job token's longest life, 27
 
 ## Open items
 
-Milestone M5 settled the heartbeat `status` values (`idle`, `busy`), a lost claim (requeued unless started; since M7 canceled when it or its run has a cancel request), `complete` (not repeatable; a second call gets `401 job_token_invalid`), the agent's behaviour on `401` (exit 3 on `unauthorized`, drop the job on `job_token_invalid`), and `register` conflicts (re-registering a name always takes the agent over; a resource name taken in an environment is `409 conflict`). See [ADR 0013](../adr/0013-agent-registration-claims-and-liveness.md).
+Milestone M5 settled the heartbeat `status` values (`idle`, `busy`), a lost claim (requeued unless started; since M7 canceled when it or its run has a cancel request), `complete` (not repeatable; a second call gets `401 job_token_invalid`), the agent's behaviour on `401` (exit 3 on `unauthorized`, drop the job on `job_token_invalid`), and `register` conflicts (re-registering a name always takes the agent over; a resource name taken in an environment is `409 conflict`). See ADR 0013.
 
-- Settled after v1 (2026-10-29), with container jobs: the shapes of `container`, `services` and `targets`, the step fields `target` and `initContainers`, and the `Initialize containers` step ([Containers](#containers), [ADR 0030](../adr/0030-container-jobs-same-path-mounts.md)).
+- Settled after v1 (2026-10-29), with container jobs: the shapes of `container`, `services` and `targets`, the step fields `target` and `initContainers`, and the `Initialize containers` step ([Containers](#containers), ADR 0030).
 - Settled in M12: the shape of `connections` and its delivery at claim ([Connections](#connections)), the `ConnectionMissing` issue code, the `postCache` step field and the `cache` routes.
 - Settled in M7: the shape and size limit of `outputs` in `complete`, the issue codes `AgentDisabled`, `TargetRemoved` and `OutputsDropped`, the claim test for deployment targets, and the job message: a `hook` and a `name` on each step, no `job.cycle`, and checkout options passed as written.
 - **TBD:** protocol negotiation when a server and an agent differ in version (`/v2` alongside `/v1`). In v1 they ship together.
-- Settled after v1 (2026-10-29), with plugin tasks: `/tasks` downloads take agent access alone, not `X-Job-Token` ([GET /tasks/{id}/{version}.zip](#get-tasksidversionzip)), and the plugin step fields `task.id`, `task.sha256`, `task.execution`, `task.minimumAgentVersion` and `task.inputTypes` ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)).
+- Settled after v1 (2026-10-29), with plugin tasks: `/tasks` downloads take agent access alone, not `X-Job-Token` ([GET /tasks/{id}/{version}.zip](#get-tasksidversionzip)), and the plugin step fields `task.id`, `task.sha256`, `task.execution`, `task.minimumAgentVersion` and `task.inputTypes` (ADR 0029).
 - Settled in M14e: the timeline record fields `kind` and `inputs`, the standard records at seq 0 and `steps+1` and their log lines, the limits `MaxRecordInputs` (50) and `MaxInputValue` (4 KiB), and the message fields `job.pool` and `run.attempt`. All are additions to `v1`, and an older agent or server keeps working ([Standard records](#standard-records)).
 - Settled in M8: log line numbers start at 1; `variables` takes secret variables only; the limits and answers of `timeline`, `logs` and `variables` ([Job report answers](#job-report-answers)); the job message's `job.workspace` and `readOnlyVariables`; an agent that comes back learns that the server failed its dispatch from the heartbeat's `cancel` list and the `401` on its next report ([Cancel and timeout](#cancel-and-timeout)); fetch filters, tags and submodules are compile errors.

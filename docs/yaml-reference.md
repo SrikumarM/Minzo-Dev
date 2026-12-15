@@ -1,6 +1,6 @@
 # Pipeline YAML reference
 
-> Status: implemented in v1. Container jobs (`resources.containers`, `container`, `services`, step `target`) are implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md).
+> Status: implemented in v1. Container jobs (`resources.containers`, `container`, `services`, step `target`) are implemented after v1 (2026-10-29), in ADR 0030.
 
 This page defines every key the platform accepts in a pipeline file (`pipeline.yml` by default)
 and in template files, with its type, default and behaviour. Expression syntax is in
@@ -307,7 +307,7 @@ A pull request from a fork builds and is flagged: `System.PullRequest.IsFork` = 
 run's `pullRequest.isFork` is `true`. Its run waits until a user with `runs.queue` authorizes it,
 and then gets no secrets or connections, deploys nothing and never runs on an environment's agent
 ([security.md](security.md#pull-requests-from-forks)). On `ms-git-repos`, pull requests from forks
-start no run ([TD-31](tech-debt.md#register)).
+start no run (TD-31).
 
 A pull request run never fires a [pipeline trigger](#pipeline-resources), so no other pipeline
 builds on unmerged code.
@@ -422,7 +422,7 @@ compile.
   default-branch head. The resource is pinned to the pushed commit, and its recorded ref becomes
   the pushed ref. Two aliases on the changed repository give one run, with both pinned.
 - Path filters compare the push's old and new commit. A new branch or a force push of the
-  resource repository matches every path ([TD-45](tech-debt.md#register)).
+  resource repository matches every path (TD-45).
 - Pull requests on the resource repository start nothing, and neither does a deleted branch or
   tag.
 - A trigger on the pipeline's own repository is ignored with a warning in `rulesError`; `trigger`
@@ -477,10 +477,10 @@ steps:
 |---|---|---|---|
 | `pipeline` | string | required | Alias. Used by `download: <alias>` and the `resources.pipeline.<alias>.*` variables. |
 | `source` | string | required | Name of the source pipeline, matched in any letter case. A source that does not exist is a diagnostic. |
-| `project` | string | current project | Project of the source pipeline. Another project compiles with a warning: its artifacts cannot be downloaded ([TD-57](tech-debt.md#register)). |
+| `project` | string | current project | Project of the source pipeline. Another project compiles with a warning: its artifacts cannot be downloaded (TD-57). |
 | `version` | string | — | The build number (`Build.BuildNumber`) of the source run to consume, for example `20261020.1`. Since M9 the run pins the newest completed run of the source with that build number that is not a pull request run or a redeploy run, whatever its result. When none exists, the run fails to compile with an error naming the resource and the version. |
 | `branch` | string | the source's default branch | Branch used to pick the run when the run was not started by this resource's trigger and has no `version`: the newest `Succeeded` run of the source on it. Pull request runs and redeploy runs are never picked. |
-| `tags` | list | — | Run tags the picked run must carry. Runs carry no tags yet, so a resource with `tags` pins no run, also with `version`, and a download from it fails with a message that run tags are not supported ([TD-58](tech-debt.md#register)). |
+| `tags` | list | — | Run tags the picked run must carry. Runs carry no tags yet, so a resource with `tags` pins no run, also with `version`, and a download from it fails with a message that run tags are not supported (TD-58). |
 | `trigger` | `true` \| `false` \| mapping | — | `true` starts this pipeline whenever a source run succeeds. No `trigger` means no automatic runs. |
 | `trigger.enabled` | boolean | `true` | Turns the trigger on or off without deleting it. |
 | `trigger.branches.include` / `.exclude` | list | every branch | Branch filter on the source run's branch, with the [trigger](#trigger) matching rules. |
@@ -496,13 +496,13 @@ Pipeline triggers:
   matches, this pipeline gets one `ResourceTrigger` run, pinned to that source run. Other results
   start nothing. With `stages`, the listed stages decide instead of the run's result.
 - The `stages` filter is checked when the source run finishes, not when the listed stages do, so
-  a later stage, a waiting manual one too, holds the new run back ([TD-51](tech-debt.md#register)).
+  a later stage, a waiting manual one too, holds the new run back (TD-51).
 - A pull request run never fires a pipeline trigger, whatever its result.
 - When both pipelines build the same repository, the new run builds the source run's branch and
   commit. Otherwise it builds this pipeline's default-branch head.
 - A source pipeline in another project is allowed, with a compile warning. Its run is pinned and
   can trigger this pipeline, but its artifacts cannot be downloaded: since M9 a run reads only
-  artifacts of its own project, until a grant exists ([TD-57](tech-debt.md#register)).
+  artifacts of its own project, until a grant exists (TD-57).
 
 Each pipeline resource exposes `resources.pipeline.<alias>.runID`, `.runName`, `.pipelineName`,
 `.sourceBranch`, `.sourceCommit` and more (full list TBD; see
@@ -511,7 +511,7 @@ Each pipeline resource exposes `resources.pipeline.<alias>.runID`, `.runName`, `
 
 ### Container resources
 
-> Status: implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md). It was deferred from v1 on 2026-10-21, see [roadmap](roadmap.md#post-v1-deferred-2026-10-21).
+> Status: implemented after v1 (2026-10-29), in ADR 0030. It was deferred from v1 on 2026-10-21, see roadmap.
 
 `resources.containers[]` declares container images for container jobs (`container`), service
 containers (`services`) and step targets (`target`). Container jobs run on Linux agents with
@@ -552,7 +552,7 @@ resources:
 
 The agent mounts its folders at the same absolute paths inside a container as on the host, so
 `Pipeline.Workspace`, `Build.SourcesDirectory`, `Agent.TempDirectory` and the other folder
-variables mean the same path in a container step and in a host step ([ADR 0030](adr/0030-container-jobs-same-path-mounts.md)).
+variables mean the same path in a container step and in a host step (ADR 0030).
 
 `${{ }}` is allowed inside `resources.containers`: it is expanded with the root's parameters and
 variables, like a repository resource's `ref`.
@@ -772,7 +772,7 @@ Some tasks add demands on their own, as their pages list under "Automatic demand
 them to every dispatch of the job that any agent of the pool may claim. A dispatch pinned to one
 deployment target or hook agent gets none, so a wrong target fails at the step instead of
 waiting. The Plan does not show them. A demand that depends on an input value, such as `pwsh`, is
-not added ([TD-74](tech-debt.md#register)).
+not added (TD-74).
 
 `pool: server` jobs run server tasks only: `ManualApproval@1`, `ManualPause@1`, `Wait@1` and `HttpRequest@1`
 (see [tasks/README.md](tasks/README.md)). Since M7 the server runs `Wait@1`, since M10
@@ -886,7 +886,7 @@ A `trigger: manual` stage starts only when a user with `runs.queue` starts it
   `running` with `waitingReason: manual`, and its git status is pending. The run holds no agent. For
   batched CI and batched schedules it counts as finished, so it never holds back the next run of
   its branch. It ends only when a user starts the stage or cancels the run
-  ([TD-50](tech-debt.md#register)).
+  (TD-50).
 - A run cancel skips a manual stage that has not started, whatever its condition: nobody can start
   it any more.
 
@@ -1029,7 +1029,7 @@ A `pool: server` job runs in the server. It never reaches an agent and has no di
 ### Container jobs
 
 A job with `container`, `services`, or a step whose `target` names a container is a container
-job (since 2026-10-29, [ADR 0030](adr/0030-container-jobs-same-path-mounts.md)).
+job (since 2026-10-29, ADR 0030).
 
 ```yaml
 resources:
@@ -1059,7 +1059,7 @@ jobs:
   built before container jobs, never claims the job. The Plan shows the demand.
 - `container`, `services` and any step `target`, even `target: host`, are compile errors in a
   `pool: server` job. `container`, `services` and a step `target` that names a container are
-  compile errors in a deployment to VM or pool resources ([TD-223](tech-debt.md#register)).
+  compile errors in a deployment to VM or pool resources (TD-223).
 - A service needs a container alias: `services: { db: }` is a compile error.
 - The agent starts the containers in an `Initialize containers` step before the first step, and
   removes them when the job ends, also after a cancel or a timeout ([agents.md](agents.md#container-jobs)).
@@ -1120,7 +1120,7 @@ jobs:
 | `deployment` | string | required | Job name, unique in the stage. Same rules as `job`. |
 | `environment` | string \| mapping | required | See below. |
 | `strategy` | mapping | required | `runOnce` or `rolling`. |
-| `displayName`, `dependsOn`, `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `variables`, `pool`, `container`, `services`, `workspace`, `templateContext`, `uses` | | | Same as in [jobs](#jobs). `pool: server` is a compile error: a deployment's hooks run on agents. A VM or pool deployment needs no `pool`, because its targets run on their own agents; it cannot use `container`, `services` or a step `target` that names a container ([TD-223](tech-debt.md#register)). |
+| `displayName`, `dependsOn`, `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `variables`, `pool`, `container`, `services`, `workspace`, `templateContext`, `uses` | | | Same as in [jobs](#jobs). `pool: server` is a compile error: a deployment's hooks run on agents. A VM or pool deployment needs no `pool`, because its targets run on their own agents; it cannot use `container`, `services` or a step `target` that names a container (TD-223). |
 | `steps` | — | — | Not allowed. Steps go in the strategy hooks. |
 | `strategy.matrix`, `strategy.parallel` | — | — | Not allowed on a deployment. |
 
@@ -1423,10 +1423,10 @@ Plugin tasks (built after v1, see [plugin-sdk.md](plugin-sdk.md)) use the same s
 | `checkout` | `self` \| `none` \| alias | required | `self`: the pipeline's repository. `none`: no checkout. An alias: a [repository resource](#repository-resources). |
 | `clean` | boolean | `false` | `true` runs `git reset --hard` and `git clean -ffdx` in an existing checkout, or empties the folder before the first one. |
 | `fetchDepth` | number | `1` | Shallow fetch depth. `0` fetches the full history, and deepens a shallow checkout left by an earlier job. |
-| `fetchFilter` | — | — | Rejected with any value, as a compile error at the key: the git proxy serves only the pinned commit, not a partial clone ([ADR 0002](adr/0002-git-creds-job-token-proxy.md)). |
-| `fetchTags` | boolean | `false` | Only `false` is accepted. The git proxy sends no tags ([ADR 0002](adr/0002-git-creds-job-token-proxy.md)), so `fetchTags: true` is a compile error at the value. |
+| `fetchFilter` | — | — | Rejected with any value, as a compile error at the key: the git proxy serves only the pinned commit, not a partial clone (ADR 0002). |
+| `fetchTags` | boolean | `false` | Only `false` is accepted. The git proxy sends no tags (ADR 0002), so `fetchTags: true` is a compile error at the value. |
 | `persistCredentials` | boolean | `false` | Keeps the job token in `.git/config` so later steps can run git commands. The token expires with the job. |
-| `submodules` | `false` | `false` | Only `false` is accepted. The git proxy serves only the pinned commit of the checked-out repository, so `true`, `recursive` or any other value is a compile error at the value ([TD-54](tech-debt.md#register)). |
+| `submodules` | `false` | `false` | Only `false` is accepted. The git proxy serves only the pinned commit of the checked-out repository, so `true`, `recursive` or any other value is a compile error at the value (TD-54). |
 | `path` | string | see below | Checkout folder, relative to `Pipeline.Workspace`. |
 | `sparseCheckoutDirectories` | string | — | Directories for a sparse checkout in cone mode, separated by white space, for example `src docs`. Needs git 2.35 on the agent. |
 | `sparseCheckoutPatterns` | string | — | Patterns for a sparse checkout in non-cone mode, one per line. Wins over `sparseCheckoutDirectories` when both are set. Needs git 2.35 on the agent. A checkout without either turns an earlier sparse checkout off. |

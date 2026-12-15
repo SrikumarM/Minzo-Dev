@@ -1,7 +1,7 @@
 # ConfigTransform@1
 
 > Status: implemented in milestone M12. XPath in locators is limited to a subset
-> ([TD-71](../tech-debt.md#register)).
+> (TD-71).
 
 > Tier: T1. Implemented in v1.
 
@@ -106,7 +106,7 @@ A transform file marks elements with `xdt:Transform` and, when needed, `xdt:Loca
 XPath in `Condition`, `XPath`, `InsertBefore` and `InsertAfter` is limited to a subset: child
 steps (`name`, `*`, `.`, `..`) with the predicates `[@a='v']`, `[@a]` and `[n]`, joined by
 `and` or `or`. Anything else, such as another axis or a function, fails the task naming the
-construct ([TD-71](../tech-debt.md#register)).
+construct (TD-71).
 
 `xdt:Import` loads external transform code, so the task always refuses it and fails naming
 `xdt:Import`. An `xdt:` attribute other than `Transform` and `Locator` fails the task the same

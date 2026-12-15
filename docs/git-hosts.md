@@ -7,7 +7,7 @@
 
 This document covers how the server works with each git host. It says how pushes and pull requests start runs, through webhooks, polling or both. It also says how run results go back to the host as commit and pull request statuses, so that a run can be a required check before a merge. It is for platform engineers building M6 and M7, and for admins who connect a git host.
 
-The decisions are recorded in [ADR 0009](adr/0009-report-run-status-to-git-hosts.md) (status reporting) and [ADR 0010](adr/0010-poll-git-hosts-for-triggers.md) (polling). This page owns the mechanics; other documents link here.
+The decisions are recorded in ADR 0009 (status reporting) and ADR 0010 (polling). This page owns the mechanics; other documents link here.
 
 "Pull request" on this page also means a GitLab merge request.
 
@@ -75,10 +75,10 @@ Rules:
 
 - In `poll` mode, `POST /api/hooks/{connectionId}` rejects every delivery for that connection with `401 unauthorized`. No host webhook should exist for it.
 - A connection without a webhook secret never accepts a delivery, in any mode. The connection form warns when `triggerMode` is `webhook` or `both` and no secret is set.
-- In `webhook` mode a delivery that never arrives is lost, unless the host redelivers it or a user queues the run by hand. This is [TD-21](tech-debt.md#register). `both` mode closes the gap.
+- In `webhook` mode a delivery that never arrives is lost, unless the host redelivers it or a user queues the run by hand. This is TD-21. `both` mode closes the gap.
 - A run started from a poll is the same as one started from a webhook: same filters, same `Build.Reason`, same variables. The only differences are latency and batching ([section 3.4](#34-polling-compared-with-webhooks)).
 
-A `webhook` connection that has a pipeline older than 15 minutes and has never received a verified delivery is flagged "No webhook received" on the Connections screen ([ADR 0044](adr/0044-silent-webhook-connections-warn-and-suggest-poll.md)). It usually means the host cannot reach `MZ_PUBLIC_URL`: a cloud host and a server on an internal network. Edit the connection and choose `poll` (or `both`, once the host can reach the server). Poll health then shows the last poll or its error. Remember the baseline ([section 3.3](#33-baseline-on-the-first-poll)): switching from `webhook` to `poll` records the refs as they are and builds nothing, so push again after the first poll.
+A `webhook` connection that has a pipeline older than 15 minutes and has never received a verified delivery is flagged "No webhook received" on the Connections screen (ADR 0044). It usually means the host cannot reach `MZ_PUBLIC_URL`: a cloud host and a server on an internal network. Edit the connection and choose `poll` (or `both`, once the host can reach the server). Poll health then shows the last poll or its error. Remember the baseline ([section 3.3](#33-baseline-on-the-first-poll)): switching from `webhook` to `poll` records the refs as they are and builds nothing, so push again after the first poll.
 
 When the host cannot reach the server, the preferred fix is a reverse proxy that publishes only the webhook path ([section 8](#8-reaching-the-server-through-a-dmz-proxy)). It keeps runs starting within seconds and costs no API calls. Use `poll` only where no inbound path is allowed.
 
@@ -128,7 +128,7 @@ sequenceDiagram
     W->>DB: compile, match filters, create runs, mark row processed
 ```
 
-1. **Claim.** Any replica claims the most overdue row whose `next_poll_at` has passed and whose connection is not rate limited, with `FOR UPDATE SKIP LOCKED` ([ADR 0006](adr/0006-scheduler-leader-skip-locked.md) pattern). It sets a 2-minute lease (`claimed_until`) and commits. If the replica dies, the lease expires and another replica polls the repository. Each poll runs under a 90 s deadline, inside the lease. An idle poller looks for a due repository again after 1 s.
+1. **Claim.** Any replica claims the most overdue row whose `next_poll_at` has passed and whose connection is not rate limited, with `FOR UPDATE SKIP LOCKED` (ADR 0006 pattern). It sets a 2-minute lease (`claimed_until`) and commits. If the replica dies, the lease expires and another replica polls the repository. Each poll runs under a 90 s deadline, inside the lease. An idle poller looks for a due repository again after 1 s.
 2. **Branches and tags.** The poller first reads the database time, then runs `git ls-remote --heads --tags <url>` with the connection's credentials. It lists refs and their SHAs and fetches no objects; a tag shows its raw target, which is the tag object of an annotated tag. The result is compared with `repo_refs`. A new, moved or deleted ref is a change.
 3. **Pull requests.** On `github`, `gitlab` and `ms-git-repos`, the server lists open pull requests through the host API (table below), reading every page. A pull request change is one of:
    - a new pull request;
@@ -147,7 +147,7 @@ Each host call and each git command runs under the poll's deadline, shorter than
 |---|---|---|---|
 | `github` | `GET /repos/{owner}/{repo}/pulls?state=open&per_page=100`; follow the `Link` header to the last page. Only the first page is sent `If-None-Match`, and the `ETag` is kept only when the list fits one page, because a later page can change while the first stays the same | `number`, `head.sha`, `head.ref`, `base.ref`, `draft`, `head.repo`, `base.repo` | `refs/pull/<number>/head` |
 | `gitlab` | `GET /projects/:id/merge_requests?state=opened&per_page=100&page=n`, with the project path, without a trailing `.git`, as `:id`; follow `x-next-page` to the last page | `iid`, `sha`, `source_branch`, `target_branch`, `draft`, `source_project_id`, `target_project_id` | `refs/merge-requests/<iid>/head`. GitLab deletes it 14 days after the merge request closes |
-| `ms-git-repos` | `GET <url>/<project>/_apis/git/repositories/<repo>/pullrequests?searchCriteria.status=active&$top=100&$skip=n&api-version=7.1`, until a page holds fewer than 100 | `pullRequestId`, `lastMergeSourceCommit`, `sourceRefName`, `targetRefName`, `isDraft`, `forkSource` | The source branch, because the host documents no head ref. Same-repository pull requests only; pull requests from forks are skipped ([TD-31](tech-debt.md#register)). Whether the host exposes fetchable pull request refs is **TBD** |
+| `ms-git-repos` | `GET <url>/<project>/_apis/git/repositories/<repo>/pullrequests?searchCriteria.status=active&$top=100&$skip=n&api-version=7.1`, until a page holds fewer than 100 | `pullRequestId`, `lastMergeSourceCommit`, `sourceRefName`, `targetRefName`, `isDraft`, `forkSource` | The source branch, because the host documents no head ref. Same-repository pull requests only; pull requests from forks are skipped (TD-31). Whether the host exposes fetchable pull request refs is **TBD** |
 
 A pull request is a fork on `github` when its head and base repositories differ, or the head repository is gone; on `gitlab` when the source and target projects differ. The server keeps a pull request's head in its mirror under `refs/ci/pr/<number>`, fetched on demand.
 
@@ -174,7 +174,7 @@ In `poll` mode, deliveries are rejected at once. A push made between the switch 
 
 Pull request path filters always use the whole pull request diff. Without that rule, a push that changes only an excluded path on top of a failing commit would look excluded. The neutral pass ([section 5.2](#52-when-statuses-are-posted)) would then turn the required check green.
 
-Path filters on a repository resource's `trigger` follow the push rows of the table, except that a new branch or a force push of the resource repository has no merge base to use, so every path matches ([TD-45](tech-debt.md#register)).
+Path filters on a repository resource's `trigger` follow the push rows of the table, except that a new branch or a force push of the resource repository has no merge base to use, so every path matches (TD-45).
 
 ### 3.5 Interval and rate limits
 
@@ -244,7 +244,7 @@ For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportSt
 
 | Item | Rule |
 |---|---|
-| Check name | `minzo/<statusName>`. `statusName` is a pipeline field. It defaults to the pipeline name at creation and cannot be changed afterwards ([TD-79](tech-debt.md#register)) |
+| Check name | `minzo/<statusName>`. `statusName` is a pipeline field. It defaults to the pipeline name at creation and cannot be changed afterwards (TD-79) |
 | Uniqueness | `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, whether or not that connection reports. Repositories and names are compared after normalizing: lowercase host, path and `statusName`, no trailing `.git`. A pipeline create, or a connection URL change, that collides returns `409 conflict`, so two pipelines never write one required check, even after reporting is switched on later |
 | Commit | A pull request run reports on the pull request's head commit, `System.PullRequest.SourceCommitId` ([variables.md](variables.md)). Every other run reports on the commit it built, `Build.SourceVersion`. A run without a commit, and a redeploy run, is never reported |
 | Repository | The pipeline's own repository only. Repository resources get no status |
@@ -277,7 +277,7 @@ For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportSt
 
 Reporting never delays or changes a run. Runs move on whether or not a post succeeds. When the status cannot be computed, the run is marked and the scheduler computes it again on its next tick.
 
-**Reruns.** A rerun of a stage ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) reopens a completed run. The server computes its status again when it reopens, so the host sees the commit go back to `pending`, and again when the run completes, so it ends on the new result. A host never keeps a result the run no longer has. The commit's owning run is decided as in 5.3, so a newer run that owns the commit is not touched by an older run's rerun. The `run_finished` trigger event, which a pipeline resource trigger waits for, is queued the first time a run completes only; a later completion queues `run_waiting`, so a pipeline never fires twice for one run ([TD-129](tech-debt.md#register)).
+**Reruns.** A rerun of a stage ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) reopens a completed run. The server computes its status again when it reopens, so the host sees the commit go back to `pending`, and again when the run completes, so it ends on the new result. A host never keeps a result the run no longer has. The commit's owning run is decided as in 5.3, so a newer run that owns the commit is not touched by an older run's rerun. The `run_finished` trigger event, which a pipeline resource trigger waits for, is queued the first time a run completes only; a later completion queues `run_waiting`, so a pipeline never fires twice for one run (TD-129).
 
 ### 5.3 One status when several runs share a commit
 
@@ -300,7 +300,7 @@ Several runs of one pipeline can build the same commit: a push run and a pull re
 
 The pull request status on `ms-git-repos` belongs to one pull request, so rule 2's worst-of applies only to the commit target there. Each open pull request whose head is the commit and that has a result gets its own pull request status.
 
-Until a pull request run or neutral pass exists, a push run's status on the head commit is what the host sees. In `poll` mode that lasts up to one interval. If a pull request delivery is lost in `webhook` mode, it lasts until the next change ([TD-21](tech-debt.md#register)).
+Until a pull request run or neutral pass exists, a push run's status on the head commit is what the host sees. In `poll` mode that lasts up to one interval. If a pull request delivery is lost in `webhook` mode, it lasts until the next change (TD-21).
 
 ### 5.4 Delivery through an outbox
 
@@ -315,7 +315,7 @@ Until a pull request run or neutral pass exists, a push run's status on the head
 | Response | Action |
 |---|---|
 | `2xx` | Delivered |
-| GitLab `400` that refuses the state change | Counted as delivered and logged ([section 6](#6-status-states-and-apis-per-host), [TD-49](tech-debt.md#register)) |
+| GitLab `400` that refuses the state change | Counted as delivered and logged ([section 6](#6-status-states-and-apis-per-host), TD-49) |
 | `409` (GitLab: concurrent update), `5xx` | Retry with backoff: 10 s, doubling with each attempt up to 10 min, or later when the answer has `retry-after` |
 | `429`, or a `403` with `x-ratelimit-remaining: 0` or `retry-after` (GitHub's rate limit) | Rate limit. Retry after `retry-after`, else `x-ratelimit-reset`, else 60 s, and never sooner than the backoff. Every row of the connection waits until then, because the limit belongs to the token |
 | Network error or post timeout | Retry with backoff. Every row of the connection waits until then, so one unreachable host cannot hold both workers while other connections wait |
@@ -343,7 +343,7 @@ With `reportStatus` off, the server writes no outbox rows for that connection an
 | `Canceled` | `canceled` | `error` | `canceled` | `error` |
 | Neutral pass | `neutral` | `success` | `success` | `notApplicable` |
 
-GitLab external statuses move only forward: `pending`, then `running`, then a final state. GitLab rejects `running` to `pending` and `pending` to `pending`. So the server posts GitLab `pending` only as the first state. Once `running` has been posted, a later `pending`, such as a run held by a manual stage or, from M10, an approval or a lock, is posted as `running` with the new description. A post whose GitLab state and description equal the last delivered ones is skipped and the row counts as delivered. A GitLab `400` whose message says `Cannot transition status` counts as delivered and is logged: GitLab has stored the new description. These rules were read from GitLab's source, not tested against a live GitLab ([TD-49](tech-debt.md#register)).
+GitLab external statuses move only forward: `pending`, then `running`, then a final state. GitLab rejects `running` to `pending` and `pending` to `pending`. So the server posts GitLab `pending` only as the first state. Once `running` has been posted, a later `pending`, such as a run held by a manual stage or, from M10, an approval or a lock, is posted as `running` with the new description. A post whose GitLab state and description equal the last delivered ones is skipped and the row counts as delivered. A GitLab `400` whose message says `Cannot transition status` counts as delivered and is logged: GitLab has stored the new description. These rules were read from GitLab's source, not tested against a live GitLab (TD-49).
 
 GitLab's `skipped` is not used for the neutral pass. With "Pipelines must succeed" on, a skipped pipeline blocks the merge unless a maintainer also turns on "Skipped pipelines are considered successful".
 
@@ -351,7 +351,7 @@ GitLab's `skipped` is not used for the neutral pass. With "Pipelines must succee
 |---|---|---|
 | `github` | `POST /repos/{owner}/{repo}/statuses/{sha}` with `state`, `target_url`, `description`, `context` | `context` = `minzo/<statusName>`. At most 1,000 statuses per commit and context. Length limits of `description` and `context`: **TBD** |
 | `gitlab` | `POST /projects/:id/statuses/:sha` with `state`, `name`, `target_url`, `description`, `ref` | `name` = `minzo/<statusName>`. `ref` = the branch or tag name, without `refs/heads/` or `refs/tags/`; for a pull request run, the pull request's source branch. `name`, `target_url`, `description` and `ref` are at most 255 characters each. Each post creates or updates an external pipeline, which "Pipelines must succeed" counts |
-| `ms-git-repos` | The commit target: `POST …/commits/{sha}/statuses`. Each pull request target: `POST …/pullRequests/{id}/statuses`. `api-version=7.1` | `context` = `{"genre": "minzo", "name": "<statusName>"}`, so the policy reads it as `minzo/<statusName>`. The merge policy reads pull request statuses; whether a commit status alone satisfies it: **TBD**. Pull request statuses are posted without an iteration ([TD-31](tech-debt.md#register)) |
+| `ms-git-repos` | The commit target: `POST …/commits/{sha}/statuses`. Each pull request target: `POST …/pullRequests/{id}/statuses`. `api-version=7.1` | `context` = `{"genre": "minzo", "name": "<statusName>"}`, so the policy reads it as `minzo/<statusName>`. The merge policy reads pull request statuses; whether a commit status alone satisfies it: **TBD**. Pull request statuses are posted without an iteration (TD-31) |
 
 ## 7. Host setup
 
@@ -391,11 +391,11 @@ Run the pipeline once first, so the host has seen the check name.
 | `gitlab` | Settings, Merge requests: turn on "Pipelines must succeed". GitLab does not select by name: every status on the head commit must pass |
 | `ms-git-repos` | Branch policies, Status checks, add a policy for `minzo/<statusName>` (genre/name). Set: Required; Policy applicability "Apply by default", so a pull request cannot complete before a status arrives; Reset conditions "Reset status whenever there are new changes"; Authorized account = the connection's account, so no other account can satisfy the policy |
 
-Without "Reset status whenever there are new changes", a pass from an earlier push can complete a pull request whose new commits were never built. Whether the reset applies to a status posted without an iteration: **TBD** ([TD-31](tech-debt.md#register)).
+Without "Reset status whenever there are new changes", a pass from an earlier push can complete a pull request whose new commits were never built. Whether the reset applies to a status posted without an iteration: **TBD** (TD-31).
 
 Two limits apply on every host:
 
-- On GitHub and GitLab, any account with status write access on the repository can post a status with the same name. Only `ms-git-repos` can restrict who posts (Authorized account). On GitHub, tying a check to one poster needs check runs from an app ([TD-29](tech-debt.md#register)). Keep status write access to the connection's account and the repository's maintainers.
+- On GitHub and GitLab, any account with status write access on the repository can post a status with the same name. Only `ms-git-repos` can restrict who posts (Authorized account). On GitHub, tying a check to one poster needs check runs from an app (TD-29). Keep status write access to the connection's account and the repository's maintainers.
 - A pull request can change the pipeline YAML that checks it, for example to skip its tests. Require code-owner review on the pipeline files (`pipeline.yml` and local templates) on the host.
 
 ## 8. Reaching the server through a DMZ proxy
@@ -438,7 +438,7 @@ Run the connection in `webhook` mode, or in `both` mode to also catch deliveries
 
 | Failure | Effect | Recovery |
 |---|---|---|
-| Server down when a push arrives | `webhook` mode: the push is lost unless the host redelivers. `poll` and `both`: the first poll after restart starts a run of each ref's newest SHA | Queue a run by hand in `webhook` mode ([TD-21](tech-debt.md#register)) |
+| Server down when a push arrives | `webhook` mode: the push is lost unless the host redelivers. `poll` and `both`: the first poll after restart starts a run of each ref's newest SHA | Queue a run by hand in `webhook` mode (TD-21) |
 | Git host down or unreachable | Polls fail and are retried at the next interval. Queued changes are retried with backoff; after 10 attempts each pipeline they concern gets a failed run that names the error. `check` events retry until the host answers. A manual queue answers `502 bad_gateway`. Status posts retry with backoff. Runs already compiled continue from the mirror of a replica that holds their commits; a replica that lacks one answers the git proxy with `404` | Automatic once the host is back. Queue a failed run again by hand |
 | Token revoked, expired or missing a scope | Polls and posts get `401` or `403`. Posts stop for that row; the run's `gitStatus` shows `failed` with the error, the connection's `statusState` counts it, and its `pollState` shows the poll error | Replace the token on the connection: its stopped statuses become due again |
 | Rate limit reached | Polls and posts wait for the reset time | Automatic. Raise the interval if it repeats |
@@ -481,7 +481,7 @@ What the server keeps of each answer:
 - Only repositories whose path passes the repository path rule of [section 1](#1-capabilities-by-connection-kind). The others are dropped, so every listed path can be used in a pipeline.
 - `generic-git` has no list call and answers an empty list with `listable: false`. The wizard then asks for a typed path and checks it with `git ls-remote`.
 
-**Filter.** A `q` filter is applied by the server, since the hosts' search calls differ. It keeps a repository whose path or description holds the text in any letter case. With a filter the server reads up to 5 host pages of 100, from the page the cursor names, and stops once it has the requested number of matches. A token that sees thousands of repositories may therefore not list them all under a filter; the typed path still works ([TD-131](tech-debt.md#register)).
+**Filter.** A `q` filter is applied by the server, since the hosts' search calls differ. It keeps a repository whose path or description holds the text in any letter case. With a filter the server reads up to 5 host pages of 100, from the page the cursor names, and stops once it has the requested number of matches. A token that sees thousands of repositories may therefore not list them all under a filter; the typed path still works (TD-131).
 
 **Rate limits.** Two limits apply, both answered as `429 rate_limited`:
 
@@ -497,12 +497,12 @@ The listing needs the connection's read token only. It posts nothing and changes
 - **TBD:** GitHub length limits for status `description` and `context`.
 - **TBD:** conditional requests (ETag) on the GitLab REST API.
 - **TBD:** whether an `ms-git-repos` commit status alone satisfies its merge policy (the design posts both statuses).
-- **TBD:** whether `ms-git-repos` exposes fetchable pull request refs. Until then, polling builds from the source branch, and pull requests from forks are skipped ([TD-31](tech-debt.md#register)).
+- **TBD:** whether `ms-git-repos` exposes fetchable pull request refs. Until then, polling builds from the source branch, and pull requests from forks are skipped (TD-31).
 - **TBD:** whether GitLab needs the Maintainer role to post statuses on protected branches.
 - **TBD:** the source address ranges of the `ms-git-repos` cloud host.
 - **TBD:** whether the `ms-git-repos` pull request list caps `$top` below 100. The poller asks for 100 and stops at the first shorter page.
 - **TBD:** whether a status posted to the target project of a GitLab merge request from a fork counts toward "Pipelines must succeed".
 - **TBD:** host rate limits on git protocol traffic.
 - Settled in M6: the poll set and the other rules outside the pushed commit come from the default-branch file ([section 3.1](#rules-from-the-default-branch)); a pull request run builds the head commit, never a merge result ([yaml-reference.md](yaml-reference.md#pr)).
-- Settled in M7: closing or merging a pull request cancels its unfinished runs whose `pr.autoCancel` is on ([yaml-reference.md](yaml-reference.md#pr)); a run from a fork that no user authorized owns a status only when nothing else on the commit has a result ([section 5.3](#53-one-status-when-several-runs-share-a-commit)); the GitLab forward-only rules ([section 6](#6-status-states-and-apis-per-host), [TD-49](tech-debt.md#register)); pull request runs never fire pipeline triggers ([yaml-reference.md](yaml-reference.md#pipeline-resources)).
-- Tracked in [tech-debt.md](tech-debt.md#register): TD-21 (webhook-mode catch-up), TD-28 (polling latency and batching), TD-29 (no GitHub check runs), TD-30 (`generic-git` reports no status), TD-31 (`ms-git-repos` fork pull requests and iteration statuses), TD-41 (mirrors never garbage collected), TD-44 (a pull request whose head ref is gone), TD-45 (path filters on new resource branches), TD-49 (a GitLab `400` on a state change counts as delivered), TD-52 (one `statusState` query per connection).
+- Settled in M7: closing or merging a pull request cancels its unfinished runs whose `pr.autoCancel` is on ([yaml-reference.md](yaml-reference.md#pr)); a run from a fork that no user authorized owns a status only when nothing else on the commit has a result ([section 5.3](#53-one-status-when-several-runs-share-a-commit)); the GitLab forward-only rules ([section 6](#6-status-states-and-apis-per-host), TD-49); pull request runs never fire pipeline triggers ([yaml-reference.md](yaml-reference.md#pipeline-resources)).
+- Tracked in tech-debt.md: TD-21 (webhook-mode catch-up), TD-28 (polling latency and batching), TD-29 (no GitHub check runs), TD-30 (`generic-git` reports no status), TD-31 (`ms-git-repos` fork pull requests and iteration statuses), TD-41 (mirrors never garbage collected), TD-44 (a pull request whose head ref is gone), TD-45 (path filters on new resource branches), TD-49 (a GitLab `400` on a state change counts as delivered), TD-52 (one `statusState` query per connection).

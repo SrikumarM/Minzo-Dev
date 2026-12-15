@@ -265,7 +265,7 @@ earlier one. A deeper scope overrides it as it overrides any variable.
 
 A secret is a variable whose value is encrypted at rest and masked in logs. Secrets come from
 [variable groups](#variable-groups), `task.setvariable ...;isSecret=true`, and `task.setsecret`. Pipeline-settings variables cannot be secret
-([TD-66](tech-debt.md#register)).
+(TD-66).
 
 Rules:
 
@@ -275,7 +275,7 @@ Rules:
 - Every log line is masked as `***` on the agent, and the server masks every text an agent sends
   again before it stores it ([security.md](security.md#5-masking-pass-2-server)). Base64 and
   URL-encoded forms of the value are masked too; a substring or another encoding is not
-  ([TD-03](tech-debt.md#register)).
+  (TD-03).
 - A value marked secret at runtime is masked from the setter line on: the line with the
   `task.setvariable` or `task.setsecret` command is masked too.
 - A variable once secret stays secret. A new value set without `isSecret` is masked from the
@@ -466,7 +466,7 @@ variables:
   group.
 - Secret values in a group follow the [secret rules](#secret-variables).
 - Any pipeline of the group's project, on any branch, may use it, and environment checks do not
-  gate it ([TD-64](tech-debt.md#register)).
+  gate it (TD-64).
 
 ## Queue-time and pipeline-settings variables
 
@@ -485,8 +485,8 @@ POST /api/projects/retail/pipelines/7/runs
 
 Pipeline-settings variables are set at registration (`settings.variables` in
 `POST /api/projects/{p}/pipelines`). They cannot be edited yet: the pipeline edit endpoint changes
-only the folder ([TD-79](tech-debt.md#register)). Their
-values are never returned by the API. They cannot be secret ([TD-66](tech-debt.md#register)).
+only the folder (TD-79). Their
+values are never returned by the API. They cannot be secret (TD-66).
 
 Both rank **below** every YAML scope. A queue-time value cannot override a variable that the
 YAML defines; use a runtime parameter for values that users must be able to change.

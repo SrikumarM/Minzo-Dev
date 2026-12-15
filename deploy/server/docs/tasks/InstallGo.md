@@ -1,6 +1,6 @@
 # InstallGo@1
 
-> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the second Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -40,7 +40,7 @@ None.
 2. Otherwise download `<goDownloadUrl>/go<version>.<os>-<arch>.<ext>` for the agent's OS and
    architecture: `tar.gz` on Linux, `zip` on Windows. Retries, proxy and certificates follow the
    agent's download rules ([agents.md](../agents.md#tool-cache)); a 404 is not tried again.
-   The server's externals mirror is not used yet ([TD-101](../tech-debt.md#register)).
+   The server's externals mirror is not used yet (TD-101).
 3. Check the archive against the sha256 at `<archive URL>.sha256`. A mismatch fails the task,
    and so does an answer there that is not a sha256, such as the web page `https://go.dev/dl`
    serves for that path: use the file host behind it, the default. A mirror that publishes no

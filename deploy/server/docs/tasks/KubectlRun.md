@@ -1,6 +1,6 @@
 # KubectlRun@1
 
-> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-2 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -18,7 +18,7 @@ connection. Before the command, it can create a pull secret and a ConfigMap.
 | Pool | Agent pools. Not available in `pool: server`. |
 
 These inputs are compile errors, because cloud connections are not built yet
-([TD-179](../tech-debt.md#register)): `connectionType: Cloud`, `cloudEndpoint`,
+(TD-179): `connectionType: Cloud`, `cloudEndpoint`,
 `cloudResourceGroup`, `kubernetesCluster`, `useClusterAdmin`,
 `containerRegistryType: Cloud Container Registry`, `cloudEndpointForSecrets` and
 `cloudContainerRegistry`. `containerRegistryType` defaults to `Cloud Container Registry`, so a
@@ -90,7 +90,7 @@ used.
      kubeconfig, such as `kubectl config view --raw` after `login`, shows it. The plugin itself
      runs on the agent ([security.md](../security.md)).
    - `None`: kubectl reads the agent's own `KUBECONFIG` or `~/.kube/config`.
-   - `Cloud`: a compile error ([TD-179](../tech-debt.md#register)).
+   - `Cloud`: a compile error (TD-179).
 3. When `secretName` is set, create the secret in `namespace`. With `forceUpdate: true` the
    task runs `kubectl delete secret <name> --ignore-not-found` first; with `false` a secret
    that exists is kept. `dockerRegistry` needs `containerRegistryType: Container Registry` and

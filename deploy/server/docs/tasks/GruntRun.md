@@ -1,6 +1,6 @@
 # GruntRun@1
 
-> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-1 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -19,7 +19,7 @@ results and collect coverage for Mocha or Jasmine tests.
 | Pool | Agent pools. Not available in `pool: server`. |
 
 These inputs are compile errors until the work they need exists
-([TD-165](../tech-debt.md#register)): `enableCodeCoverage: true`, `testFramework`, `srcFiles` and
+(TD-165): `enableCodeCoverage: true`, `testFramework`, `srcFiles` and
 `testFiles`. Istanbul, which the coverage run used, is deprecated. Run `nyc` in a script step
 and publish its Cobertura report with `CoveragePublish@1`.
 

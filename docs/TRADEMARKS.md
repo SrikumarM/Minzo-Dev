@@ -18,7 +18,7 @@ UI label.
   PostgreSQL, GitHub, GitLab) are used only to describe what a feature operates on or connects
   to.
 - The platform is **not affiliated with, sponsored by or endorsed by any CI/CD vendor**.
-- The platform's own name is **Minzo Dev** ([ADR 0032](adr/0032-product-name.md)). The
+- The platform's own name is **Minzo Dev** (ADR 0032). The
   binary names `minzo-server`, `minzo-client`, `minzo-migrate` and module path `minzo.dev/minzo` carry
   no trademark claim.
 

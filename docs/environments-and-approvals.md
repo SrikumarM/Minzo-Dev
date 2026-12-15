@@ -1,6 +1,6 @@
 # Environments and approvals
 
-> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)). The web UI's checks editor ships in M14; since M14b approvals are decided on the run page and the environment page has Deployments, Approvals and checks, and Resources tabs (sections 3 and 7, [web-ui.md](web-ui.md#8-environments)).
+> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 (ADR 0018). The web UI's checks editor ships in M14; since M14b approvals are decided on the run page and the environment page has Deployments, Approvals and checks, and Resources tabs (sections 3 and 7, [web-ui.md](web-ui.md#8-environments)).
 
 Environments are server-side deployment targets. Each one holds VM resources (agents with tags), pool resources (whole pools, with tags per agent) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the approve flow on the run page.
 
@@ -164,7 +164,7 @@ take every noted lock in one step, or wait (waitingReason lock) on the first one
 -> stage running; its ready jobs start
 ```
 
-A waiting stage keeps the status `waiting`; its `waitingReason` is `approval` or `lock`. There is no `waiting_approval` status: "Pending Approval" is a UI label. The scheduler looks at a waiting stage again on its 2 s tick, so a decision, an expiry, a check change or a lock release takes effect within about 2 s (TD-60 in [tech-debt.md](tech-debt.md)). When the stage's environment no longer has an approval check, its pending approval becomes `canceled` and the stage moves on.
+A waiting stage keeps the status `waiting`; its `waitingReason` is `approval` or `lock`. There is no `waiting_approval` status: "Pending Approval" is a UI label. The scheduler looks at a waiting stage again on its 2 s tick, so a decision, an expiry, a check change or a lock release takes effect within about 2 s (TD-60 in tech-debt.md). When the stage's environment no longer has an approval check, its pending approval becomes `canceled` and the stage moves on.
 
 Checks run in the order of their `ordinal`, which is their position in the array you POST. The server never reorders them by kind. The reference order is `branch_control`, `required_template`, `approval`, `exclusive_lock`: with it, a rejected branch never asks a human. Whatever the order, a stage takes its locks only after every other check passed, so nobody holds a lock while waiting for approval.
 
@@ -363,7 +363,7 @@ Example:
 | pending | The same, `lockBehavior: runLatest` | Older runs of the same pipeline that wait for this lock are canceled; this run waits. A run of another pipeline, and the run that holds the lock, are not canceled |
 | expired | n/a | n/a |
 
-A lock wait has no timeout of its own. It ends when the lock is free, when the run is canceled, or when `runLatest` cancels it. The holder's job timeouts bound it once its jobs are claimed; a holder job still waiting in the queue is not timed (TD-48 in [tech-debt.md](tech-debt.md)), so cancel the holding run. A stage that needs several locked environments waits on one lock at a time (TD-61).
+A lock wait has no timeout of its own. It ends when the lock is free, when the run is canceled, or when `runLatest` cancels it. The holder's job timeouts bound it once its jobs are claimed; a holder job still waiting in the queue is not timed (TD-48 in tech-debt.md), so cancel the holding run. A stage that needs several locked environments waits on one lock at a time (TD-61).
 
 See [deployment-strategies.md](deployment-strategies.md#10-lockbehavior-interplay).
 
@@ -373,7 +373,7 @@ When the scheduler reaches an `approval` check:
 
 1. It inserts an `approvals` row: run, stage, environment, a snapshot of the check's config, `status = pending`, `expires_at`. The requester is read from the run when someone decides.
 2. It sets the stage status to `waiting` with `waitingReason: approval`. The UI shows "Pending Approval". While nothing else of the run is queued or running, the run's `waitingReason` is `approval` and its git status reads `Waiting for approval: <environment>`.
-3. The approval appears in `GET /api/approvals?status=pending`. A project channel subscribed to `approval.waiting` tells approvers by email or webhook ([ADR 0036](adr/0036-notifications.md)).
+3. The approval appears in `GET /api/approvals?status=pending`. A project channel subscribed to `approval.waiting` tells approvers by email or webhook (ADR 0036).
 4. Approvers decide on the run page of the web UI, which the Dashboard's "Waiting for your review" panel links to, or through the API.
 5. When the approval reaches `minApprovals`, it becomes `approved`. On its next 2 s tick the scheduler moves the stage on to the next check.
 
@@ -440,7 +440,7 @@ A `ManualPause@1` step's approval (after v1) skips rule 3 and rule 4: it has no 
 
 Project-scoped roles override global roles. A user who is a Release Manager in project `platform` can approve `platform` releases even if their global role is Developer. See [rbac.md](rbac.md#project-scoped-vs-global-roles).
 
-The requester is the user who queued the run by hand. For a redeploy run, made before redeploy was removed on 2026-12-09, it is the user who clicked Redeploy. A rerun keeps the run's original requester, so the rule does not refuse the user who clicked Rerun ([Reruns](#reruns)). A run started by a push, pull request, schedule or pipeline trigger has no requester, because git identities are not mapped to users, so the self-approval rule refuses nobody for it (TD-59 in [tech-debt.md](tech-debt.md)). Queue protected releases by hand, or list approvers who do not push to the branch.
+The requester is the user who queued the run by hand. For a redeploy run, made before redeploy was removed on 2026-12-09, it is the user who clicked Redeploy. A rerun keeps the run's original requester, so the rule does not refuse the user who clicked Rerun ([Reruns](#reruns)). A run started by a push, pull request, schedule or pipeline trigger has no requester, because git identities are not mapped to users, so the self-approval rule refuses nobody for it (TD-59 in tech-debt.md). Queue protected releases by hand, or list approvers who do not push to the branch.
 
 ## 6. Reject and timeout
 
@@ -506,11 +506,11 @@ Changes to checks and resources are audited too: who changed which check of whic
 
 ## 8a. Deployment history
 
-The Environment page's Deployments tab shows the version live per pipeline (build, commit, artifacts, approvers) above a timeline of every deployment with its result, approvers and duration, and each VM resource opens the history of the deployments that reached it. All of it is derived from `run_jobs`, `approvals` and `dispatches` at read time ([ADR 0038](adr/0038-deployment-history.md), [API](api/rest.md#get-apienvironmentsidcurrent)). **Roll back** and its route were removed on 2026-12-09 ([ADR 0039](adr/0039-environment-rollback.md)); earlier `environment.rollback` audit rows stay. To go back to an earlier deployment, open its run and rerun the deploy stage ([Reruns](#reruns), [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md)).
+The Environment page's Deployments tab shows the version live per pipeline (build, commit, artifacts, approvers) above a timeline of every deployment with its result, approvers and duration, and each VM resource opens the history of the deployments that reached it. All of it is derived from `run_jobs`, `approvals` and `dispatches` at read time (ADR 0038, [API](api/rest.md#get-apienvironmentsidcurrent)). **Roll back** and its route were removed on 2026-12-09 (ADR 0039); earlier `environment.rollback` audit rows stay. To go back to an earlier deployment, open its run and rerun the deploy stage ([Reruns](#reruns), [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md)).
 
 ## 9. Why checks are never in YAML
 
-Checks live on the environment, in server configuration (ADR 0004, see [adr/](adr/)).
+Checks live on the environment, in server configuration (ADR 0004, see adr/).
 
 - **A YAML edit cannot remove the gate.** If the approval lived in `pipeline.yml`, anyone who can push a branch could delete it and deploy. Environment checks apply whatever the YAML says.
 - **Branch control stops unreviewed code.** A feature branch that edits the deploy stage still fails `branch_control` before it reaches production.

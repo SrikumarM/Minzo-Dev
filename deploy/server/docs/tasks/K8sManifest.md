@@ -1,6 +1,6 @@
 # K8sManifest@1
 
-> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-2 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -21,10 +21,10 @@ deletes objects.
 
 These inputs are compile errors:
 
-- Canary deployments are not built yet ([TD-180](../tech-debt.md#register)): `strategy: canary`,
+- Canary deployments are not built yet (TD-180): `strategy: canary`,
   `trafficSplitMethod`, `percentage`, `baselineAndCanaryReplicas`, and the actions `promote`
   and `reject`, which end a canary. `deploy` updates the stable workloads in place.
-- Cloud connections are not built yet ([TD-179](../tech-debt.md#register)):
+- Cloud connections are not built yet (TD-179):
   `connectionType: cloud`, `cloudConnection`, `cloudResourceGroup`, `kubernetesCluster` and
   `useClusterAdmin`. A managed cluster works through a `kubernetes` connection that holds its
   kubeconfig.
@@ -129,7 +129,7 @@ These inputs are compile errors:
    - `patch`: `kubectl patch -f <resourceFileToPatch>`, or `kubectl patch <kind> <name>`,
      with `--type <mergeStrategy> -p <patch>`. A patch by name of a deployment or
      statefulset then waits for its rollout; a patch by file does not
-     ([TD-182](../tech-debt.md#register)).
+     (TD-182).
    - `scale`: `kubectl scale <kind>/<name> --replicas=<replicas>`, then the rollout wait,
      except for a replicaset.
    - `delete`: `kubectl delete <arguments>`.

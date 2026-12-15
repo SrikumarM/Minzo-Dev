@@ -1,6 +1,6 @@
 # ExternalJobArtifactDownload@1
 
-> Status: implemented after v1, in batch T3-5 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-5 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -79,9 +79,9 @@ None.
    written: the platform has no work-item tracker. The log says so.
 7. The task fails when the job or build is not found or the connection cannot see it (404),
    the credentials are refused (401 or 403, naming the connection), or a file download fails.
-   A failed request is not tried again ([TD-199](../tech-debt.md#register)).
+   A failed request is not tried again (TD-199).
 8. `propagatedArtifacts: true` and the storage inputs fail to compile: cloud connections are
-   not built yet ([TD-179](../tech-debt.md#register)).
+   not built yet (TD-179).
 
 Deviations from the reference task:
 

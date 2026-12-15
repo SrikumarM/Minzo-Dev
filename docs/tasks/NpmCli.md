@@ -1,6 +1,6 @@
 # NpmCli@1
 
-> Status: implemented after v1, in the fourth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the fourth Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 

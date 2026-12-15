@@ -4,7 +4,7 @@
 
 This document explains how the platform turns a `deployment` job into dispatches. It covers which targets a job selects, how targets are batched, the order lifecycle hooks run in, and what happens when a target fails (the halt rule).
 
-Related: [yaml-reference.md](yaml-reference.md) (keys), [environments-and-approvals.md](environments-and-approvals.md) (checks, locks and pool resources), [agents.md](agents.md) (how VMs join an environment), [artifacts-and-redeploy.md](artifacts-and-redeploy.md) (artifact download and deploying an earlier build again), [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) (how the scheduler carries it out).
+Related: [yaml-reference.md](yaml-reference.md) (keys), [environments-and-approvals.md](environments-and-approvals.md) (checks, locks and pool resources), [agents.md](agents.md) (how VMs join an environment), [artifacts-and-redeploy.md](artifacts-and-redeploy.md) (artifact download and deploying an earlier build again), ADR 0015 (how the scheduler carries it out).
 
 ## Contents
 

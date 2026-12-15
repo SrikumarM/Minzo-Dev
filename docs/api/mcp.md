@@ -1,6 +1,6 @@
 # MCP endpoint
 
-> Status: implemented since 2026-11-21 ([ADR 0059](../adr/0059-mcp-endpoint.md)).
+> Status: implemented since 2026-11-21 (ADR 0059).
 
 Minzo Dev speaks the Model Context Protocol at `POST /api/mcp`, so an assistant such as Claude
 Code or Claude Desktop can read this server and queue, cancel or rerun work. The transport is
@@ -16,7 +16,7 @@ server and runs it through the same gates a `curl` with the same token would pas
 check, the handler's own rules, Own-scope hiding, project canonicalisation and the handler's audit
 row. A tool can therefore do exactly what the token can do, and nothing more. There is no MCP
 permission and no MCP token kind, because either would restrict the assistant while leaving the
-same `curl` wide open ([ADR 0059](../adr/0059-mcp-endpoint.md)).
+same `curl` wide open (ADR 0059).
 
 What the endpoint offers is **not** everything the token can reach. There are no tools for
 secrets, deletes, users, roles, tokens or approvals; those routes exist and the token may hold the

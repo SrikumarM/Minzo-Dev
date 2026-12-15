@@ -1,6 +1,6 @@
 # CoveragePublish@1
 
-> Status: implemented after v1, in the fifth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in the fifth Tier 2 batch (ADR 0028).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -48,7 +48,7 @@ None.
    report is built.
 4. Sum the counts of all reports into one summary. Reports are summed, not merged by source
    file, so a file that two reports cover counts twice, and no HTML report is built
-   ([TD-159](../tech-debt.md#register)). No lines and no branches counted is "no coverage data".
+   (TD-159). No lines and no branches counted is "no coverage data".
 5. Publish the matched reports as an artifact of the run named
    `Coverage_<dispatch>_<step>_<random>`, then send the summary to the server's test-results
    store. The run page's **Tests** tab shows it per job, with the artifact's name

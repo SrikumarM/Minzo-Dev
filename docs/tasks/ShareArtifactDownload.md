@@ -1,6 +1,6 @@
 # ShareArtifactDownload@1
 
-> Status: implemented after v1, in batch T3-5 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-5 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -30,7 +30,7 @@ Allowed values column means any value.
 | `artifactName` | — | string | — | — | Yes | Name of the artifact folder on the share, for example `drop`. |
 | `itemPattern` | — | multiLine | `**` | Patterns, one per line | No | Files to copy, as paths relative to the artifact folder. `**` copies all of it. The patterns work as in [`ArtifactDownload@1`](ArtifactDownload.md): `**` for any folders, `*` and `?` within a name, and a `!` line keeps what its pattern does not match. |
 | `downloadPath` | — | filePath | `$(System.ArtifactsDirectory)` | — | Yes | Folder on the agent that receives the files. |
-| `parallelizationLimit` | — | string | `8` | `1` or more | No | Most files copied at the same time. The agent copies one at a time ([TD-194](../tech-debt.md#register)). |
+| `parallelizationLimit` | — | string | `8` | `1` or more | No | Most files copied at the same time. The agent copies one at a time (TD-194). |
 
 ## Outputs
 
@@ -51,7 +51,7 @@ None.
 4. It copies the files to `<downloadPath>/<artifactName>`, keeping their relative paths and
    replacing files of the same name. A relative `downloadPath` is taken under
    `System.DefaultWorkingDirectory`. It copies one file at a time, which stays within
-   `parallelizationLimit` ([TD-194](../tech-debt.md#register)). No match copies nothing and is no error.
+   `parallelizationLimit` (TD-194). No match copies nothing and is no error.
 5. A file that cannot be copied fails the task. There is no sha256 check: a share has no stored
    hash.
 

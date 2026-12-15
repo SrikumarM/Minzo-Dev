@@ -1,6 +1,6 @@
 # ImageStructureTest@1
 
-> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+> Status: implemented after v1, in batch T3-2 (ADR 0028).
 
 > Tier: T3. Implemented after the v1 core.
 
@@ -15,7 +15,7 @@ metadata. The results are published to the run's Tests tab.
 | Item | Value |
 |---|---|
 | Platforms | Linux. The task is not tested on Windows agents; it runs there only when `container-structure-test.exe` and a docker engine for the image's OS are present. |
-| Automatic demands | None. The agent needs the docker CLI, a reachable docker engine, and `container-structure-test` on `PATH`: the task does not download it ([TD-176](../tech-debt.md#register)). |
+| Automatic demands | None. The agent needs the docker CLI, a reachable docker engine, and `container-structure-test` on `PATH`: the task does not download it (TD-176). |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
