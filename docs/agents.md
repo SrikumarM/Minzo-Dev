@@ -272,7 +272,7 @@ They are a thin wrapper over the OS tools below, kept for parity with the Azure 
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
 | `--work` | no | Work folder. Default: `_work` beside the minzo-client executable; relative values are resolved beside it |
 | `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. When the agent's pool is already a resource of that environment, the agent is there through its pool and gets no resource of its own |
-| `--tags` | no | Comma-separated tags of this agent, for example `iis,web`. A deployment with `resourceType: pool` selects the agent by them, in every environment its pool is a resource of. With `--environment` they are that resource's tags too. Nothing else sets an agent's own tags: to change them, run `configure` again |
+| `--tags` | no | Comma-separated tags of this agent, for example `iis,web`. A deployment with `resourceType: pool` selects the agent by them, in every environment its pool is a resource of. With `--environment` they are that resource's tags too. Nothing else sets an agent's own tags: to change them, run `configure` again. A tag cannot be `none`, start with `!` or contain `$(`, because deployments select with those ([yaml-reference.md](yaml-reference.md#tag-rules)); the server refuses it |
 | `--capability` | no | `key=value` capability, reported with the detected ones. Repeatable |
 | `--insecure-dev` | no | Allow an `http://` URL. Development only |
 
@@ -904,6 +904,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | `configure` fails with `404 not_found` | The pool does not exist and the token has no `autoCreate`, or the environment does not exist | Create it with `POST /api/pools` or `POST /api/environments` |
 | `configure` fails with `400` "qualify it as project/name" | The bare `--environment` name matches several of the token's environments | Pass `--environment project/environment` |
 | `configure` fails with `409 conflict` | The environment already has a resource with this name, from an agent in another pool | Choose another `--name`, or remove the old resource |
+| `configure` fails with `400` "cannot be a tag" | A tag is `none`, starts with `!` or contains `$(`, which deployments use to select agents | Choose another tag name |
 | `configure` refuses the URL | `http://` URL; TLS is required | Use `https://`. `--insecure-dev` is for development only |
 | `configure` says it cannot write the config folder | Not run as root or Administrator | Run it as root, or from an elevated PowerShell |
 | Agent registered, never runs jobs | Token holds new agents until enabled, or an admin disabled it | Enable the agent in **Pools and agents** or with `PATCH /api/agents/{id}` |

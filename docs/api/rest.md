@@ -2058,7 +2058,7 @@ Permission: `environments.resources.edit` in the environment's project; at Own, 
 {"tags": ["iis", "web", "eu"]}
 ```
 
-`tags` is required. Tags are trimmed; empty tags and repeats (ignoring case) are dropped. Response `200 OK` with the resource. A pool resource is `409 conflict`: it has no tags, and its agents' tags are set only by their registration. An unknown resource is `404 not_found`. Audited as `environment.resource.update`.
+`tags` is required. Tags are trimmed; empty tags and repeats (ignoring case) are dropped. A tag that is `none`, starts with `!` or contains `,` or `$(` is `400 bad_request`, because no deployment could select it. Response `200 OK` with the resource. A pool resource is `409 conflict`: it has no tags, and its agents' tags are set only by their registration. An unknown resource is `404 not_found`. Audited as `environment.resource.update`.
 
 ### DELETE /api/environments/{id}/resources/{resourceId}
 

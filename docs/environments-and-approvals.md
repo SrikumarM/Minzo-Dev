@@ -95,7 +95,7 @@ Rules:
 - One agent is at most one resource per environment. The register body takes an array, so one agent can join several environments; `minzo-client configure` takes one `--environment`.
 - Admins can edit tags or remove a resource later (UI: Environments, or the API below). Both are audited (`environment.resource.update`, `environment.resource.remove`). A change applies to jobs that start after it. Running jobs keep their target snapshot, but a removed target fails in them (see [Resources in deployments](#resources-in-deployments)).
 - A removed resource comes back only when its agent re-registers with that environment.
-- A deployment selects the resources that carry **all** of its `tags`.
+- A deployment selects the resources that match **every** rule of its `tags`: a tag, `'!tag'`, `none` or `'!none'` ([yaml-reference.md](yaml-reference.md#tag-rules)). So `none` cannot be a resource's tag, and a tag cannot start with `!` or contain `,` or `$(`.
 
 Edit tags and remove a resource:
 
@@ -137,7 +137,7 @@ MINZO_TOKEN=mz_xxx minzo-client configure --url https://ci.example.internal --po
 
 Since M7 a VM deployment takes its targets from the environment's resources when the job starts, and rolls out to them in batches ([deployment-strategies.md](deployment-strategies.md#2-target-selection)):
 
-- **Selection.** The targets are the resources, in the run's project, that carry all the job's `tags`, narrowed by `resourceName` or `resourceId`, sorted by name. With `resourceType: pool` they are the agents of the pool resources instead, sorted by agent name. No target, or an enabled target whose agent is offline, fails the job before any dispatch, unless the job sets `offlineTargets: skip` ([deployment-strategies.md](deployment-strategies.md#offline-targets)).
+- **Selection.** The targets are the resources, in the run's project, that match every rule of the job's `tags`, narrowed by `resourceName` or `resourceId`, sorted by name. With `resourceType: pool` they are the agents of the pool resources instead, sorted by agent name. No target, or an enabled target whose agent is offline, fails the job before any dispatch, unless the job sets `offlineTargets: skip` ([deployment-strategies.md](deployment-strategies.md#offline-targets)).
 - **Disabled agents.** A resource whose agent is disabled is left out, with a warning on the job that names it. When an agent is disabled while its target's lifecycle dispatch is queued, the watchdog fails that dispatch with `AgentDisabled`, and the rollout halts.
 - **Membership at claim.** A target's dispatch is pinned to the target's agent and is offered only while the resource still belongs to that agent, or for a pool target, while the agent is still in that pool resource's pool. The claim checks it under a lock in the same statement. An agent that re-registers without the environment loses the resource, and with it the pinned work. So a token without `production` cannot take over a production target's dispatches by re-registering its name.
 - **Removed targets.** A resource removed, or moved to another agent, while its dispatch is queued fails that dispatch with `TargetRemoved`. One removed before its batch is created gets a `Failed` row with `TargetRemoved`. Either way the target counts as failed and the rollout halts.

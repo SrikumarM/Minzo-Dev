@@ -1138,7 +1138,7 @@ jobs:
 | `resourceName` | string | — | One resource by name. With `resourceType: pool`, one pool resource, which is named after its pool. |
 | `resourceId` | number | — | One resource by id. With `resourceType: pool`, one pool resource. |
 | `resourceType` | `virtualMachine` \| `pool` | `virtualMachine` when `resourceName`, `resourceId` or `tags` is set | `virtualMachine` targets the environment's VM resources (agents that joined the environment). `pool` targets the agents of the environment's pool resources. `Kubernetes` is rejected. |
-| `tags` | string | — | Comma-separated. Only resources whose tags include **all** listed tags are targets; with `resourceType: pool`, only agents whose tags include them all. List form TBD. |
+| `tags` | string | — | Comma-separated rules; a target must match **all** of them: `iis` (has the tag), `'!iis'` (does not have it), `none` (has no tags), `'!none'` (has at least one). See [Tag rules](#tag-rules). Without `tags`, every resource is a target. Text only, not a YAML list. |
 | `offlineTargets` | `fail` \| `skip` | `fail` | What an enabled target whose agent is offline does when the job starts. `fail` fails the job; `skip` leaves that target out and deploys to the rest. Only with a resource type, set or implied. |
 
 Targeting:
@@ -1156,7 +1156,7 @@ Targeting:
   - `resourceName` or `resourceId` picks one pool resource. Without them, every pool resource of
     the environment counts.
   - An agent's tags are the ones it registered with (`minzo-client configure --tags`).
-    `tags` keeps only the agents that carry all of them. Without `tags`, every agent is a target.
+    `tags` keeps only the agents that match every rule. Without `tags`, every agent is a target.
   - Disabled agents are left out with a warning. Targets are ordered by agent name.
   - Each agent runs the hooks, and `$(Environment.ResourceName)` is the agent's name.
   - The name form `production.web-01` always means a VM resource.
@@ -1185,6 +1185,36 @@ environment:
   resourceName: linux-web                  # one pool resource; leave out for all of them
   tags: web                                # only the agents tagged web
   offlineTargets: skip                     # deploy to the online agents, skip the rest
+```
+
+#### Tag rules
+
+| Rule | A target matches when it |
+|---|---|
+| `iis` | has the tag |
+| `'!iis'` | does not have the tag, so also when it has no tags |
+| `none` | has no tags |
+| `'!none'` | has at least one tag |
+
+- A comma means **and**: `'web,!iis'` selects targets that have `web` and do not have `iis`. There is
+  no "or"; use two deployment jobs, or give the targets one shared tag.
+- Letter case and spaces around commas are ignored.
+- Put quotes around a value that starts with `!`. Without them YAML reads a type tag, which is an
+  error.
+- Leaving `tags` out, or `tags: ''`, selects **every** target. To keep a deployment away from tagged
+  machines, write the rule (`'!iis'` or `none`).
+- These do not compile: a `!` without one tag after it, a value with commas or spaces only, and a
+  value with `$( )`, which is not expanded here. `${{ }}` works.
+- A `'!tag'` that no target carries leaves nothing out. The job gets a warning that names it, because
+  it is often a misspelling.
+- `'!iis'` also selects a machine that joins later without the tag. Tag every machine and select by
+  its tag when that must not happen.
+
+```yaml
+environment:
+  name: production
+  resourceType: virtualMachine
+  tags: '!iis'                             # every machine except those tagged iis
 ```
 
 ### Strategies

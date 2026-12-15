@@ -125,7 +125,7 @@ Called once by `minzo-client configure`, and again on each re-registration. See 
 
 - `name`: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Unique in the pool, ignoring case.
 - `pool`: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. The pool is found without regard to case, and the agent joins it under its stored spelling.
-- `environments[].name`: a bare environment name, or `project/environment`. Tags are trimmed; empty tags and repeats (ignoring case) are dropped.
+- `environments[].name`: a bare environment name, or `project/environment`. Tags are trimmed; empty tags and repeats (ignoring case) are dropped. Here and in `tags`, a tag that is `none`, starts with `!` or contains `,` or `$(` is `400 bad_request`.
 - `tags`: optional tags of the agent itself. The server adds the tags of every requested environment to them, and `resourceType: pool` deployments select the agent by the result. `configure` sends `tags` only when it names no environment, so a server older than this field refuses (`400`) only `--tags` without `--environment`.
 - The server shows `capabilities["Agent.ComputerName"]` as the agent's host name.
 

@@ -124,7 +124,7 @@ For a VM or pool deployment the scheduler computes the target list once, when th
 
 ```
 targets := resources of env in the run's project
-           WHERE tags ⊇ requested tags          (compared ignoring case)
+           WHERE every rule of tags matches     (compared ignoring case)
              AND name = resourceName            (ignoring case, when given)
              AND id = resourceId                (when given)
              AND the resource's agent is enabled
@@ -134,7 +134,7 @@ targets := resources of env in the run's project
 Rules for VM targets (pool targets follow the same rules, with the changes in [Pool targets](#pool-targets)):
 
 1. **Candidates.** Every resource of the named environment, in the run's project, is a candidate.
-2. **All listed tags.** A resource is a target only if it carries **every** tag in `tags`. `tags: iis,web` selects resources tagged `iis` *and* `web`. A resource tagged only `iis` is not selected. `tags` is split on commas; each tag is trimmed and compared ignoring case, and tag order does not matter. With no `tags`, every resource of the environment is a target.
+2. **All tag rules.** `tags` is split on commas, and a resource is a target only if it matches **every** rule: `iis` needs the tag, `'!iis'` needs it absent, `none` needs a resource with no tags and `'!none'` one with at least one tag. `tags: iis,web` selects resources tagged `iis` *and* `web`. A resource tagged only `iis` is not selected. Each rule is trimmed and compared ignoring case, and their order does not matter. With no `tags`, every resource of the environment is a target. A `'!tag'` that no resource carries leaves nothing out, and the job gets a warning: `tags '!iss' left nothing out: no target of environment 'production' has the tag 'iss'`. See [yaml-reference.md](yaml-reference.md#tag-rules) for the values that do not compile.
 3. **Narrowed by name or id.** `resourceName` (compared ignoring case) or `resourceId` keeps only that resource, and only if it also carries the tags. `environment: production.web-01` is `resourceName: web-01`.
 4. **Disabled agents are left out.** A resource whose agent is disabled is not a target. The job gets a warning that names them: `targets left out because their agent is disabled: web-05`.
 5. **Sorted by name.** Targets are ordered by resource name, and batches follow that order. The sort is by bytes, not by locale: `web-10` sorts before `web-2`, and `Web-2` sorts before `web-01`, because upper-case letters come first. Zero-pad names (`web-02`, `web-10`) and keep one letter case when batch order matters.
@@ -157,6 +157,24 @@ Worked example. Environment `production` has these resources:
 - `tags: iis` selects `web-01`, `web-02`, `web-03`, `web-04`. The job fails for the same reason.
 - `tags: docker,orders` selects `api-01` only. The job runs.
 - `tags: iis,linux` selects nothing. The job fails with `environment 'production' has no target with tags 'iis,linux'`.
+- `tags: '!web'` selects `api-01` and `web-03`, the resources without `web`. The job runs.
+- `tags: none` selects nothing here, because every resource has a tag.
+
+How rules combine, for five targets: `web-01` (`iis`, `web`), `web-02` (`iis`), `api-01` (`docker`, `web`), `db-01` (`docker`) and `app-01` (no tags):
+
+| `tags` | Selects |
+|---|---|
+| left out, or `''` | all five |
+| `iis` | `web-01`, `web-02` |
+| `iis,web` | `web-01` |
+| `'!iis'` | `api-01`, `db-01`, `app-01` |
+| `'iis,!web'` | `web-02` |
+| `'!iis,web'` | `api-01` |
+| `'!iis,!web'` | `db-01`, `app-01` |
+| `none` | `app-01` |
+| `'!none'` | `web-01`, `web-02`, `api-01`, `db-01` |
+| `'!none,!iis'` | `api-01`, `db-01` |
+| `none,iis` | nothing: the job fails |
 
 To deploy while `web-04` is down, bring its agent back online, disable it, take the resource out of the target set (edit its tags or remove it from the environment), or set `offlineTargets: skip`. See [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md).
 
@@ -168,7 +186,7 @@ With `resourceType: pool` the candidates are the agents of the environment's poo
 targets := agents of the pool resources of env in the run's project
            WHERE pool resource name = resourceName  (ignoring case, when given)
              AND pool resource id = resourceId      (when given)
-             AND agent tags ⊇ requested tags        (compared ignoring case)
+             AND every rule of tags matches         (compared ignoring case)
              AND the agent is enabled
            ORDER BY agent name                      (byte order)
 ```
@@ -471,6 +489,8 @@ The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_
 | N targets at a time | `strategy: { rolling: { maxParallel: N, ... } }` |
 | A share of the fleet per batch | `strategy: { rolling: { maxParallel: "25%", ... } }` |
 | Only VMs that carry several tags | `environment: { name: production, resourceType: virtualMachine, tags: iis,web }` |
+| Every VM except those with a tag | `environment: { name: production, resourceType: virtualMachine, tags: '!iis' }` |
+| Only VMs with no tags | `environment: { name: production, resourceType: virtualMachine, tags: none }` |
 | One specific VM | `environment: production.web-01` |
 | Every agent of a pool | Add the pool on the environment's Resources tab, then `environment: { name: production, resourceType: pool }` |
 | Only the tagged agents of a pool | `environment: { name: production, resourceType: pool, tags: web }` |
