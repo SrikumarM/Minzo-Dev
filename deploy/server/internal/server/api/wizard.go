@@ -47,7 +47,7 @@ func (s *Server) wizardRoutes() []route {
 		r("GET", "/api/starters", rbac.Authenticated, rbac.Global, s.starters),
 		r("GET", "/api/starters/{id}", rbac.Authenticated, rbac.Global, s.starter),
 		r("GET", "/api/connections/{id}/repositories", rbac.PipelinesCreate, rbac.Project, s.connectionRepositories),
-		r("POST", "/api/projects/{p}/pipeline-checks", rbac.PipelinesCreate, rbac.Project, s.pipelineChecks),
+		r("POST", "/api/projects/{p}/pipeline-checks", rbac.Authenticated, rbac.Project, s.pipelineChecks), // judged in the handler
 		r("GET", "/api/environments/{id}/repositories", rbac.EnvironmentsChecksEdit, rbac.Project, s.environmentRepositories),
 		r("POST", "/api/environments/{id}/branches", rbac.EnvironmentsChecksEdit, rbac.Project, s.environmentBranches),
 	}
@@ -531,7 +531,15 @@ func (s *Server) compile(ctx context.Context, res *checkResolver, src ytree.File
 // repo, branch, yamlPath} (fetch the branch, read the file, compile it).
 // shortcut: a check fetches the newest commit of the branch, and of each repository resource of the wizard's connection (5 at most), into throwaway mirrors each time, and it reads no repository resource of another connection,
 // reuse the pipeline's mirror and pin them as a run does when checks get slow or those are common (TD-132).
+//
+// The shapes that read a repository need pipelines.create. The text check, which the editor's
+// Validate sends too, also takes pipelines.edit.
 func (s *Server) pipelineChecks(c *call) error {
+	project := c.r.PathValue("p")
+	create := c.p.Can(rbac.PipelinesCreate, project)
+	if !create && !c.p.Can(rbac.PipelinesEdit, project) {
+		return missing(rbac.PipelinesCreate)
+	}
 	var b struct {
 		Connection, Repo, Branch, YAMLPath string
 		YAML                               *string
@@ -539,7 +547,9 @@ func (s *Server) pipelineChecks(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	project := c.r.PathValue("p")
+	if b.YAML == nil && !create {
+		return missing(rbac.PipelinesCreate)
+	}
 	if b.YAML != nil {
 		if b.Repo != "" || b.Branch != "" || b.YAMLPath != "" {
 			return badRequest("send yaml alone or with its connection, or connection and repo, with branch and yamlPath to read a file")

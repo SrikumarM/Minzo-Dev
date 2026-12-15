@@ -398,6 +398,13 @@ func TestPipelineChecksPermissions(t *testing.T) {
 	do(viewer, map[string]any{"yaml": minimalPipeline}).want(http.StatusForbidden)
 	do(e.token(builder), typed).want(http.StatusNotFound) // Own: not the creator
 	do(e.token(builder), map[string]any{"yaml": minimalPipeline}).want(http.StatusOK)
+
+	// The editor's Validate: pipelines.edit checks text, and reads no repository with it.
+	e.scopedRole("editor", "pipelines.view all", "pipelines.edit all", "connections.view all")
+	editor := e.token(e.user("editor", store.Assignment{Role: "editor", Project: "platform"}))
+	do(editor, map[string]any{"yaml": minimalPipeline, "connection": "repos"}).want(http.StatusOK)
+	do(editor, typed).want(http.StatusForbidden)
+	do(editor, map[string]any{"connection": "repos", "repo": "team/app", "branch": "main", "yamlPath": "pipeline.yml"}).want(http.StatusForbidden)
 	if _, err := e.pool.Exec(ctx, "UPDATE connections SET created_by_user_id = $1 WHERE name = 'repos'", builder.ID); err != nil {
 		t.Fatal(err)
 	}

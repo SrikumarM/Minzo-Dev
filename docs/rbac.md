@@ -319,7 +319,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `PUT` and `DELETE /api/projects/{p}/pipelines/{id}/favourite` | `pipelines.view`; a personal preference, no Own rule, no audit row |
 | `GET /api/connection-kinds`, `GET /api/starters`, `GET /api/starters/{id}` | a signed-in caller |
 | `GET /api/connections/{id}/repositories` | `pipelines.create`, and the connection must be visible under `connections.view` (at Own, one the caller created) |
-| `POST /api/projects/{p}/pipeline-checks` | `pipelines.create` |
+| `POST /api/projects/{p}/pipeline-checks` | `pipelines.create`; a check of text alone, as the editor's Validate sends, also takes `pipelines.edit` |
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `…/reject` | `approvals.view`, then the approval rules above in the handler |
 | `GET /api/retention/default` | `retentiondefaults.view`, judged on a global assignment only |
 | `PUT /api/retention/default`, `POST /api/retention/default/preview` | `retentiondefaults.edit`, judged on a global assignment only |

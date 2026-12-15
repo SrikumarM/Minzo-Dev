@@ -1032,7 +1032,7 @@ Permission: `pipelines.create` in the connection's project, and the connection m
 
 ### POST /api/projects/{p}/pipeline-checks
 
-Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to register. It writes nothing. The body takes one of three shapes; any other mix is `400 bad_request`.
+Permission: `pipelines.create` in `{p}`; the **Text** shape also takes `pipelines.edit`, for the editor's Validate. Checks what the wizard is about to register. It writes nothing. The body takes one of three shapes; any other mix is `400 bad_request`.
 
 **Text.** `{"yaml": "…"}` compiles the text as a pipeline file and answers `{"ok": true, "diagnostics": []}`. `ok` is `true` when it compiles. Pools, environments and connections are looked up in `{p}` as a run would. Without a connection the compile has no repository, so a repository resource or a template from another repository shows a diagnostic. `{"yaml": "…", "connection": "app-repos"}` names the pipeline's connection: repository resources that use it (no `endpoint`, or that `endpoint`) are pinned and read from the host as a run does, so a pipeline with templates compiles as it will run. A connection the caller cannot see is `404`.
 

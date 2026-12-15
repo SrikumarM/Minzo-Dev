@@ -122,8 +122,8 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   };
 
   // Live validation: on a pause in typing, check the text as a run would (plan A2). One request in
-  // flight, stale answers ignored; a 429 (rate limit) keeps the last result; a 403 (no
-  // pipelines.create) stops auto-checking, leaving the manual Validate button.
+  // flight, stale answers ignored; a 429 (rate limit) keeps the last result; a 403 (neither
+  // pipelines.edit nor pipelines.create) stops auto-checking, leaving the manual Validate button.
   useEffect(() => {
     if (liveOff || !file.data || text === '') return undefined;
     const mine = ++liveToken.current;
