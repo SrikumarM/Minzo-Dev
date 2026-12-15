@@ -127,5 +127,5 @@ test('a failed pool preview shows its error and offers no delete', async ({ page
   await openDelete(page, name);
   const dialog = page.getByRole('dialog', { name: `Delete pool ${name}?` });
   await expect(dialog).toContainText('Missing permission pools.delete');
-  await expect(dialog.getByRole('button')).toHaveText(['Close']);
+  await expect(dialog.getByRole('button', { name: /delete/i })).toHaveCount(0);
 });

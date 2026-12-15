@@ -113,7 +113,7 @@ test('without runs.delete at All, a pipeline with runs offers no force delete', 
   const dialog = page.getByRole('dialog', { name: `Delete pipeline ${name}?` });
   await expect(dialog).toContainText(`${name} has 1 run; deleting it with its history needs runs.delete for every run of the project`);
   await expect(dialog.getByRole('textbox')).toHaveCount(0);
-  await expect(dialog.getByRole('button')).toHaveText(['Close']);
+  await expect(dialog.getByRole('button', { name: /delete/i })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();
 });
@@ -131,7 +131,7 @@ test('a failed preview shows its error and offers no delete', async ({ page, pla
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   const dialog = page.getByRole('dialog', { name: `Delete pipeline ${name}?` });
   await expect(dialog).toContainText('Missing permission pipelines.delete');
-  await expect(dialog.getByRole('button')).toHaveText(['Close']);
+  await expect(dialog.getByRole('button', { name: /delete/i })).toHaveCount(0);
 });
 
 test('Disable shows the badge and disables Run pipeline until Resume', async ({ page, playwright }) => {

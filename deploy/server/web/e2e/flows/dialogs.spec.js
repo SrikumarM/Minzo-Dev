@@ -55,6 +55,25 @@ test('AE9: at 360px a form fills the screen and a confirmation is a centred card
   await expectCentred(page, confirmation);
 });
 
+test('every dialog maximizes and goes back to its size', async ({ page }) => {
+  const { width, height } = page.viewportSize();
+  const { dialog } = await openForm(page);
+  const form = await settled(dialog);
+  await dialog.getByLabel(/^Username/).fill('kept');
+  await dialog.getByRole('button', { name: 'Maximize' }).click();
+  expect(await settled(dialog)).toMatchObject({ x: 24, y: 24, width: width - 48, height: height - 48 });
+  await shot(page, 'dialog-maximized');
+  await dialog.getByRole('button', { name: 'Normal size' }).click();
+  expect(await settled(dialog)).toEqual(form);
+  await expect(dialog.getByLabel(/^Username/)).toHaveValue('kept');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toBeHidden();
+
+  const confirmation = await openConfirmation(page);
+  await confirmation.getByRole('button', { name: 'Maximize' }).click();
+  expect((await settled(confirmation)).width).toBe(width - 48);
+});
+
 test('Tab stays inside, Escape closes and focus returns to the opener', async ({ page }) => {
   const { opener, dialog } = await openForm(page);
   await expect(dialog.getByLabel(/^Username/)).toBeFocused();
