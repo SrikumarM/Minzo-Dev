@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { byCategory, filterTasks, plain } from './guide.js';
+import { byCategory, filterTasks, hits, neighbours, outline, plain } from './guide.js';
 
 // Rows of GET /api/guide in README order: Utility first, then Build.
 const t = (name, category, tier, tierMeaning, available, purpose) => ({ name, page: name.split('@')[0], category, tier, tierMeaning, available, purpose });
@@ -48,4 +48,40 @@ test('plain is the text of nested inlines without markup', () => {
   ];
   assert.equal(plain(inlines), 'Run <b>x</b> now!');
   assert.equal(plain(undefined), '');
+});
+
+test('a category narrows the search', () => {
+  assert.deepEqual(names(filterTasks(TASKS, { category: 'Build' })), ['DotNetCli@1', 'CMakeBuild@1']);
+  assert.deepEqual(names(filterTasks(TASKS, { text: 'copies', category: 'Utility' })), ['FileCopy@1', 'RemoteWindowsFileCopy@1']);
+  assert.deepEqual(filterTasks(TASKS, { text: 'copy', category: 'Build' }), []);
+});
+
+test('hits marks every match in its own letter case and keeps the text whole', () => {
+  assert.deepEqual(hits('FileCopy copies', 'COP'), [
+    { text: 'File', hit: false },
+    { text: 'Cop', hit: true },
+    { text: 'y ', hit: false },
+    { text: 'cop', hit: true },
+    { text: 'ies', hit: false },
+  ]);
+  assert.deepEqual(hits('FileCopy', ' '), [{ text: 'FileCopy', hit: false }]);
+  assert.deepEqual(hits('\u0130 copy', 'copy'), [{ text: '\u0130 copy', hit: false }]);
+});
+
+test('outline nests level 3 headings and leaves out the deeper ones and those without an id', () => {
+  const h = (level, id) => ({ type: 'heading', level, id, inlines: [{ type: 'text', text: `T ${id}` }] });
+  assert.deepEqual(outline([h(3, 'early'), h(2, 'a'), { type: 'paragraph' }, h(3, 'a1'), h(4, 'a11'), h(2, ''), h(2, 'b')]), [
+    { id: 'early', text: 'T early', subs: [] },
+    { id: 'a', text: 'T a', subs: [{ id: 'a1', text: 'T a1', subs: [] }] },
+    { id: 'b', text: 'T b', subs: [] },
+  ]);
+  assert.deepEqual(outline(undefined), []);
+});
+
+test('neighbours stay inside the category, and references follow each other', () => {
+  const index = { tasks: TASKS, references: [{ page: 'variables', title: 'Variables' }, { page: 'expressions', title: 'Expressions' }] };
+  assert.deepEqual(neighbours(index, 'RemoteWindowsFileCopy').map((x) => x?.name), ['FileCopy@1', 'Archive@1']);
+  assert.deepEqual(neighbours(index, 'DotNetCli').map((x) => x?.name), [undefined, 'CMakeBuild@1']);
+  assert.deepEqual(neighbours(index, 'expressions').map((x) => x?.title), ['Variables', undefined]);
+  assert.deepEqual(neighbours(index, 'missing'), [undefined, undefined]);
 });

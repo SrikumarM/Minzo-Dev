@@ -8,7 +8,7 @@ import { test, expect, as, shot } from '../setup.mjs';
 test.use({ storageState: as('admin') });
 
 const h1 = (page, name) => page.getByRole('heading', { level: 1, name, exact: true });
-const taskRow = (page, name) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+const taskRow = (page, name) => page.getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) });
 const noSideScroll = async (page) => {
   await page.setViewportSize({ width: 360, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -22,14 +22,14 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
     await expect(page.getByRole('link', { name: ref, exact: true })).toHaveAttribute('href', /^\/guide\//);
   }
   await expect(page.getByRole('heading', { level: 2, name: /^Utility/ })).toBeVisible();
-  await expect(page.getByText('89 of 89 tasks')).toBeVisible();
+  await expect(page.getByText('91 of 91 tasks')).toBeVisible();
   await noSideScroll(page);
   await shot(page, 'guide');
 
   // The page has loaded once; a full page load would drop this mark.
   await page.evaluate(() => (window.spa = true));
-  await page.getByRole('searchbox', { name: 'Search tasks' }).fill('copy');
-  await expect(page.getByRole('link', { name: 'CloudCli@1', exact: true })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Search the Guide' }).fill('copy');
+  await expect(page.getByRole('link', { name: 'CMakeBuild@1', exact: true })).toHaveCount(0);
   await taskRow(page, 'FileCopy@1').getByRole('link').click();
 
   await expect(h1(page, 'FileCopy@1')).toBeVisible();
@@ -43,7 +43,7 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
 
   // A link to a heading on another Guide page opens that page there, still without a page load.
   await page.getByRole('main').getByRole('link', { name: 'Guide', exact: true }).click();
-  await page.getByRole('searchbox', { name: 'Search tasks' }).fill('BashScript');
+  await page.getByRole('searchbox', { name: 'Search the Guide' }).fill('BashScript');
   await page.getByRole('link', { name: 'BashScript@1', exact: true }).click();
   await page.getByRole('link', { name: '../variables.md' }).click();
   await expect(h1(page, 'Variables')).toBeVisible();
@@ -63,15 +63,15 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
 test('AE14: a task not in this build is left out, and /tasks opens the Guide, which lists FileCopy@1 with its link', async ({ page }) => {
   await page.goto('/guide');
   await expect(page.getByLabel('Availability')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'CloudCli@1', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'CloudPowerShell@1', exact: true })).toHaveCount(0);
   // The catalogue is Task and Purpose alone: the tier column and its filter are gone (cc4b7d3),
-  // so the second cell of a row is what the task is for, not a grade.
+  // so a row says what the task is for, not a grade.
   await expect(page.getByLabel('Tier')).toHaveCount(0);
-  await expect(taskRow(page, 'FileCopy@1').getByRole('cell').nth(1)).not.toHaveText(/^T\d$/);
-  await page.getByRole('searchbox', { name: 'Search tasks' }).fill('no task has this');
-  await expect(page.getByText('No task matches this search.')).toBeVisible();
+  await expect(taskRow(page, 'FileCopy@1')).not.toContainText(/\bT\d\b/);
+  await page.getByRole('searchbox', { name: 'Search the Guide' }).fill('no task has this');
+  await expect(page.getByText('Nothing in the Guide matches this search.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByText('89 of 89 tasks')).toBeVisible();
+  await expect(page.getByText('91 of 91 tasks')).toBeVisible();
 
 
   // AE12: the Tasks screen is gone; its address opens the Guide, whose list has every task.
@@ -80,7 +80,7 @@ test('AE14: a task not in this build is left out, and /tasks opens the Guide, wh
   await expect(h1(page, 'Guide')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tasks' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'FileCopy@1', exact: true })).toHaveAttribute('href', '/guide/FileCopy');
-  await expect(page.getByText('89 of 89 tasks')).toBeVisible();
+  await expect(page.getByText('91 of 91 tasks')).toBeVisible();
   await noSideScroll(page);
   await page.getByRole('link', { name: 'FileCopy@1', exact: true }).click();
   await expect(h1(page, 'FileCopy@1')).toBeVisible();
@@ -95,4 +95,99 @@ test('AE15 and R54: a link out of the Guide is plain text, and markup in a page 
   await page.goto('/guide/ConfigTransform');
   await expect(page.getByText('<appSettings>').first()).toBeVisible();
   await expect(page.locator('main appSettings, main configuration')).toHaveCount(0);
+});
+
+test('the wheel scrolls the page while the pointer is over a table, a short one and one with its own scroll box', async ({ page }) => {
+  const wheelOver = async (target) => {
+    await target.scrollIntoViewIfNeeded();
+    await target.click();
+    const was = await page.evaluate(() => scrollY);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(was + 100);
+  };
+  await page.goto('/guide/yaml-reference');
+  await wheelOver(page.getByRole('cell', { name: 'Name and resource', exact: true }));
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto('/user-management/roles');
+  const table = page.getByRole('region').filter({ has: page.getByRole('table') }).first();
+  await table.hover();
+  await page.mouse.wheel(0, 5000); // to the end of the table's own scroll
+  await page.waitForTimeout(400);
+  const was = await page.evaluate(() => scrollY);
+  const more = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY);
+  if (more > 20) {
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(was);
+  }
+});
+
+test('the home: search marks matches, the category narrows, Back keeps both, "/" and Enter work', async ({ page }) => {
+  await page.goto('/guide');
+  await expect(page.getByText('91 of 91 tasks')).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search the Guide' });
+  await page.keyboard.press('/');
+  await expect(search).toBeFocused();
+  await search.fill('copy');
+  await expect(taskRow(page, 'FileCopy@1').locator('mark').first()).toHaveText('Copy');
+  await page.getByRole('group', { name: 'Category' }).getByRole('button', { name: /^Utility/ }).click();
+  await expect(page).toHaveURL('/guide?q=copy&category=Utility');
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveCount(1);
+  await shot(page, 'guide-search');
+
+  // a click anywhere on the row opens the task
+  const row = await taskRow(page, 'FileCopy@1').boundingBox();
+  await page.mouse.click(row.x + row.width * 0.7, row.y + row.height / 2);
+  await expect(h1(page, 'FileCopy@1')).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue('copy');
+  await expect(page.getByRole('button', { name: /^Utility/ })).toHaveAttribute('aria-pressed', 'true');
+
+  // references are searched too, and Enter opens the first result
+  await page.goto('/guide');
+  await search.fill('expres');
+  await page.keyboard.press('Enter');
+  await expect(h1(page, 'Expressions')).toBeVisible();
+});
+
+test('a page: the outline follows the reader, code and headings copy, and the foot leads on', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1500, height: 800 }); // the outline stands beside the text from 1400px
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const clip = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.goto('/guide/FileCopy');
+  const nav = page.getByRole('navigation', { name: 'On this page' });
+  await nav.getByRole('link', { name: 'Behaviour', exact: true }).click();
+  await expect(page).toHaveURL('/guide/FileCopy#behaviour');
+  await expect(nav.getByRole('link', { name: 'Behaviour', exact: true })).toHaveAttribute('aria-current', 'location');
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(nav.getByRole('link', { name: 'Purpose', exact: true })).toHaveAttribute('aria-current', 'location');
+  await expect(nav.locator('[aria-current]')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Copy code' }).first().click();
+  expect(await clip()).toContain('FileCopy@1');
+  await page.getByRole('heading', { name: 'Inputs', exact: true }).hover();
+  await page.getByRole('button', { name: 'Copy link to Inputs', exact: true }).click();
+  expect(await clip()).toMatch(/\/guide\/FileCopy#inputs$/);
+
+  await page.getByRole('navigation', { name: 'Previous and next page' }).getByRole('link', { name: /^Next/ }).click();
+  await expect(h1(page, 'FileCopy@1')).toBeHidden();
+  await expect(page.getByRole('navigation', { name: 'On this page' })).toBeVisible();
+
+  // a narrow screen folds the outline into the page
+  await page.goto('/guide/yaml-reference');
+  await expect(h1(page, 'Pipeline YAML reference')).toBeVisible();
+  await page.screenshot({ path: 'e2e/out/shots/guide-reference-1500.png' });
+  await page.setViewportSize({ width: 360, height: 740 });
+  // names what is too wide, so a failure says where to look
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.scrollWidth <= innerWidth ? [] : [...document.querySelectorAll('main *')].filter((el) => el.getBoundingClientRect().right > innerWidth && !el.closest('[role=region], pre')).map((el) => `${el.tagName} ${el.textContent.slice(0, 60)}`).slice(0, 8),
+    ),
+  ).toEqual([]);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(page.getByRole('navigation', { name: 'On this page' })).toBeHidden();
+  const fold = page.locator('details', { hasText: 'On this page' });
+  await fold.locator('summary').click();
+  await fold.getByRole('link', { name: 'Generated step names', exact: true }).click();
+  await expect(fold).not.toHaveAttribute('open');
+  await expect(page.getByRole('heading', { name: 'Generated step names', exact: true })).toBeInViewport();
 });

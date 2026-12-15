@@ -14,7 +14,7 @@ test('a Guide page and the Dashboard use the full width of a wide window', async
   const main = await page.getByRole('main').boundingBox();
   const table = await inputs.boundingBox();
   expect(main.width).toBeGreaterThan(1400); // not the old 1380px cap
-  expect(table.width).toBeGreaterThan(main.width - 120); // the table fills the main area less its padding
+  expect(table.width).toBeGreaterThan(main.width - 140 - 232); // the table fills the main area less its and the card's padding and the outline beside it
 
   await page.goto('/p/web/pipelines');
   await expect(page.getByRole('heading', { level: 1, name: 'Pipelines' })).toBeVisible();
