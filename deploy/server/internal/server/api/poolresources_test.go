@@ -15,7 +15,7 @@ import (
 
 // TestPoolResourceRoutes covers ADR 0067's API: adding a pool to an environment needs
 // environments.resources.edit and pools.create, the list says each resource's kind, a pool
-// resource lists its agents and takes per-agent tags, and the pool cannot be deleted, forced or
+// resource lists its agents with the tags they registered with and takes none itself, and the pool cannot be deleted, forced or
 // not, while it is a resource.
 func TestPoolResourceRoutes(t *testing.T) {
 	e := newEnv(t)
@@ -39,21 +39,24 @@ func TestPoolResourceRoutes(t *testing.T) {
 	tok := e.regToken(store.RegToken{Name: "t", AllowedPools: []string{"web", "other"}, AllowedEnvironments: []string{"platform/production"}})
 	w1, secret := e.agent(tok, "w-1", "web")
 	e.heartbeat(secret, protocol.HeartbeatRequest{Status: protocol.StatusIdle}).want(http.StatusOK)
-	w2, _ := e.agent(tok, "w-2", "web")
+	var w2 protocol.RegisterResponse // an agent's own tags, trimmed and without repeats
+	json.Unmarshal(e.do(req{method: "POST", path: agentAPI + "/register", addr: "10.1.2.3", body: protocol.RegisterRequest{Token: tok,
+		Name: "w-2", Pool: "web", Tags: []string{" blue ", "Blue", "eu"}}}).want(http.StatusOK).Body.Bytes(), &w2)
 	var o1 protocol.RegisterResponse
 	json.Unmarshal(e.register(tok, "o-1", "other", protocol.EnvironmentRequest{Name: "production"}).want(http.StatusOK).Body.Bytes(), &o1)
 
 	resources := "/api/environments/" + itoa(prod.ID) + "/resources"
-	add := map[string]any{"poolId": web.ID, "tags": []string{" iis ", "IIS"}}
+	add := map[string]any{"poolId": web.ID}
 	if r := as(projectAdmin, "POST", resources, add).want(http.StatusForbidden); !strings.Contains(message(r), "pools.create") {
 		t.Fatalf("without pools.create: %s", r.Body)
 	}
-	as(admin, "POST", resources, map[string]any{"tags": []string{}}).want(http.StatusBadRequest)
+	as(admin, "POST", resources, map[string]any{}).want(http.StatusBadRequest)
+	as(admin, "POST", resources, map[string]any{"poolId": web.ID, "tags": []string{"iis"}}).want(http.StatusBadRequest)
 	as(admin, "POST", "/api/environments/999999/resources", add).want(http.StatusNotFound)
 	as(admin, "POST", resources, map[string]any{"poolId": 999999}).want(http.StatusNotFound)
 	got := as(admin, "POST", resources, add).want(http.StatusCreated).json()
 	if got["kind"] != "pool" || got["poolId"] != float64(web.ID) || got["pool"] != "web" || got["name"] != "web" ||
-		got["agents"] != float64(2) || got["onlineAgents"] != float64(1) || got["agentId"] != float64(0) || fmt.Sprint(got["tags"]) != "[iis]" {
+		got["agents"] != float64(2) || got["onlineAgents"] != float64(1) || got["agentId"] != float64(0) || fmt.Sprint(got["tags"]) != "[]" {
 		t.Fatalf("added %v", got)
 	}
 	pool := resources + "/" + fmt.Sprint(got["id"])
@@ -64,7 +67,7 @@ func TestPoolResourceRoutes(t *testing.T) {
 	if r := as(admin, "POST", resources, map[string]any{"poolId": clash.ID}).want(http.StatusConflict); !strings.Contains(message(r), `named "O-1"`) {
 		t.Fatalf("name clash: %s", r.Body)
 	}
-	if a := e.audits("environment.resource.add"); len(a) != 1 || a[0].Data["pool"] != "web" || fmt.Sprint(a[0].Data["tags"]) != "[iis]" ||
+	if a := e.audits("environment.resource.add"); len(a) != 1 || a[0].Data["pool"] != "web" ||
 		a[0].Data["project"] != "platform" || a[0].Data["agentId"] != nil {
 		t.Fatalf("environment.resource.add %+v", a)
 	}
@@ -82,32 +85,29 @@ func TestPoolResourceRoutes(t *testing.T) {
 
 	agents, _ := decodeList[map[string]any](t, as(admin, "GET", pool+"/agents", nil))
 	if len(agents) != 2 || agents[0]["agentId"] != float64(w1) || agents[0]["name"] != "w-1" || agents[0]["state"] != "idle" ||
-		agents[0]["enabled"] != true || fmt.Sprint(agents[0]["tags"]) != "[]" || agents[1]["agentId"] != float64(w2) {
+		agents[0]["enabled"] != true || fmt.Sprint(agents[0]["tags"]) != "[]" || agents[1]["agentId"] != float64(w2.AgentID) || fmt.Sprint(agents[1]["tags"]) != "[blue eu]" {
 		t.Fatalf("pool agents %v", agents)
 	}
 	agentRow := resources + "/" + fmt.Sprint(items[0]["id"])
 	as(admin, "GET", agentRow+"/agents", nil).want(http.StatusNotFound)
 
-	tags := pool + "/agents/" + itoa(w2) + "/tags"
-	as(admin, "PUT", tags, map[string]any{}).want(http.StatusBadRequest)
-	// Per-agent tags need environments.resources.edit only: pools.create guards adding the pool.
-	got = as(projectAdmin, "PUT", tags, map[string]any{"tags": []string{" blue ", "Blue"}}).want(http.StatusOK).json()
-	if got["agentId"] != float64(w2) || got["name"] != "w-2" || got["state"] != "offline" || fmt.Sprint(got["tags"]) != "[blue]" {
-		t.Fatalf("tagged %v", got)
+	// No browser edit tags a pool or an agent in it.
+	if r := as(admin, "PATCH", pool, map[string]any{"tags": []string{"eu"}}).want(http.StatusConflict); !strings.Contains(message(r), "has no tags") {
+		t.Fatalf("tagged a pool resource: %s", r.Body)
 	}
-	as(admin, "PUT", pool+"/agents/"+itoa(o1.AgentID)+"/tags", map[string]any{"tags": []string{"x"}}).want(http.StatusNotFound)
-	as(admin, "PUT", agentRow+"/agents/"+itoa(o1.AgentID)+"/tags", map[string]any{"tags": []string{"x"}}).want(http.StatusNotFound)
-	if a := e.audits("environment.resource.agent.update"); len(a) != 1 || a[0].Data["agent"] != "w-2" || fmt.Sprint(a[0].Data["tags"]) != "[blue]" {
-		t.Fatalf("environment.resource.agent.update %+v", a)
+	if u := e.audits("environment.resource.update"); len(u) != 0 {
+		t.Fatalf("environment.resource.update %+v", u)
 	}
 
-	// Pool-level tags through the existing PATCH, audited with the pool.
-	if got := as(admin, "PATCH", pool, map[string]any{"tags": []string{"eu"}}).want(http.StatusOK).json(); got["kind"] != "pool" ||
-		fmt.Sprint(got["tags"]) != "[eu]" || got["agents"] != float64(2) {
-		t.Fatalf("retagged %v", got)
+	// An agent that sends only its environment's tags, as one older than Tags does, joins an
+	// environment its pool is a resource of through the pool, and carries those tags.
+	json.Unmarshal(e.register(tok, "w-2", "web", protocol.EnvironmentRequest{Name: "production", Tags: []string{"old"}}).want(http.StatusOK).Body.Bytes(), &w2)
+	agents, _ = decodeList[map[string]any](t, as(admin, "GET", pool+"/agents", nil))
+	if len(agents) != 2 || fmt.Sprint(agents[1]["tags"]) != "[old]" {
+		t.Fatalf("pool agents after the second registration %v", agents)
 	}
-	if u := e.audits("environment.resource.update"); len(u) != 1 || u[0].Data["poolId"] != float64(web.ID) || u[0].Data["agentId"] != nil {
-		t.Fatalf("environment.resource.update %+v", u)
+	if a := e.audits("agent.reregister"); len(a) != 1 || fmt.Sprint(a[0].Data["tags"]) != "[old]" {
+		t.Fatalf("agent.reregister %+v", a)
 	}
 
 	// The pool cannot be deleted while it is a resource, and force does not get past it.

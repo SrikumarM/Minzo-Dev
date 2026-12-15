@@ -2,7 +2,7 @@
 //
 // Pool resources (ADR 0067): Add pool on an environment's Resources tab makes a pool a resource, its
 // row shows the Pool label and the pool's agent counts, the picker then leaves that pool out, the
-// agents dialog edits one agent's own tags, and Remove takes the pool resource away. Without
+// agents dialog shows the tags each agent registered with and edits none, and Remove takes the pool resource away. Without
 // pools.create there is no Add pool. The flow makes its own environment, pool and registered (never
 // connected, so offline) agent, and deletes them at the end, so later flows see the seed.
 import { test, expect, as, seed, pickOption } from '../setup.mjs';
@@ -34,7 +34,7 @@ test.beforeAll(async ({ playwright }) => {
   const { id: poolId } = await post('/api/pools', { name: pool });
   const expiresAt = new Date(Date.now() + 86400_000).toISOString();
   const { token } = await post('/api/regtokens', { name: `e2e-pr-token-${suffix}`, allowedPools: [pool], expiresAt });
-  const { agentId } = await post('/api/agent/v1/register', { token, name: agent, pool, os: 'linux', arch: 'x64' });
+  const { agentId } = await post('/api/agent/v1/register', { token, name: agent, pool, tags: ['blue', 'eu'], os: 'linux', arch: 'x64' });
   made = { envId, poolId, agentId };
   await admin.dispose();
 });
@@ -66,7 +66,7 @@ const resources = async (page) => {
   await page.getByRole('button', { name: 'Resources' }).click();
 };
 
-test('Add pool adds the pool, its row counts the agents and takes tags, and the picker leaves it out', async ({ page }) => {
+test('Add pool adds the pool, its row counts the agents, and the picker leaves it out', async ({ page }) => {
   await resources(page);
   await expect(page.getByText(/^No resources\./)).toBeVisible();
   await page.getByRole('button', { name: 'Add pool' }).click();
@@ -80,12 +80,8 @@ test('Add pool adds the pool, its row counts the agents and takes tags, and the 
   const row = poolRow(page);
   await expect(row.getByText('Pool', { exact: true })).toBeVisible();
   await expect(row.getByRole('cell').nth(1)).toHaveText('1 agent, 0 online');
-  await row.getByRole('button', { name: `Edit tags of ${pool}` }).click();
-  const tags = page.getByRole('dialog', { name: `Tags of ${pool}` });
-  await tags.getByLabel('Tags').fill('blue');
-  await tags.getByRole('button', { name: 'Save tags' }).click();
-  await toast(page, `Tags of ${pool} saved`);
-  await expect(row.getByRole('cell').nth(3)).toHaveText('blue');
+  await expect(row.getByRole('button', { name: `More actions for ${pool}` })).toBeVisible();
+  await expect(row.getByRole('button', { name: /^Edit tags/ })).toHaveCount(0);
 
   // The pools load after the dialog opens: wait for a seeded one before counting ours out.
   await page.getByRole('button', { name: 'Add pool' }).click();
@@ -98,21 +94,13 @@ test('Add pool adds the pool, its row counts the agents and takes tags, and the 
   await expect(dialog).toBeHidden();
 });
 
-test("the agents dialog lists the pool's agent and edits its own tags", async ({ page }) => {
+test("the agents dialog shows the pool's agent with the tags it registered with, and edits none", async ({ page }) => {
   await resources(page);
   await page.getByRole('button', { name: `Agents of pool ${pool}` }).click();
   const agents = page.getByRole('dialog', { name: `Agents of ${pool}` });
-  await expect(agents).toContainText("Each agent carries the pool resource's tags (blue) plus its own tags here.");
   const row = agents.getByRole('row').filter({ has: page.getByRole('cell', { name: agent, exact: true }) });
-  await expect(row.getByRole('cell').nth(3)).toHaveText('-');
-
-  await row.getByRole('button', { name: `Edit tags of ${agent}` }).click();
-  const tags = page.getByRole('dialog', { name: `Tags of ${agent}` });
-  await tags.getByLabel('Tags').fill('canary, eu');
-  await tags.getByRole('button', { name: 'Save tags' }).click();
-  await toast(page, `Tags of ${agent} saved`);
-  await expect(tags).toBeHidden();
-  await expect(row.getByRole('cell').nth(3)).toHaveText('canary, eu');
+  await expect(row.getByRole('cell').nth(3)).toHaveText('blue, eu');
+  await expect(agents.getByRole('button', { name: /^Edit tags/ })).toHaveCount(0);
   await agents.getByRole('button', { name: 'Close' }).click();
   await expect(agents).toBeHidden();
 });
@@ -120,7 +108,7 @@ test("the agents dialog lists the pool's agent and edits its own tags", async ({
 test('without pools.create there is no Add pool, while the resource edits stay', async ({ page }) => {
   await without(page, 'pools.create');
   await resources(page);
-  await expect(page.getByRole('button', { name: `Edit tags of ${pool}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: `More actions for ${pool}` })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add pool' })).toHaveCount(0);
 });
 
@@ -129,7 +117,7 @@ test('Remove takes the pool resource out of the environment', async ({ page }) =
   await page.getByRole('button', { name: `More actions for ${pool}` }).click();
   await page.getByRole('menuitem', { name: 'Remove' }).click();
   const dialog = page.getByRole('dialog', { name: `Remove ${pool} from ${env}?` });
-  await expect(dialog).toContainText(`The pool resource ${pool} leaves ${env}, and the tags its agents have here are dropped.`);
+  await expect(dialog).toContainText(`The pool resource ${pool} leaves ${env}. Its agents stay in the pool and keep their tags.`);
   await dialog.getByRole('button', { name: 'Remove resource' }).click();
   await toast(page, `${pool} removed from ${env}`);
   await expect(page.getByText(/^No resources\./)).toBeVisible();

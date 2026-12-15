@@ -114,7 +114,7 @@ func resourceAudit(e store.Environment, r store.Resource) map[string]any {
 	return data
 }
 
-// poolAgentJSON is an agent of a pool resource with its own tags in that environment.
+// poolAgentJSON is an agent of a pool resource with the tags it registered with.
 type poolAgentJSON struct {
 	AgentID int64    `json:"agentId"`
 	Name    string   `json:"name"`
@@ -383,7 +383,7 @@ func (s *Server) resources(c *call) error {
 	return nil
 }
 
-// updateResource replaces a resource's tags.
+// updateResource replaces an agent resource's tags; a pool resource has none (409).
 func (s *Server) updateResource(c *call) error {
 	var b struct{ Tags *[]string }
 	if err := decode(c, &b); err != nil {
@@ -409,10 +409,13 @@ func (s *Server) updateResource(c *call) error {
 		data["tags"] = r.Tags
 		return c.audit(tx, "environment.resource.update", "environment_resource", itoa(r.ID), data)
 	})
-	if errors.Is(err, store.ErrNotFound) {
+	var refusal *store.Refusal
+	switch {
+	case errors.As(err, &refusal):
+		return refusalError(refusal)
+	case errors.Is(err, store.ErrNotFound):
 		return notFound("resource")
-	}
-	if err != nil {
+	case err != nil:
 		return err
 	}
 	writeJSON(c.w, http.StatusOK, toResource(r))
@@ -450,10 +453,7 @@ func (s *Server) deleteResource(c *call) error {
 // environments.resources.edit on the project it needs pools.create, because the pool is
 // organization-wide: adding it bars its agents from other environments' fork runs in every project.
 func (s *Server) addPoolResource(c *call) error {
-	var b struct {
-		PoolID int64
-		Tags   []string
-	}
+	var b struct{ PoolID int64 }
 	if err := decode(c, &b); err != nil {
 		return err
 	}
@@ -469,11 +469,11 @@ func (s *Server) addPoolResource(c *call) error {
 	}
 	var r store.Resource
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
-		if r, err = store.AddPoolResource(c.ctx(), tx, e.ID, b.PoolID, cleanTags(b.Tags)); err != nil {
+		if r, err = store.AddPoolResource(c.ctx(), tx, e.ID, b.PoolID); err != nil {
 			return err
 		}
 		data := resourceAudit(e, r)
-		data["pool"], data["tags"] = r.Pool, r.Tags
+		data["pool"] = r.Pool
 		return c.audit(tx, "environment.resource.add", "environment_resource", itoa(r.ID), data)
 	})
 	var refusal *store.Refusal
@@ -489,7 +489,7 @@ func (s *Server) addPoolResource(c *call) error {
 	return nil
 }
 
-// poolResourceAgents lists the agents of a pool resource with their own tags there.
+// poolResourceAgents lists the agents of a pool resource with their tags.
 func (s *Server) poolResourceAgents(c *call) error {
 	e, err := s.pathEnvironment(c, rbac.EnvironmentsView)
 	if err != nil {
@@ -511,55 +511,6 @@ func (s *Server) poolResourceAgents(c *call) error {
 		items[i] = toPoolAgent(a)
 	}
 	writeJSON(c.w, http.StatusOK, list{Items: items})
-	return nil
-}
-
-// setPoolAgentTags replaces one agent's own tags in a pool resource.
-func (s *Server) setPoolAgentTags(c *call) error {
-	var b struct{ Tags *[]string }
-	if err := decode(c, &b); err != nil {
-		return err
-	}
-	if b.Tags == nil {
-		return badRequest("send tags")
-	}
-	e, err := s.pathEnvironment(c, rbac.EnvironmentsResourcesEdit)
-	if err != nil {
-		return err
-	}
-	id, err := pathID(c, "resourceId")
-	if err != nil {
-		return notFound("pool agent")
-	}
-	agent, err := pathID(c, "agentId")
-	if err != nil {
-		return notFound("pool agent")
-	}
-	var out poolAgentJSON
-	err = s.tx(c, func(tx pgx.Tx) error {
-		if err := store.SetPoolAgentTags(c.ctx(), tx, e.ID, id, agent, cleanTags(*b.Tags)); err != nil {
-			return err
-		}
-		// Re-read for the agent's name and state: the store call answers only whether it matched.
-		as, err := store.PoolResourceAgents(c.ctx(), tx, e.ID, id)
-		if err != nil {
-			return err
-		}
-		i := slices.IndexFunc(as, func(a store.PoolAgent) bool { return a.AgentID == agent })
-		if i < 0 {
-			return store.ErrNotFound
-		}
-		out = toPoolAgent(as[i])
-		return c.audit(tx, "environment.resource.agent.update", "environment_resource", itoa(id), map[string]any{
-			"project": e.Project, "environment": e.Name, "agentId": agent, "agent": out.Name, "tags": out.Tags})
-	})
-	if errors.Is(err, store.ErrNotFound) {
-		return notFound("pool agent")
-	}
-	if err != nil {
-		return err
-	}
-	writeJSON(c.w, http.StatusOK, out)
 	return nil
 }
 

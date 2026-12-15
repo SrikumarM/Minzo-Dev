@@ -41,8 +41,8 @@ type Agent struct {
 	Owner                  *int64 // the creator of that token: the agent's owner by plan R18
 }
 
-// Membership is an agent's resource in an environment: its own, or its pool's (ADR 0067), whose
-// tags are the pool resource's plus the agent's own there.
+// Membership is an agent's resource in an environment: its own, with that resource's tags, or its
+// pool's (ADR 0067), with the agent's tags.
 type Membership struct {
 	Project     string   `json:"project"`
 	Environment string   `json:"environment"`
@@ -54,8 +54,7 @@ const agentCols = `a.id, a.pool_id, p.name, a.name, a.hostname, a.os, a.arch, a.
 	a.last_heartbeat_at, (SELECT d.id FROM dispatches d WHERE d.agent_id = a.id AND d.status = 'running'),
 	a.system_capabilities, a.user_capabilities, coalesce(a.update_requested_version, ''), a.update_status, a.update_error,
 	coalesce((SELECT jsonb_agg(jsonb_build_object('project', pr.name, 'environment', e.name,
-			'tags', CASE WHEN r.pool_id IS NULL THEN r.tags ELSE r.tags || coalesce((SELECT t.tags FROM environment_resource_agent_tags t
-				WHERE t.resource_id = r.id AND t.agent_id = a.id), '{}') END,
+			'tags', CASE WHEN r.pool_id IS NULL THEN r.tags ELSE a.tags END,
 			'pool', CASE WHEN r.pool_id IS NOT NULL THEN p.name END) ORDER BY pr.name, e.name)
 		FROM environment_resources r JOIN environments e ON e.id = r.environment_id JOIN projects pr ON pr.id = e.project_id
 		WHERE r.agent_id = a.id OR r.pool_id = a.pool_id), '[]'),
@@ -268,6 +267,7 @@ type Registration struct {
 	Capabilities map[string]string
 	SecretHash   []byte
 	PublicKey    []byte
+	Tags         []string // the agent's own; they replace those of an earlier registration
 }
 
 // Registered describes a successful registration.
@@ -341,23 +341,22 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 		ids = append(ids, id)
 		out.Environments = append(out.Environments, q)
 	}
-	// One resource per agent and environment: not one of its own where its pool is one (ADR 0067).
+	// One resource per agent and environment: where its pool is one, the agent is there through it,
+	// with its own tags, and gets no resource of its own (ADR 0067).
 	// The share lock waits for an AddPoolResource of the pool, which holds the row FOR UPDATE, and
 	// keeps one from starting, so the check (a statement of its own, to see that commit) is race-free.
 	if _, err := tx.Exec(ctx, "SELECT 1 FROM pools WHERE id = $1 FOR KEY SHARE", out.PoolID); err != nil {
 		return out, err
 	}
-	var taken int64
-	err = tx.QueryRow(ctx, "SELECT environment_id FROM environment_resources WHERE pool_id = $1 AND environment_id = ANY($2) LIMIT 1",
-		out.PoolID, ids).Scan(&taken)
-	if err == nil {
-		j := joins[slices.IndexFunc(joins, func(j join) bool { return j.id == taken })]
-		return out, refuse(ErrConflict, "pool %q is a resource of environment %q; register without that environment and set this agent's tags on the pool resource",
-			out.Pool, j.name)
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	rows, err := tx.Query(ctx, "SELECT environment_id FROM environment_resources WHERE pool_id = $1 AND environment_id = ANY($2)", out.PoolID, ids)
+	if err != nil {
 		return out, err
 	}
+	viaPool, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return out, err
+	}
+	joins = slices.DeleteFunc(joins, func(j join) bool { return slices.Contains(viaPool, j.id) })
 
 	caps := r.Capabilities
 	if caps == nil {
@@ -368,17 +367,18 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 	// so a concurrent first registration of the name cannot slip past it. A refused takeover
 	// updates nothing and returns no row.
 	err = tx.QueryRow(ctx, `INSERT INTO agents (pool_id, name, hostname, os, arch, version, secret_hash, public_key, enabled, system_capabilities,
-			registration_token_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOT $9::boolean, $10, $11)
+			registration_token_id, tags)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOT $9::boolean, $10, $11, $13)
 		ON CONFLICT (pool_id, lower(name)) DO UPDATE SET hostname = EXCLUDED.hostname, os = EXCLUDED.os,
 			arch = EXCLUDED.arch, version = EXCLUDED.version, secret_hash = EXCLUDED.secret_hash, public_key = EXCLUDED.public_key,
 			access_hash = NULL, access_expires_at = NULL, last_assertion_at = NULL,
 			enabled = agents.enabled AND NOT $9::boolean, online = false, offline_at = now(), reported_state = 'idle',
-			system_capabilities = EXCLUDED.system_capabilities, registration_token_id = EXCLUDED.registration_token_id
+			system_capabilities = EXCLUDED.system_capabilities, registration_token_id = EXCLUDED.registration_token_id,
+			tags = EXCLUDED.tags
 		WHERE NOT $12::boolean OR agents.registration_token_id = $11
 		RETURNING id, name, xmax = 0`,
 		out.PoolID, r.Name, r.Hostname, r.OS, r.Arch, r.Version, nullBytes(r.SecretHash), nullBytes(r.PublicKey), hold, caps, out.TokenID,
-		out.OwnAgentsOnly).
+		out.OwnAgentsOnly, nonNil(r.Tags)).
 		Scan(&out.AgentID, &out.Name, &inserted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, refuse(ErrTakeover, unknownToken)

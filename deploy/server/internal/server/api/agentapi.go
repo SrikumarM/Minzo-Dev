@@ -127,12 +127,16 @@ func (s *Server) register(c *agentCall) error {
 	if !nameRule.MatchString(b.Pool) {
 		return badName("pool")
 	}
+	// The tags of an environment are the agent's too: an agent older than Tags sends only those.
+	tags := b.Tags
 	for i, e := range b.Environments {
 		if e.Name == "" {
 			return badRequest("environment name is empty")
 		}
+		tags = append(tags, e.Tags...)
 		b.Environments[i].Tags = cleanTags(e.Tags)
 	}
+	tags = cleanTags(tags)
 	var secret string
 	var hash, public []byte
 	if b.PublicKey != "" {
@@ -150,7 +154,8 @@ func (s *Server) register(c *agentCall) error {
 		var err error
 		reg, err = store.Register(c.r.Context(), tx, store.Registration{TokenHash: auth.Hash(b.Token), Name: b.Name, Pool: b.Pool,
 			Environments: b.Environments, Hostname: b.Capabilities[protocol.CapabilityComputerName], OS: b.OS, Arch: b.Arch,
-			Version: b.Version, Capabilities: b.Capabilities, SecretHash: hash, PublicKey: public})
+			Version: b.Version, Capabilities: b.Capabilities, SecretHash: hash, PublicKey: public,
+			Tags: tags})
 		if err != nil {
 			return err
 		}
@@ -167,7 +172,7 @@ func (s *Server) register(c *agentCall) error {
 		// Always registrationTokenId and registrationTokenName: robots are tokens now (ADR 0056).
 		// Audit rows written before the merge keep their robotId and robotName fields, because the
 		// log is a hash chain and is never rewritten.
-		data := map[string]any{"name": reg.Name, "pool": reg.Pool, "environments": reg.Environments, "clientAddress": addr,
+		data := map[string]any{"name": reg.Name, "pool": reg.Pool, "environments": reg.Environments, "tags": tags, "clientAddress": addr,
 			"registrationTokenId": reg.TokenID, "registrationTokenName": reg.TokenName}
 		return store.Audit(c.r.Context(), tx, store.Event{Action: action, TargetType: "agent", TargetID: itoa(reg.AgentID), Data: data})
 	})

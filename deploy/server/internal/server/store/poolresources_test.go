@@ -12,22 +12,39 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
+	"minzo.dev/minzo/migrations"
 )
 
-func addPoolResource(pool *pgxpool.Pool, env, p int64, tags ...string) (store.Resource, error) {
+func addPoolResource(pool *pgxpool.Pool, env, p int64) (store.Resource, error) {
 	var r store.Resource
 	err := store.InTx(ctx, pool, func(tx pgx.Tx) (err error) {
-		r, err = store.AddPoolResource(ctx, tx, env, p, tags)
+		r, err = store.AddPoolResource(ctx, tx, env, p)
 		return err
 	})
 	return r, err
 }
 
+// registerTagged registers agent name in poolName with tags of its own (configure --tags).
+func registerTagged(t *testing.T, pool *pgxpool.Pool, token, name, poolName string, tags []string, envs ...protocol.EnvironmentRequest) (store.Registered, string) {
+	t.Helper()
+	secret, h := auth.NewAgentSecret()
+	var r store.Registered
+	if err := store.InTx(ctx, pool, func(tx pgx.Tx) (err error) {
+		r, err = store.Register(ctx, tx, store.Registration{TokenHash: auth.Hash(token), Name: name, Pool: poolName,
+			Environments: envs, SecretHash: h, Tags: tags})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return r, secret
+}
+
 // TestPoolResource covers ADR 0067's store: a pool resource has no agent, shares the name space of
-// agent resources, expands to one target per agent with the effective tags, blocks the pool's
-// delete, and takes its per-agent tags with it.
+// agent resources, expands to one target per agent with the tags that agent registered with, takes
+// no tags itself, and blocks the pool's delete.
 func TestPoolResource(t *testing.T) {
 	pool := storetest.New(t)
 	web, other := mustPool(t, pool, "web"), mustPool(t, pool, "other")
@@ -37,18 +54,19 @@ func TestPoolResource(t *testing.T) {
 	agents := map[string]int64{}
 	for _, a := range []struct {
 		name, pool string
+		tags       []string
 		envs       []protocol.EnvironmentRequest
-	}{{"w-1", "web", nil}, {"w-2", "web", nil}, {"o-1", "other", []protocol.EnvironmentRequest{env("production", "db")}}} {
-		r, secret := mustRegister(t, pool, tok, a.name, a.pool, a.envs...)
+	}{{"w-1", "web", nil, nil}, {"w-2", "web", []string{"iis", "blue"}, nil}, {"o-1", "other", nil, []protocol.EnvironmentRequest{env("production", "db")}}} {
+		r, secret := registerTagged(t, pool, tok, a.name, a.pool, a.tags, a.envs...)
 		if a.name == "w-1" {
 			beat(t, pool, secret, nil)
 		}
 		agents[a.name] = r.AgentID
 	}
 
-	res, err := addPoolResource(pool, prod.ID, web.ID, "iis")
+	res, err := addPoolResource(pool, prod.ID, web.ID)
 	if err != nil || res.Kind != "pool" || res.AgentID != 0 || res.Name != "web" || res.PoolID != web.ID || res.Pool != "web" ||
-		res.Agents != 2 || res.OnlineAgents != 1 || res.AgentState != "" || !slices.Equal(res.Tags, []string{"iis"}) {
+		res.Agents != 2 || res.OnlineAgents != 1 || res.AgentState != "" || len(res.Tags) != 0 {
 		t.Fatalf("pool resource %+v, %v", res, err)
 	}
 	var noAgent bool
@@ -78,27 +96,16 @@ func TestPoolResource(t *testing.T) {
 		t.Fatalf("resources %+v, %v", rs, err)
 	}
 
-	if err := store.SetPoolAgentTags(ctx, pool, prod.ID, res.ID, agents["w-2"], []string{"blue"}); err != nil {
-		t.Fatal(err)
+	// Nothing but a registration tags a pool's agents: the tag edit of a resource refuses a pool's.
+	if _, err := store.SetResourceTags(ctx, pool, prod.ID, res.ID, []string{"x"}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("tagged a pool resource: err = %v", err)
 	}
-	if err := store.SetPoolAgentTags(ctx, pool, prod.ID, res.ID, agents["w-1"], []string{"green"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetPoolAgentTags(ctx, pool, prod.ID, res.ID, agents["w-1"], nil); err != nil { // replaced, not added
-		t.Fatal(err)
-	}
-	for name, try := range map[string]func() error{
-		"agent of another pool": func() error { return store.SetPoolAgentTags(ctx, pool, prod.ID, res.ID, agents["o-1"], nil) },
-		"another environment":   func() error { return store.SetPoolAgentTags(ctx, pool, prod.ID+100, res.ID, agents["w-1"], nil) },
-		"agent resource":        func() error { return store.SetPoolAgentTags(ctx, pool, prod.ID, rs[0].ID, agents["o-1"], nil) },
-	} {
-		if err := try(); !errors.Is(err, store.ErrNotFound) {
-			t.Errorf("%s: err = %v", name, err)
-		}
+	if _, err := store.SetResourceTags(ctx, pool, prod.ID+100, res.ID, nil); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("tagged through another environment: err = %v", err)
 	}
 	pa, err := store.PoolResourceAgents(ctx, pool, prod.ID, res.ID)
 	if err != nil || len(pa) != 2 || pa[0].Name != "w-1" || pa[0].State != "idle" || len(pa[0].Tags) != 0 ||
-		pa[1].Name != "w-2" || pa[1].State != "offline" || !slices.Equal(pa[1].Tags, []string{"blue"}) {
+		pa[1].Name != "w-2" || pa[1].State != "offline" || !slices.Equal(pa[1].Tags, []string{"iis", "blue"}) {
 		t.Fatalf("pool agents %+v, %v", pa, err)
 	}
 	if _, err := store.PoolResourceAgents(ctx, pool, prod.ID, rs[0].ID); !errors.Is(err, store.ErrNotFound) {
@@ -108,7 +115,7 @@ func TestPoolResource(t *testing.T) {
 	ts, err := store.EnvironmentTargets(ctx, pool, "platform", "production")
 	want := []store.Target{
 		{ResourceID: rs[0].ID, Name: "o-1", Tags: []string{"db"}, AgentID: agents["o-1"], PoolID: other.ID, Enabled: true, Kind: "agent", ResourceName: "o-1"},
-		{ResourceID: res.ID, Name: "w-1", Tags: []string{"iis"}, AgentID: agents["w-1"], PoolID: web.ID, Enabled: true, Online: true, Kind: "pool", ResourceName: "web"},
+		{ResourceID: res.ID, Name: "w-1", Tags: []string{}, AgentID: agents["w-1"], PoolID: web.ID, Enabled: true, Online: true, Kind: "pool", ResourceName: "web"},
 		{ResourceID: res.ID, Name: "w-2", Tags: []string{"iis", "blue"}, AgentID: agents["w-2"], PoolID: web.ID, Enabled: true, Kind: "pool", ResourceName: "web"},
 	}
 	if err != nil || !slices.EqualFunc(ts, want, func(a, b store.Target) bool {
@@ -130,61 +137,34 @@ func TestPoolResource(t *testing.T) {
 		t.Fatal("deleted a pool row that is a resource")
 	}
 
-	tagRows := func() (n int) {
-		t.Helper()
-		if err := pool.QueryRow(ctx, "SELECT count(*) FROM environment_resource_agent_tags").Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	if err := store.InTx(ctx, pool, func(tx pgx.Tx) error { return store.DeleteAgent(ctx, tx, agents["w-2"]) }); err != nil {
-		t.Fatal(err)
-	}
-	if n := tagRows(); n != 1 {
-		t.Fatalf("%d per-agent tag rows after the agent's delete, want 1", n)
-	}
 	gone, err := store.DeleteResource(ctx, pool, prod.ID, res.ID)
 	if err != nil || gone.Kind != "pool" || gone.AgentID != 0 || gone.PoolID != web.ID {
 		t.Fatalf("deleted %+v, %v", gone, err)
-	}
-	if n := tagRows(); n != 0 {
-		t.Fatalf("%d per-agent tag rows after the resource's delete, want 0", n)
 	}
 	if u, err := store.PoolUseOf(ctx, pool, web.ID, "web"); err != nil || len(u.Environments) != 0 {
 		t.Fatalf("pool use after the resource's delete %+v, %v", u, err)
 	}
 }
 
-// TestPoolResourceMembership covers ADR 0067's one resource per agent and environment, refused in
-// both directions; the agent page's memberships through a pool resource; and an agent that
-// registers into another pool, which is a new agent, so no per-agent tags go stale.
+// TestPoolResourceMembership covers ADR 0067's one resource per agent and environment, the agent
+// page's memberships, and the agent's tags: a registration replaces them, and one that names the
+// environment its pool is a resource of joins through the pool, with no resource of its own.
 func TestPoolResourceMembership(t *testing.T) {
 	pool := storetest.New(t)
 	web := mustPool(t, pool, "web")
-	mustPool(t, pool, "other")
 	prod := mustEnvironment(t, pool, "platform", "production")
 	staging := mustEnvironment(t, pool, "platform", "staging")
-	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"web", "other"},
+	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"web"},
 		AllowedEnvironments: []string{"platform/production", "platform/staging"}})
-	w1, _ := mustRegister(t, pool, tok, "w-1", "web", env("staging"))
-	w2, _ := mustRegister(t, pool, tok, "w-2", "web")
+	w1, _ := registerTagged(t, pool, tok, "w-1", "web", []string{"iis"}, env("staging", "iis"))
 
 	if _, err := addPoolResource(pool, staging.ID, web.ID); !errors.Is(err, store.ErrConflict) ||
 		!strings.Contains(err.Error(), `pool "web" has agents that are already resources of this environment: w-1; remove them first`) {
 		t.Fatalf("pool added where its agent is a resource: err = %v", err)
 	}
-	res, err := addPoolResource(pool, prod.ID, web.ID, "iis")
-	if err != nil {
+	if _, err := addPoolResource(pool, prod.ID, web.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetPoolAgentTags(ctx, pool, prod.ID, res.ID, w2.AgentID, []string{"blue"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := register(pool, tok, "w-2", "web", env("production")); !errors.Is(err, store.ErrConflict) ||
-		!strings.Contains(err.Error(), `pool "web" is a resource of environment "platform/production"; register without that environment`) {
-		t.Fatalf("agent registered where its pool is a resource: err = %v", err)
-	}
-
 	memberships := func(id int64) string {
 		t.Helper()
 		a, err := store.AgentByID(ctx, pool, id)
@@ -193,25 +173,58 @@ func TestPoolResourceMembership(t *testing.T) {
 		}
 		return fmt.Sprint(a.Environments)
 	}
-	if got, want := memberships(w1.AgentID), "[{platform production [iis] web} {platform staging [] }]"; got != want {
+	if got, want := memberships(w1.AgentID), "[{platform production [iis] web} {platform staging [iis] }]"; got != want {
 		t.Errorf("w-1 memberships %s, want %s", got, want)
 	}
-	if got, want := memberships(w2.AgentID), "[{platform production [iis blue] web}]"; got != want {
-		t.Errorf("w-2 memberships %s, want %s", got, want)
+	for _, c := range []struct {
+		tags []string
+		envs []protocol.EnvironmentRequest
+		want string
+	}{
+		{[]string{"blue"}, []protocol.EnvironmentRequest{env("production", "blue")}, "[{platform production [blue] web}]"},
+		{[]string{"green", "eu"}, nil, "[{platform production [green eu] web}]"},
+		{nil, nil, "[{platform production [] web}]"},
+	} {
+		w2, _ := registerTagged(t, pool, tok, "w-2", "web", c.tags, c.envs...)
+		if got := memberships(w2.AgentID); got != c.want {
+			t.Errorf("registered with %v and %v: memberships %s, want %s", c.tags, c.envs, got, c.want)
+		}
+		var own int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM environment_resources WHERE agent_id = $1", w2.AgentID).Scan(&own); err != nil || own != 0 {
+			t.Errorf("%d resources of its own, %v; want none", own, err)
+		}
 	}
+}
 
-	// The name in another pool is another agent: w-2's tags stay its own, still in pool web.
-	moved, _ := mustRegister(t, pool, tok, "w-2", "other")
-	if moved.AgentID == w2.AgentID {
-		t.Fatal("registering into another pool kept the agent")
+// TestMigrateAgentTags covers migration 0068: an agent starts with the tags of its own resources,
+// and tags set on a pool resource or on an agent inside one are dropped.
+func TestMigrateAgentTags(t *testing.T) {
+	pool, _ := migratedBefore(t, "0068")
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO projects (name) VALUES ('mig');
+		INSERT INTO environments (project_id, name) SELECT p.id, n FROM projects p, unnest('{one,two}'::text[]) n WHERE p.name = 'mig';
+		INSERT INTO pools (name) VALUES ('mig-vm'), ('mig-farm');
+		INSERT INTO agents (pool_id, name, secret_hash, enabled) SELECT id, name || '-1', name::bytea, true FROM pools WHERE name LIKE 'mig-%';
+		INSERT INTO environment_resources (environment_id, agent_id, name, tags)
+			SELECT e.id, a.id, a.name, CASE e.name WHEN 'one' THEN '{web,iis}'::text[] ELSE '{web}' END
+			FROM environments e, agents a WHERE a.name = 'mig-vm-1' AND e.name IN ('one', 'two');
+		INSERT INTO environment_resources (environment_id, pool_id, name, tags)
+			SELECT e.id, p.id, p.name, '{browser}' FROM environments e, pools p WHERE e.name = 'one' AND p.name = 'mig-farm';
+		INSERT INTO environment_resource_agent_tags (resource_id, agent_id, tags)
+			SELECT r.id, a.id, '{browser}' FROM environment_resources r JOIN agents a ON a.pool_id = r.pool_id`); err != nil {
+		t.Fatal(err)
 	}
-	var mine, theirs int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE agent_id = $1), count(*) FILTER (WHERE agent_id = $2)
-		FROM environment_resource_agent_tags`, w2.AgentID, moved.AgentID).Scan(&mine, &theirs); err != nil || mine != 1 || theirs != 0 {
-		t.Fatalf("tag rows: w-2 %d, the new agent %d, %v; want 1 and 0", mine, theirs, err)
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
 	}
-	if got := memberships(moved.AgentID); got != "[]" {
-		t.Errorf("the new agent's memberships %s, want none", got)
+	var vm, farm, vmRow, poolRow []string
+	if err := pool.QueryRow(ctx, `SELECT (SELECT tags FROM agents WHERE name = 'mig-vm-1'), (SELECT tags FROM agents WHERE name = 'mig-farm-1'),
+		(SELECT r.tags FROM environment_resources r JOIN environments e ON e.id = r.environment_id WHERE r.agent_id IS NOT NULL AND e.name = 'one'),
+		(SELECT tags FROM environment_resources WHERE pool_id IS NOT NULL)`).Scan(&vm, &farm, &vmRow, &poolRow); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fmt.Sprint(vm, farm, vmRow, poolRow), "[iis web] [] [web iis] []"; got != want {
+		t.Fatalf("tags %s, want %s", got, want)
 	}
 }
 

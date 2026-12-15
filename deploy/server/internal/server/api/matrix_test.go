@@ -126,24 +126,24 @@ func (f *fixtures) resource() string {
 }
 
 // poolResource adds a new pool with one agent to environment matrix/production as a pool resource
-// and returns the resource's path and the agent's id. Each call has a pool of its own, so the shared
+// and returns the resource's path. Each call has a pool of its own, so the shared
 // pool matrix stays out of the fork rule.
-func (f *fixtures) poolResource() (string, int64) {
+func (f *fixtures) poolResource() string {
 	_, env := f.agent()
 	name := "pool" + f.next()
 	p, err := store.CreatePool(ctx, f.e.pool, name, "", false)
 	if err != nil {
 		f.e.t.Fatal(err)
 	}
-	agent, _ := f.e.agent(f.e.regToken(store.RegToken{Name: name, AllowedPools: []string{name}}), "agent-"+f.next(), name)
+	f.e.agent(f.e.regToken(store.RegToken{Name: name, AllowedPools: []string{name}}), "agent-"+f.next(), name)
 	var r store.Resource
 	if err := store.InTx(ctx, f.e.pool, func(tx pgx.Tx) (err error) {
-		r, err = store.AddPoolResource(ctx, tx, env, p.ID, nil)
+		r, err = store.AddPoolResource(ctx, tx, env, p.ID)
 		return err
 	}); err != nil {
 		f.e.t.Fatal(err)
 	}
-	return "/api/environments/" + itoa(env) + "/resources/" + itoa(r.ID), agent
+	return "/api/environments/" + itoa(env) + "/resources/" + itoa(r.ID)
 }
 
 // connection creates generic-git connection name to the test git host in project matrix.
@@ -412,15 +412,10 @@ func matrixRows() []matrixRow {
 		{"POST", "/api/environments/{id}/resources", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			_, env := f.agent()
 			p, _ := store.CreatePool(ctx, f.e.pool, "pool"+f.next(), "", false)
-			return "/api/environments/" + itoa(env) + "/resources", map[string]any{"poolId": p.ID, "tags": []string{"matrix"}}
+			return "/api/environments/" + itoa(env) + "/resources", map[string]any{"poolId": p.ID}
 		}},
 		{"GET", "/api/environments/{id}/resources/{resourceId}/agents", "yyyynhyn", func(f *fixtures, _ store.User) (string, any) {
-			path, _ := f.poolResource()
-			return path + "/agents", nil
-		}},
-		{"PUT", "/api/environments/{id}/resources/{resourceId}/agents/{agentId}/tags", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
-			path, agent := f.poolResource()
-			return path + "/agents/" + itoa(agent) + "/tags", map[string]any{"tags": []string{"matrix"}}
+			return f.poolResource() + "/agents", nil
 		}},
 		{"GET", "/api/connections", "yyyynyyn", static("/api/connections", nil)},
 		{"POST", "/api/connections", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {

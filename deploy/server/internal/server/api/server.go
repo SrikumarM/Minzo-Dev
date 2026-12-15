@@ -301,8 +301,6 @@ func (s *Server) table() []route {
 		// The handler also checks pools.create (ADR 0067).
 		project(r("POST", "/api/environments/{id}/resources", rbac.EnvironmentsResourcesEdit, s.addPoolResource)),
 		project(r("GET", "/api/environments/{id}/resources/{resourceId}/agents", rbac.EnvironmentsView, s.poolResourceAgents)),
-		project(r("PUT", "/api/environments/{id}/resources/{resourceId}/agents/{agentId}/tags", rbac.EnvironmentsResourcesEdit,
-			s.setPoolAgentTags)),
 		project(r("GET", "/api/connections", rbac.ConnectionsView, s.connections)),
 		project(r("POST", "/api/connections", rbac.ConnectionsCreate, s.createConnection)),
 		project(r("POST", "/api/connections/test", rbac.ConnectionsCreate, s.testConnection)),

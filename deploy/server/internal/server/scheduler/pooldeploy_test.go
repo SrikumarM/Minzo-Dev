@@ -12,17 +12,17 @@ import (
 )
 
 // poolResource creates pool name with an online, enabled agent per agent name, and adds it to
-// environment env as a resource named after it with tags (ADR 0067). It returns the agents by name
+// environment env as a resource named after it (ADR 0067). It returns the agents by name
 // as targets of that resource.
-func (f *fixture) poolResource(env int64, name string, tags []string, agents ...string) map[string]vm {
+func (f *fixture) poolResource(env int64, name string, agents ...string) map[string]vm {
 	f.t.Helper()
 	p, err := store.CreatePool(ctx, f.db, name, "", false)
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	var resource int64
-	if err := f.db.QueryRow(ctx, "INSERT INTO environment_resources (environment_id, pool_id, name, tags) VALUES ($1, $2, $3, $4) RETURNING id",
-		env, p.ID, name, append([]string{}, tags...)).Scan(&resource); err != nil {
+	if err := f.db.QueryRow(ctx, "INSERT INTO environment_resources (environment_id, pool_id, name) VALUES ($1, $2, $3) RETURNING id",
+		env, p.ID, name).Scan(&resource); err != nil {
 		f.t.Fatal(err)
 	}
 	vms := map[string]vm{}
@@ -58,7 +58,7 @@ func TestPoolBatches(t *testing.T) {
 			env := f.environment("platform", "production")
 			f.vm(env, f.pool, "vm-01")
 			f.online(f.pool, "loose-01")
-			vms := f.poolResource(env, "farm", nil, "farm-04", "farm-02", "farm-05", "farm-01", "farm-03")
+			vms := f.poolResource(env, "farm", "farm-04", "farm-02", "farm-05", "farm-01", "farm-03")
 
 			run := f.newRun(newPlan(stage("Deploy", nil, deployment("Web", poolEnv(""), c.strategy, c.maxParallel))))
 			batchOf := map[string]int{}
@@ -93,8 +93,8 @@ func TestPoolBatches(t *testing.T) {
 	}
 }
 
-// Covers ADR 0067's targeting: a pool deployment's tags match the pool resource's tags plus each
-// agent's own there, resourceName and resourceId pick a pool resource, and neither resource type
+// Covers ADR 0067's targeting: a pool deployment's tags match the tags each agent registered with,
+// resourceName and resourceId pick a pool resource, and neither resource type
 // reaches the other's resources.
 func TestPoolTargetSelection(t *testing.T) {
 	const disabled = "targets left out because their agent is disabled: "
@@ -107,8 +107,8 @@ func TestPoolTargetSelection(t *testing.T) {
 		issues  []string // the instance's issues: warnings, then its error
 	}{
 		{name: "no tags", env: poolEnv(""), targets: []string{"farm-01", "farm-02", "farm-03", "spare-01"}},
-		{name: "pool and agent tags", env: poolEnv("web, IIS"), targets: []string{"farm-01", "farm-02"}},
-		{name: "tag on the pool or the agent", env: poolEnv("web"), targets: []string{"farm-01", "farm-02", "spare-01"}},
+		{name: "every tag, ignoring case", env: poolEnv("web, IIS"), targets: []string{"farm-01", "farm-02"}},
+		{name: "one tag, in both pools", env: poolEnv("web"), targets: []string{"farm-01", "farm-02", "spare-01"}},
 		{name: "resourceName ignores case", env: plan.Environment{Name: "production", ResourceType: "pool", ResourceName: "FARM"},
 			targets: []string{"farm-01", "farm-02", "farm-03"}},
 		{name: "resourceId", env: poolEnv(""), pick: "spare", targets: []string{"spare-01"}},
@@ -131,16 +131,10 @@ func TestPoolTargetSelection(t *testing.T) {
 			f := newFixture(t)
 			env := f.environment("platform", "production")
 			f.vm(env, f.pool, "vm-01", "web", "iis")
-			farm := f.poolResource(env, "farm", []string{"iis"}, "farm-02", "farm-01", "farm-03")
-			spare := f.poolResource(env, "spare", []string{"web"}, "spare-01")
-			for _, a := range []struct {
-				name string
-				tags []string
-			}{{"farm-01", []string{"web"}}, {"farm-02", []string{"Web", "linux"}}} {
-				if err := store.SetPoolAgentTags(ctx, f.db, env, farm[a.name].resource, farm[a.name].agent, a.tags); err != nil {
-					t.Fatal(err)
-				}
-			}
+			f.poolResource(env, "farm", "farm-02", "farm-01", "farm-03")
+			spare := f.poolResource(env, "spare", "spare-01")
+			f.exec(`UPDATE agents a SET tags = v.tags FROM (VALUES ('farm-01', '{iis,web}'::text[]), ('farm-02', '{iis,Web,linux}'),
+				('farm-03', '{iis}'), ('spare-01', '{web}')) AS v(name, tags) WHERE a.name = v.name`)
 			if c.sql != "" {
 				f.exec(c.sql)
 			}
@@ -194,7 +188,7 @@ func TestOfflineTargetsSkip(t *testing.T) {
 			strategy := "runOnce"
 			var vms map[string]vm
 			if c.pool {
-				vms = f.poolResource(f.environment("platform", "production"), "farm", nil, names...)
+				vms = f.poolResource(f.environment("platform", "production"), "farm", names...)
 				env.ResourceType, strategy = "pool", "rolling"
 			} else {
 				vms = f.fleet(names...)
@@ -240,7 +234,7 @@ func TestOfflineTargetsSkip(t *testing.T) {
 // job, with no on_failure dispatch (R18, KTD11).
 func TestPoolRemovedTarget(t *testing.T) {
 	f := newFixture(t)
-	vms := f.poolResource(f.environment("platform", "production"), "farm", nil, "farm-01", "farm-02", "farm-03")
+	vms := f.poolResource(f.environment("platform", "production"), "farm", "farm-01", "farm-02", "farm-03")
 	run := f.newRun(newPlan(stage("Deploy", nil, deployment("Web", poolEnv(""), "rolling", "1"))))
 	f.reconcile(run.ID)
 	f.runAs(vms["farm-01"], f.queued(run.ID, "lifecycle")[0].ID, protocol.Succeeded)
