@@ -6,7 +6,9 @@
 # run as the user who runs the install, the way the Azure agent installs. Run as root (sudo), from
 # the folder you want the agent in (it uses minzo-client-linux-amd64 next to this script or in dist/, or
 # downloads it from the server):
-#   sudo ./install-agent.sh https://ci.internal.lan mz_... linux-pool [agent-name]
+#   sudo ./install-agent.sh https://ci.internal.lan mz_... linux-pool [agent-name] [tags]
+# tags, such as web,eu, are how a deployment to the pool picks this agent; pass "" as the agent name
+# to keep the host name. Running this again replaces them, so pass them again.
 # For a second agent on the same machine, put this script in another folder and run it there with a
 # different pool or --name; each folder is its own agent, with its own service <product>.<pool>.<name>.
 # The binary is installed as <product>-client, product being the server's branding (minzo unbranded),
@@ -24,11 +26,12 @@ url="${1-}"
 token="${2-}"
 pool="${3-}"
 name="${4-}"
+tags="${5-}"
 
 # Interactive fallback: with a required value missing on a terminal, prompt for it; with no
 # terminal (cloud-init/user-data) fail as before, so an unattended install never hangs on a prompt.
 if { [ -z "$url" ] || [ -z "$token" ] || [ -z "$pool" ]; } && [ ! -t 0 ]; then
-	echo "usage: $0 <server url> <registration token> <pool> [agent name]" >&2
+	echo "usage: $0 <server url> <registration token> <pool> [agent name] [tags]" >&2
 	exit 2
 fi
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
@@ -37,6 +40,7 @@ if [ -z "$url" ] || [ -z "$token" ] || [ -z "$pool" ]; then
 	[ -n "$url" ]  || read -rp "Server URL: " url
 	[ -n "$pool" ] || read -rp "Pool: " pool
 	[ "$#" -ge 4 ] || read -rp "Agent name [$(hostname)]: " name
+	[ "$#" -ge 5 ] || read -rp "Tags, separated by commas (optional): " tags
 	[ -n "$token" ] || { read -rsp "Registration token: " token; echo; }   # hidden, never on the command line
 fi
 url="${url%/}"
@@ -87,7 +91,7 @@ fi
 # what makes the install self-contained and selects the per-agent service. Configure runs as the install
 # user so the files are theirs; MINZO_TOKEN keeps the token out of configure's argv.
 sudo -u "$run_user" env MZ_AGENT_CONFIG_DIR="$install_dir" MINZO_TOKEN="$token" \
-	"$exe" configure --url "$url" --pool "$pool" --name "$name" --work "$install_dir/_work"
+	"$exe" configure --url "$url" --pool "$pool" --name "$name" --work "$install_dir/_work" ${tags:+--tags "$tags"}
 
 # service install runs as root (it writes /etc/systemd/system) and, on this self-contained path, writes
 # a unit that runs as $run_user and gives them the folder. It reads the folder from MZ_AGENT_CONFIG_DIR

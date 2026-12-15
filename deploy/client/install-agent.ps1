@@ -5,7 +5,9 @@
 # defaults to the folder this script is in. Run it in an elevated PowerShell, from the folder you want
 # the agent in (it uses minzo-client-windows-amd64.exe next to this script or in dist\, or downloads it
 # from the server):
-#   .\install-agent.ps1 -Url https://ci.internal.lan -Token mz_... -Pool windows
+#   .\install-agent.ps1 -Url https://ci.internal.lan -Token mz_... -Pool windows [-Tags web,eu]
+# Tags are how a deployment to the pool picks this agent. Running this again replaces them, so pass
+# them again.
 # For a second agent on the same machine, put this script in another folder (or pass -Dir) and run it
 # with a different pool or -Name; each folder is its own agent, with its own service <product>.<pool>.<name>.
 # The binary is installed as <product>-client.exe, product being the server's branding (minzo
@@ -45,6 +47,7 @@ if ((-not $Url) -or (-not $Pool) -or (-not $Token)) {
             $answer = Read-Host "Agent name [$Name]"
             if ($answer) { $Name = $answer }
         }
+        if (-not $PSBoundParameters.ContainsKey('Tags')) { $Tags = Read-Host 'Tags, separated by commas (optional)' }
         if (-not $Token) {
             $sec = Read-Host 'Registration token' -AsSecureString   # hidden, never on the command line
             $Token = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))

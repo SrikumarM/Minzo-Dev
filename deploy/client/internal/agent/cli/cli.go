@@ -39,7 +39,7 @@ const (
 // usage names the command as installed: minzo-client, or <product>-client for a branded install.
 var usage = strings.NewReplacer("minzo-client", product.Exe()).Replace(`usage:
   minzo-client configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
-                      [--environment ENV [--tags a,b]] [--capability key=value ...]
+                      [--tags a,b] [--environment ENV] [--capability key=value ...]
                       [--env NAME ... | --no-env] [--insecure-dev]
   minzo-client run
   minzo-client service install | uninstall | status | start | stop | restart | name

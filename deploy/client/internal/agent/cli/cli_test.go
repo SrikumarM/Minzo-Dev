@@ -62,7 +62,7 @@ func TestConfigure(t *testing.T) {
 		t.Fatalf("code %d, out %q, stderr %q", code, out, errs)
 	}
 	if calls.Load() != 1 || got.Name != "web-01" || got.Capabilities["docker"] != "no" || got.Capabilities["Agent.Name"] != "web-01" ||
-		len(got.Environments) != 1 || strings.Join(got.Environments[0].Tags, ",") != "iis,web" {
+		len(got.Environments) != 1 || strings.Join(got.Environments[0].Tags, ",") != "iis,web" || got.Tags != nil {
 		t.Fatalf("request %+v", got)
 	}
 	c, cr, err := agent.Load(env["MZ_AGENT_CONFIG_DIR"])
@@ -73,6 +73,16 @@ func TestConfigure(t *testing.T) {
 		if st, _ := os.Stat(filepath.Join(env["MZ_AGENT_CONFIG_DIR"], agent.KeyFile)); st.Mode().Perm() != 0o600 {
 			t.Fatalf("agent.key mode %v", st.Mode().Perm())
 		}
+	}
+}
+
+// --tags needs no environment: alone, the tags go as the agent's own.
+func TestConfigureTags(t *testing.T) {
+	url, _, got := fakeRegister(t)
+	env, args := dirs(t)
+	if code, _, errs := run(env, append([]string{"configure", "--url", url, "--name", "a", "--tags", "iis, web,"}, args...)...); code != 0 ||
+		strings.Join(got.Tags, ",") != "iis,web" || len(got.Environments) != 0 {
+		t.Fatalf("code %d, request %+v, stderr %q", code, got, errs)
 	}
 }
 
@@ -195,7 +205,7 @@ func TestUsage(t *testing.T) {
 		t.Fatalf("version: %d %q", code, out)
 	}
 	for _, args := range [][]string{nil, {"nope"}, {"version", "x"}, {"service"}, {"service", "bogus"}, {"configure"},
-		{"configure", "--url", "https://x", "--token", "mz_x", "--pool", "p", "--tags", "a"}, {"configure", "--capability", "nokey"}} {
+		{"configure", "--capability", "nokey"}} {
 		if code, _, errs := run(nil, args...); code != 2 || errs == "" {
 			t.Errorf("%q: code %d, stderr %q", args, code, errs)
 		}

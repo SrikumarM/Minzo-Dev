@@ -102,6 +102,9 @@ type RegisterRequest struct {
 	Version      string               `json:"version"`
 	Capabilities map[string]string    `json:"capabilities"`
 	PublicKey    string               `json:"publicKey,omitempty"`
+	// Tags are the agent's own, besides those of Environments: the server keeps both as the
+	// agent's tags, by which a deployment to a pool resource selects it.
+	Tags []string `json:"tags,omitempty"`
 }
 
 // AgentTokenRequest is an Ed25519-signed short-lived assertion. Signature covers the JSON of

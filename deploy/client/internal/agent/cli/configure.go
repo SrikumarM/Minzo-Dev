@@ -40,7 +40,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	name := fs.String("name", "", "agent name (default: the host name)")
 	work := fs.String("work", agent.DefaultWork(getenv), "work folder")
 	environment := fs.String("environment", "", "environment to join, as name or project/name")
-	tags := fs.String("tags", "", "comma-separated tags of the environment resource")
+	tags := fs.String("tags", "", "comma-separated tags of this agent, by which deployments select it")
 	insecure := fs.Bool("insecure-dev", false, "allow an http:// URL (development only)")
 	noEnv := fs.Bool("no-env", false, "do not save PATH for service jobs")
 	var envNames []string
@@ -86,9 +86,6 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	case *server == "" || tok == "" || *pool == "":
 		fmt.Fprintln(stderr, product.Exe()+" configure: --url, a token (--token, --token-file or MINZO_TOKEN) and --pool are required")
 		return exitUsage
-	case *tags != "" && *environment == "":
-		fmt.Fprintln(stderr, product.Exe()+" configure: --tags needs --environment")
-		return exitUsage
 	case *noEnv && len(envNames) > 0:
 		fmt.Fprintln(stderr, product.Exe()+" configure: --no-env cannot be combined with --env")
 		return exitUsage
@@ -130,14 +127,18 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	}
 	req := protocol.RegisterRequest{Token: tok, Name: *name, Pool: *pool, OS: agent.OSName(), Arch: agent.Arch(),
 		Version: version.Version, Capabilities: agent.Capabilities(*name, caps), PublicKey: base64.RawStdEncoding.EncodeToString(public)}
-	if *environment != "" {
-		var ts []string
-		for _, t := range strings.Split(*tags, ",") {
-			if t = strings.TrimSpace(t); t != "" {
-				ts = append(ts, t)
-			}
+	var ts []string
+	for _, t := range strings.Split(*tags, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			ts = append(ts, t)
 		}
+	}
+	// The server takes an environment's tags as the agent's too. Tags goes alone only without one,
+	// so a server older than it still accepts every request it knew.
+	if *environment != "" {
 		req.Environments = []protocol.EnvironmentRequest{{Name: *environment, Tags: ts}}
+	} else {
+		req.Tags = ts
 	}
 	c := agent.NewClient(*server, "")
 	var reg protocol.RegisterResponse
