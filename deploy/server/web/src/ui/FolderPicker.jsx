@@ -16,8 +16,10 @@ const ROOT = '/';
 export function FolderPicker({ project, value, onChange, pipelines }) {
   const records = usePoll(() => allPages(api, `/api/projects/${encodeURIComponent(project)}/folders`), null, [project]);
   const known = folderPaths(pipelines, records.data ?? []);
-  const [picked, setPicked] = useState(known.includes(value) ? value : ROOT);
+  // null until the user picks: the starting folder shows once the folder list has loaded.
+  const [picked, setPicked] = useState(null);
   const [typed, setTyped] = useState('');
+  const shown = picked ?? (known.includes(value) ? value : ROOT);
   const set = (p, t) => {
     setPicked(p);
     setTyped(t);
@@ -25,9 +27,9 @@ export function FolderPicker({ project, value, onChange, pipelines }) {
   };
   return (
     <>
-      <Select label="Folder" value={picked} onChange={(v) => set(v, typed)} options={[{ value: ROOT, label: 'No folder' }, ...known.map((f) => ({ value: f, label: f }))]} />
+      <Select label="Folder" value={shown} onChange={(v) => set(v, typed)} options={[{ value: ROOT, label: 'No folder' }, ...known.map((f) => ({ value: f, label: f }))]} />
       <Field label="New folder" hint="Optional. Names separated by /, such as web/frontend. It wins over the folder above.">
-        <input value={typed} onChange={(e) => set(picked, e.target.value)} />
+        <input value={typed} onChange={(e) => set(shown, e.target.value)} />
       </Field>
     </>
   );

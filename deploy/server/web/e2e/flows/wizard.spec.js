@@ -144,6 +144,19 @@ test('an existing file is checked, its diagnostics shown, and Save and run queue
   await expect(page).toHaveURL(/\/runs\/\d+$/);
 });
 
+test('a folder in the address is preset in Review once the folder list loads', async ({ page }) => {
+  const H = { 'X-Requested-With': 'minzo' };
+  // An empty folder record: no pipeline names it, so the picker knows it only from the folder list.
+  expect((await page.request.post('/api/projects/Mixed-Case/folders', { headers: H, data: { path: 'Preset' } })).ok()).toBe(true);
+  try {
+    await page.goto(`${NEW}?step=review&connection=Mixed-Case-git&repo=team%2Fplatform&branch=main&template=go&folder=Preset`);
+    await heading(page, 'Review your pipeline YAML');
+    await expect(page.getByRole('combobox', { name: 'Folder' })).toHaveValue('Preset');
+  } finally {
+    await page.request.delete('/api/projects/Mixed-Case/folders?path=Preset', { headers: H });
+  }
+});
+
 test('Back and reload keep the step, and a finished step bar goes back', async ({ page }) => {
   await toConfigure(page);
   await page.reload();
