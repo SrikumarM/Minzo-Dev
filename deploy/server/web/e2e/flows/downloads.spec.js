@@ -80,6 +80,7 @@ test('the Versions tab uploads an agent file, lists it and deletes it', async ({
   const row = page.getByRole('row', { name: /9\.9\.0/ });
   await expect(row).toContainText('minzo-client-linux-amd64');
   await expect(row).toContainText('0 running');
+  await expect(row.locator('time')).toBeVisible(); // when it was uploaded
   // It is served under its versioned name, streamed from the bucket rather than redirected.
   const got = await page.request.get('/download/minzo-client-linux-amd64-9.9.0', { maxRedirects: 0 });
   expect(got.status()).toBe(200);

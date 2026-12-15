@@ -208,7 +208,7 @@ export function AgentVersions({ session }) {
                   </div>
                 </td>
                 <td className="align-top whitespace-nowrap">
-                  <Time at={v.createdAt} />
+                  <Time iso={v.createdAt} />
                   {v.createdBy && <div className="text-sm text-ink-2">{v.createdBy}</div>}
                 </td>
                 {manage && (
