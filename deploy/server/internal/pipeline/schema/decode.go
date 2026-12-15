@@ -687,6 +687,9 @@ func (b *builder) environment(n *ytree.Node) *plan.Environment {
 		}
 	}
 	e.Tags = b.textOr(f["tags"], "")
+	if _, err := plan.ParseTags(e.Tags); err != nil {
+		b.errorf(f["tags"].Pos, "%s", err)
+	}
 	if v := f["offlineTargets"]; v != nil {
 		if t := b.text(v, "offlineTargets"); t == "fail" || t == "skip" {
 			e.OfflineTargets = t

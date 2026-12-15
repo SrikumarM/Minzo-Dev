@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/store"
@@ -134,9 +135,15 @@ func (s *Server) register(c *agentCall) error {
 			return badRequest("environment name is empty")
 		}
 		tags = append(tags, e.Tags...)
-		b.Environments[i].Tags = cleanTags(e.Tags)
+		var err error
+		if b.Environments[i].Tags, err = cleanTags(e.Tags); err != nil {
+			return err
+		}
 	}
-	tags = cleanTags(tags)
+	tags, err := cleanTags(tags)
+	if err != nil {
+		return err
+	}
 	var secret string
 	var hash, public []byte
 	if b.PublicKey != "" {
@@ -150,7 +157,7 @@ func (s *Server) register(c *agentCall) error {
 	}
 	addr := auth.ClientAddr(c.r, s.proxies)
 	var reg store.Registered
-	err := store.InTx(c.r.Context(), s.pool, func(tx pgx.Tx) error {
+	err = store.InTx(c.r.Context(), s.pool, func(tx pgx.Tx) error {
 		var err error
 		reg, err = store.Register(c.r.Context(), tx, store.Registration{TokenHash: auth.Hash(b.Token), Name: b.Name, Pool: b.Pool,
 			Environments: b.Environments, Hostname: b.Capabilities[protocol.CapabilityComputerName], OS: b.OS, Arch: b.Arch,
@@ -265,18 +272,22 @@ func refusalError(r *store.Refusal) error {
 	return badRequest("%s", r.Msg)
 }
 
-// cleanTags trims tags and drops empty ones and repeats, ignoring case.
-func cleanTags(tags []string) []string {
+// cleanTags trims tags and drops empty ones and repeats, ignoring case. A tag no deployment could
+// select is a 400 (ADR 0068).
+func cleanTags(tags []string) ([]string, error) {
 	out := []string{}
 	seen := map[string]bool{}
 	for _, t := range tags {
 		t = strings.TrimSpace(t)
+		if err := plan.CheckTag(t); err != nil {
+			return nil, badRequest("%s", err)
+		}
 		if k := strings.ToLower(t); t != "" && !seen[k] {
 			seen[k] = true
 			out = append(out, t)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (s *Server) heartbeat(c *agentCall) error {

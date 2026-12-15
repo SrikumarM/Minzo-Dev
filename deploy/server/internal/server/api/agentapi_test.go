@@ -126,6 +126,7 @@ func TestRegisterErrors(t *testing.T) {
 		{tok, "x", "a", []protocol.EnvironmentRequest{{Name: "production"}}, http.StatusBadRequest},
 		{tok, "web-01", "b", []protocol.EnvironmentRequest{prod}, http.StatusConflict},
 		{tok, "bad/name", "a", nil, http.StatusBadRequest},
+		{tok, "x", "a", []protocol.EnvironmentRequest{{Name: "platform/production", Tags: []string{"None"}}}, http.StatusBadRequest},
 	} {
 		if got := e.register(c.token, c.name, c.pool, c.envs...); got.Code != c.status {
 			t.Errorf("%s %s %v: %d %s, want %d", c.name, c.pool, c.envs, got.Code, got.Body.String(), c.status)

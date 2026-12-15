@@ -194,12 +194,12 @@ func advanceDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 
 // snapshotTargets returns the targets of targeted deployment in (R14): those of its environment in
 // the run's project whose resource is of its type (an agent resource for virtualMachine, each agent
-// of a pool resource for pool, ADR 0067), that carry all its tags (split on commas, trimmed,
-// compared ignoring case), narrowed by resourceName (ignoring case) or resourceId of the resource,
-// in byte order of name (the agent's, for a pool). Those whose agent is disabled are left out with a
-// warning. With offlineTargets skip, the offline enabled ones are returned apart as offline. No
-// target left, or an offline enabled one otherwise, fails in before any dispatch (R15); ok is false
-// then.
+// of a pool resource for pool, ADR 0067), that match every rule of its tags (plan.ParseTags, ADR
+// 0068), narrowed by resourceName (ignoring case) or resourceId of the resource, in byte order of
+// name (the agent's, for a pool). Those whose agent is disabled are left out with a warning, and a
+// '!tag' no target carries gets one too, since a misspelled one leaves nothing out. With
+// offlineTargets skip, the offline enabled ones are returned apart as offline. No target left, or an
+// offline enabled one otherwise, fails in before any dispatch (R15); ok is false then.
 func (rc *runCtx) snapshotTargets(ctx context.Context, in *instance) (ts, offline []target, ok bool, err error) {
 	e := in.job.Environment
 	rs, err := store.EnvironmentTargets(ctx, rc.tx, rc.run.Project, e.Name)
@@ -207,22 +207,25 @@ func (rc *runCtx) snapshotTargets(ctx context.Context, in *instance) (ts, offlin
 		return nil, nil, false, err
 	}
 	kind := map[string]string{"virtualMachine": "agent", "pool": "pool"}[e.ResourceType]
-	var tags []string
-	for _, t := range strings.Split(e.Tags, ",") {
-		if t = strings.TrimSpace(t); t != "" {
-			tags = append(tags, t)
+	rules, err := plan.ParseTags(e.Tags)
+	if err != nil { // a plan stored before the compiler checked tags
+		return nil, nil, false, rc.fail(ctx, in, err.Error())
+	}
+	for _, rule := range rules {
+		carried := func(r store.Target) bool { return r.Kind == kind && !rule.Match(r.Tags) }
+		if rule.Not && !rule.NoTags() && !slices.ContainsFunc(rs, carried) {
+			in.Issues = append(in.Issues, protocol.Issue{Type: "warning", Message: fmt.Sprintf(
+				"tags '!%s' left nothing out: no target of environment '%s' has the tag '%s'", rule.Tag, e.Name, rule.Tag)})
 		}
 	}
 	slices.SortFunc(rs, func(a, b store.Target) int { return strings.Compare(a.Name, b.Name) })
 	var disabled, down []string
 	for _, r := range rs {
-		missing := func(tag string) bool {
-			return !slices.ContainsFunc(r.Tags, func(t string) bool { return strings.EqualFold(t, tag) })
-		}
+		unmet := func(rule plan.TagRule) bool { return !rule.Match(r.Tags) }
 		t := target{Name: r.Name, Resource: r.ResourceID, Agent: r.AgentID, Pool: r.PoolID}
 		switch {
 		case r.Kind != kind, e.ResourceName != "" && !strings.EqualFold(r.ResourceName, e.ResourceName),
-			e.ResourceID != 0 && r.ResourceID != int64(e.ResourceID), slices.ContainsFunc(tags, missing):
+			e.ResourceID != 0 && r.ResourceID != int64(e.ResourceID), slices.ContainsFunc(rules, unmet):
 			continue
 		case !r.Enabled:
 			disabled = append(disabled, r.Name)

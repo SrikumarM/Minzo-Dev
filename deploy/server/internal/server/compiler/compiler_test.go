@@ -214,13 +214,24 @@ func TestDeploymentRules(t *testing.T) {
 // TestEnvironmentSelectors: a resource selector without resourceType makes a VM deployment
 // (AS6, R44), which needs no pool; a bare name needs one.
 func TestEnvironmentSelectors(t *testing.T) {
-	for _, env := range []string{" staging.web-01", " { name: staging, tags: web }", " { name: staging, resourceName: web-01 }", " { name: staging, resourceId: 7 }"} {
+	for _, env := range []string{" staging.web-01", " { name: staging, tags: web }", " { name: staging, resourceName: web-01 }", " { name: staging, resourceId: 7 }",
+		" { name: staging, tags: '!iis' }", " { name: staging, tags: none }", " { name: staging, tags: 'web,!iis' }"} {
 		p, _ := compileOK(t, deployment("", env, runOnceScript))
 		if e := p.Stages[0].Jobs[0].Environment; e.ResourceType != "virtualMachine" {
 			t.Errorf("environment:%s gave %+v, want resourceType virtualMachine", env, e)
 		}
 	}
 	compileFails(t, deployment("", " staging", runOnceScript), "pipeline.yml:2:17: job 'D' has no pool")
+	// ADR 0068: tags that would silently reach every resource do not compile.
+	for tags, want := range map[string]string{
+		"'!'":       "tags '!': '!' needs one tag after it, such as '!iis'",
+		"'!!iis'":   "tags '!!iis': '!' needs one tag after it, such as '!iis'",
+		"','":       "tags names no tag; leave tags out to target every resource",
+		"'!$(tag)'": "tags '!$(tag)' uses $( ), which is not expanded here; use ${{ }}",
+		"!iis":      "explicit tags such as '!iis' are not supported",
+	} {
+		compileFails(t, deployment("", "\n      name: staging\n      tags: "+tags, runOnceScript), "pipeline.yml:5:13: "+want)
+	}
 }
 
 // TestPoolResources: resourceType pool takes the same selectors as virtualMachine and, like it,

@@ -248,6 +248,9 @@ func TestEnvironmentsAPI(t *testing.T) {
 	one := resources + "/" + itoa(rs[0].ID)
 	as(adminA, "PATCH", one, map[string]any{"tags": []string{"x"}}).want(http.StatusNotFound)
 	as(admin, "PATCH", one, map[string]any{}).want(http.StatusBadRequest)
+	for _, tag := range []string{"none", "!iis", "a,b"} { // no deployment could select them (ADR 0068)
+		as(admin, "PATCH", one, map[string]any{"tags": []string{"eu", tag}}).want(http.StatusBadRequest)
+	}
 	var r resourceJSON
 	json.Unmarshal(as(admin, "PATCH", one, map[string]any{"tags": []string{" eu ", "iis", "EU"}}).want(http.StatusOK).Body.Bytes(), &r)
 	if !slices.Equal(r.Tags, []string{"eu", "iis"}) {

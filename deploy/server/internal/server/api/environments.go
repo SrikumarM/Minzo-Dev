@@ -392,6 +392,10 @@ func (s *Server) updateResource(c *call) error {
 	if b.Tags == nil {
 		return badRequest("send tags")
 	}
+	tags, err := cleanTags(*b.Tags)
+	if err != nil {
+		return err
+	}
 	e, err := s.pathEnvironment(c, rbac.EnvironmentsResourcesEdit)
 	if err != nil {
 		return err
@@ -402,7 +406,7 @@ func (s *Server) updateResource(c *call) error {
 	}
 	var r store.Resource
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
-		if r, err = store.SetResourceTags(c.ctx(), tx, e.ID, id, cleanTags(*b.Tags)); err != nil {
+		if r, err = store.SetResourceTags(c.ctx(), tx, e.ID, id, tags); err != nil {
 			return err
 		}
 		data := resourceAudit(e, r)
