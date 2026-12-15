@@ -43,6 +43,7 @@ test('Edit opens the YAML editor: it validates the text and Save commits it, sho
   await expect(dialog.getByText(/did not take the commit/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Discard edits' }).click();
+  await page.getByRole('dialog', { name: 'Discard your edits?' }).getByRole('button', { name: 'Discard edits' }).click();
   await expect(editor).toContainText('Run unit tests');
 });
 
@@ -68,10 +69,10 @@ test('Alt+Shift+Arrow selects a column and typing edits every line of it', async
   await expect(lines.nth(1)).toHaveText('Z2');
   await expect(lines.nth(2)).toHaveText('Z3');
 
-  // Up shrinks the box again, and Ctrl+Shift+Alt+Arrow is the same selection (VS Code's keys)
+  // Up shrinks the box again
   await page.keyboard.press('ControlOrMeta+Home');
-  await page.keyboard.press('ControlOrMeta+Shift+Alt+ArrowDown');
-  await page.keyboard.press('ControlOrMeta+Shift+Alt+ArrowDown');
+  await page.keyboard.press('Alt+Shift+ArrowDown');
+  await page.keyboard.press('Alt+Shift+ArrowDown');
   await expect(status).toContainText('3 cursors');
   await page.keyboard.press('Alt+Shift+ArrowUp');
   await expect(status).toContainText('2 cursors');
@@ -84,18 +85,42 @@ test('Alt+Shift+Arrow selects a column and typing edits every line of it', async
   await expect(editor).toBeFocused();
 });
 
-test('VS Code and Notepad++ line keys: move, duplicate, comment, delete, occurrences, join, save', async ({ page }) => {
+test('Enter starts the next line where the current one starts, and Tab goes to the next stop', async ({ page }) => {
+  const { lines, status } = await open(page, 'steps:\n  - task: CmdLine@1\n    inputs:');
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(status).toContainText('Ln 3, Col 3');
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await expect(status).toContainText('Ln 5, Col 5');
+  await page.keyboard.press('Tab');
+  await expect(status).toContainText('Ln 5, Col 7');
+  await page.keyboard.type('script: x');
+  await expect(lines.nth(4)).toHaveText('      script: x');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(status).toContainText('Ln 6, Col 7');
+});
+
+test('Notepad++ line keys: move, duplicate, comment, delete, occurrences, join, save', async ({ page }) => {
   const { editor, lines, status } = await open(page, 'one: 1\ntwo: 2\nthree: 3\n');
   await lines.nth(0).click();
   await page.keyboard.press('Alt+ArrowDown');
   await expect(lines.nth(0)).toHaveText('two: 2');
   await expect(lines.nth(1)).toHaveText('one: 1');
-  await page.keyboard.press('ControlOrMeta+Shift+D');
+  await page.keyboard.press('ControlOrMeta+d');
   await expect(lines.nth(1)).toHaveText('one: 1');
   await expect(lines.nth(2)).toHaveText('one: 1');
-  await page.keyboard.press('ControlOrMeta+/');
+  await page.keyboard.press('Control+Shift+ArrowDown');
+  await expect(lines.nth(3)).toHaveText('three: 3'); // the copies are equal: the second moved, not the next line
+  await page.keyboard.press('Control+q');
   await expect(lines.nth(2)).toHaveText('# one: 1');
   await page.keyboard.press('ControlOrMeta+Shift+K');
+  await expect(lines.nth(2)).toHaveText('one: 1');
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(lines.nth(2)).toHaveText('# one: 1');
+  await page.keyboard.press('ControlOrMeta+l');
   await expect(lines.nth(2)).toHaveText('three: 3');
 
   // Ctrl+J joins the line with the next one
@@ -108,8 +133,8 @@ test('VS Code and Notepad++ line keys: move, duplicate, comment, delete, occurre
 
   await type(page, editor, 'x: 1\nx: 2\nx: 3\n');
   await page.keyboard.press('ControlOrMeta+Home');
-  await page.keyboard.press('ControlOrMeta+d');
-  await page.keyboard.press('ControlOrMeta+Shift+L');
+  await page.keyboard.press('ControlOrMeta+F3');
+  await page.keyboard.press('Alt+Enter');
   await expect(status).toContainText('3 cursors');
   await page.keyboard.type('y');
   await expect(lines.nth(2)).toHaveText('y: 3');
@@ -147,14 +172,13 @@ test('indent guides follow the nesting, the status bar shows the caret and the k
   await expect(whitespace).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.cm-highlightSpace').first()).toBeAttached();
 
-  await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
-  const help = page.getByRole('group', { name: 'Editor keyboard shortcuts' });
-  await expect(help).toBeVisible();
-  for (const group of ['Selection', 'Multi-cursor', 'Lines', 'Folding', 'Search', 'File']) await expect(help.getByRole('heading', { name: group })).toBeVisible();
-  await expect(help).toContainText('Ctrl+Shift+Alt+Arrows');
-  await expect(help).toContainText('Ctrl+Shift+D');
-  await page.keyboard.press('Escape');
-  await expect(help).toBeHidden();
+  // the key list opens in a tab of its own
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('link', { name: 'Keyboard shortcuts' }).click();
+  const help = await opened;
+  for (const group of ['Selection', 'Multi-cursor', 'Lines', 'Folding', 'Search', 'Completion', 'File']) await expect(help.getByRole('heading', { name: group, exact: true })).toBeVisible();
+  await expect(help.getByText('Ctrl+Shift+D', { exact: true })).toBeVisible();
+  await help.close();
   await expect(editor).toBeVisible();
 });
 

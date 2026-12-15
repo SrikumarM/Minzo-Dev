@@ -16,14 +16,16 @@ test('isMac reads the platform', () => {
   assert.equal(isMac(null), false);
 });
 
-test('the key table has the six groups and no binding twice within the groups', () => {
-  assert.deepEqual(KEY_GROUPS.map((g) => g.name), ['Selection', 'Multi-cursor', 'Lines', 'Folding', 'Search', 'File']);
-  const seen = new Set();
-  for (const row of KEY_GROUPS.flatMap((g) => g.rows)) {
-    assert.ok(row.what && row.keys.length);
-    for (const k of row.keys) {
-      assert.ok(!seen.has(k), `${k} is listed twice`);
-      seen.add(k);
+test('the key table has the seven groups and no binding twice within a group', () => {
+  assert.deepEqual(KEY_GROUPS.map((g) => g.name), ['Selection', 'Multi-cursor', 'Lines', 'Folding', 'Search', 'Completion', 'File']);
+  for (const g of KEY_GROUPS) {
+    const seen = new Set();
+    for (const row of g.rows) {
+      assert.ok(row.what && row.keys.length);
+      for (const k of row.keys) {
+        assert.ok(!seen.has(k), `${k} is listed twice in ${g.name}`);
+        seen.add(k);
+      }
     }
   }
 });

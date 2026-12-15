@@ -597,7 +597,8 @@ Route `/p/{project}/pipelines/{id}/edit`, opened by **Edit**. It shows the pipel
 The pipeline YAML editor and the Templates file editor share one code editor (CodeMirror 6 with its YAML language, [ADR 0027](adr/0027-template-libraries-code-editor-and-run-back-link.md)), labelled "YAML of `<path>`":
 
 - Syntax colours for keys, strings, numbers, literals, comments and directives, from the `--code-*` tokens of each theme; line numbers, the active line, folding, bracket matching and highlighting of the selected word elsewhere.
-- Search and replace (`Ctrl+F`), multiple cursors, undo and redo, `Ctrl+/` toggles comments, `Tab` and `Shift+Tab` indent by two spaces.
+- Search and replace (`Ctrl+F`), multiple cursors, undo and redo.
+- The keys are Notepad++'s where editors differ. `Enter` starts the next line where the current one starts, with no guess from the YAML nesting. `Tab` puts spaces at the cursor up to the next stop of two, or indents a selection; `Shift+Tab` outdents. `Ctrl+D` duplicates, `Ctrl+L` deletes the line, `Ctrl+Shift+Up` and `Down` move it, `Ctrl+Q` toggles a comment, `Ctrl+K` and `Ctrl+Shift+K` comment and uncomment, `Alt+0` and `Shift+Alt+0` fold and unfold all. **Keyboard shortcuts** above the editor lists every key.
 - Lint marks in the gutter and under the text: the YAML parser's errors and warnings as the text changes, and the server's diagnostics after **Validate**.
 - In the pipeline editor (not the Templates editor), schema-aware completion of keys, step kinds, task names and a task's inputs, from [GET /api/pipeline-schema](api/rest.md#get-apipipeline-schema) and [GET /api/tasks](api/rest.md#get-apitasks); hovering a key shows its one-line doc or, when the key is refused there, why, and hovering a task input shows its type, whether it is required, its default and its allowed values.
 - `Shift+Alt+F` formats, `Ctrl+S` opens the save dialog when there is something to save. Read-only without the edit permission.
@@ -811,7 +812,7 @@ Route `/p/{project}/environments/{id}`. A back arrow to the list, the environmen
 
 **Settings** (shown with `environments.edit`). A **Retention** panel with one field, **Keep releases**: how many of the newest passing releases to this environment keep their run history and artifacts past the time limit (ADR 0061). Empty inherits the production default (the project or global **Production environments keep**, else 1); `0` keeps nothing beyond the other leases. Saving sends [`PATCH /api/environments/{id}`](api/rest.md#patch-apienvironmentsid) with `keepReleases` (a number, or `null` to inherit). The environment's keep count comes from the project environments list, which the page already reads.
 
-- Table: name, agent status, enabled, tags. A pool row has a **Pool** chip by its name and shows "N agents, M online" ("No agents" when empty) in place of the status and enabled cells.
+- Table: name, resource type (**Virtual machine** for an agent, **Pool** for a pool; in YAML `resourceType: virtualMachine` and `pool`), agent status, enabled, tags. A pool row shows "N agents, M online" ("No agents" when empty) in place of the status and enabled cells.
 - An agent joins by registering with `--environment` ([agents.md](agents.md)); a whole pool joins with **Add pool**. The empty state names both ways.
 - **Pool agents.** A pool row's name opens the dialog "Agents of `<pool>`": each agent's name, status, enabled flag and tags, by name, from [`GET /api/environments/{id}/resources/{resourceId}/agents`](api/rest.md#get-apienvironmentsidresourcesresourceidagents). It is read only: a line above the table says that tags are set on each agent's machine, when it registers.
 

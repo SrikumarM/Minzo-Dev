@@ -6,7 +6,7 @@
 // rectangularSelection and no crosshairCursor, so box selection has one trigger, Alt+Shift, not also
 // plain Alt-drag, and plain Alt no longer turns the pointer into a "+"). This file adds column (box)
 // selection on the keyboard and the mouse (Alt+Shift drag or click), Tab to accept a completion, the
-// VS Code and Notepad++ line keys, indent
+// Notepad++ keys (its key wins where VS Code's differs; lib/editorcommands.js), indent
 // guides, a visible-whitespace toggle, an editor-local text-size zoom (the toolbar buttons, Ctrl +/-/0
 // or Ctrl+wheel; saved per browser so it zooms the code, not the page), a status bar and a link to the keyboard-shortcuts page
 // (/shortcuts, lib/editorkeys.js lists every binding). Lint marks are the YAML parser's errors as the
@@ -24,13 +24,14 @@ import { EditorView } from 'codemirror';
 import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, drawSelection, dropCursor, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, highlightWhitespace, hoverTooltip, keymap, lineNumbers, ViewPlugin } from '@codemirror/view';
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
-import { copyLineDown, defaultKeymap, deleteToLineStart, history, historyKeymap, indentSelection, indentWithTab, redoSelection, selectLine, undoSelection } from '@codemirror/commands';
+import { cursorMatchingBracket, defaultKeymap, deleteLine, deleteToLineEnd, deleteToLineStart, history, historyKeymap, indentLess, indentSelection, lineComment, lineUncomment, moveLineDown, moveLineUp, redoSelection, toggleComment, undoSelection } from '@codemirror/commands';
 import { bracketMatching, defaultHighlightStyle, foldAll, foldGutter, foldKeymap, getIndentUnit, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, lintKeymap } from '@codemirror/lint';
-import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap, selectMatches, selectSelectionMatches } from '@codemirror/search';
+import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap, searchPanelOpen, selectMatches, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
 import { yaml } from '@codemirror/lang-yaml';
 import { tags } from '@lezer/highlight';
 import { boxMove, boxRanges } from '../lib/editorbox.js';
+import { change, duplicate, insertLine, newline, tab } from '../lib/editorcommands.js';
 import { activeGuide, guideLevels } from '../lib/indentguides.js';
 import { format, problems } from '../lib/yamlformat.js';
 import { completionsAt, contextAt } from '../lib/pipelineSchema.js';
@@ -268,22 +269,10 @@ function mouseBox(view, event) {
 
 // --- line and case commands CodeMirror has no command for ---
 
-const change = (view, f) => {
-  if (view.state.readOnly) return false;
-  view.dispatch(view.state.update(view.state.changeByRange(f), { scrollIntoView: true, userEvent: 'input' }));
-  return true;
-};
 const recase = (fn) => (view) =>
   change(view, (r) => {
     const text = fn(view.state.sliceDoc(r.from, r.to));
     return r.empty ? { range: r } : { changes: { from: r.from, to: r.to, insert: text }, range: EditorSelection.range(r.from, r.from + text.length) };
-  });
-// A new line above, indented like the line the cursor is on.
-const insertLineAbove = (view) =>
-  change(view, (r) => {
-    const line = view.state.doc.lineAt(r.from);
-    const indent = /^\s*/.exec(line.text)[0];
-    return { changes: { from: line.from, insert: `${indent}\n` }, range: EditorSelection.cursor(line.from + indent.length) };
   });
 // Join each selected line with the next (a one-line cursor joins that line and the one after), with
 // one space between the texts; a blank line is just removed.
@@ -403,12 +392,15 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
       return out;
     }, { delay: 300 });
     // Above the defaults, so Alt+Shift+Arrow is a column selection and not "select syntax node" or
-    // "copy line"; duplicate line is Ctrl+Shift+D instead. Mod is Ctrl, or Cmd on macOS.
+    // "copy line"; duplicate line is Ctrl+D instead. Mod is Ctrl, or Cmd on macOS. Enter accepts an
+    // open suggestion first: autocompletion() binds it above these.
     const keys = Prec.high(
       keymap.of([
         // Tab accepts the open autocomplete suggestion (the world-standard key); acceptCompletion
-        // returns false when no suggestion is open, so Tab then falls through to indent as before.
+        // returns false when no suggestion is open, so the next Tab binding runs.
         { key: 'Tab', run: acceptCompletion },
+        { key: 'Tab', run: tab, shift: indentLess },
+        { key: 'Enter', run: newline },
         // One box-selection trigger, Alt+Shift+Arrow, matching the Alt+Shift mouse box (no second combo).
         ...['Left', 'Right', 'Up', 'Down'].map((d) => ({ key: `Shift-Alt-Arrow${d}`, run: (v) => columnSelect(v, d), preventDefault: true })),
         // Editor-local zoom. These take over the browser's own Ctrl +/-/0 while the editor has focus,
@@ -420,20 +412,35 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         { key: 'Mod-s', preventDefault: true, run: () => (props.current.onSave?.(), true) },
         { key: 'Shift-Alt-f', preventDefault: true, run: (ev) => !ev.state.readOnly && runFormat(ev) },
         { key: 'Mod-Shift-f', preventDefault: true, run: indentSelection },
-        { key: 'Mod-Shift-d', preventDefault: true, run: copyLineDown },
-        { key: 'Mod-l', mac: 'Ctrl-l', preventDefault: true, run: selectLine },
-        { key: 'Alt-Enter', scope: 'editor search-panel', preventDefault: true, run: (v) => selectMatches(v) || selectSelectionMatches(v) },
-        { key: 'Mod-Shift-Enter', preventDefault: true, run: insertLineAbove },
+        { key: 'Mod-d', preventDefault: true, run: duplicate },
+        { key: 'Mod-Shift-d', preventDefault: true, run: duplicate },
+        { key: 'Mod-l', preventDefault: true, run: deleteLine },
+        { key: 'Mod-Shift-l', preventDefault: true, run: deleteLine },
+        { key: 'Ctrl-Shift-ArrowUp', preventDefault: true, run: moveLineUp },
+        { key: 'Ctrl-Shift-ArrowDown', preventDefault: true, run: moveLineDown },
+        { key: 'Ctrl-q', preventDefault: true, run: toggleComment },
+        { key: 'Mod-k', preventDefault: true, run: lineComment },
+        { key: 'Mod-Shift-k', preventDefault: true, run: lineUncomment },
+        { key: 'Mod-b', preventDefault: true, run: cursorMatchingBracket },
+        { key: 'Mod-F3', preventDefault: true, run: selectNextOccurrence },
+        // selectMatches opens the search panel when nothing was searched, so the editor tries the selection first.
+        { key: 'Alt-Enter', scope: 'search-panel', preventDefault: true, run: selectMatches },
+        { key: 'Alt-Enter', preventDefault: true, run: (v) => selectSelectionMatches(v) || (searchPanelOpen(v.state) && selectMatches(v)) },
+        { key: 'Mod-Enter', preventDefault: true, run: insertLine(true) },
+        { key: 'Ctrl-Alt-Shift-Enter', preventDefault: true, run: insertLine(true) },
+        { key: 'Mod-Shift-Enter', preventDefault: true, run: insertLine(false) },
+        { key: 'Ctrl-Alt-Enter', preventDefault: true, run: insertLine(false) },
         { key: 'Mod-j', preventDefault: true, run: joinLines },
         { key: 'Mod-Shift-u', preventDefault: true, run: recase((t) => t.toUpperCase()) },
         { key: 'Mod-u', preventDefault: true, run: recase((t) => t.toLowerCase()) },
         { key: 'Alt-u', preventDefault: true, run: undoSelection },
         { key: 'Shift-Alt-u', preventDefault: true, run: redoSelection },
         { key: 'Mod-Shift-Backspace', preventDefault: true, run: deleteToLineStart },
+        { key: 'Mod-Shift-Delete', preventDefault: true, run: deleteToLineEnd },
         { key: 'Mod-g', preventDefault: true, run: gotoLine },
         { key: 'Mod-h', mac: 'Mod-Alt-f', preventDefault: true, run: openSearchPanel },
-        { key: 'Mod-k Mod-0', preventDefault: true, run: foldAll },
-        { key: 'Mod-k Mod-j', preventDefault: true, run: unfoldAll },
+        { key: 'Alt-0', preventDefault: true, run: foldAll },
+        { key: 'Shift-Alt-0', preventDefault: true, run: unfoldAll },
       ]),
     );
     // The YAML language instance, reused so schema completion can hang off its language data (the
@@ -493,7 +500,6 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         extensions: [
           keys,
           setup,
-          keymap.of([indentWithTab]),
           yamlLang,
           schemaExtensions,
           indentUnit.of('  '),
