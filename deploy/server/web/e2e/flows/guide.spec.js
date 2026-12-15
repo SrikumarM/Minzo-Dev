@@ -155,13 +155,13 @@ test('the home: search marks matches, the category narrows, Back keeps both, "/"
   await expect(h1(page, 'Expressions')).toBeVisible();
 
   // Back leaves the page for the home as it was, however many of its sections were visited
+  await page.setViewportSize({ width: 1440, height: 800 });
   await page.goto('/guide?category=Utility');
   await taskRow(page, 'FileCopy@1').getByRole('link').click();
-  await page.locator('details', { hasText: 'On this page' }).locator('summary').click();
-  await page.locator('details').getByRole('link', { name: 'Inputs', exact: true }).click();
+  const nav = page.getByRole('navigation', { name: 'On this page' });
+  await nav.getByRole('link', { name: 'Inputs', exact: true }).click();
   await expect(page).toHaveURL('/guide/FileCopy#inputs');
-  await page.locator('details', { hasText: 'On this page' }).locator('summary').click();
-  await page.locator('details').getByRole('link', { name: 'Examples', exact: true }).click();
+  await nav.getByRole('link', { name: 'Examples', exact: true }).click();
   await expect(page).toHaveURL('/guide/FileCopy#examples');
   await page.getByRole('button', { name: 'Back to the Guide' }).click();
   await expect(page).toHaveURL('/guide?category=Utility');
@@ -172,11 +172,13 @@ test('the home: search marks matches, the category narrows, Back keeps both, "/"
 });
 
 test('a page: the outline follows the reader, code and headings copy, and the foot leads on', async ({ page, context }) => {
-  await page.setViewportSize({ width: 1500, height: 800 }); // the outline stands beside the text from 1400px
+  await page.setViewportSize({ width: 1400, height: 800 }); // about the least window with the outline beside the text
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const clip = () => page.evaluate(() => navigator.clipboard.readText());
   await page.goto('/guide/FileCopy');
   const nav = page.getByRole('navigation', { name: 'On this page' });
+  await expect(nav).toBeVisible();
+  expect(await page.locator('article table').evaluateAll((all) => all.map((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth))).toEqual([0, 0]); // no table is cut off
   await nav.getByRole('link', { name: 'Behaviour', exact: true }).click();
   await expect(page).toHaveURL('/guide/FileCopy#behaviour');
   await expect(nav.getByRole('link', { name: 'Behaviour', exact: true })).toHaveAttribute('aria-current', 'location');
@@ -197,7 +199,18 @@ test('a page: the outline follows the reader, code and headings copy, and the fo
   // a narrow screen folds the outline into the page
   await page.goto('/guide/yaml-reference');
   await expect(h1(page, 'Pipeline YAML reference')).toBeVisible();
-  await page.screenshot({ path: 'e2e/out/shots/guide-reference-1500.png' });
+  const outline = page.getByRole('navigation', { name: 'On this page' });
+  await page.screenshot({ path: 'e2e/out/shots/guide-reference-1400.png' });
+  // the room for it is the content's, so a smaller Text size keeps it beside the text in a smaller window
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect(outline).toBeHidden();
+  const zoom = (z) => page.evaluate((v) => { document.documentElement.style.zoom = v; document.documentElement.style.setProperty('--zoom', v); }, z);
+  await zoom('0.75');
+  await expect(outline).toBeVisible();
+  const text = await page.getByRole('article').boundingBox();
+  expect((await outline.boundingBox()).x).toBeGreaterThan(text.x + text.width);
+  await page.screenshot({ path: 'e2e/out/shots/guide-reference-1100-small.png' });
+  await zoom('1');
   await page.setViewportSize({ width: 360, height: 740 });
   // names what is too wide, so a failure says where to look
   expect(

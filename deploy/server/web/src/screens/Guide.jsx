@@ -347,7 +347,7 @@ function OnThisPage({ page, items }) {
     if (a.offsetTop < el.scrollTop || a.offsetTop + a.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = a.offsetTop - el.clientHeight / 2;
   }, [at]);
   return (
-    <nav ref={box} aria-label="On this page" className="sticky top-[72px] max-h-[calc(100dvh/var(--zoom)-96px)] self-start overflow-y-auto max-[1400px]:hidden">
+    <nav ref={box} aria-label="On this page" className="sticky top-[72px] max-h-[calc(100dvh/var(--zoom)-96px)] hidden self-start overflow-y-auto @min-[1040px]:block">
       <p className="mb-1.5 pl-3 text-sm font-semibold">On this page</p>
       <Outline page={page} items={items} at={at} />
     </nav>
@@ -419,28 +419,32 @@ function GuidePage({ page }) {
           </>
         }
       />
-      <div className={long ? 'grid gap-x-8 min-[1400px]:grid-cols-[minmax(0,1fr)_200px]' : undefined}>
-        <div className="min-w-0">
-          {long && (
-            // the narrow screen's outline; it closes before the link scrolls, so the target does not move
-            <details className={`${RULE} mb-3.5 min-[1400px]:hidden`} onClickCapture={(e) => e.target.closest('a') && (e.currentTarget.open = false)}>
-              <summary className="cursor-pointer font-semibold">On this page</summary>
-              <div className="mt-2">
-                <Outline page={page} items={items} all />
-              </div>
-            </details>
-          )}
-          <Panel poll={doc}>
-            {(d) => (
-              // a long name in the text breaks rather than widen a phone's page; table cells keep their own rule
-              <article className="[overflow-wrap:anywhere]">
-                <Blocks blocks={d.blocks} />
-              </article>
+      {/* the content's own width decides, not the window's, so the Text size zoom and a folded sidebar
+          count; below 1040px the outline would cut off a task's inputs table */}
+      <div className="@container">
+        <div className={long ? 'grid gap-x-6 @min-[1040px]:grid-cols-[minmax(0,1fr)_200px]' : undefined}>
+          <div className="min-w-0">
+            {long && (
+              // the narrow screen's outline; it closes before the link scrolls, so the target does not move
+              <details className={`${RULE} mb-3.5 @min-[1040px]:hidden`} onClickCapture={(e) => e.target.closest('a') && (e.currentTarget.open = false)}>
+                <summary className="cursor-pointer font-semibold">On this page</summary>
+                <div className="mt-2">
+                  <Outline page={page} items={items} all />
+                </div>
+              </details>
             )}
-          </Panel>
-          {doc.data && index.data && <Neighbours index={index.data} page={page} />}
+            <Panel poll={doc}>
+              {(d) => (
+                // a long name in the text breaks rather than widen a phone's page; table cells keep their own rule
+                <article className="[overflow-wrap:anywhere]">
+                  <Blocks blocks={d.blocks} />
+                </article>
+              )}
+            </Panel>
+            {doc.data && index.data && <Neighbours index={index.data} page={page} />}
+          </div>
+          {long && <OnThisPage key={page} page={page} items={items} />}
         </div>
-        {long && <OnThisPage key={page} page={page} items={items} />}
       </div>
     </>
   );
