@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sidebar, can, parse, toggleGroup, toggleRail, stored, switchList, MAX_PROJECTS, SWITCH_LIMIT } from './nav.js';
+import { sidebar, can, parse, toggleGroup, toggleRail, stateValue, stored, switchList, MAX_PROJECTS, SWITCH_LIMIT } from './nav.js';
 
 // The view rows of GET /api/permissions (plan R16), plus two action rows, as the server sends them.
 const CATALOGUE = [
@@ -169,6 +169,13 @@ test('parse keeps only what it understands: bad JSON, unknown ids and wrong type
   assert.deepEqual(parse({ v: 1, rail: true, closed: ['delivery', 'nope', 'delivery', 'top', 'projects'] }), { rail: true, closed: ['delivery'] });
   assert.deepEqual(parse('{"rail":true,"closed":["organization"]}'), { rail: true, closed: ['organization'] });
   assert.deepEqual(parse({ rail: 'yes' }), none);
+});
+
+test('every group with a heading folds, and stays folded when its stored state is read back', () => {
+  const catalogue = [...CATALOGUE, { id: 'backups.view', screen: 'Backups', judged: 'global' }];
+  const groups = sidebar(catalogue, { global: all([...VIEWS, 'backups.view']), projects: {} }, 'web').groups.filter((g) => g.label);
+  assert.ok(groups.some((g) => g.id === 'backups'));
+  for (const g of groups) assert.deepEqual(parse(stateValue(toggleGroup(parse(null), g.id))).closed, [g.id]);
 });
 
 test('toggleGroup and toggleRail round-trip, and an unknown id changes nothing', () => {

@@ -153,7 +153,7 @@ export function switchList(projects, current, query = '') {
 // Stored sidebar state (KTD5): which categories are closed and whether the sidebar is a rail. It
 // lives in browser storage as {v, rail, closed}; parse reads whatever was stored and keeps only
 // what it understands, so a bad value is the default of everything open and no rail.
-const TOGGLES = ['delivery', 'agents', 'settings', 'user-management', 'organization'];
+const TOGGLES = GROUPS.filter((g) => g.label).map((g) => g.id);
 export const NAV_KEY = 'ci.nav';
 
 export function parse(raw) {
