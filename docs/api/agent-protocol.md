@@ -38,7 +38,7 @@ Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-red
 - Error bodies use the REST format: `{"error": {"code": "…", "message": "…"}}`. See [rest.md](rest.md#errors).
 
 ```
-POST /register        {token, name, pool, environments:[{name,tags[]}], os, arch, version, capabilities}
+POST /register        {token, name, pool, environments:[{name,tags[]}], tags[], os, arch, version, capabilities}
                    →  {agentId, secret, heartbeatSeconds:10, pollWaitSeconds:30}
 POST /heartbeat       {status, dispatchId?, capabilities?}  →  {cancel:[dispatchId], drain:bool}
 GET  /jobs/next?wait=30                                     →  204 | JobMessage
@@ -112,6 +112,7 @@ Called once by `minzo-client configure`, and again on each re-registration. See 
   "name": "web-01",
   "pool": "windows-iis-prod",
   "environments": [{"name": "production", "tags": ["iis", "web"]}],
+  "tags": [],
   "os": "Windows",
   "arch": "X64",
   "version": "1.0.0",
@@ -125,6 +126,7 @@ Called once by `minzo-client configure`, and again on each re-registration. See 
 - `name`: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Unique in the pool, ignoring case.
 - `pool`: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. The pool is found without regard to case, and the agent joins it under its stored spelling.
 - `environments[].name`: a bare environment name, or `project/environment`. Tags are trimmed; empty tags and repeats (ignoring case) are dropped.
+- `tags`: optional tags of the agent itself. The server adds the tags of every requested environment to them, and `resourceType: pool` deployments select the agent by the result. `configure` sends `tags` only when it names no environment, so a server older than this field refuses (`400`) only `--tags` without `--environment`.
 - The server shows `capabilities["Agent.ComputerName"]` as the agent's host name.
 
 Response `200 OK`:
@@ -141,8 +143,8 @@ The response contains no persistent bearer secret. The server checks, in one tra
 2. The pool is in `allowedPools`. A missing pool is created when the token has `autoCreate`.
 3. Each environment resolves among `allowedEnvironments`. A qualified name must be listed as written. A bare name must match exactly one entry. The environment must exist; registration never creates one.
 4. The agent is created, or taken over by name (below). It is created offline, and enabled unless the token has `startDisabled`.
-5. Its resources become the requested environments, named after the agent, with their tags. A resource name is unique in its environment, ignoring case.
-6. `uses` goes up by one, and the audit log gets `agent.register` or `agent.reregister` (and `pool.create` when the pool was created). The rows hold the token's id and name and the client address, never the token.
+5. Its resources become the requested environments, named after the agent, with their tags. An environment that has the agent's pool as a resource gets none: the agent is there through its pool. A resource name is unique in its environment, ignoring case. The agent's own tags are replaced, so a registration without tags clears them.
+6. `uses` goes up by one, and the audit log gets `agent.register` or `agent.reregister` (and `pool.create` when the pool was created). The rows hold the agent's tags, the token's id and name and the client address, never the token.
 
 | Error | When |
 |---|---|
@@ -150,7 +152,7 @@ The response contains no persistent bearer secret. The server checks, in one tra
 | `401 unauthorized` | Unknown, revoked, expired or used-up token |
 | `403 forbidden` | Pool or environment outside the token's scope |
 | `404 not_found` | The pool does not exist and the token has no `autoCreate`, or the environment does not exist |
-| `409 conflict` | The environment already has a resource with this name (an agent of the same name in another pool), or the agent's pool is already a resource of that environment (`pool "linux-web" is a resource of environment "platform/production"; register without that environment and set this agent's tags on the pool resource`) |
+| `409 conflict` | The environment already has a resource with this name (an agent of the same name in another pool) |
 
 A refused registration is logged as a warning with the name, pool and client address, never the token.
 

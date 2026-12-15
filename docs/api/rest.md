@@ -2009,7 +2009,7 @@ Permission: `environments.view` in the environment's project. Paginated, in id o
   "items": [
     {"id": 31, "kind": "agent", "name": "web-01", "agentId": 57, "agentStatus": "idle", "enabled": true, "tags": ["iis", "web"]},
     {"id": 34, "kind": "agent", "name": "web-04", "agentId": 60, "agentStatus": "offline", "enabled": true, "tags": ["iis", "web"]},
-    {"id": 40, "kind": "pool", "name": "linux-web", "agentId": 0, "agentStatus": "", "enabled": false, "tags": ["linux"],
+    {"id": 40, "kind": "pool", "name": "linux-web", "agentId": 0, "agentStatus": "", "enabled": false, "tags": [],
      "poolId": 4, "pool": "linux-web", "agents": 6, "onlineAgents": 5}
   ],
   "nextCursor": null
@@ -2019,7 +2019,7 @@ Permission: `environments.view` in the environment's project. Paginated, in id o
 A resource is an agent or a pool. `kind` says which: `agent` or `pool`.
 
 - An **agent** resource is the agent's membership in the environment, created when the agent registers. `name` is the agent's name. `agentStatus` is the agent's `status` (`idle`, `busy`, `offline` or `disabled`, as in [GET /api/agents](#get-apiagents)) and `enabled` its enabled flag.
-- A **pool** resource is a whole pool, added with [POST /api/environments/{id}/resources](#post-apienvironmentsidresources). `name` is the pool's name, `poolId` and `pool` name the pool, `agents` counts its agents and `onlineAgents` the ones online. `tags` are the tags every agent of the pool carries here; each agent's own tags are listed by [GET …/agents](#get-apienvironmentsidresourcesresourceidagents). A pool item has `agentId` `0`, `agentStatus` `""` and `enabled` `false`; an agent item has none of the pool keys.
+- A **pool** resource is a whole pool, added with [POST /api/environments/{id}/resources](#post-apienvironmentsidresources). `name` is the pool's name, `poolId` and `pool` name the pool, `agents` counts its agents and `onlineAgents` the ones online. Its `tags` are always empty: each agent carries the tags it registered with, listed by [GET …/agents](#get-apienvironmentsidresourcesresourceidagents). A pool item has `agentId` `0`, `agentStatus` `""` and `enabled` `false`; an agent item has none of the pool keys.
 
 `name` is unique in the environment ignoring case, across both kinds.
 
@@ -2028,10 +2028,10 @@ A resource is an agent or a pool. `kind` says which: `agent` or `pool`.
 Permission: `environments.resources.edit` in the environment's project **and** `pools.create`, global role; at Own, only on an environment the caller created. Adds a pool to the environment as a resource, so a deployment with `resourceType: pool` reaches its agents ([../environments-and-approvals.md](../environments-and-approvals.md#pool-resources)). Both permissions are needed because the pool's agents are then barred from fork runs of other environments, in every project.
 
 ```json
-{"poolId": 4, "tags": ["linux"]}
+{"poolId": 4}
 ```
 
-`poolId` is required. `tags` is optional and is cleaned as in [PATCH](#patch-apienvironmentsidresourcesresourceid). The resource is named after the pool. Response `201 Created` with the resource, as an item of [GET /api/environments/{id}/resources](#get-apienvironmentsidresources).
+`poolId` is required. There are no tags to send: a pool's agents carry the tags they registered with. The resource is named after the pool. Response `201 Created` with the resource, as an item of [GET /api/environments/{id}/resources](#get-apienvironmentsidresources).
 
 | Status | When |
 |---|---|
@@ -2044,21 +2044,21 @@ Audited as `environment.resource.add`. Agents register into an environment as be
 
 ### PATCH /api/environments/{id}/resources/{resourceId}
 
-Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Replaces the tags.
+Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Replaces the tags of an agent resource. They apply to `virtualMachine` targets in this environment only.
 
 ```json
 {"tags": ["iis", "web", "eu"]}
 ```
 
-`tags` is required. Tags are trimmed; empty tags and repeats (ignoring case) are dropped. For a pool resource these are the tags every agent of the pool carries here; an agent's own tags are set with [PUT …/agents/{agentId}/tags](#put-apienvironmentsidresourcesresourceidagentsagentidtags). Response `200 OK` with the resource. An unknown resource is `404 not_found`. Audited as `environment.resource.update`.
+`tags` is required. Tags are trimmed; empty tags and repeats (ignoring case) are dropped. Response `200 OK` with the resource. A pool resource is `409 conflict`: it has no tags, and its agents' tags are set only by their registration. An unknown resource is `404 not_found`. Audited as `environment.resource.update`.
 
 ### DELETE /api/environments/{id}/resources/{resourceId}
 
-Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Removes the resource from the environment. The agent stays in its pool, and joins again only when it re-registers with that environment. A removed pool resource takes its agents' own tags with it; the pool and its agents stay. Response `204 No Content`. Audited as `environment.resource.remove`.
+Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Removes the resource from the environment. The agent stays in its pool, and joins again only when it re-registers with that environment. The pool of a removed pool resource and its agents stay, and the agents keep their tags. Response `204 No Content`. Audited as `environment.resource.remove`.
 
 ### GET /api/environments/{id}/resources/{resourceId}/agents
 
-Permission: `environments.view` in the environment's project. The agents of a pool resource, by name, each with its own tags in this pool resource. Not paginated: `nextCursor` is always `null`.
+Permission: `environments.view` in the environment's project. The agents of a pool resource, by name, each with the tags it registered with. Not paginated: `nextCursor` is always `null`.
 
 ```json
 {
@@ -2070,17 +2070,7 @@ Permission: `environments.view` in the environment's project. The agents of a po
 }
 ```
 
-`state` is the agent's `status`, as `agentStatus` above. `tags` are the agent's own tags here; for a deployment the agent also carries the pool resource's tags. A resource that is not a pool resource of the environment is `404 not_found`.
-
-### PUT /api/environments/{id}/resources/{resourceId}/agents/{agentId}/tags
-
-Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Replaces one agent's own tags in a pool resource.
-
-```json
-{"tags": ["web", "eu"]}
-```
-
-`tags` is required and is cleaned as in [PATCH](#patch-apienvironmentsidresourcesresourceid); `[]` clears them. Response `200 OK` with the agent, as an item of [GET …/agents](#get-apienvironmentsidresourcesresourceidagents). A resource that is not a pool resource of the environment, or an agent that is not in its pool, is `404 not_found`. Audited as `environment.resource.agent.update`. The change applies to jobs that start after it.
+`state` is the agent's `status`, as `agentStatus` above. `tags` are the tags a deployment with `resourceType: pool` selects the agent by, the same in every environment. A resource that is not a pool resource of the environment is `404 not_found`.
 
 ### GET /api/environments/{id}/deployments
 

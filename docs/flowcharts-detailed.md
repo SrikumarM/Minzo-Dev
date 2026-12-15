@@ -837,7 +837,7 @@ PNG: [flowcharts-detailed-07b-deployment-batches-loss-redeploy.png](diagrams/flo
 Shows how a deployment job rolls out. A deployment without a resource type runs one lifecycle
 dispatch in its pool. A VM or pool deployment snapshots its targets, then creates dispatches batch
 by batch, each pinned to a target's agent. A VM target is an agent that joined the environment. A
-pool target is an enabled agent of a pool resource, with the pool resource's tags plus its own. A
+pool target is an enabled agent of a pool resource, with the tags it registered with. A
 failed batch halts the rollout, and the watchdog turns a lost agent into the same failure. Follows
 `internal/server/scheduler/deploy.go`, `internal/server/watchdog/watchdog.go`,
 `internal/server/store/agents.go` and `internal/server/api/artifacts.go`.
@@ -1613,9 +1613,9 @@ PNG: [flowcharts-detailed-15b-data-model-agents-envs.png](diagrams/flowcharts-de
 
 Shows the tables behind pools, agents, registration, environments, checks, approvals and locks.
 Locks are the table `environment_locks`, with one row per environment. A resource row names an
-agent or a pool, exactly one of them, and a pool resource keeps tags per agent. Names and keys come
-from `migrations/0002_agents.sql`, `0007_checks.sql`, `0011_access.sql` and
-`0067_environment_pool_resources.sql`. The PNG lacks the pool resource until it is made again from
+agent or a pool, exactly one of them; a pool's agents carry their own tags. Names and keys come
+from `migrations/0002_agents.sql`, `0007_checks.sql`, `0011_access.sql`,
+`0067_environment_pool_resources.sql` and `0068_agent_tags.sql`. The PNG lacks the pool resource until it is made again from
 this source.
 
 ```mermaid
@@ -1624,8 +1624,6 @@ erDiagram
     registration_tokens ||--o{ agents : "last registered"
     agents ||--o{ environment_resources : "is a resource of"
     pools ||--o{ environment_resources : "is a resource of"
-    environment_resources ||--o{ environment_resource_agent_tags : "tags per agent"
-    agents ||--o{ environment_resource_agent_tags : "tagged in a pool resource"
     projects ||--o{ environments : "has"
     environments ||--o{ environment_resources : "has"
     environments ||--o{ environment_checks : "has ordered"
@@ -1666,6 +1664,7 @@ erDiagram
         boolean online
         timestamptz last_heartbeat_at
         jsonb system_capabilities
+        text tags "array, set by its registration"
         bigint registration_token_id FK
     }
     environments {
@@ -1680,11 +1679,6 @@ erDiagram
         bigint agent_id FK "or pool_id, exactly one"
         bigint pool_id FK "ON DELETE RESTRICT"
         text name UK
-    }
-    environment_resource_agent_tags {
-        bigint resource_id PK
-        bigint agent_id PK
-        text tags "array, added to the resource's tags"
     }
     environment_checks {
         bigint id PK

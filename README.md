@@ -281,7 +281,7 @@ another agent.
 
 ```sh
 # Linux, from the folder you want the agent in (or run with no arguments to be prompted):
-sudo ./install-agent.sh https://ci.example.internal mz_xxx linux-pool [agent-name]
+sudo ./install-agent.sh https://ci.example.internal mz_xxx linux-pool [agent-name] [tags]
 ```
 
 ```powershell
@@ -289,26 +289,27 @@ sudo ./install-agent.sh https://ci.example.internal mz_xxx linux-pool [agent-nam
 .\install-agent.ps1 -Url https://ci.example.internal -Token mz_xxx -Pool windows
 ```
 
-**Environment tags.** Tags belong to an agent's **environment resource**, not to the agent: an agent
-gets tags only when it joins an environment (`configure --environment <project/env> --tags a,b`).
-`install-agent.sh` has no environment or tags option; `install-agent.ps1` takes `-Environment` and
-`-Tags` but does not prompt for them. To add them after the install:
+**Tags.** An agent's tags come from its registration (`configure --tags a,b`, the fifth argument of
+`install-agent.sh`, or `-Tags` of `install-agent.ps1`; both scripts also ask when they prompt). A
+deployment with `resourceType: pool` selects the pool's agents by them. The web UI shows them and
+cannot change them.
 
-- **The agent is already in the environment:** Environments → the environment → **Resources** →
-  **Edit tags** (`environments.resources.edit`). The change applies to jobs that start after it.
-- **The agent never joined one:** there is no "Add resource" in the UI, so re-register it with the
-  same pool and name. It keeps its id and history and gets a new secret; this spends one token use.
-  The token must allow that environment, and if it is marked **Only its own agents** it must be the
-  token that registered this agent. From the agent's folder, as the user who installed it (not with
-  `sudo`: the service runs as that user and must be able to read the new key):
+With `--environment <project/env>` as well, the agent also joins that environment as a
+`virtualMachine` resource with the same tags. Those can be edited there afterwards: Environments →
+the environment → **Resources** → **Edit tags** (`environments.resources.edit`).
 
-  ```sh
-  sudo systemctl stop minzo.<pool>.<name>
-  MZ_AGENT_CONFIG_DIR="$PWD" MINZO_TOKEN=mz_xxx ./minzo-client configure \
-    --url https://ci.example.internal --pool <pool> --name <name> --work "$PWD/_work" \
-    --environment <project/env> --tags web,api
-  sudo systemctl start minzo.<pool>.<name>
-  ```
+To change an agent's tags, register it again with the same pool and name. It keeps its id and history
+and gets a new secret; this spends one token use. A token marked **Only its own agents** must be the
+one that registered this agent. From the agent's folder, as the user who installed it (not with
+`sudo`: the service runs as that user and must be able to read the new key):
+
+```sh
+sudo systemctl stop minzo.<pool>.<name>
+MZ_AGENT_CONFIG_DIR="$PWD" MINZO_TOKEN=mz_xxx ./minzo-client configure \
+  --url https://ci.example.internal --pool <pool> --name <name> --work "$PWD/_work" \
+  --tags web,api
+sudo systemctl start minzo.<pool>.<name>
+```
 
 Labels a job's `demands:` match are **capabilities**, not tags: an admin edits them at any time in
 **Pools and agents**, with no re-registration.
@@ -569,7 +570,8 @@ installs touch.
 | `--name` | Agent name, unique in the pool. |
 | `--work` | Work folder. Default: `_work` beside the executable. |
 | `--capability key=value` | Extra capability that job `demands` match. Repeatable. |
-| `--environment`, `--tags` | Join an environment as a deployment target, with tags. |
+| `--tags` | Tags by which deployments select this agent. |
+| `--environment` | Join an environment as a deployment target of its own, with the same tags. |
 
 ### Pipeline concurrency (YAML)
 

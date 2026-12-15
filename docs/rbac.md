@@ -268,7 +268,6 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/environments/{id}/repositories`, `POST /api/environments/{id}/branches` | `environments.checks.edit`, at Own only an environment the caller created, and the connection the call names must be in the same project and visible under `connections.view` (at Own, one the caller created). The Branch control picker browses a repository's branches with them; they read the git host and write nothing |
 | `PATCH` and `DELETE /api/environments/{id}/resources/{resourceId}` | `environments.resources.edit` |
 | `POST /api/environments/{id}/resources` (add a pool) | `environments.resources.edit` in the environment's project, and `pools.create` globally: the pool's agents are then barred from other environments' fork runs in every project |
-| `PUT /api/environments/{id}/resources/{resourceId}/agents/{agentId}/tags` | `environments.resources.edit` |
 | `/api/connections` (`POST /api/connections/test` needs `connections.create`) | `connections.view`, `connections.create`, `connections.edit`, `connections.delete` |
 | `GET`, `POST`, `PATCH`, `DELETE /api/projects/{p}/notifications/…` | `notifications.view` for the lists, `notifications.edit` for every change and for a test send, in project `{p}` |
 | `/api/variable-groups` | `variablegroups.view`, `variablegroups.create`, `variablegroups.edit`, `variablegroups.delete` |
@@ -517,7 +516,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
 | Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
 | Registration tokens | `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke`, `regtoken.renew`. Rows written before the token merge also carry `robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke`; the log is a hash chain, so they are never rewritten ([ADR 0056](adr/0056-tokens-merge-robots.md)) |
-| Environments | `environment.create`, `environment.update`, `environment.reorder`, `environment.checks.update`, `environment.resource.add`, `environment.resource.update`, `environment.resource.agent.update`, `environment.resource.remove`, `environment.rollback` |
+| Environments | `environment.create`, `environment.update`, `environment.reorder`, `environment.checks.update`, `environment.resource.add`, `environment.resource.update`, `environment.resource.remove`, `environment.rollback` |
 | Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `folder.create`, `folder.delete` |
 | Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts) |
 | Approvals | `approval.approve`, `approval.reject`, `approval.expire` (system) |

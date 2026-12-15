@@ -225,7 +225,7 @@ The agents one token registered are listed by `GET /api/agents?registeredBy={id}
 ```
 minzo-client configure --url URL --pool POOL (--token TOKEN | --token-file FILE | MINZO_TOKEN env)
                     [--name NAME] [--work DIR]
-                    [--environment ENV [--tags a,b]] [--capability key=value ...]
+                    [--tags a,b] [--environment ENV] [--capability key=value ...]
                     [--env NAME ... | --no-env] [--insecure-dev]
 minzo-client run                  # foreground: heartbeat and job poll until stopped
 minzo-client service install      # Windows: SCM service "minzo"; Linux: systemd unit; macOS: LaunchAgent
@@ -271,8 +271,8 @@ They are a thin wrapper over the OS tools below, kept for parity with the Azure 
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
 | `--work` | no | Work folder. Default: `_work` beside the minzo-client executable; relative values are resolved beside it |
-| `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. Refused (`409`) when the agent's pool is already a resource of that environment: leave it out and set the agent's tags on the pool resource |
-| `--tags` | no | Comma-separated tags for that resource, for example `iis,web`. Needs `--environment` |
+| `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. When the agent's pool is already a resource of that environment, the agent is there through its pool and gets no resource of its own |
+| `--tags` | no | Comma-separated tags of this agent, for example `iis,web`. A deployment with `resourceType: pool` selects the agent by them, in every environment its pool is a resource of. With `--environment` they are that resource's tags too. Nothing else sets an agent's own tags: to change them, run `configure` again |
 | `--capability` | no | `key=value` capability, reported with the detected ones. Repeatable |
 | `--insecure-dev` | no | Allow an `http://` URL. Development only |
 
@@ -367,7 +367,7 @@ sudo journalctl -u minzo -f
 sudo systemctl restart minzo
 ```
 
-Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` instead does a **self-contained** install in one run, run as root (the binary, `_work` and the config all land in the script's own folder, owned by and run as the user who runs the install — see [Self-contained install](#self-contained-install-several-agents-on-one-host)): `install-agent.sh <server url> <registration token> <pool> [agent name]`. Pass the token as `-` to read it from stdin instead of argv (`echo "$MZ_TOKEN" | sudo ./install-agent.sh <server url> - <pool>`); `install-agent.ps1` reads `$env:MINZO_TOKEN` when `-Token` is omitted. Run `install-agent.sh` on an interactive terminal with only the server URL, or with no arguments, and it prompts for whatever is missing — server URL, pool, agent name (default the host name), then the registration token (hidden, never in argv). Passing all the arguments stays the non-interactive path. With a required value missing and no terminal attached, it prints the usage line and exits `2` instead of prompting, so cloud-init and user-data never hang.
+Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` instead does a **self-contained** install in one run, run as root (the binary, `_work` and the config all land in the script's own folder, owned by and run as the user who runs the install — see [Self-contained install](#self-contained-install-several-agents-on-one-host)): `install-agent.sh <server url> <registration token> <pool> [agent name] [tags]`. Pass the token as `-` to read it from stdin instead of argv (`echo "$MZ_TOKEN" | sudo ./install-agent.sh <server url> - <pool>`); `install-agent.ps1` reads `$env:MINZO_TOKEN` when `-Token` is omitted. Run `install-agent.sh` on an interactive terminal with only the server URL, or with no arguments, and it prompts for whatever is missing — server URL, pool, agent name (default the host name), tags (optional), then the registration token (hidden, never in argv). Passing all the arguments stays the non-interactive path. With a required value missing and no terminal attached, it prints the usage line and exits `2` instead of prompting, so cloud-init and user-data never hang.
 
 Linux prerequisites:
 
@@ -867,7 +867,7 @@ A server-hosted externals mirror stays a later design (post-v1): `GET /api/agent
 Running `configure` again with the **same name** in the same pool (ignoring case) re-registers that agent. The registration token must allow the pool and every environment requested.
 
 - The agent keeps its id and its history. It gets a new secret, and the old one stops working at once.
-- Its environment memberships become the ones requested. Pass the same `--environment` and `--tags` again, or it leaves its environments.
+- Its environment memberships become the ones requested. Pass the same `--environment` and `--tags` again, or it leaves its environments and loses its tags.
 - Its reported capabilities are replaced; user capabilities set by an admin are kept.
 - A dispatch it was running fails with `AgentLost`, because the old process can no longer complete it.
 - It shows offline until its next heartbeat.

@@ -173,7 +173,7 @@ targets := agents of the pool resources of env in the run's project
            ORDER BY agent name                      (byte order)
 ```
 
-- **Tags.** An agent's tags are the pool resource's tags plus that agent's own tags in that pool resource. With no `tags`, every agent of the pool is a target.
+- **Tags.** An agent's tags are the ones it registered with (`minzo-client configure --tags`, or the install script). They cannot be edited in the web UI, so a click cannot point a deployment at another agent. With no `tags`, every agent of the pool is a target.
 - **One pool.** `resourceName` or `resourceId` picks one pool resource. A pool resource is named after its pool.
 - **Disabled agents** are left out with the same warning as VM targets.
 - **Names.** The target name, and `$(Environment.ResourceName)`, is the agent's name. `$(Environment.ResourceId)` is the pool resource's id, the same for every agent of that pool.
@@ -181,14 +181,14 @@ targets := agents of the pool resources of env in the run's project
 - The offline rule and `offlineTargets` apply as for VM targets.
 - **No target.** When nothing is left, the message says `pool resource target`: `environment 'production' has no pool resource target with tags 'web'`.
 
-Worked example. Pool `linux-web` is a resource of `production` with the tag `linux`. Its agents carry these own tags there:
+Worked example. Pool `linux-web` is a resource of `production`. Its agents registered with these tags:
 
-| Agent | Own tags | Tags for a deployment | State |
-|---|---|---|---|
-| `lnx-01` | `web` | `linux`, `web` | idle |
-| `lnx-02` | `web` | `linux`, `web` | idle |
-| `lnx-03` | none | `linux` | idle |
-| `lnx-04` | `web` | `linux`, `web` | disabled |
+| Agent | Tags | State |
+|---|---|---|
+| `lnx-01` | `linux`, `web` | idle |
+| `lnx-02` | `linux`, `web` | idle |
+| `lnx-03` | `linux` | idle |
+| `lnx-04` | `linux`, `web` | disabled |
 
 - No `tags` selects `lnx-01`, `lnx-02`, `lnx-03`. `lnx-04` is left out with a warning.
 - `tags: web` selects `lnx-01`, `lnx-02`.

@@ -24,8 +24,8 @@ Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agent
 | Concept | Stored in | Notes |
 |---|---|---|
 | Environment | `environments` | A name, unique per project (`staging`, `production`), a `position` in the project's delivery path and a `production` flag. Pipelines reference it by name in a `deployment` job. Written `project/environment` where the project is not implied, for example in a registration token |
-| Resource | `environment_resources` | One VM (an agent plus a set of tags, named after the agent) or, since migration 0067, one pool (a pool plus a set of tags, named after the pool). Exactly one of the agent and the pool is set. Unique per (environment, agent) and per (environment, pool), and its name unique per environment ignoring case, across both kinds |
-| Agent tags in a pool resource | `environment_resource_agent_tags` | An agent's own tags inside one pool resource, in that environment only (migration 0067). They go when the pool resource or the agent goes |
+| Resource | `environment_resources` | One VM (an agent plus a set of tags, named after the agent) or, since migration 0067, one pool (named after the pool, without tags). Exactly one of the agent and the pool is set. Unique per (environment, agent) and per (environment, pool), and its name unique per environment ignoring case, across both kinds |
+| Agent tags | `agents` | The tags an agent registered with (migration 0068). `resourceType: pool` deployments select the pool's agents by them, in every environment |
 | Check | `environment_checks` | `kind` + `config` (JSON) + `ordinal`. Kinds: `branch_control`, `required_template`, `approval`, `exclusive_lock` |
 | Approval | `approvals`, `approval_decisions` | Created when a stage reaches an `approval` check |
 | Lock | `environment_locks` | At most one holder (run, stage) per environment |
@@ -114,25 +114,23 @@ curl -sS -X DELETE https://ci.example.internal/api/environments/7/resources/34 \
 
 An admin can add a whole pool to an environment instead of registering each agent with `--environment`. A deployment with `resourceType: pool` then reaches the pool's agents ([deployment-strategies.md](deployment-strategies.md#pool-targets)). Agents that join the pool later are included without any change.
 
-- **Adding.** On the environment's Resources tab, **Add pool** picks a pool that is not already a resource there. Its tags are set afterwards, with **Edit tags** on its row. Adding needs `environments.resources.edit` on the project and `pools.create`. The pool resource is named after its pool, so it cannot share a name with an agent resource of the same environment. An agent is a resource of an environment once: a pool whose agents are already resources there is refused until they are removed, and an agent cannot register into an environment that holds its pool.
-- **Tags.** The pool resource's tags apply to every agent of the pool. Each agent can also carry its own tags in that pool resource. An agent's tags for a deployment are both sets together. Own tags belong to this environment only; the same agent can carry other tags in another environment's pool resource.
-- **Removing.** **Remove** takes the pool resource out of the environment and drops its agents' own tags there. The agents stay in their pool.
+- **Adding.** On the environment's Resources tab, **Add pool** picks a pool that is not already a resource there. It needs `environments.resources.edit` on the project and `pools.create`. The pool resource is named after its pool, so it cannot share a name with an agent resource of the same environment. An agent is a resource of an environment once: a pool whose agents are already resources there is refused until they are removed, and an agent that registers with an environment that holds its pool joins through the pool, with no resource of its own.
+- **Tags.** A pool resource has no tags. Each agent carries the tags it registered with (`minzo-client configure --tags`, or the install script), the same in every environment its pool is a resource of. The web UI shows them and cannot change them; to change them, register the agent again with the new `--tags`.
+- **Removing.** **Remove** takes the pool resource out of the environment and leaves its agents in their pool, with their tags.
 - **Pool delete.** A pool that is a resource of any environment cannot be deleted, plain or forced, until it is removed from those environments. The refusal names them ([api/rest.md](api/rest.md#delete-apipoolsid)).
 - **Forks.** The agents of a pool that is a resource of an environment are barred from fork runs of other environments, as VM resources are (see [Resources in deployments](#resources-in-deployments)). A pool that runs fork pull requests should not be added to an environment.
-- **Audit.** Adding a pool resource is audited as `environment.resource.add`. Its tags are audited as `environment.resource.update`, one agent's own tags as `environment.resource.agent.update`, and removing it as `environment.resource.remove`.
+- **Audit.** Adding a pool resource is audited as `environment.resource.add`. Removing it is audited as `environment.resource.remove`. An agent's tags are in its `agent.register` and `agent.reregister` rows.
 
-Add a pool, then tag one of its agents:
+Add a pool. Its agents are tagged where they run:
 
 ```bash
-# add pool 4 (linux-web) to environment 7, every agent tagged linux
+# add pool 4 (linux-web) to environment 7
 curl -sS -X POST https://ci.example.internal/api/environments/7/resources \
   -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
-  -H "Content-Type: application/json" -d '{"poolId": 4, "tags": ["linux"]}'
+  -H "Content-Type: application/json" -d '{"poolId": 4}'
 
-# give agent 61 of that pool resource (id 40) its own tag web
-curl -sS -X PUT https://ci.example.internal/api/environments/7/resources/40/agents/61/tags \
-  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
-  -H "Content-Type: application/json" -d '{"tags": ["web"]}'
+# on the agent's machine: tag it web
+MINZO_TOKEN=mz_xxx minzo-client configure --url https://ci.example.internal --pool linux-web --tags web
 ```
 
 ### Resources in deployments

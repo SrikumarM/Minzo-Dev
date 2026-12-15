@@ -464,7 +464,7 @@ secret (run `configure` again). Neither service restarts on `3`.
 ```sh
 MINZO_TOKEN=mz_xxx minzo-client configure --url https://ci.example --pool windows-iis-prod \
                    [--name web-01] [--work D:\ci\_work] \
-                    [--environment production [--tags iis,web]] [--capability key=value ...]
+                    [--tags iis,web] [--environment production] [--capability key=value ...]
                     [--env NAME ... | --no-env]
 ```
 
@@ -480,7 +480,7 @@ The token comes from `--token`, then `--token-file`, then the `MINZO_TOKEN` envi
 | `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
 | `--work` | No | Work folder. Default: `_work` beside the minzo-client executable. A relative path is resolved beside the executable. |
 | `--environment` | No | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. The token must allow it. |
-| `--tags` | No | Comma-separated tags for the environment resource, for example `iis,web`. Needs `--environment`. Deployment jobs select targets by tags. |
+| `--tags` | No | Comma-separated tags of the agent, for example `iis,web`. Deployment jobs select targets by tags. With `--environment` they are the environment resource's tags too. |
 | `--capability` | No | Capability as `key=value`, matched by job `demands`. Repeatable. Reported with the detected capabilities, replacing a detected one with the same name. Admins set user capabilities with `PATCH /api/agents/{id}`. |
 | `--env` | No | Save one configure-time environment variable for service jobs. Repeatable. `PATH` is saved automatically. |
 | `--no-env` | No | Remove a previously saved environment and do not save `PATH`. Cannot be combined with `--env`. |

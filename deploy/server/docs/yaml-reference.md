@@ -1155,7 +1155,7 @@ Targeting:
   ([environments-and-approvals.md](environments-and-approvals.md#pool-resources)).
   - `resourceName` or `resourceId` picks one pool resource. Without them, every pool resource of
     the environment counts.
-  - An agent's tags are the pool resource's tags plus that agent's own tags in that pool resource.
+  - An agent's tags are the ones it registered with (`minzo-client configure --tags`).
     `tags` keeps only the agents that carry all of them. Without `tags`, every agent is a target.
   - Disabled agents are left out with a warning. Targets are ordered by agent name.
   - Each agent runs the hooks, and `$(Environment.ResourceName)` is the agent's name.
