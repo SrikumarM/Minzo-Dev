@@ -66,20 +66,25 @@ const resources = async (page) => {
   await page.getByRole('button', { name: 'Resources' }).click();
 };
 
-test('Add pool adds the pool with its tags, its row counts the agents, and the picker leaves it out', async ({ page }) => {
+test('Add pool adds the pool, its row counts the agents and takes tags, and the picker leaves it out', async ({ page }) => {
   await resources(page);
   await expect(page.getByText(/^No resources\./)).toBeVisible();
   await page.getByRole('button', { name: 'Add pool' }).click();
   let dialog = page.getByRole('dialog', { name: 'Add pool' });
   await expect(dialog).toContainText("Fork runs can no longer use this pool's agents.");
   await pickOption(dialog, 'Pool', pool);
-  await dialog.getByLabel('Tags').fill('blue');
+  await expect(dialog.getByLabel('Tags')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Add pool' }).click();
   await toast(page, `Pool ${pool} added to ${env}`);
 
   const row = poolRow(page);
   await expect(row.getByText('Pool', { exact: true })).toBeVisible();
   await expect(row.getByRole('cell').nth(1)).toHaveText('1 agent, 0 online');
+  await row.getByRole('button', { name: `Edit tags of ${pool}` }).click();
+  const tags = page.getByRole('dialog', { name: `Tags of ${pool}` });
+  await tags.getByLabel('Tags').fill('blue');
+  await tags.getByRole('button', { name: 'Save tags' }).click();
+  await toast(page, `Tags of ${pool} saved`);
   await expect(row.getByRole('cell').nth(3)).toHaveText('blue');
 
   // The pools load after the dialog opens: wait for a seeded one before counting ours out.

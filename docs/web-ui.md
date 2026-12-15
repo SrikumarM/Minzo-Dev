@@ -817,7 +817,7 @@ Route `/p/{project}/environments/{id}`. A back arrow to the list, the environmen
 
 | Action | Permission | Calls |
 |---|---|---|
-| **Add pool** (dialog: a pool not yet a resource here, and tags). The dialog says that fork runs can no longer use this pool's agents. | `environments.resources.edit` and `pools.create` | `POST /api/environments/{id}/resources` with `{poolId, tags}`. A `409` means the pool is already here or its name is taken. |
+| **Add pool** (dialog: a pool not yet a resource here; its tags are set afterwards with **Edit tags**). The dialog says that fork runs can no longer use this pool's agents. | `environments.resources.edit` and `pools.create` | `POST /api/environments/{id}/resources` with `{poolId}`. A `409` means the pool is already here or its name is taken. |
 | **Edit tags** (on a pool row, the tags every agent of the pool carries here) | `environments.resources.edit` | `PATCH /api/environments/{id}/resources/{resourceId}` |
 | **Edit tags** of one agent (in the pool agents dialog) | `environments.resources.edit` | `PUT /api/environments/{id}/resources/{resourceId}/agents/{agentId}/tags` |
 | **Remove** (overflow). The confirmation says the agent stays in its pool; for a pool row, that the agents' tags here are dropped and the agents stay in the pool. | `environments.resources.edit` | `DELETE /api/environments/{id}/resources/{resourceId}` |

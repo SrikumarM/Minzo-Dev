@@ -369,23 +369,19 @@ function Resources({ id, env, edit, addPool }) {
 
 // AddPool makes one of the organization's pools a resource of the environment, so a deployment
 // with resourceType: pool reaches its agents (ADR 0067). The server answers 409 when the pool is
-// already there or its name clashes with a resource; that message shows in the dialog.
+// already there or its name clashes with a resource; that message shows in the dialog. Tags are
+// set afterwards, with Edit tags on the pool's row.
 function AddPool({ env, resources, onClose }) {
   const pools = usePoll(() => everyPage('/api/pools'), null);
   const [pool, setPool] = useState('');
-  const [tags, setTags] = useState('');
   const act = useAction();
   const choices = poolChoices(pools.data?.items ?? [], resources);
   const submit = async () => {
-    const body = { poolId: pool, tags: splitList(tags) };
-    if (await act.run(() => api(`/api/environments/${env}/resources`, { method: 'POST', body }))) onClose(choices.find((c) => c.value === pool)?.label ?? 'pool');
+    if (await act.run(() => api(`/api/environments/${env}/resources`, { method: 'POST', body: { poolId: pool } }))) onClose(choices.find((c) => c.value === pool)?.label ?? 'pool');
   };
   return (
     <Dialog title="Add pool" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Add pool" busy={act.busy} submitDisabled={!pool} error={act.error ?? pools.error}>
       <Select label="Pool" value={pool} onChange={setPool} options={choices} />
-      <Field label="Tags" hint="Separate tags with commas. Every agent of the pool carries these tags here.">
-        <input value={tags} onChange={(e) => setTags(e.target.value)} />
-      </Field>
       <p className="text-sm text-ink-2">Fork runs can no longer use this pool's agents.</p>
     </Dialog>
   );
