@@ -88,7 +88,8 @@ func (e *expander) decls(n *ytree.Node, root bool) ([]decl, bool) {
 	return out, ok
 }
 
-// RootParam is a runtime parameter the root pipeline file declares, as the queue dialog shows it.
+// RootParam is a parameter a file declares, without a value: the root pipeline file's runtime
+// parameters, as the queue dialog shows them, and those of a template the root file calls.
 type RootParam struct {
 	Name, DisplayName, Type string
 	Default                 *ytree.Node // nil when the parameter is required
@@ -99,6 +100,10 @@ type RootParam struct {
 // their problems to l. It binds no values, so a required parameter is no error (KTD12).
 func RootParams(root *ytree.Node, l *diag.List) []RootParam {
 	ds, _ := (&expander{l: l}).decls(root.Get("parameters"), true)
+	return declared(ds)
+}
+
+func declared(ds []decl) []RootParam {
 	out := make([]RootParam, len(ds))
 	for i, d := range ds {
 		out[i] = RootParam{Name: d.name, DisplayName: cmp.Or(d.display, d.name), Type: d.typ, Default: d.def, Values: d.values}

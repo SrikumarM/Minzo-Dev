@@ -18,12 +18,13 @@
 // ref (receives {format()}), minHeight (CSS length, default 60vh), schema (the pipeline schema from
 // GET /api/pipeline-schema; when passed, keys/step-kinds/task-name/input autocomplete and key hover
 // docs turn on — the TemplateLibrary editor passes none, so it is unchanged), tasks (the GET
-// /api/tasks list, for task-name and input completion).
+// /api/tasks list, for task-name and input completion), templates (the parameters of the templates the
+// text calls, from the last check; they complete and fill in a call's parameters).
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { EditorView } from 'codemirror';
 import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, drawSelection, dropCursor, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, highlightWhitespace, hoverTooltip, keymap, lineNumbers, ViewPlugin } from '@codemirror/view';
-import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, snippet, startCompletion } from '@codemirror/autocomplete';
 import { cursorMatchingBracket, defaultKeymap, deleteLine, deleteToLineEnd, deleteToLineStart, history, historyKeymap, indentLess, indentSelection, lineComment, lineUncomment, moveLineDown, moveLineUp, redoSelection, toggleComment, undoSelection } from '@codemirror/commands';
 import { bracketMatching, defaultHighlightStyle, foldAll, foldGutter, foldKeymap, getIndentUnit, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, lintKeymap } from '@codemirror/lint';
@@ -111,26 +112,35 @@ function toPos(doc, line, col) {
 }
 
 // hoverText is the hover doc for the key the pointer is on: the reason the schema rejects it, its
-// one-line doc, or — for an input under a task's inputs: — that input's type, whether it is required,
-// its default and its allowed values. Null when there is nothing useful to say.
-function hoverText(ctx, key, schema, tasks) {
-  if (ctx.kind === 'inputName') {
-    const task = (tasks ?? []).find((t) => t.name === ctx.task);
-    const input = task?.inputs?.find((i) => i.name === key);
+// one-line doc, or — for an input under a task's inputs: or a parameter of a template call — its type,
+// whether it is required, its default and its allowed values. Null when there is nothing useful to say.
+function hoverText(ctx, key, schema, tasks, templates) {
+  if (ctx.kind === 'inputName' || ctx.kind === 'templateParam') {
+    const inputs = ctx.kind === 'inputName' ? (tasks ?? []).find((t) => t.name === ctx.task)?.inputs : templates?.[ctx.ref];
+    const input = inputs?.find((i) => (ctx.kind === 'inputName' ? i.name === key : i.name.toLowerCase() === key.toLowerCase()));
     if (!input) return null;
     const parts = [input.type || 'string'];
     if (input.required) parts.push('required');
-    if (input.default != null && input.default !== '') parts.push(`default ${input.default}`);
+    if (input.default != null && input.default !== '') parts.push(`default ${typeof input.default === 'object' ? JSON.stringify(input.default) : input.default}`);
     if (input.options?.length) parts.push(`one of: ${input.options.join(', ')}`);
     return `${key} — ${parts.join(', ')}`;
   }
-  if (ctx.kind !== 'keys') return null;
+  if (ctx.kind !== 'keys' && ctx.kind !== 'call') return null;
   const reason = schema.rejected?.[`${ctx.context}.${key}`];
   if (reason) return `${key}: not allowed here — ${reason}`;
   const doc = schema.docs?.[`${ctx.context}.${key}`] ?? schema.docs?.[key];
   if (doc) return doc;
   const known = (schema.keys?.[ctx.context] ?? []).includes(key);
   return known ? `${key} — valid in a ${ctx.context}` : null;
+}
+
+// offerParams opens the completion list when the cursor is on an empty line of a template call's
+// parameters with none passed yet and the template has some, so they can be filled in at once.
+function offerParams(view, templates) {
+  const pos = view.state.selection.main.head;
+  if (view.state.readOnly || view.state.doc.lineAt(pos).text.trim() !== '') return;
+  const ctx = contextAt(view.state.doc.toString(), pos);
+  if (ctx.kind === 'templateParam' && ctx.passed.length === 0 && templates?.[ctx.ref]?.length) startCompletion(view);
 }
 
 // --- indent guides ---
@@ -335,7 +345,7 @@ const setup = [
   keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...lintKeymap]),
 ];
 
-export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = 'calc(60vh/var(--zoom))', schema, tasks }) {
+export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = 'calc(60vh/var(--zoom))', schema, tasks, templates }) {
   const host = useRef(null);
   const view = useRef(null);
   // Editor text size in px (zoom), a per-browser preference. bumpZoom(+1/-1) steps, bumpZoom(0) resets.
@@ -348,7 +358,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
     });
   // The latest props, read by the editor's callbacks, which are made once.
   const props = useRef({});
-  props.current = { onChange, onSave, onFormatError, diagnostics, schema, tasks, bumpZoom };
+  props.current = { onChange, onSave, onFormatError, diagnostics, schema, tasks, templates, bumpZoom };
   // Whether this editor opted into schema completion and hover, fixed at mount: the pipeline editor
   // passes a schema prop (null until it loads), the template editor passes none.
   const schemaOn = useRef(schema !== undefined);
@@ -400,7 +410,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         // returns false when no suggestion is open, so the next Tab binding runs.
         { key: 'Tab', run: acceptCompletion },
         { key: 'Tab', run: tab, shift: indentLess },
-        { key: 'Enter', run: newline },
+        { key: 'Enter', run: (v) => newline(v) && (offerParams(v, props.current.templates), true) },
         // One box-selection trigger, Alt+Shift+Arrow, matching the Alt+Shift mouse box (no second combo).
         ...['Left', 'Right', 'Up', 'Down'].map((d) => ({ key: `Shift-Alt-Arrow${d}`, run: (v) => columnSelect(v, d), preventDefault: true })),
         // Editor-local zoom. These take over the browser's own Ctrl +/-/0 while the editor has focus,
@@ -457,9 +467,9 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
               if (!s) return null;
               const word = cx.matchBefore(/[\w.$-]*/);
               if (!cx.explicit && word && word.from === word.to) return null; // don't pop up on empty
-              const res = completionsAt(cx.state.doc.toString(), cx.pos, s, props.current.tasks);
+              const res = completionsAt(cx.state.doc.toString(), cx.pos, s, props.current.tasks, props.current.templates);
               if (!res || res.options.length === 0) return null;
-              return { from: res.from, options: res.options, validFor: /^[\w.$-]*$/ };
+              return { from: res.from, options: res.options.map((o) => (o.snippet ? { ...o, apply: snippet(o.snippet) } : o)), validFor: /^[\w.$-]*$/ };
             },
           }),
           hoverTooltip((v, pos) => {
@@ -473,7 +483,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
             if (pos < from || pos > to) return null;
             const key = m[2];
             const ctx = contextAt(v.state.doc.toString(), from + key.length);
-            const text = hoverText(ctx, key, s, props.current.tasks);
+            const text = hoverText(ctx, key, s, props.current.tasks, props.current.templates);
             if (!text) return null;
             return {
               pos: from,
@@ -566,6 +576,10 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   useEffect(() => {
     if (view.current) forceLinting(view.current);
   }, [diagnostics]);
+  // The check that reads a template's parameters often answers after the person has pressed Enter.
+  useEffect(() => {
+    if (view.current?.hasFocus) offerParams(view.current, templates);
+  }, [templates]);
   // The zoom drives --cm-font-size on the host, which the editor (in its shadow root) inherits.
   useEffect(() => {
     host.current?.style.setProperty('--cm-font-size', `${zoom}px`); // CSSOM, which the CSP allows

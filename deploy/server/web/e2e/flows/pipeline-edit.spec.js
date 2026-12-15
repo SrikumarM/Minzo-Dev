@@ -79,6 +79,34 @@ test('Save draft keeps the edits over a reload without a commit, for this user o
   }
 });
 
+test('the parameters of a template call fill in from the template, with Tab between the blanks', async ({ page, request }) => {
+  const lib = await (await request.post('/api/templates', { headers: H, data: { name: 'params-lib', allProjects: true } })).json();
+  const deploy = 'parameters:\n  - name: environmentName\n  - name: resourceType\n    default: pool\n    values: [pool, virtualMachine]\n  - name: BuildId\n  - name: wait\n    type: boolean\n    default: false\njobs:\n  - job: deploy\n    steps:\n      - script: echo\n';
+  await request.post(`/api/templates/${lib.id}/versions`, { headers: H, data: { base: '', changes: { 'jobs/deploy.yml': deploy } } });
+  try {
+    const { lines } = await open(page, 'resources:\n  repositories:\n    - repository: templates\n      type: library\n      name: params-lib\npool: linux\njobs:\n  - template: jobs/deploy.yml@templates');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('  parameters:');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Enter');
+    // The list opens by itself once the check has read the template.
+    const list = page.getByRole('listbox');
+    await expect(list.getByRole('option')).toHaveText([/^Fill in all parameters/, /^Fill in required parameters/, /^environmentName/, /^resourceType/, /^BuildId/, /^wait/]);
+    await list.getByRole('option', { name: /^Fill in all/ }).click();
+    await expect(lines.nth(8)).toHaveText('    parameters:');
+    await page.keyboard.type('Development');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('42');
+    for (const [i, text] of ['environmentName: Development', 'resourceType: pool', 'BuildId: 42', 'wait: false'].entries()) await expect(lines.nth(9 + i)).toHaveText(`      ${text}`);
+    await expect(page.getByText('The YAML compiles.')).toBeVisible();
+
+    await page.getByText('resourceType', { exact: true }).hover();
+    await expect(page.getByText('resourceType — string, default pool, one of: pool, virtualMachine')).toBeVisible();
+  } finally {
+    await request.delete(`/api/templates/${lib.id}`, { headers: H });
+  }
+});
+
 // open starts the editor on broken.yml with text as its content and returns the pieces the next checks use.
 async function open(page, text) {
   await page.goto(`/p/web/pipelines/${seed().pipelines.broken}/edit`);

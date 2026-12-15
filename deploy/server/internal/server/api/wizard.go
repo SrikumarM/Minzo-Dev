@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -21,6 +22,7 @@ import (
 	"minzo.dev/minzo/internal/pipeline/diag"
 	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/pipeline/schema"
+	"minzo.dev/minzo/internal/pipeline/template"
 	"minzo.dev/minzo/internal/pipeline/ytree"
 	"minzo.dev/minzo/internal/safedial"
 	"minzo.dev/minzo/internal/server/compiler"
@@ -402,6 +404,67 @@ type checkJSON struct {
 	// text check only (plan A5). It is nil when the text did not compile, so the editor keeps the
 	// last good graph and marks it stale.
 	Graph *graphJSON `json:"graph,omitempty"`
+	// Templates are the parameters of each template the text calls, by the reference as written, for
+	// the editor's completion. Set on the text check only, also when the text does not compile.
+	Templates map[string][]templateParamJSON `json:"templates,omitempty"`
+}
+
+// templateParamJSON is one declared parameter, in the shape of a task's input (GET /api/tasks).
+type templateParamJSON struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Required bool   `json:"required,omitempty"`
+	Default  any    `json:"default,omitempty"`
+	Options  []any  `json:"options,omitempty"`
+}
+
+// templateParams projects the compiler's declarations onto the answer.
+func templateParams(in map[string][]template.RootParam) map[string][]templateParamJSON {
+	out := make(map[string][]templateParamJSON, len(in))
+	for ref, ds := range in {
+		ps := make([]templateParamJSON, len(ds))
+		for i, d := range ds {
+			ps[i] = templateParamJSON{Name: d.Name, Type: d.Type, Required: d.Default == nil}
+			if d.Default != nil {
+				ps[i].Default = typedValue(d.Default)
+			}
+			for _, v := range d.Values {
+				ps[i].Options = append(ps[i].Options, typedValue(v))
+			}
+		}
+		out[ref] = ps
+	}
+	return out
+}
+
+// typedValue is compiler.Value with booleans, numbers and null kept as such, so the editor writes a
+// default back as the template has it: true, not "true".
+func typedValue(n *ytree.Node) any {
+	switch n.Kind {
+	case ytree.Map:
+		m := map[string]any{}
+		for _, p := range n.Pairs {
+			m[p.Key.Value] = typedValue(p.Value)
+		}
+		return m
+	case ytree.List:
+		l := make([]any, len(n.Items))
+		for i, it := range n.Items {
+			l[i] = typedValue(it)
+		}
+		return l
+	}
+	switch n.Tag {
+	case ytree.TagNull:
+		return nil
+	case ytree.TagBool:
+		return strings.EqualFold(n.Value, "true")
+	case ytree.TagInt, ytree.TagFloat:
+		if json.Valid([]byte(n.Value)) { // not .inf or 0x10, which stay text
+			return json.Number(n.Value)
+		}
+	}
+	return n.Value
 }
 
 // graphJSON is the reduced plan the Visualize view draws: stages and jobs with their dependencies,
@@ -682,7 +745,7 @@ func (s *Server) checkText(c *call, project, text, connection string) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, checkJSON{OK: out.Plan != nil, Diagnostics: out.Diagnostics, Graph: planGraph(out.Plan)})
+	writeJSON(c.w, http.StatusOK, checkJSON{OK: out.Plan != nil, Diagnostics: out.Diagnostics, Graph: planGraph(out.Plan), Templates: templateParams(out.Templates)})
 	return nil
 }
 

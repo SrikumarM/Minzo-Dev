@@ -50,6 +50,7 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   const [check, setCheck] = useState(null); // {ok, diagnostics, graph}
   const [graph, setGraph] = useState(null); // last good stage/job DAG, kept when a later edit fails
   const [graphStale, setGraphStale] = useState(false);
+  const [templates, setTemplates] = useState({}); // the parameters of each template called, by reference
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState(false);
   const [retention, setRetention] = useState(false);
@@ -106,6 +107,12 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   // that did not compile keeps the last good graph but marks it stale.
   const applyCheck = (res) => {
     setCheck(res);
+    // Kept when a later text does not parse and so names no templates; the same object when nothing is
+    // new, so the editor offers them once.
+    setTemplates((old) => {
+      const next = { ...old, ...res.templates };
+      return JSON.stringify(next) === JSON.stringify(old) ? old : next;
+    });
     if (res.graph) {
       setGraph(res.graph);
       setGraphStale(false);
@@ -261,6 +268,7 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
                     onFormatError={(m) => toast(m)}
                     schema={schema.data}
                     tasks={tasks}
+                    templates={templates}
                   />
                 </div>
                 {panel === 'assistant' && mayEdit && <TaskAssistant tasks={tasks} onInsert={insertTask} onClose={() => setPanel(null)} />}

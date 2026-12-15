@@ -69,6 +69,9 @@ type Result struct {
 	TemplatesUsed []Used
 	// IncludedFrom maps each template file's label to the call that first included it.
 	IncludedFrom map[string]diag.Pos
+	// Calls maps each template reference the root file makes, as written there, to the parameters that
+	// template declares, also when the call's values are wrong or missing.
+	Calls map[string][]RootParam
 }
 
 // rawRootKeys are root keys the server reads before it has a trigger context. They are
@@ -88,6 +91,7 @@ type expander struct {
 	used     []Used
 	seenFile map[string]bool
 	included map[string]diag.Pos
+	calls    map[string][]RootParam
 	stack    []string // labels of the files being expanded, for cycles and depth
 	nodes    int
 	text     int
@@ -99,8 +103,8 @@ type expander struct {
 
 // Expand expands in.Root and reports every problem to l.
 func Expand(in Input, l *diag.List) Result {
-	e := &expander{in: in, l: l, seenFile: map[string]bool{}, included: map[string]diag.Pos{}, values: map[*ytree.Node]expr.Value{}}
-	res := Result{IncludedFrom: e.included}
+	e := &expander{in: in, l: l, seenFile: map[string]bool{}, included: map[string]diag.Pos{}, calls: map[string][]RootParam{}, values: map[*ytree.Node]expr.Value{}}
+	res := Result{IncludedFrom: e.included, Calls: e.calls}
 	root := in.Root
 	self := &file{repo: "self", path: in.File, label: in.File}
 	if root.Kind != ytree.Map {
@@ -339,6 +343,9 @@ func (e *expander) include(ref *ytree.Node, s *scope, isExtends bool) (*ytree.No
 		return nil, nil
 	}
 	decls, ok := e.decls(tpl.Get("parameters"), false)
+	if len(e.stack) == 1 { // called from the root file
+		e.calls[tref.Value] = declared(decls)
+	}
 	values := ref.Get("parameters")
 	if values != nil {
 		values = e.value(values, s, "", false)

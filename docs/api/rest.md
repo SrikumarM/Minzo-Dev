@@ -1038,6 +1038,8 @@ Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to regi
 
 Only the text check carries `graph`, the reduced stage and job DAG the editor's Visualize view draws: `{"graph": {"stages": [{"name": "Build", "displayName": "Build", "jobs": [{"name": "compile", "displayName": "Compile", "kind": "job"}, {"name": "test", "kind": "job", "dependsOn": ["compile"]}]}]}}`. Each stage has `name`, `displayName`, `dependsOn` and `jobs`; each job `name`, `displayName`, `kind` and `dependsOn`. An empty `displayName`, `kind` or `dependsOn` is left out. It is absent when the text did not compile (`ok: false`), so the editor keeps the last good graph and marks it stale. It carries no resolved step inputs, so it never leaks a secret.
 
+The text check also carries `templates`, the parameters of each template the text calls itself, by the reference as written, so the editor can fill them in: `{"templates": {"jobs/deploy.yml@templates": [{"name": "environmentName", "type": "string", "required": true}, {"name": "resourceType", "type": "string", "default": "pool", "options": ["pool", "virtualMachine"]}]}}`. `default` has the type the template gives it, and `options` are the parameter's `values`. It is there also when the text does not compile, such as while a required parameter is missing. A template the check cannot read, one inside a `${{ if }}` that is false, and one that only another template calls are left out.
+
 **Repository.** `{"connection": "app-repos", "repo": "platform/orders-api"}` runs `git ls-remote` against the repository, without a clone:
 
 ```json

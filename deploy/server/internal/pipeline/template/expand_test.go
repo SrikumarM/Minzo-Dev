@@ -536,3 +536,25 @@ steps:
 	fails(t, map[string]string{"self:pipeline.yml": "resources:\n  repositories:\n    - repository: self\n      name: x\nsteps: []\n"},
 		"pipeline.yml:3:19: 'self' is reserved for checkout", pinByAlias)
 }
+
+// TestCalls: the parameters of the templates the root file calls come back by the reference as
+// written, although a required one is missing; a call inside a template is not listed.
+func TestCalls(t *testing.T) {
+	res, ds := run(t, map[string]string{
+		"self:pipeline.yml": "steps:\n  - template: a.yml@lib\n    parameters:\n      size: 2\n  - template: ok.yml\n",
+		"self:ok.yml":       "steps:\n  - template: inner.yml\n",
+		"self:inner.yml":    "parameters:\n  - name: deep\n    default: x\nsteps:\n  - script: echo\n",
+		"lib:a.yml": "parameters:\n  - name: env\n  - name: size\n    type: number\n    default: 1\n    values: [1, 2]\n" +
+			"steps:\n  - script: echo ${{ parameters.env }}\n",
+	})
+	if len(ds) != 1 || !strings.Contains(ds[0].String(), "needs parameter 'env'") {
+		t.Fatalf("diagnostics %v", ds)
+	}
+	if len(res.Calls) != 2 || len(res.Calls["ok.yml"]) != 0 {
+		t.Fatalf("calls %v", res.Calls)
+	}
+	a := res.Calls["a.yml@lib"]
+	if len(a) != 2 || a[0].Name != "env" || a[0].Type != "string" || a[0].Default != nil || a[1].Name != "size" || a[1].Default.Value != "1" || len(a[1].Values) != 2 {
+		t.Errorf("parameters %+v", a)
+	}
+}

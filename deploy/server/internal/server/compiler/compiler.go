@@ -45,6 +45,9 @@ type Result struct {
 	Plan        *plan.Plan
 	Triggers    schema.Triggers
 	Diagnostics []diag.Diagnostic
+	// Templates are the parameters each template the pipeline file calls declares, by the reference
+	// as written. They are there even when the compile failed, such as for a missing parameter.
+	Templates map[string][]template.RootParam
 }
 
 // Compile compiles the pipeline file ctx names. Every file is read through src: the pipeline's
@@ -81,6 +84,7 @@ func (c *Compiler) Compile(ctx Context, src ytree.FileSource, r Resolver) Result
 		Parameters: ctx.Parameters,
 		Budget:     budget,
 	}, &l)
+	res.Templates = exp.Calls
 	if exp.Tree != nil {
 		built := schema.Build(exp.Tree, checker{tasks: c.tasks, r: r}, &l)
 		if p := built.Plan; p != nil && !l.HasErrors() {

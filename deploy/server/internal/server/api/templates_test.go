@@ -3,6 +3,7 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -271,5 +272,31 @@ func TestTemplateLibraries(t *testing.T) {
 	e.call("GET", at, nil).want(http.StatusNotFound)
 	if n := e.count("SELECT count(*) FROM template_versions"); n != 0 {
 		t.Errorf("%d versions left after the delete", n)
+	}
+}
+
+// The text check returns the parameters of the templates the text calls, typed as declared, also
+// while the text does not compile, so the editor can fill them in.
+func TestCheckTemplateParameters(t *testing.T) {
+	e := newGitEnv(t, "")
+	lib := e.call("POST", "/api/templates", map[string]any{"name": "Templates", "allProjects": true}).want(http.StatusCreated).json()
+	e.call("POST", "/api/templates/"+itoa(int64(lib["id"].(float64)))+"/versions", map[string]any{"base": "", "changes": map[string]string{
+		"jobs/deploy.yml": "parameters:\n  - name: env\n    values: [dev, prod]\n  - name: wait\n    type: boolean\n    default: false\n" +
+			"  - name: port\n    type: number\n    default: 8080\n  - name: tag\n    default: '1'\n  - name: extra\n    type: object\n    default: {a: 1, b: [x, true], c: }\n" +
+			"jobs:\n  - job: d\n    steps:\n      - script: echo\n"}}).want(http.StatusCreated)
+	got := e.call("POST", "/api/projects/platform/pipeline-checks", map[string]any{"yaml": "resources:\n  repositories:\n    - repository: lib\n      type: library\n      name: Templates\n" +
+		"stages:\n  - stage: Dev\n    jobs:\n      - template: jobs/deploy.yml@lib\n        parameters:\n"}).want(http.StatusOK).json()
+	if got["ok"] != false {
+		t.Errorf("a missing parameter compiles: %v", got)
+	}
+	out, err := json.Marshal(got["templates"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"jobs/deploy.yml@lib":[{"name":"env","options":["dev","prod"],"required":true,"type":"string"},` +
+		`{"default":false,"name":"wait","type":"boolean"},{"default":8080,"name":"port","type":"number"},{"default":"1","name":"tag","type":"string"},` +
+		`{"default":{"a":1,"b":["x",true],"c":null},"name":"extra","type":"object"}]}`
+	if string(out) != want {
+		t.Errorf("templates\n%s\nwant\n%s", out, want)
 	}
 }
