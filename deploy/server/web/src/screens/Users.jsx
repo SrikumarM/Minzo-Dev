@@ -96,8 +96,8 @@ export default function Users({ session }) {
   const actions = (u) => {
     const self = mine(u);
     // admin two-step reset and resync act on another user's factor (not your own: the server refuses
-    // that), and only when the user has one enrolled; they share the reset-password permission.
-    const mfaOn = u.mfaEnrolledAt && may('users.resetpassword') && !self;
+    // that), and only when the user has one enrolled.
+    const mfaOn = u.mfaEnrolledAt && may('mfa.manage') && !self;
     return [
       !self && may('users.resetpassword') && { label: `Reset the password of ${u.username}`, onSelect: pick('reset', u) },
       mfaOn && { label: `Resync two-step sign-in of ${u.username}`, onSelect: pick('mfaResync', u) },

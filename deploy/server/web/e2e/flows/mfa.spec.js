@@ -140,3 +140,41 @@ test('set up two-step sign-in, sign in, resync, reset it yourself, and an admin 
   await expect(a.getByRole('button', { name: 'Reset two-step sign-in of admin' })).toHaveCount(0);
   await admin.close();
 });
+
+test('the Users row menu offers the two-step actions to a holder of mfa.manage, whatever else they hold', async ({ browser }) => {
+  const admin = await browser.newContext({ storageState: as('admin') });
+  const page = await admin.newPage();
+  await page.route(/\/api\/users(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    for (const u of json.items) if (u.username === 'viewer') u.mfaEnrolledAt = '2026-12-01T08:00:00Z';
+    await route.fulfill({ response: res, json });
+  });
+  const menuWithout = async (perm) => {
+    await page.unroute(/\/api\/me$/);
+    await page.route(/\/api\/me$/, async (route) => {
+      const res = await route.fetch();
+      const json = await res.json();
+      delete json.effective.global[perm];
+      for (const p of Object.values(json.effective.projects)) delete p[perm];
+      await route.fulfill({ response: res, json });
+    });
+    await page.goto('/user-management/users');
+    await page.getByRole('button', { name: 'More actions for viewer' }).click();
+  };
+  await menuWithout('users.resetpassword');
+  await expect(page.getByText('Reset two-step sign-in of viewer')).toBeVisible();
+  await expect(page.getByText('Resync two-step sign-in of viewer')).toBeVisible();
+  await expect(page.getByText('Reset the password of viewer')).toHaveCount(0);
+  await menuWithout('mfa.manage');
+  await expect(page.getByText('Reset the password of viewer')).toBeVisible();
+  await expect(page.getByText('two-step sign-in of viewer')).toHaveCount(0);
+
+  // the Backups menu folds like the others
+  const heading = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Backups' });
+  await page.keyboard.press('Escape');
+  await heading.click();
+  await expect(heading).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('link', { name: 'Database backups' })).toBeHidden();
+  await admin.close();
+});

@@ -1379,4 +1379,4 @@ No session or token can be set to "never" (ADR 0057). The password minimum, the 
 
 - **My account**, when on: **Resync**, **Reset** and, unless required, **Turn off**. **Resync** opens "Resync your authenticator app"; success toasts "Authenticator app resynced". **Reset** opens the danger dialog "Reset two-step sign-in?" with Current password and "Code from the app, or a recovery code"; success toasts "Two-step sign-in reset. Set it up again on the new device.", or, when required, reloads into Set up two-step sign-in.
 - **Enter your code**, after a refused code: a **Resync** button beside **Verify code**. It turns the panel into **Resync your app** with the two fields and **Resync and sign in**.
-- **Users**: **Resync two-step sign-in** beside the reset, shown with `users.resetpassword` when the user has it on (the server also needs `mfa.manage`); both items are hidden on your own row. The reset's text says the user's sessions end.
+- **Users**: **Resync two-step sign-in** beside the reset, shown with `mfa.manage` when the user has it on; both items are hidden on your own row. The reset's text says the user's sessions end.

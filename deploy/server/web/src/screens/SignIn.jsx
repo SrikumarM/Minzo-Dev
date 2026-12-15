@@ -299,7 +299,7 @@ export function RequireMfaSetting({ session }) {
 }
 
 // SignInTwoStep is Sign-in > Two-step, each user's two-step sign-in: on or off, when it was set
-// up, the recovery codes left, and Resync and Reset for a holder of users.resetpassword. Your own
+// up, the recovery codes left, and Resync and Reset for a holder of mfa.manage. Your own
 // row has no action: the server refuses the admin paths on your own factor (409 own_account), so
 // My account does it.
 export function SignInTwoStep({ session, embedded }) {
