@@ -496,8 +496,8 @@ function RunFilters({ project, filters, onChange, fields, className = '' }) {
 // more (R62, R67). names (pipeline id to name) adds the Pipeline column; fields are the pickers of
 // the filter bar; toggle keeps the bar behind a filter button until it is asked for or a filter is
 // set (the pipeline page); title heads the card. A phone shows the bar in a dialog behind a Filters
-// button. Each row has a menu: Retain, Release my pin, View retention leases, Delete (runs.delete) and
-// Open (ADR 0026).
+// button. Each row has a menu: Cancel (an unfinished run, runs.cancel), Retain, Release my pin, View
+// retention leases, Delete (runs.delete) and Open (ADR 0026).
 const HISTORY = 'grid grid-cols-[18px_minmax(0,1fr)_28px] items-center gap-x-3.5 gap-y-1';
 const WITHOUT_NAMES = 'sm:grid-cols-[18px_minmax(0,1fr)_160px_104px_28px]';
 const WITH_NAMES = 'sm:grid-cols-[18px_minmax(0,1fr)_minmax(0,140px)_160px_104px_28px]';
@@ -542,6 +542,7 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
   const n = activeFilters(filters);
   const canRetain = session.can('runs.retain', project);
   const canDelete = session.can('runs.delete', project);
+  const canCancel = session.can('runs.cancel', project);
   const cols = `${HISTORY} ${names ? WITH_NAMES : WITHOUT_NAMES}`;
 
   const retain = async (r) => {
@@ -566,7 +567,17 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
       toast(e.message);
     }
   };
+  const cancel = async (r) => {
+    try {
+      await api(`/api/runs/${r.id}/cancel`, { method: 'POST' });
+      toast(`Canceling ${r.buildNumber}`);
+    } catch (e) {
+      toast(e.message);
+    }
+    poll.reload(); // also after a 409: the run finished meanwhile
+  };
   const menu = (r, pinned) => [
+    canCancel && r.status !== 'completed' && !r.cancelRequested && { label: 'Cancel', danger: true, onSelect: () => cancel(r) },
     canRetain && r.status === 'completed' && { label: 'Retain', onSelect: () => retain(r) },
     canRetain && r.status === 'completed' && pinned && { label: 'Release my pin', onSelect: () => release(r) },
     { label: 'View retention leases', onSelect: () => setLeases(r) },

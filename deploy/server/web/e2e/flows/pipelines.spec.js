@@ -412,6 +412,28 @@ test('the pipeline page lists runs with trigger, commit and stages; the row menu
   await expect(page).toHaveURL(new RegExp(`/runs/${halt.id}$`));
 });
 
+test('the row menu cancels a running run, and a finished run has no Cancel', async ({ page }) => {
+  const id = seed().pipelines['slow-log'];
+  await page.goto(`/p/web/pipelines/${id}`);
+  await page.getByRole('button', { name: 'Run pipeline' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Run slow-log' });
+  await expect(dialog.getByText('This branch declares no parameters.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Queue run' }).click();
+  await expect(page).toHaveURL(/\/runs\/\d+$/);
+  const run = new URL(page.url()).pathname;
+
+  await page.goto(`/p/web/pipelines/${id}`);
+  const row = page.getByRole('region', { name: 'Runs', exact: true }).getByRole('listitem').filter({ has: page.locator(`a[href="${run}"]`) });
+  const more = row.getByRole('button', { name: /^More actions for run/ });
+  await more.click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Cancel', 'View retention leases', 'Delete', 'Open']);
+  await page.getByRole('menuitem', { name: 'Cancel' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /^Canceling / })).toBeVisible();
+  await expect(row.getByText('Canceled', { exact: true }).first()).toBeAttached({ timeout: 40_000 }); // the list polls every 15 s
+  await more.click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Retain', 'View retention leases', 'Delete', 'Open']);
+});
+
 test('the pipeline page: the menu stars the pipeline and the filter button shows the bar without a repository picker', async ({ page }) => {
   await page.goto(`/p/web/pipelines/${seed().pipelines['deploy-ok']}`);
   const more = page.getByRole('button', { name: 'More actions for pipeline deploy-ok' });
