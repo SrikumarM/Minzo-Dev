@@ -259,3 +259,41 @@ test('the Files tab is an explorer tree: folders open and close, new folders and
     await request.delete(`/api/templates/${lib.id}`, { headers: H });
   }
 });
+
+test('Save draft keeps the pending files over a reload, warns when somebody else changed one, and goes with the version', async ({ page, request }) => {
+  const lib = await (await request.post('/api/templates', { headers: H, data: { name: 'draft-lib', allProjects: true } })).json();
+  const v1 = await (await request.post(`/api/templates/${lib.id}/versions`, { headers: H, data: { base: '', changes: { 'a.yml': 'steps: []\n', 'b.yml': 'steps: []\n' } } })).json();
+  try {
+    await page.goto(`/templates/${lib.id}`);
+    const editor = page.getByRole('textbox', { name: 'YAML of a.yml' });
+    await type(page, editor, 'steps:\n  - script: echo mine\n');
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    const note = page.getByText(/^Your draft, saved/);
+    await expect(note).toBeVisible();
+    await expect(page.getByText('Version 1')).toBeVisible();
+    await page.reload();
+    await expect(editor).toContainText('echo mine');
+    await expect(page.getByText(/Somebody changed/)).toBeHidden();
+
+    // Version 2 stands in for somebody else's work on a.yml; this user's own save drops the draft, so
+    // it is put back.
+    const draft = (await (await request.get(`/api/templates/${lib.id}`)).json()).draft;
+    const v2 = await (await request.post(`/api/templates/${lib.id}/versions`, { headers: H, data: { base: v1.id, changes: { 'a.yml': 'steps:\n  - script: echo theirs\n' } } })).json();
+    await request.put(`/api/templates/${lib.id}/draft`, { headers: H, data: { base: draft.base, changes: draft.changes } });
+    await page.reload();
+    await expect(page.getByText(/Somebody changed a\.yml after you started/)).toBeVisible();
+    expect(v2.number).toBe(2);
+
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const save = page.getByRole('dialog', { name: 'Save a new version' });
+    await expect(save.getByText(/Somebody changed a\.yml/)).toBeVisible();
+    await save.getByRole('button', { name: 'Save version' }).click();
+    await expect(page.getByText('Saved version 3')).toBeVisible();
+    await expect(note).toBeHidden();
+    await page.reload();
+    await expect(editor).toContainText('echo mine');
+    await expect(note).toBeHidden();
+  } finally {
+    await request.delete(`/api/templates/${lib.id}`, { headers: H });
+  }
+});

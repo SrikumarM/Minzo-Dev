@@ -94,6 +94,8 @@ type templateLibraryJSON struct {
 	HeadAt      *string           `json:"headAt"`
 	Sync        *templateSyncJSON `json:"sync"`
 	Tags        []templateTagJSON `json:"tags,omitempty"`
+	// Draft is the caller's own unsaved changes, when they saved a draft.
+	Draft *templateDraftJSON `json:"draft,omitempty"`
 }
 
 type templateVersionJSON struct {
@@ -347,7 +349,7 @@ func (s *Server) updateTemplateLibrary(c *call) error {
 	return s.templateLibrary(c)
 }
 
-// templateLibrary returns a library with its tags.
+// templateLibrary returns a library with its tags and the caller's draft of it.
 func (s *Server) templateLibrary(c *call) error {
 	l, err := s.pathLibrary(c, rbac.TemplatesView)
 	if err != nil {
@@ -361,6 +363,9 @@ func (s *Server) templateLibrary(c *call) error {
 	out.Tags = []templateTagJSON{}
 	for _, t := range tags {
 		out.Tags = append(out.Tags, templateTagJSON{t.Name, t.Number, t.ID})
+	}
+	if out.Draft, err = s.templateDraft(c, l); err != nil {
+		return err
 	}
 	writeJSON(c.w, http.StatusOK, out)
 	return nil
@@ -510,7 +515,8 @@ func (s *Server) addVersion(c *call, tx pgx.Tx, l store.TemplateLibrary, base st
 
 // saveTemplateVersion adds a version: the head's files with changes applied (a null content
 // deletes the path), or the files of an earlier version to restore. base is the head's id the
-// change started from, "" for a library without versions.
+// change started from, "" for a library without versions. Saving changes removes the caller's draft;
+// a restore keeps it.
 func (s *Server) saveTemplateVersion(c *call) error {
 	var b struct {
 		Base    string
@@ -572,7 +578,10 @@ func (s *Server) saveTemplateVersion(c *call) error {
 			msg = cmp.Or(msg, "Update "+strings.Join(paths, ", "))
 		}
 		v, added, err = s.addVersion(c, tx, l, b.Base, files, msg, "template.version.create", data)
-		return err
+		if err != nil || !added || b.Restore > 0 {
+			return err
+		}
+		return store.DeleteTemplateDraft(c.ctx(), tx, c.p.User.ID, l.ID)
 	})
 	if err != nil {
 		return err

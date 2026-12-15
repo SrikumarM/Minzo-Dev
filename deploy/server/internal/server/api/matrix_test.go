@@ -598,7 +598,7 @@ func matrixRows() []matrixRow {
 			return "/api/approvals/" + itoa(f.approval()) + "/reject", map[string]string{"comment": "no"}
 		}},
 	}, roleMatrixRows(), regTokenMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows(),
-		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), changeMatrixRows(), wizardMatrixRows(), templateMatrixRows(), notificationMatrixRows(), retentionMatrixRows(),
+		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), draftMatrixRows(), changeMatrixRows(), wizardMatrixRows(), templateMatrixRows(), notificationMatrixRows(), retentionMatrixRows(),
 		backupMatrixRows(), ssoMatrixRows(), mcpMatrixRows(), orgMatrixRows())
 }
 

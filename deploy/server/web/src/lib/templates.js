@@ -34,6 +34,17 @@ export function changes(head, work) {
   return out;
 }
 
+// withChanges is the other way round: the files of head with changes applied, as a saved version
+// would hold them.
+export function withChanges(head, changes) {
+  const out = { ...head };
+  for (const [p, text] of Object.entries(changes)) {
+    if (text === null) delete out[p];
+    else out[p] = text;
+  }
+  return out;
+}
+
 // lineDiff returns the lines of a and b as [{op, text}], op ' ' for a kept line, '-' for a line of
 // a only and '+' for a line of b only, by longest common subsequence. Past MAX cells the whole of a
 // is removed and the whole of b added, which is still a correct diff.

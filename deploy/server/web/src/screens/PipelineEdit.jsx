@@ -4,8 +4,10 @@
 // committed to the repository as the user (GET and PUT /api/projects/{p}/pipelines/{id}/yaml).
 // Validate compiles the text as a run would and marks the diagnostics on their lines; Format
 // re-prints it; Save (or Ctrl+S) asks for a commit message and pushes one commit on top of the head
-// that was read, so a newer push on the host is never overwritten (409). Settings is the name, YAML
-// path and default branch dialog. Without pipelines.edit the file is read-only.
+// that was read, so a newer push on the host is never overwritten (409). Save draft keeps the edits in
+// the server instead (PUT .../draft), for this user only, until a commit or Discard edits removes
+// them; the editor opens with them. Settings is the name, YAML path and default branch dialog. Without
+// pipelines.edit the file is read-only.
 // Props: see the route table in app.jsx.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
@@ -23,6 +25,7 @@ import { Icon } from '../ui/Icon.jsx';
 import { H1 } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
+import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { EditPipeline, pipelinesOf } from './Pipelines.jsx';
 import { BranchPicker } from './wizard/parts.jsx';
@@ -42,7 +45,8 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   const base = `/api/projects/${encodeURIComponent(project)}`;
   const [branch, setBranch] = useState(p.defaultBranch);
   const file = usePoll(() => api(`${base}/pipelines/${p.id}/yaml?branch=${encodeURIComponent(branch)}`), null, [p.id, p.yamlPath, branch]);
-  const [edited, setEdited] = useState(null); // null: the file as read; kept across a branch change
+  const [edited, setEdited] = useState(null); // null: the draft, else the file as read; kept across a branch change
+  const [draft, setDraft] = useState(null); // the user's saved draft {branch, commit, yaml, savedAt, changed}
   const [check, setCheck] = useState(null); // {ok, diagnostics, graph}
   const [graph, setGraph] = useState(null); // last good stage/job DAG, kept when a later edit fails
   const [graphStale, setGraphStale] = useState(false);
@@ -55,6 +59,7 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   const toggle = (which) => setPanel((p) => (p === which ? null : which));
   const [liveOff, setLiveOff] = useState(false); // the live check hit a 403 (no pipelines.create); stop auto-checking
   const validate = useAction();
+  const drafting = useAction();
   const toast = useToast();
   const editor = useRef(null);
   const liveToken = useRef(0);
@@ -64,16 +69,38 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   const taskList = usePoll(() => api('/api/tasks'), null);
   const tasks = taskList.data?.items ?? [];
   const original = file.data?.yaml ?? '';
-  const text = edited ?? original;
-  const dirty = edited !== null && edited !== original;
+  const text = edited ?? draft?.yaml ?? original;
+  const dirty = text !== original;
+  const unsaved = edited !== null && edited !== (draft?.yaml ?? original);
 
-  // Leaving with unsaved edits asks first.
+  // The draft comes with the file; the first read also goes to the branch the draft is for.
+  const opened = useRef(false);
   useEffect(() => {
-    if (!dirty) return undefined;
+    if (!file.data) return;
+    const d = (mayEdit && file.data.draft) || null;
+    setDraft(d);
+    if (d && !opened.current) setBranch(d.branch);
+    opened.current = true;
+  }, [file.data, mayEdit]);
+
+  // Leaving with edits that are in no draft asks first.
+  useEffect(() => {
+    if (!unsaved) return undefined;
     const stop = (e) => e.preventDefault();
     window.addEventListener('beforeunload', stop);
     return () => window.removeEventListener('beforeunload', stop);
-  }, [dirty]);
+  }, [unsaved]);
+
+  // saveDraft keeps the commit the edits started from, so the server can tell a later change of the
+  // file by somebody else.
+  const draftPath = `${base}/pipelines/${p.id}/draft`;
+  const saveDraft = async () => {
+    const next = { branch: file.data.branch, commit: draft?.commit ?? file.data.commit, yaml: text };
+    const res = await drafting.run(() => api(draftPath, { method: 'PUT', body: next }));
+    if (!res) return;
+    setDraft({ ...next, savedAt: res.value.savedAt, changed: draft?.changed ?? false });
+    toast('Draft saved. Only you see it.');
+  };
 
   // applyCheck records a check result: its diagnostics, and its graph when the text compiled; a text
   // that did not compile keeps the last good graph but marks it stale.
@@ -163,9 +190,14 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
           <button type="button" disabled={validate.busy || !file.data} onClick={runCheck}>
             Validate
           </button>
-          {mayEdit && dirty && (
+          {mayEdit && (dirty || draft) && (
             <button type="button" onClick={() => setDiscarding(true)}>
               Discard edits
+            </button>
+          )}
+          {mayEdit && (
+            <button type="button" disabled={!unsaved || !file.data || drafting.busy} title="Keep your edits here without committing them" onClick={saveDraft}>
+              Save draft
             </button>
           )}
           {mayEdit && (
@@ -182,6 +214,9 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
       </div>
       {/* The result of Validate sits under the buttons, above the editor, where it is seen. */}
       <div className="mb-3 empty:hidden">
+        <Diagnostics error={drafting.error && failure(drafting.error)} />
+        {draft && <DraftNote draft={draft} where="committed" />}
+        {draft?.changed && <p className="text-warn">{changedNote(p.yamlPath, file.data?.branch ?? branch)}</p>}
         <Diagnostics error={validate.error && failure(validate.error)} />
         {check &&
           (check.ok ? (
@@ -243,27 +278,24 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
           branch={file.data.branch}
           commit={file.data.commit}
           yaml={text}
+          warning={draft?.changed ? changedNote(p.yamlPath, file.data.branch) : ''}
           onClose={() => setSaving(false)}
           onDone={() => {
             setEdited(null);
+            setDraft(null);
             file.reload();
           }}
         />
       )}
       {discarding && (
-        <Dialog
-          size="sm"
-          title="Discard your edits?"
+        <Discard
+          path={draft && draftPath}
           onClose={() => setDiscarding(false)}
-          onSubmit={() => {
+          onDone={() => {
             change(null);
-            setDiscarding(false);
+            setDraft(null);
           }}
-          submitLabel="Discard edits"
-          danger
-        >
-          <p>Your unsaved changes to this pipeline are removed and the file returns to the last saved version. This cannot be undone.</p>
-        </Dialog>
+        />
       )}
       {settings && <EditPipeline project={project} pipeline={p} onClose={() => setSettings(false)} onSaved={onSaved} />}
       {retention && (
@@ -278,6 +310,35 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+const changedNote = (path, branch) => `Somebody changed ${path} on ${branch} after you started this draft. Committing it replaces their change.`;
+
+// DraftNote says that the editor shows a saved draft and since when. where is what has not happened
+// to it yet. The template editor shows it too.
+export function DraftNote({ draft, where }) {
+  return (
+    <p className="text-ink-2" role="status">
+      Your draft, saved <Time iso={draft.savedAt} />. Not {where} yet, and only you see it.
+    </p>
+  );
+}
+
+// Discard drops the edits, and the saved draft at path when there is one.
+function Discard({ path, onClose, onDone }) {
+  const act = useAction();
+  const submit = async () => {
+    if (path && !(await act.run(() => api(path, { method: 'DELETE' })))) return;
+    onDone();
+    onClose();
+  };
+  return (
+    <Dialog size="sm" title="Discard your edits?" onClose={onClose} onSubmit={submit} submitLabel="Discard edits" busy={act.busy} error={act.error} danger>
+      <p>
+        Your changes to this pipeline{path ? ', with the saved draft,' : ''} are removed and the file returns to the last committed version. This cannot be undone.
+      </p>
+    </Dialog>
   );
 }
 
@@ -506,8 +567,9 @@ function OutlineNodes({ nodes, onGoto, depth }) {
   );
 }
 
-// Commit asks for the message and commits the text on top of the head the editor read.
-function Commit({ base, path, repo, branch, commit, yaml, onClose, onDone }) {
+// Commit asks for the message and commits the text on top of the head the editor read. warning says
+// what the commit would undo, when something.
+function Commit({ base, path, repo, branch, commit, yaml, warning, onClose, onDone }) {
   const [message, setMessage] = useState(`Update ${path}`);
   const act = useAction();
   const toast = useToast();
@@ -523,6 +585,7 @@ function Commit({ base, path, repo, branch, commit, yaml, onClose, onDone }) {
       <p className="mb-3.5">
         Commits to <b>{branch}</b> of <span className="font-mono">{repo}</span> as you. A push to the branch starts the runs its triggers ask for.
       </p>
+      {warning && <p className="mb-3.5 text-warn">{warning}</p>}
       <Field label="Commit message">
         <textarea required rows={3} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} />
       </Field>

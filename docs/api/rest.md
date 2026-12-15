@@ -592,7 +592,7 @@ Permission: `pipelines.view`. Fetches the pipeline's repository from the host an
 {"branch": "main", "commit": "3f2a…", "path": "ci/build.yml", "exists": true, "yaml": "trigger:\n  - main\n…"}
 ```
 
-`commit` is the branch head the file was read at; an edit sends it back. A branch without the file is `exists: false` with `yaml` empty, so the editor can create it. Errors: `400 bad_request` (a branch name that breaks the rule), `404 not_found` (no such pipeline, or no such branch on the host), `422 unprocessable` (the path is not a file, or it is over the YAML size limit), `502 host_unreachable` (the fetch failed).
+`commit` is the branch head the file was read at; an edit sends it back. `draft` is the caller's own [draft](#put-and-delete-apiprojectsppipelinesiddraft), absent when they have none: `{"branch", "commit", "yaml", "savedAt", "changed"}`, where `changed` is `true` when the file at the head of `?branch=` is not the one the draft started from. A branch without the file is `exists: false` with `yaml` empty, so the editor can create it. Errors: `400 bad_request` (a branch name that breaks the rule), `404 not_found` (no such pipeline, or no such branch on the host), `422 unprocessable` (the path is not a file, or it is over the YAML size limit), `502 host_unreachable` (the fetch failed).
 
 ### PUT /api/projects/{p}/pipelines/{id}/yaml
 
@@ -602,7 +602,7 @@ Permission: `pipelines.edit`. Commits the pipeline's YAML file to a branch of it
 {"branch": "main", "commit": "3f2a…", "yaml": "trigger:\n  - main\n…", "message": "Run the tests on Linux"}
 ```
 
-`commit` is the full SHA the editor read the file at; the new commit's parent is that commit and the push is a fast-forward, so a branch that has new commits since is `409 conflict` and nothing on the host changes. `branch` defaults to the default branch. `message` defaults to "Update `<yamlPath>`", at most 2,000 bytes. `yaml` is at most the YAML size limit; it is not compiled first. The commit's author and committer are the caller: their display name, else their username, and their email, else `<username>@ci.invalid`. The host's branch policies apply: a protected branch or a token without write access refuses the push, which is `502 bad_gateway` with the host's reason ([TD-144](../tech-debt.md#register)). The push fires the host's webhook like any push, so the triggers it matches start runs; a commit to the default branch also queues a rules refresh. Response `200 OK` with `{"branch": "main", "commit": "<new SHA>"}`. Audited as `pipeline.yaml.commit`, with the project, the name, the repository, the branch, the path and the commit.
+`commit` is the full SHA the editor read the file at; the new commit's parent is that commit and the push is a fast-forward, so a branch that has new commits since is `409 conflict` and nothing on the host changes. `branch` defaults to the default branch. `message` defaults to "Update `<yamlPath>`", at most 2,000 bytes. `yaml` is at most the YAML size limit; it is not compiled first. The commit's author and committer are the caller: their display name, else their username, and their email, else `<username>@ci.invalid`. The host's branch policies apply: a protected branch or a token without write access refuses the push, which is `502 bad_gateway` with the host's reason ([TD-144](../tech-debt.md#register)). The push fires the host's webhook like any push, so the triggers it matches start runs; a commit to the default branch also queues a rules refresh. Response `200 OK` with `{"branch": "main", "commit": "<new SHA>"}`; the caller's draft of the pipeline is removed. Audited as `pipeline.yaml.commit`, with the project, the name, the repository, the branch, the path and the commit.
 
 Errors: `400 bad_request` (a field that breaks its rule, or a `yaml` equal to the file at `commit`), `403 forbidden` (no `pipelines.edit`), `403 own_scope` (`pipelines.edit` at Own on a pipeline the caller did not create), `404 not_found`, `409 conflict` (the branch moved), `502 bad_gateway` (the host refused the push or could not be reached).
 
@@ -629,7 +629,7 @@ Permission: `templates.create`. Body `{"name": "ci-templates", "description": "S
 
 ### GET /api/templates/{id}
 
-Permission: `templates.view`. The library as in the list, plus `tags: [{"name": "v1.0.0", "version": 2, "id": "…"}]` by name. Errors: `404 not_found`.
+Permission: `templates.view`. The library as in the list, plus `tags: [{"name": "v1.0.0", "version": 2, "id": "…"}]` by name and the caller's own [`draft`](#put-and-delete-apitemplatesiddraft), absent when they have none: `{"base", "changes", "savedAt", "changed"}`, where `changed` lists the draft's files that somebody else changed since `base`. Errors: `404 not_found`.
 
 ### PATCH /api/templates/{id}
 
@@ -655,9 +655,13 @@ Permission: `templates.edit`. Adds a version on top of the head. Either changes:
 {"base": "9b1c…", "changes": {"steps/build.yml": "steps:\n  - script: make\n", "old.yml": null}, "message": "Build with make"}
 ```
 
-or a restore, `{"base": "9b1c…", "restore": 1}`, which makes the files of version 1 the new head. `base` is the id of the head the change started from, `""` for a library without versions; another head is `409 conflict` and nothing changes. A `null` content deletes the path. `message` defaults to "Update `<paths>`" or "Restore version `<n>`", at most 2,000 bytes. A path is relative, of letters, digits, `.`, `_` and `-` segments, ending in `.yml` or `.yaml`, at most 256 bytes; a version holds at most 200 files of at most 256 KB each and 4 MB in all. A folder exists only through the paths of its files. The version id is SHA-256 over the parent id and the files, cut to 40 hex digits. Response `201 Created` with the new version without files. Audited as `template.version.create` with the paths or the restored number.
+or a restore, `{"base": "9b1c…", "restore": 1}`, which makes the files of version 1 the new head. `base` is the id of the head the change started from, `""` for a library without versions; another head is `409 conflict` and nothing changes. A `null` content deletes the path. `message` defaults to "Update `<paths>`" or "Restore version `<n>`", at most 2,000 bytes. A path is relative, of letters, digits, `.`, `_` and `-` segments, ending in `.yml` or `.yaml`, at most 256 bytes; a version holds at most 200 files of at most 256 KB each and 4 MB in all. A folder exists only through the paths of its files. The version id is SHA-256 over the parent id and the files, cut to 40 hex digits. Response `201 Created` with the new version without files; saving `changes` removes the caller's draft of the library, a restore keeps it. Audited as `template.version.create` with the paths or the restored number.
 
 Errors: `400 bad_request` (neither or both of `changes` and `restore`, a bad `base`, files equal to the head, or a path that is both a file and the folder of another path, such as `a.yml` and `a.yml/b.yml`, which git cannot hold), `404 not_found` (a restore of a version that does not exist), `409 conflict` (the head moved), `422 unprocessable` (a path or size limit).
+
+### PUT and DELETE /api/templates/{id}/draft
+
+Permission: `templates.edit`. `PUT /api/templates/{id}/draft` keeps the caller's pending changes in the server without making a version. Body `{"base": "9b1c…", "changes": {"steps/build.yml": "…", "old.yml": null}}`, both as for [a new version](#post-apitemplatesidversions) and with its path and size rules. A caller has one draft per library, so a second `PUT` replaces the first. Response `200 OK` with `{"savedAt": "2026-12-15T04:34:11Z"}`. `DELETE /api/templates/{id}/draft` removes it and answers `204 No Content`, also when there is none. Nobody but the caller reads a draft, so neither is audited. Errors: `400 bad_request` (no `changes`, or a bad `base`), `404 not_found`, `422 unprocessable` (a path or size limit).
 
 ### PUT /api/templates/{id}/tags/{tag}
 
@@ -714,6 +718,10 @@ Permission: `pipelines.view` in `{p}`, with no Own rule. The libraries that appl
 Permission: `pipelines.view` in `{p}` (since M14e). `PUT /api/projects/{p}/pipelines/{id}/favourite` stars the pipeline for the caller, and `DELETE /api/projects/{p}/pipelines/{id}/favourite` removes the star. Request body: none. Both answer `204 No Content` and both are idempotent: starring twice, or removing a star that is not there, changes nothing.
 
 A star is a personal preference, not a shared object: it has no Own rule and writes no audit row. The only rule is that the caller sees the pipeline; one they cannot see is `404 not_found`, as elsewhere. A user stars at most 200 pipelines; a `PUT` beyond that is `409 too_many_favourites`, and a pipeline already starred is still `204`. The star belongs to the user and the pipeline, so it follows the pipeline into any folder.
+
+### PUT and DELETE /api/projects/{p}/pipelines/{id}/draft
+
+Permission: `pipelines.edit` in `{p}`. `PUT /api/projects/{p}/pipelines/{id}/draft` keeps the caller's edits of the pipeline's YAML file in the server without committing them. Body `{"branch": "main", "commit": "3f2a…", "yaml": "…"}`: `commit` is the SHA the edits started from and `branch` defaults to the default branch. A caller has one draft per pipeline, so a second `PUT` replaces the first. Response `200 OK` with `{"savedAt": "2026-12-15T04:34:11Z"}`. `DELETE /api/projects/{p}/pipelines/{id}/draft` removes it and answers `204 No Content`, also when there is none. Nobody but the caller reads a draft, so neither is audited; [`GET .../yaml`](#get-apiprojectsppipelinesidyaml) returns it and a commit by the caller removes it. Errors: `400 bad_request` (a field that breaks its rule, or text with a NUL byte), `403 own_scope`, `404 not_found`.
 
 ### GET /api/projects/{p}/folders
 

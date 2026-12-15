@@ -26,6 +26,8 @@ type pipelineYAMLJSON struct {
 	Path   string `json:"path"`
 	Exists bool   `json:"exists"`
 	YAML   string `json:"yaml"`
+	// Draft is the caller's own uncommitted edits, when they saved some.
+	Draft *pipelineDraftJSON `json:"draft,omitempty"`
 }
 
 // pipelineMirror returns the server's mirror of pipeline p's repository.
@@ -83,14 +85,18 @@ func (s *Server) pipelineYAML(c *call) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return unprocessable(nil, "%v", err)
 	}
-	writeJSON(c.w, http.StatusOK, pipelineYAMLJSON{branch, head, p.YAMLPath, err == nil, string(body)})
+	draft, derr := s.pipelineDraft(c, p, m, body, err)
+	if derr != nil {
+		return derr
+	}
+	writeJSON(c.w, http.StatusOK, pipelineYAMLJSON{branch, head, p.YAMLPath, err == nil, string(body), draft})
 	return nil
 }
 
 // commitPipelineYAML commits the pipeline file to a branch of the repository as the caller, with
 // the connection's credentials, on top of the commit the editor read (409 when the branch moved
 // since). The host runs its branch policies on the push, and its webhook starts runs as for any
-// push. A commit to the default branch also queues a rules refresh.
+// push. A commit to the default branch also queues a rules refresh. The caller's draft is removed.
 // shortcut: the server pushes straight to the branch, so a branch that only takes pull requests refuses it; add "commit to a new branch and open a pull request" when teams protect their branches (TD-144).
 func (s *Server) commitPipelineYAML(c *call) error {
 	var b struct{ Branch, Commit, YAML, Message string }
@@ -136,6 +142,9 @@ func (s *Server) commitPipelineYAML(c *call) error {
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if err := c.audit(tx, "pipeline.yaml.commit", "pipeline", itoa(p.ID), map[string]any{"project": p.Project, "name": p.Name,
 			"repo": p.Repo, "branch": branch, "path": p.YAMLPath, "commit": sha}); err != nil {
+			return err
+		}
+		if err := store.DeletePipelineDraft(c.ctx(), tx, u.ID, p.ID); err != nil {
 			return err
 		}
 		if branch != p.DefaultBranch {

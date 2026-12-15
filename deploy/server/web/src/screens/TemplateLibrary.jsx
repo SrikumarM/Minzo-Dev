@@ -2,7 +2,9 @@
 //
 // TemplateLibrary (docs/templates.md): one template library. Files edits a working copy of the
 // newest version in the code editor; Save adds every pending change as one version on top of the
-// version that was read (409 when someone saved in between). History lists the versions with
+// version that was read (409 when someone saved in between). Save draft keeps the pending changes in
+// the server instead (PUT .../draft), for this user only, until Save or Discard edits removes them;
+// the editor opens with them. History lists the versions with
 // their changes and restores one; Tags names versions for pipelines to pin. Sync pushes the newest
 // version to a folder of a git branch, or pulls that folder as a new version. Libraries are global
 // (ADR 0031): the header shows the projects a library applies to, and Edit changes them. Without
@@ -10,12 +12,13 @@
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../lib/api.js';
 import { everyPage } from '../lib/dashboard.js';
-import { changes, fileDiffs } from '../lib/templates.js';
+import { changes, fileDiffs, withChanges } from '../lib/templates.js';
 import { groupRepos } from '../lib/wizard.js';
 import { useAction, usePoll } from '../hooks.js';
 import { BranchSelect } from '../ui/BranchSelect.jsx';
 import { CodeEditor } from '../ui/CodeEditor.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
+import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
@@ -28,6 +31,7 @@ import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import { DraftNote } from './PipelineEdit.jsx';
 import { AppliesTo, templatesPath } from './Templates.jsx';
 
 const TABS = [
@@ -63,33 +67,48 @@ export default function TemplateLibrary({ id, session }) {
 
 function Library({ session, base, l, reload, can, view: { tab, setTab, open, setOpen } }) {
   const head = usePoll(() => (l.head > 0 ? version(base, 'head') : Promise.resolve(EMPTY)), null, [base, l.headId]);
-  const [work, setWork] = useState(null); // null: no edits; else every file of the working copy
+  const [work, setWork] = useState(null); // null: no edits since the draft or the head; else every file of the working copy
+  const [draft, setDraft] = useState(null); // the user's saved draft {base, changes, savedAt, changed}
   const [folders, setFolders] = useState([]); // folders made in the browser that hold no file yet
   const [dialog, setDialog] = useState(null); // {kind, ...}
   const toast = useToast();
+  const drafting = useAction();
   const mayEdit = can('templates.edit');
-  const files = work ?? head.data?.files ?? {};
+  const saved = head.data ? (draft ? withChanges(head.data.files, draft.changes) : head.data.files) : {};
+  const files = work ?? saved;
   const pending = head.data ? changes(head.data.files, files) : {};
   const dirty = Object.keys(pending).length > 0;
+  const unsaved = Object.keys(changes(saved, files)).length > 0;
   const paths = Object.keys(files).sort();
   const current = open && open in files ? open : paths[0];
 
+  useEffect(() => setDraft((mayEdit && l.draft) || null), [l, mayEdit]);
+
   useEffect(() => {
-    if (!dirty) return undefined;
+    if (!unsaved) return undefined;
     const stop = (e) => e.preventDefault();
     window.addEventListener('beforeunload', stop);
     return () => window.removeEventListener('beforeunload', stop);
-  }, [dirty]);
+  }, [unsaved]);
 
   const edit = (next) => setWork(next);
   const discard = () => {
     setWork(null);
     setFolders([]);
   };
-  const saved = (text) => {
+  const done = (text) => {
     toast(text);
     discard();
     reload();
+  };
+  // The draft keeps the version the edits started from, so the server can tell a file somebody else
+  // changed since.
+  const saveDraft = async () => {
+    const next = { base: draft?.base ?? head.data.id, changes: pending };
+    const res = await drafting.run(() => api(`${base}/draft`, { method: 'PUT', body: next }));
+    if (!res) return;
+    setDraft({ ...next, savedAt: res.value.savedAt, changed: draft?.changed ?? [] });
+    toast('Draft saved. Only you see it.');
   };
 
   return (
@@ -133,12 +152,22 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
             </button>
           )}
           {mayEdit && (
+            <button type="button" disabled={!dirty || !unsaved || drafting.busy} title="Keep your edits here without saving a version" onClick={saveDraft}>
+              Save draft
+            </button>
+          )}
+          {mayEdit && (
             <button type="button" className="primary" disabled={!dirty} onClick={() => setDialog({ kind: 'save' })}>
               Save
             </button>
           )}
         </div>
       </header>
+      <div className="mb-3 empty:hidden">
+        <Diagnostics error={drafting.error} />
+        {draft && <DraftNote draft={draft} where="saved as a version" />}
+        {draft?.changed.length > 0 && <p className="text-warn">{changedNote(draft)}</p>}
+      </div>
       <Usage name={l.name} tags={l.tags} />
       <Tabs label="Library views" tabs={TABS} value={tab} onChange={setTab} />
       {tab === 'files' && (
@@ -162,8 +191,8 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
                     storageKey={`ci.templates.${l.id}`}
                   />
                 </div>
-                {mayEdit && dirty && (
-                  <button type="button" className="text mt-2.5 ml-2" onClick={discard}>
+                {mayEdit && (dirty || draft) && (
+                  <button type="button" className="text mt-2.5 ml-2" onClick={draft ? () => setDialog({ kind: 'discard' }) : discard}>
                     Discard edits
                   </button>
                 )}
@@ -196,16 +225,42 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
       {tab === 'tags' && <Tags base={base} l={l} mayEdit={mayEdit} onChanged={reload} onAdd={() => setDialog({ kind: 'tag' })} />}
 
       {dialog?.kind === 'save' && (
-        <SaveDialog base={base} head={head.data} pending={pending} onClose={() => setDialog(null)} onSaved={(v) => saved(`Saved version ${v.number}`)} />
+        <SaveDialog
+          base={base}
+          head={head.data}
+          pending={pending}
+          warning={draft?.changed.length > 0 ? changedNote(draft) : ''}
+          onClose={() => setDialog(null)}
+          onSaved={(v) => {
+            setDraft(null);
+            done(`Saved version ${v.number}`);
+          }}
+        />
+      )}
+      {dialog?.kind === 'discard' && (
+        <Confirm
+          title="Discard your edits?"
+          label="Discard edits"
+          path={`${base}/draft`}
+          text="Your changes to this library, with the saved draft, are removed and its files return to the newest version. This cannot be undone."
+          onClose={(gone) => {
+            setDialog(null);
+            if (!gone) return;
+            setDraft(null);
+            discard();
+          }}
+        />
       )}
       {dialog?.kind === 'restore' && (
-        <RestoreDialog base={base} headId={l.headId} v={dialog.v} onClose={() => setDialog(null)} onSaved={(v) => saved(`Restored as version ${v.number}`)} />
+        <RestoreDialog base={base} headId={l.headId} v={dialog.v} onClose={() => setDialog(null)} onSaved={(v) => done(`Restored as version ${v.number}`)} />
       )}
-      {dialog?.kind === 'tag' && <TagDialog base={base} l={l} onClose={() => setDialog(null)} onSaved={(t) => saved(`Tag ${t.name} points at version ${t.version}`)} />}
-      {dialog?.kind === 'sync' && <SyncDialog projects={session.projects} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onDone={saved} />}
+      {dialog?.kind === 'tag' && <TagDialog base={base} l={l} onClose={() => setDialog(null)} onSaved={(t) => done(`Tag ${t.name} points at version ${t.version}`)} />}
+      {dialog?.kind === 'sync' && <SyncDialog projects={session.projects} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onDone={done} />}
     </>
   );
 }
+
+const changedNote = (draft) => `Somebody changed ${draft.changed.join(', ')} after you started this draft. Saving it replaces their change.`;
 
 // Usage shows the YAML that uses the library, pinned to its newest tag when it has one.
 function Usage({ name, tags }) {
@@ -351,7 +406,7 @@ function Tags({ base, l, mayEdit, onChanged, onAdd }) {
   );
 }
 
-function SaveDialog({ base, head, pending, onClose, onSaved }) {
+function SaveDialog({ base, head, pending, warning, onClose, onSaved }) {
   const paths = Object.keys(pending).sort();
   const [message, setMessage] = useState(`Update ${paths.join(', ')}`.slice(0, 2000));
   const act = useAction();
@@ -371,6 +426,7 @@ function SaveDialog({ base, head, pending, onClose, onSaved }) {
           </li>
         ))}
       </ul>
+      {warning && <p className="mb-3.5 text-warn">{warning}</p>}
       <Field label="Message">
         <textarea required rows={3} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} />
       </Field>

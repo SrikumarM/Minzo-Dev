@@ -47,6 +47,38 @@ test('Edit opens the YAML editor: it validates the text and Save commits it, sho
   await expect(editor).toContainText('Run unit tests');
 });
 
+test('Save draft keeps the edits over a reload without a commit, for this user only, until they are discarded', async ({ page, request, browser }) => {
+  const id = seed().pipelines.broken;
+  const note = page.getByText(/^Your draft, saved/);
+  const saveDraft = page.getByRole('button', { name: 'Save draft' });
+  try {
+    const { editor } = await open(page, 'pool: linux\nsteps:\n  - bash: echo drafted\n');
+    await saveDraft.click();
+    await expect(note).toBeVisible();
+    await expect(saveDraft).toBeDisabled();
+    await page.reload();
+    await expect(editor).toContainText('echo drafted');
+    await expect(note).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+
+    const other = await browser.newContext({ storageState: as('viewer') });
+    const file = await (await other.request.get(`/api/projects/web/pipelines/${id}/yaml`)).json();
+    expect(file.yaml).toContain('Run unit tests');
+    expect(file.draft).toBeUndefined();
+    await other.close();
+
+    await page.getByRole('button', { name: 'Discard edits' }).click();
+    await page.getByRole('dialog', { name: 'Discard your edits?' }).getByRole('button', { name: 'Discard edits' }).click();
+    await expect(editor).toContainText('Run unit tests');
+    await expect(note).toBeHidden();
+    await page.reload();
+    await expect(editor).toContainText('Run unit tests');
+    await expect(note).toBeHidden();
+  } finally {
+    await request.delete(`/api/projects/web/pipelines/${id}/draft`, { headers: H });
+  }
+});
+
 // open starts the editor on broken.yml with text as its content and returns the pieces the next checks use.
 async function open(page, text) {
   await page.goto(`/p/web/pipelines/${seed().pipelines.broken}/edit`);

@@ -55,6 +55,8 @@ var anyCaseCalls = []anyCaseCall{
 	{"POST", "/api/projects/{p}/pipeline-checks", "/api/projects/{P}/pipeline-checks", map[string]any{}},
 	{"PUT", "/api/projects/{p}/pipelines/{id}/favourite", "/api/projects/{P}/pipelines/999/favourite", nil},
 	{"DELETE", "/api/projects/{p}/pipelines/{id}/favourite", "/api/projects/{P}/pipelines/999/favourite", nil},
+	{"PUT", "/api/projects/{p}/pipelines/{id}/draft", "/api/projects/{P}/pipelines/999/draft", map[string]any{"yaml": "x"}},
+	{"DELETE", "/api/projects/{p}/pipelines/{id}/draft", "/api/projects/{P}/pipelines/999/draft", nil},
 	{"GET", "/api/runs", "/api/runs?project={P}", nil},
 	{"GET", "/api/runs/facets", "/api/runs/facets?project={P}", nil},
 	{"GET", "/api/runs/stats", "/api/runs/stats?project={P}", nil},

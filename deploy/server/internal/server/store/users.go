@@ -287,6 +287,8 @@ func DeleteUser(ctx context.Context, tx pgx.Tx, id int64) error {
 		"DELETE FROM user_mfa_recovery WHERE user_id = $1",
 		"DELETE FROM user_mfa WHERE user_id = $1",
 		"DELETE FROM pipeline_favourites WHERE user_id = $1",
+		"DELETE FROM pipeline_drafts WHERE user_id = $1",
+		"DELETE FROM template_drafts WHERE user_id = $1",
 		"DELETE FROM notification_channels WHERE user_id = $1",
 	} {
 		if _, err := tx.Exec(ctx, q, id); err != nil {

@@ -1484,6 +1484,7 @@ erDiagram
     pipelines ||--o| pipeline_rules : "default-branch rules"
     pipelines ||--o{ runs : "has"
     pipelines ||--o{ pipeline_favourites : "starred"
+    pipelines ||--o{ pipeline_drafts : "edited in"
     pipelines ||--o{ cache_entries : "owns"
     trigger_events |o--o{ runs : "started"
     repositories ||--o{ trigger_events : "queued for"
@@ -1733,6 +1734,8 @@ erDiagram
     projects ||--o{ secure_files : "has"
     projects ||--o{ connections : "has"
     users ||--o{ pipeline_favourites : "stars"
+    users ||--o{ pipeline_drafts : "saves"
+    users ||--o{ template_drafts : "saves"
 
     users {
         bigint id PK
@@ -1819,6 +1822,19 @@ erDiagram
     pipeline_favourites {
         bigint user_id PK
         bigint pipeline_id PK
+    }
+    pipeline_drafts {
+        bigint user_id PK
+        bigint pipeline_id PK
+        text branch
+        text base
+        text yaml
+    }
+    template_drafts {
+        bigint user_id PK
+        bigint library_id PK
+        text base
+        jsonb changes
     }
 ```
 

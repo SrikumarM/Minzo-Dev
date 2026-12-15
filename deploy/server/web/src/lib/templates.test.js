@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changes, fileDiffs, lineDiff, pathProblem } from './templates.js';
+import { changes, fileDiffs, lineDiff, pathProblem, withChanges } from './templates.js';
 
 test('pathProblem follows the server rule', () => {
   assert.equal(pathProblem('steps/build.yml'), '');
@@ -17,6 +17,11 @@ test('changes lists new, changed and deleted files only', () => {
     'c.yml': null,
   });
   assert.deepEqual(changes({ 'a.yml': '1' }, { 'a.yml': '1' }), {});
+});
+
+test('withChanges applies a draft to a newer head without touching its other files', () => {
+  const draft = changes({ 'a.yml': '1', 'b.yml': '2' }, { 'a.yml': '11', 'n.yml': '3' });
+  assert.deepEqual(withChanges({ 'a.yml': '1', 'b.yml': '2', 'theirs.yml': '9' }, draft), { 'a.yml': '11', 'n.yml': '3', 'theirs.yml': '9' });
 });
 
 test('lineDiff keeps common lines and marks the rest', () => {
