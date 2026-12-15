@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pool resources (ADR 0067): Add pool on an environment's Resources tab makes a pool a resource, its
-// row shows the Pool label and the pool's agent counts, the picker then leaves that pool out, the
+// row shows the resource type Pool and the pool's agent counts, the picker then leaves that pool out, the
 // agents dialog shows the tags each agent registered with and edits none, and Remove takes the pool resource away. Without
 // pools.create there is no Add pool. The flow makes its own environment, pool and registered (never
 // connected, so offline) agent, and deletes them at the end, so later flows see the seed.
@@ -58,7 +58,7 @@ const without = (page, ...perms) =>
     await route.fulfill({ response: res, json: me });
   });
 
-// A pool row's first cell holds the button that opens its agents and the Pool label.
+// A pool row's first cell holds the button that opens its agents.
 const poolRow = (page) => page.getByRole('row').filter({ has: page.getByRole('button', { name: `Agents of pool ${pool}` }) });
 const toast = (page, text) => expect(page.getByRole('status').filter({ hasText: text })).toBeVisible();
 const resources = async (page) => {
@@ -78,8 +78,8 @@ test('Add pool adds the pool, its row counts the agents, and the picker leaves i
   await toast(page, `Pool ${pool} added to ${env}`);
 
   const row = poolRow(page);
-  await expect(row.getByText('Pool', { exact: true })).toBeVisible();
-  await expect(row.getByRole('cell').nth(1)).toHaveText('1 agent, 0 online');
+  await expect(row.getByRole('cell').nth(1)).toHaveText('Pool');
+  await expect(row.getByRole('cell').nth(2)).toHaveText('1 agent, 0 online');
   await expect(row.getByRole('button', { name: `More actions for ${pool}` })).toBeVisible();
   await expect(row.getByRole('button', { name: /^Edit tags/ })).toHaveCount(0);
 

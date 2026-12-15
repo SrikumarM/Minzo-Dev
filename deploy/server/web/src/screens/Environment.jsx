@@ -285,25 +285,24 @@ function Resources({ id, env, edit, addPool }) {
         {(d) => (
           <Pager items={d.items} pkey="env-resources">
             {(rows) => (
-          <Table label="Resources" head={['Name', 'Agent status', 'Enabled', 'Tags', '']}>
+          <Table label="Resources" head={['Name', 'Resource type', 'Agent status', 'Enabled', 'Tags', '']}>
             {rows.map((r) => (
               <tr key={r.id}>
                 {r.kind === 'pool' ? (
                   <>
                     <td>
-                      <span className="inline-flex items-center gap-2">
-                        <button type="button" className="text font-semibold no-underline hover:underline" aria-label={`Agents of pool ${r.name}`} onClick={() => setAgents(r)}>
-                          {r.name}
-                        </button>
-                        <span className="rounded-chip bg-tint px-[7px] py-px text-xs font-semibold text-ink-2">Pool</span>
-                      </span>
+                      <button type="button" className="text font-semibold no-underline hover:underline" aria-label={`Agents of pool ${r.name}`} onClick={() => setAgents(r)}>
+                        {r.name}
+                      </button>
                     </td>
+                    <td>Pool</td>
                     <td className="text-sm">{poolAgents(r)}</td>
                     <td>{dash}</td>
                   </>
                 ) : (
                   <>
                     <td className="font-semibold">{r.name}</td>
+                    <td>Virtual machine</td>
                     <td>
                       <Status status={r.agentStatus} />
                     </td>

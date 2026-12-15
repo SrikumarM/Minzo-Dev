@@ -156,7 +156,7 @@ test.describe('as admin', () => {
     await dialog.getByLabel('Tags').fill('blue, canary');
     await dialog.getByRole('button', { name: 'Save tags' }).click();
     await toast(page, 'Tags of rel-01 saved');
-    await expect(row(page, 'rel-01').getByRole('cell').nth(3)).toHaveText('blue, canary');
+    await expect(row(page, 'rel-01').getByRole('cell').nth(4)).toHaveText('blue, canary');
     await shot(page, 'environment-resources');
 
     await page.getByRole('button', { name: 'More actions for rel-01' }).click();
