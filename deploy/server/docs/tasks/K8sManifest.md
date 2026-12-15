@@ -24,7 +24,8 @@ These inputs are compile errors:
 - Canary deployments are not built yet (TD-180): `strategy: canary`,
   `trafficSplitMethod`, `percentage`, `baselineAndCanaryReplicas`, and the actions `promote`
   and `reject`, which end a canary. `deploy` updates the stable workloads in place.
-- Cloud connections are not built yet (TD-179):
+- This task does not take a `cloud` connection yet (TD-179;
+  the error text still says "cloud connections are not built yet"):
   `connectionType: cloud`, `cloudConnection`, `cloudResourceGroup`, `kubernetesCluster` and
   `useClusterAdmin`. A managed cluster works through a `kubernetes` connection that holds its
   kubeconfig.

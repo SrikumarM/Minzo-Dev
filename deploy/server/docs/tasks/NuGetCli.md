@@ -127,8 +127,10 @@ None.
    - Write a `NuGet.Config` whose one source, `push`, is the connection's URL, with its
      credentials in the environment as in step 2.
    - Run `nuget push <package> -Source push -ApiKey <key> -ConfigFile <file> -NonInteractive`
-     for each match of `packagesToPush`. The key is the connection's token; a user name and
-     password connection sends a stand-in key and NuGet authenticates with the credentials.
+     for each match of `packagesToPush`. The key is a stand-in, and NuGet authenticates with the
+     credentials from the environment. Only a push to nuget.org sends the connection's token as the
+     key, because nuget.org reads it from there; other users of the machine can then see it in the
+     process list while the push runs (TD-226).
    - `allowPackageConflicts: true` adds `-SkipDuplicate`. `requestTimeout` adds `-Timeout`,
      capped at 600 seconds.
 6. `custom`: run `nuget <arguments>`. It gets no feed credentials of its own; a

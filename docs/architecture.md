@@ -5,7 +5,7 @@
 
 This page describes how the platform is built: requirements, components, the end-to-end flow
 of a run, storage, trade-offs, and behaviour under load and failure. It is for engineers who
-build, review or operate the platform. Individual decisions are recorded in docs/adr/.
+build, review or operate the platform. Section 13 lists the decisions behind it.
 
 ## 1. Context and goals
 
@@ -25,7 +25,7 @@ Goals:
 | G6 | Apache-2.0, vendor-neutral names, small dependency set. |
 
 Non-goals for v1: hosted agents, Kubernetes or canary deployments, Windows container jobs (open
-item O6), cloud-vendor tasks. See tech-debt.md for the deliberate deferrals.
+item O6), cloud-vendor tasks (some were built after v1: [tasks/README.md](tasks/README.md)).
 
 ## 2. Functional requirements
 
@@ -41,7 +41,7 @@ item O6), cloud-vendor tasks. See tech-debt.md for the deliberate deferrals.
 | FR8 | Publish and download immutable artifacts; deploy a historic run's artifacts again, without building, by rerunning its deploy stage. | [artifacts-and-redeploy.md](artifacts-and-redeploy.md) |
 | FR9 | Store secrets encrypted; mask them in logs on the agent (since M8) and again on the server (since M11). | [security.md](security.md) |
 | FR10 | Native task catalogue; plugin tasks (Node, PowerShell, native process), built after v1 (ADR 0029). | [tasks/README.md](tasks/README.md), [plugin-sdk.md](plugin-sdk.md) |
-| FR11 | Web UI with a dashboard, live logs, approvals decided on the run page, environments, agents and admin screens. | [web-ui.md](web-ui.md), roadmap.md (M14) |
+| FR11 | Web UI with a dashboard, live logs, approvals decided on the run page, environments, agents and admin screens. | [web-ui.md](web-ui.md) |
 | FR12 | Report each run's state to GitHub, GitLab and `ms-git-repos` as a commit or pull request status, so a run can be a required check before a merge. | [git-hosts.md](git-hosts.md#5-status-reporting) |
 
 ## 3. Non-functional requirements and assumptions
@@ -63,7 +63,7 @@ first production quarter.
 | Live logs | Under 3 s from agent stdout to the browser (agent batches every 1 s or 200 lines; SSE to the UI). |
 | Durability | PostgreSQL with point-in-time recovery: RPO 5 min, RTO 1 h (operator responsibility). Object storage with bucket versioning and object lock recommended. |
 | Security | TLS on every connection. Secrets encrypted at rest (AES-256-GCM). See [security.md](security.md). |
-| Portability | Static Go binaries for linux and windows. Agent runs as a systemd unit or a Windows service. |
+| Portability | Static Go binaries for linux and windows; a macOS agent is built by hand ([agents.md](agents.md#macos-install)). Agent runs as a systemd unit, a Windows service or a macOS LaunchAgent. |
 
 ### Capacity estimate (target scale)
 
@@ -73,7 +73,7 @@ first production quarter.
 | Idle long-polls | Up to **500 open requests**, about 17 req/s of re-polls | Cheap in Go (one goroutine each). A held poll keeps no database connection. |
 | Log batches | Up to **200 req/s** (200 busy dispatches, one batch per second) | |
 | Log rows | Assume 20 lines/s per busy job: **4,000 rows/s** peak | Batched inserts. |
-| Log volume | Assume 2,000 dispatches/day x 5,000 lines x ~150 bytes (row + index): **~1.5 GB/day**, ~45 GB at 30-day retention | Main reason logs move to object storage later (tech-debt.md). |
+| Log volume | Assume 2,000 dispatches/day x 5,000 lines x ~150 bytes (row + index): **~1.5 GB/day**, ~45 GB at 30-day retention | Main reason to move logs to object storage later. |
 | Git proxy | Every checkout streams a pack through the server | Largest server bandwidth consumer. Shallow `fetchDepth` reduces it. |
 | Artifacts | Not through the server | Agents upload and download with presigned URLs. |
 
@@ -151,16 +151,16 @@ first production quarter.
 | Store | `store`, `migrations/` | The pgx pool, every SQL statement, the audit writer, and the forward-only migrations runner (advisory lock 2). Tests get a fresh database per test from `store/storetest`. Migration `0013_attempts_leases_favourites_logs.sql` (M14e) holds the schema of stage attempts, retention pins, favourites, step kinds and inputs, and the dispatch header. | every replica |
 | Auth and RBAC | `auth`, `rbac` | argon2id passwords, sessions, API tokens, the login rate limit's client address; the role matrix, `Principal.Can` and `rbac.Require` on every `/api/*` route. See [rbac.md](rbac.md) and ADR 0012. | every replica |
 | REST API and SSE | `api` | UI and script API, declared as one route table that the RBAC matrix test walks; live log stream. See [api/rest.md](api/rest.md). | every replica |
-| Commands | `cli` | `minzo-server serve`, `migrate`, `bootstrap-admin` (advisory lock 3), `audit verify` and `version`; `serve` migrates, loads the role matrix, starts housekeeping, the wake-up listener, the leader election, the trigger poller, the trigger queue workers and the status workers, then listens; the git proxy sits on the same listener outside the API's gates. It also serves the agent files at `/download/` without sign-in, from the versions imported on the dashboard, falling back to `MZ_AGENT_DIR` (the install scripts). | every replica |
-| Leader | `leader` | Holds `pg_try_advisory_lock(1)` on a dedicated connection with `idle_session_timeout = 15s`, pings it every 5 s, retries every 5 s when another replica leads; runs the watchdog, since M6 the cron runner, since M7 the scheduler, log and artifact retention, and since M14b the audit sealer, only while leading. Each term starts them anew. | every replica competes |
+| Commands | `cli` | `minzo-server serve`, `migrate`, `bootstrap-admin` (advisory lock 3), `setup-token`, `audit verify`, `seed-demo`, `task import`, `backup keygen`, `restore` and `version` ([configuration.md](configuration.md#commands)); `serve` migrates, loads the role matrix, starts housekeeping, the wake-up listeners, the leader election, the trigger poller, the trigger queue workers and the status workers, then listens; the git proxy sits on the same listener outside the API's gates. It also serves the agent files at `/download/` without sign-in, from the versions imported on the dashboard, falling back to `MZ_AGENT_DIR` (the install scripts). | every replica |
+| Leader | `leader` | Holds `pg_try_advisory_lock(1)` on a dedicated connection with `idle_session_timeout = 15s`, pings it every 5 s, retries every 5 s when another replica leads; runs the watchdog, since M6 the cron runner, since M7 the scheduler, log and artifact retention, since M14b the audit sealer, and later run retention and the backup jobs, only while leading. Each term starts them anew. | every replica competes |
 | Scheduler | `scheduler` | Since M7: the reconcile loop (see [The reconcile loop](#the-reconcile-loop)). Carries each run from `queued` to one result: stage and job graph, server-side conditions and `$[ ]` values with their dependency contexts, variables and `counter()`, matrix and parallel copies with `maxParallel`, job messages, the deployment engine (targets, batches, the halt rule, outcome hooks), server jobs, the cancel cascade, fork authorization and the fork rules. Since M10 the stage gate: environment checks, approvals and their expiry, and exclusive locks; and `ManualApproval@1`. See ADR 0015 and ADR 0018. | leader only |
 | Checks | `checks` | Since M10: validates an environment's check list (`branch_control`, `required_template`, `approval`, `exclusive_lock`) for the checks routes, and evaluates `branch_control` and `required_template` for the scheduler's stage gate, which runs each environment's checks in their stored order. Pure, no database. | every replica (validation), leader (evaluation) |
-| Dispatcher | `dispatcher` | Demand matching in Go, then the claim (`FOR UPDATE SKIP LOCKED`) for `jobs/next`; the wake-up hub, one `LISTEN mz_dispatch` connection per replica that wakes the polls held on a pool. See ADR 0013. | every replica |
+| Dispatcher | `dispatcher` | Demand matching in Go, then the claim (`FOR UPDATE SKIP LOCKED`) for `jobs/next`; the wake-up hub, one `LISTEN mz_dispatch` connection per replica that wakes the polls held on a pool. See ADR 0013. A second hub, on `LISTEN mz_run_view` (migration 0066), wakes the open run pages: `GET /api/runs/{id}/events` sends a `changed` event and the page reads the run again. | every replica |
 | Agent API | `api` | `/api/agent/v1`, with its own route table and gate that accept only agent credentials: register, heartbeat, poll and complete since M5; timeline, logs and variables since M8; artifact presign, commit and resolve since M9; cache restore, save and commit since M12; task bundles since plugin tasks, after v1. Externals are post-v1. See [api/agent-protocol.md](api/agent-protocol.md). | every replica |
 | Git proxy | `gitproxy` | Since M6: `git http-backend` through `net/http/cgi`; job-token auth; protocol v2 `fetch` only, only for SHAs pinned in the run; no ref listing. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy). | every replica |
 | Watchdog | `watchdog` | Every 15 s: mark agents offline (after a grace of one heartbeat timeout following any gap), fail their dispatches with `AgentLost`, fail queued dispatches pinned to an agent offline for 5 min (outcome hooks excepted: they wait for their agent until their `wait_until`), request cancel past `timeout_at` and fail with `TimedOut` after the cancel grace. Since M7 it also fails queued lifecycle dispatches pinned to a disabled agent (`AgentDisabled`) and queued dispatches whose deployment target is no longer the pinned agent's resource, or a resource of its pool (`TargetRemoved`); since M10 that step also fails a fork run's queued dispatch pinned to an agent the fork rule now bars. Failing a dispatch clears its job token. | leader only |
 | Artifacts | `api`, `objects` | Since M9: presign PUT and GET through the S3 SDK, check the stored size on commit, insert-only rows, and resolve which run a download reads, with the project, fork and redeploy rules (ADR 0017). | every replica |
-| Artifact retention | `retention` | Since M9, at each leader term start and then daily: prune artifacts past `MZ_ARTIFACT_RETENTION_DAYS` outside the keep set, which since M14e is the set of runs that hold a retention lease (one query, shared with the leases route, [artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)), then delete the objects of pruned artifacts and of uploads never committed, from `object_deletions`. Since M12 the same pass deletes `PipelineCache@1` entries saved more than 7 days ago and queues their objects. | leader only |
+| Artifact retention | `retention` | Since M9, at each leader term start and then daily: prune artifacts past the artifact-retention window (an admin setting, 30 days by default) outside the keep set, which since M14e is the set of runs that hold a retention lease (one query, shared with the leases route, [artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)), then delete the objects of pruned artifacts and of uploads never committed, from `object_deletions`. Since M12 the same pass deletes `PipelineCache@1` entries saved more than `cacheDays` ago (7 days by default) and queues their objects. | leader only |
 | Run retention | `retention` | Since 2026-11-01 (ADR 0037), hourly: delete the finished runs a retention policy (global default, project, pipeline override) no longer keeps, through the run delete path, 20 runs to a transaction, then sweep the queued objects. Cache entries past `cacheDays` or beyond `cacheMaxMb` go in the artifact retention pass. | leader only |
 | Cache | `api`, `store` | Since M12: `/cache/restore`, `/cache/save` and `/cache/commit` for `PipelineCache@1`, a `cache_entries` row per entry over an object under `cache/`, scoped by pipeline and branch, first save wins, refused for a fork run ([api/agent-protocol.md](api/agent-protocol.md#cache-restore-save-and-commit), ADR 0020). | every replica |
 | Reruns | `store`, `api`, `scheduler` | Since M14e: `POST /api/runs/{id}/stages/{name}/rerun` supersedes a stage's rows and its jobs and inserts a new attempt in one transaction under the run's lock (`store.RerunStage`), and reopens the run. The scheduler, the status outbox, the locks and every list read only the current rows, so its reconcile loop is unchanged. See ADR 0026 and [environments-and-approvals.md](environments-and-approvals.md#reruns). | every replica |
@@ -171,7 +171,11 @@ first production quarter.
 | Cron runner | `cronrunner` | Since M6, every 15 s on the database clock: queue one `schedule` event per schedule for each minute it matches since the last pass of this term (the current minute only on a term's first pass), keyed by pipeline, schedule and minute, so a new leader never fires a minute twice (ADR 0014). | leader only |
 | Deployment history | `store`, `api` | After v1: the environment's current version per pipeline, its deployment timeline with approvers and artifacts, and the history of one VM or pool resource. All of it is read from `run_jobs`, `approvals` and `dispatches`, with no table of its own. See ADR 0038. The rollback route (ADR 0039) and the run redeploy route (ADR 0005) were removed on 2026-12-09; a rerun of the deploy stage replaces them. | every replica |
 | Web | `web` | Embedded React SPA. | every replica |
-| Notifications | `notify`, `store` | Since 2026-11-01 (ADR 0036): per-project email and webhook channels and subscriptions. The scheduler and the watchdog queue a delivery row for each matching subscription inside a savepoint of their own transaction (a failure is logged and never fails them). Two workers per replica claim due rows with `FOR UPDATE SKIP LOCKED` and a lease, read the run, approval or agent the row names, format the message (`teams`, `slack`, `json`, or mail through `net/smtp`), and retry with a 10 s to 10 min backoff, giving up at the 8th failure. Webhook URLs are sealed and never returned; the dialer refuses loopback and link-local addresses and redirects are not followed. | every replica (workers); the leader (queueing) |
+| Notifications | `notify`, `store` | Since 2026-11-01 (ADR 0036): per-project email, chat (Slack, Teams, Discord, Google Chat, Telegram) and webhook channels and subscriptions, and personal channels for the runs a user queued (ADR 0049). The scheduler and the watchdog queue a delivery row for each matching subscription inside a savepoint of their own transaction (a failure is logged and never fails them). Two workers per replica claim due rows with `FOR UPDATE SKIP LOCKED` and a lease, read the run, approval or agent the row names, format the message for its channel kind (mail goes through `net/smtp`), and retry with a 10 s to 10 min backoff, giving up at the 8th failure. Webhook URLs are sealed and never returned; the dialer refuses loopback and link-local addresses and redirects are not followed. | every replica (workers); the leader (queueing) |
+| Backups | `backup` | After v1: run the database and audit log backup jobs (`pg_dump`, encrypted to the job's public key, to S3 or a local folder), and restore from the UI or the CLI under advisory lock 5. See [backup-and-restore.md](backup-and-restore.md). | leader (scheduled jobs); the replica that receives a restore |
+| Plugin import | `plugins` | After v1: check and store a plugin task bundle, for `minzo-server task import` and `POST /api/tasks/import` (ADR 0029). | every replica |
+| MCP endpoint | `mcp` | After v1: `POST /api/mcp`. Every tool calls the REST handler with the caller's own API token, so it can do no more than that token (ADR 0059). See [api/mcp.md](api/mcp.md). | every replica |
+| Guide | `guide` | Since M14b: parse the embedded pages of `docs/` and serve them to the web UI as block trees, never as HTML. | every replica |
 
 Import direction of the M7 packages: `scheduler` imports `runs`, `gitprovider`, `servertasks`,
 `store`, `tasks`, `checks`, `secrets` and the pipeline packages. `runs` and `gitprovider` never
@@ -188,7 +192,7 @@ and `scheduler` share them without an import cycle.
 | Heartbeat | `agent` | Every 10 s: report status and current dispatch, and capabilities until accepted; receive cancel list and drain flag. |
 | Poll | `agent` | Long-poll `jobs/next` after the first accepted heartbeat, back-off with jitter, one job at a time; a `busy` heartbeat is accepted before a job starts. Stop signals: the first lets the job end, the second kills it. |
 | Capabilities | `agent` | Detect name, OS, architecture, version, host name and tools on `PATH`, and bash through the script tasks' resolver; lay `--capability` values over them. |
-| Service | `agent/service` | `service install` and `uninstall`: the systemd unit and the `minzo` user on Linux; the SCM service and the Event Log source on Windows. |
+| Service | `agent/service` | `service install`, `uninstall`, `status`, `start`, `stop` and `restart`: the systemd unit and the `minzo` user on Linux; the SCM service and the Event Log source on Windows; the LaunchAgent on macOS. |
 | Workspace | `agent/executor` | `_work/<pipelineId>/` layout, the `_temp`, `_tool` and `_spool` folders, and `workspace.clean`. |
 | Executor | `agent/executor` | Step loop: condition, macros, env, task, timeouts, retries, `continueOnError`, cancel, stop and kill. Each step runs in a process group on Linux or a Job Object on Windows (ADR 0016). |
 | Reports | `agent/executor` | Spools every masked line to `_spool/<dispatchId>.jsonl`; one uploader sends step records, secret variables and log batches with retries. |
@@ -309,7 +313,7 @@ sequenceDiagram
 | Runs, stages, jobs, dispatches (the work queue) | PostgreSQL (`runs`, `run_stages`, `run_jobs`, `dispatches`) | Claim and state change happen in one transaction (`SKIP LOCKED`); no message broker to run. Every stage and job instance has a row from the run's start, so the timeline needs no Plan replay. |
 | `counter()` values (`pipeline_counters`, `run_counter_values`) | PostgreSQL | One counter per pipeline and prefix, and the value each run read, so every job of a run reads the same number. |
 | Plan JSON, pinned resources, parameters, outputs | PostgreSQL `jsonb` on the run | The stored Plan is the input for a rerun. |
-| Timeline and log lines | PostgreSQL (`timeline`, `log_lines`) | Simple to query and stream. Moves to object storage at scale (tech-debt.md). |
+| Timeline and log lines | PostgreSQL (`timeline`, `log_lines`) | Simple to query and stream. May move to object storage at scale. |
 | Secret variables, connection auth | PostgreSQL `bytea`, AES-256-GCM | Master key from `MZ_MASTER_KEY`. |
 | Trigger events (`trigger_events`) | PostgreSQL | One row per recorded change, from the webhook receiver or the poller, and one per refresh, check, schedule minute and finished run. Also the trigger work queue: claimed with `SKIP LOCKED` and a lease; no `LISTEN`, workers poll every 1 s and wake locally. A run is unique per event, pipeline and branch ([git-hosts.md](git-hosts.md#4-deduplication)). |
 | Connections, repositories, pipelines | PostgreSQL | A repository row per connection and path; `auth` and the webhook secret are sealed. |
@@ -321,7 +325,7 @@ sequenceDiagram
 | Status outbox (`git_status_outbox`), neutral passes (`pull_neutral_passes`) | PostgreSQL | Run-state writes never wait on the host. Any replica posts with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). |
 | Artifacts | S3-compatible object storage, keyed `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz` for a folder and `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>/<file name>` for a single file stored as it is; rows in PostgreSQL (`artifacts`, `object_deletions`) | Immutable; the `artifacts` row is insert-only: a trigger rejects every update and delete, except `admin_prune` setting `pruned_at` once. `object_deletions` lists the objects to delete once due. |
 | Plugin task bundles | Object storage, keyed `tasks/<id>/<version>-<random>.zip`; rows in PostgreSQL (`plugin_tasks`, `plugin_task_names`) | Immutable: a version is imported once and never replaced or removed (TD-218). |
-| `PipelineCache@1` entries | Object storage, keyed `cache/<pipelineId>/<sha256(scope\|key)>/<dispatchId>.tar.gz`; rows in PostgreSQL (`cache_entries`) | Scoped by pipeline and branch; the first save of a key wins; deleted 7 days after the save. |
+| `PipelineCache@1` entries | Object storage, keyed `cache/<pipelineId>/<sha256(scope\|key)>/<dispatchId>.tar.gz`; rows in PostgreSQL (`cache_entries`) | Scoped by pipeline and branch; the first save of a key wins; deleted `cacheDays` after the save (7 days by default). |
 | `pool: server` HTTP results (`run_server_results`) | PostgreSQL | One row per `HttpRequest@1` attempt: status, verdict and the masked message. |
 | Secure files, variable groups | PostgreSQL | `secure_files.content` and `variable_groups.secrets` sealed with `MZ_MASTER_KEY`; a secure file is at most 1 MiB (TD-65). |
 | Git mirrors | Server local disk, `MZ_GIT_CACHE_DIR` | The git CLI needs a filesystem. Per replica. |
@@ -346,7 +350,7 @@ sequenceDiagram
 | Logs in PostgreSQL | Log chunks in object storage | One store, simple SSE, simple masking. | Table growth, vacuum and backup size. |
 | One job per agent | Multi-slot agents | Simple isolation; rolling targets map 1:1 to agents. | More agents needed for build throughput. |
 | Master key from env var | KMS | No cloud dependency for v1. | Key lives in process env; manual rotation. |
-| Session cookie auth | OIDC / SSO | Fewer moving parts for v1. | Separate user store. |
+| Session cookie auth | OIDC / SSO | Fewer moving parts for v1. | Separate user store. Single sign-on was added after v1 (ADR 0048). |
 | SPA embedded in the server | Separate web deployment | One binary to ship. | UI releases are tied to server releases. |
 
 ## 10. Scale and reliability
@@ -357,13 +361,14 @@ sequenceDiagram
   webhooks, the agent API (including held long-polls and claims), the git proxy and SSE. Every
   replica also runs the trigger poller, the trigger queue workers and, from M7, the status
   workers.
-- Leader-only work: scheduler, checks, watchdog, server tasks, cron runner, log and artifact
-  retention, audit sealer. The leader holds
+- Leader-only work: scheduler, checks, watchdog, server tasks, cron runner, log, artifact and run
+  retention, audit sealer, backup jobs. The leader holds
   `pg_try_advisory_lock(1)`. Replicas that fail to take the lock retry every 5 s. The leader
   pings its connection every 5 s and gives up leadership when a ping fails. Its session sets
   `idle_session_timeout = '15s'`, so PostgreSQL ends a leader whose host died and frees the lock.
 - The database's advisory lock keys are fixed: 1 for the scheduler leader, 2 for the migrations
-  runner, 3 for `bootstrap-admin`, 4 for the audit sealer (a transaction lock)
+  runner, 3 for `bootstrap-admin`, 4 for the audit sealer (a transaction lock), 5 for a backup or
+  restore
   (`internal/server/store`). Nothing else may use them. Git status locks use the two-key space.
 - The advisory lock is a **session** lock. The leader must hold it on a dedicated database
   connection outside the pgx pool's normal churn. A transaction-pooling connection pooler in
@@ -372,7 +377,8 @@ sequenceDiagram
 - Each replica also holds one `LISTEN mz_dispatch` connection outside the pool. A trigger on
   `dispatches` notifies it whenever a dispatch is queued, and it wakes the polls held on that
   pool. After a reconnect it wakes every held poll, because notifications sent while it was away
-  are lost. It pings after 5 s without a notification, so a half-open connection is noticed.
+  are lost. It pings after 5 s without a notification, so a half-open connection is noticed. A
+  second connection of the same kind, `LISTEN mz_run_view`, wakes the open run pages.
 - The scheduler reads all state from the database on each reconcile. A new leader resumes from
   the database with no hand-over, so every scheduler step is idempotent
   ([The reconcile loop](#the-reconcile-loop)).
@@ -470,7 +476,7 @@ partial index allows one running dispatch per agent. The full query is in
 
 ## 11. Monitoring and alerting to add
 
-The platform has no metrics endpoint yet (see tech-debt.md). The exposition
+The platform has no metrics endpoint yet. The exposition
 format and endpoint are TBD. Suggested metrics:
 
 | Metric | Type | Labels | Why |
@@ -537,7 +543,6 @@ refused registration, with the name, pool and client address ([security.md](secu
 - Multipart artifact upload for packages above 5 GB.
 - Multi-slot agents for build pools.
 - KMS-backed master key and key rotation.
-- OIDC / SSO login.
 - Multi-region or HA object storage.
 - Automatic unattended updates; dashboard-requested same-server updates are built (ADR 0034).
 - Windows container jobs (O6), Kubernetes and canary strategies.
@@ -572,6 +577,8 @@ refused registration, with the name, pool and client address ([security.md](secu
 | 0024 | The web UI builds with Vite and Tailwind CSS v4, icons come from lucide-react, two OFL-1.1 typefaces (Archivo and JetBrains Mono) ship with the bundle, and the licence lint treats shipped and build-only packages apart |
 | 0025 | Names keep their case and are compared without it, pipeline folders are records, expired registration tokens can be renewed, one overlay layer places every menu and modal, and a guarded command seeds demo data |
 | 0026 | Reruns are new stage attempts inside the same run, retention leases name why a run is kept, job logs gain standard steps, folding groups and task inputs, and the New pipeline wizard is a page that lists repositories and never writes to one |
+| 0027 | Templates live in versioned in-app libraries as well as in git, pipeline YAML is edited in a code editor, and the run page links back |
+| 0028 | Later-tier tasks ship by manifest, in batches that share their infrastructure, and repository pickers read every repository at once |
 | 0029 | Plugin tasks are imported as immutable bundles, pinned at compile and run by the agent with its own SDKs |
 | 0030 | Container jobs run on Linux agents by demand, mount the agent's folders at their own paths, start in a server-added Initialize containers step, and pass every value to `docker` by name |
 | 0031 | Template libraries are global like pools, apply to every project or to chosen ones, are judged on the global role, and show their files as an explorer tree |
@@ -595,4 +602,18 @@ refused registration, with the name, pool and client address ([security.md](secu
 | 0049 | Notification channels of kind Slack, Teams, Discord, Google Chat and Telegram with each app's own message; personal channels that get the events of the runs a user queued through the same queue; one Database backups screen with an Overview of table sizes |
 | 0050 | A backup destination is an S3 bucket or a local folder under `MZ_BACKUP_DIR`, reached through `os.Root` so no path or symlink leads out of it; a local backup sits on the database's host, so copy it off the host |
 | 0051 | Two consecutive codes resync a drifted authenticator clock (a stored offset within 10 minutes, never accepting a used code), and My account resets two-step sign-in with the password and a code; the admin paths end sessions and refuse the caller's own factor |
+| 0052 | Deleting a user keeps the row, and Users holds the MFA and SSO tabs (the tabs superseded by 0057) |
+| 0053 | `ContainerImage@1` is now `Container@1`, and the old name is an alias (the name superseded by 0064) |
 | 0056 | Robots merge into registration tokens: one screen, one permission family, `own_agents_only` as a per-token flag, and a 365-day expiry on every migrated robot |
+| 0057 | A Sign-in screen, and the sign-in policy as settings |
+| 0058 | Uploaded agent versions, update and rollback |
+| 0059 | An MCP endpoint, where every tool is a loopback REST call |
+| 0060 | What a dashboard window covers |
+| 0061 | Keep the newest N releases of each environment |
+| 0062 | Set the first administrator up in the browser |
+| 0063 | Sign in with a plain OAuth 2.0 provider, beside OpenID Connect |
+| 0064 | `Container@1` is now `Docker@1` |
+| 0065 | Apple app builds on non-macOS agents go through `SwiftBuild@1`, and the Darwin SDK stays the operator's |
+| 0066 | A self-contained agent install, so one server can run many agents |
+| 0067 | A pool as an environment resource (`resourceType: pool`) |
+| 0068 | Rules in an environment's `tags` (`!tag`, `none`) |

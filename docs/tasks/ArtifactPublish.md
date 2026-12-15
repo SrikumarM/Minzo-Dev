@@ -78,12 +78,12 @@ publish of the name with other bytes fails, also in the same job.
 Immutability rules:
 - An artifact name can be published once per run. A second publish with the same name in the
   same run fails.
-- A published artifact is never overwritten. A redeploy of an older run downloads exactly the
-  bytes that run published, checked against the stored sha256.
-- Artifacts of runs that serve as redeploy sources, and of the newest `MZ_ARTIFACT_KEEP_RUNS`
-  (default 10) successful runs of each pipeline, are never pruned. Other artifacts are pruned
-  `MZ_ARTIFACT_RETENTION_DAYS` (default 30) days after their run finished
-  ([../configuration.md](../configuration.md)).
+- A published artifact is never overwritten. A rerun of an older run's deploy stage downloads
+  exactly the bytes that run published, checked against the stored sha256.
+- Artifacts are pruned 30 days after their run finished, except those of the newest 10 successful
+  runs of each pipeline and of runs kept for another reason, such as a pin or an environment's
+  current deployment. An admin changes the two numbers on Organization preferences > Housekeeping
+  ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)).
 - Turn on bucket versioning and object lock as a second line of defence. See
   [../security.md](../security.md).
 

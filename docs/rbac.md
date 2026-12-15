@@ -39,7 +39,7 @@ Two M14 roles survive as ordinary editable roles, with the access they had befor
 
 | Role | Identifier | Intended for |
 |---|---|---|
-| Release Manager | `release_manager` | People who release to production: approve, redeploy, queue and cancel runs |
+| Release Manager | `release_manager` | People who release to production: approve releases, and queue, cancel and rerun runs |
 | Developer | `developer` | Teams that own pipelines: create pipelines, queue and cancel runs |
 
 A role identifier, built-in or custom, is the value used in an approval check's `approverRoles`. The checks are validated against the live roles when they are saved.
@@ -145,7 +145,7 @@ Notes:
 
 - `dashboard.view` and `projects.view` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, and the sidebar's project list needs only a signed-in user.
 - `tasks.import` guards `POST /api/tasks/import` and the **Import task** button on the Guide home, since plugin tasks were built after v1 (2026-10-29, ADR 0029). `minzo-server task import` runs on the server host and needs no role.
-- A Developer or User cannot approve a production release or redeploy a historic build, even for pipelines they own.
+- A Developer or User cannot approve a production release, even for pipelines they own. They can rerun the deploy stage of an earlier run (`runs.rerun`), but the environment's checks run again, so an approver still decides.
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
 - Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
 - My account (own password and own API tokens), the sidebar's project list, `GET /api/me` and `GET /api/permissions` need only a signed-in user, so no role edit can stop a user from changing their own password.
@@ -161,7 +161,7 @@ A grant on an ownable permission is scoped All (every item in its reach) or Own 
 | Runs, their timeline, logs and deployments | the user requested the run, or the run belongs to a pipeline the user owns |
 | Approvals | the user requested the approval's run, or the user is named in the approval's approver list (`approverUsers`, ManualApproval `approvers`) or holds a role named in `approverRoles` |
 | Dashboard | every panel shows only the user's own pipelines, runs and approvals by the rows above |
-| Environments, connections, variable groups | the user created it |
+| Environments, connections, variable groups, template libraries | the user created it |
 | Secure files | the user uploaded it |
 | Agents | the agent was registered by a registration token the user created |
 | Tokens | the user created it |
@@ -210,12 +210,12 @@ Environments belong to a project, so their routes are judged in the environment'
 
 ## Enforcement
 
-- Every `/api/*` route is declared in one table with the catalogue permission it needs, or that it needs only a signed-in caller, and whether it is judged globally or in a project. The public routes are login, the sign-in routes a signed-out browser needs (the provider list, the single sign-on start and the second-factor step) and the three first-run setup routes.
+- Every `/api/*` route is declared in one table with the catalogue permission it needs, or that it needs only a signed-in caller, and whether it is judged globally or in a project. The public routes are login, the sign-in routes a signed-out browser needs (the provider list, the single sign-on start and the second-factor step), the organization's name, look and logos for the sign-in page (`GET /api/org/identity`, `GET /api/org/logo`, `GET /api/org/brandings/{id}/logo`) and the three first-run setup routes.
 - Every request passes the same gates, in this order:
   1. authentication: no valid session or token gives `401 unauthorized`. The user read also returns the role version, and a replica whose cached roles are older reloads them before judging the request
   2. the CSRF header, for a mutation authenticated by the session cookie ([CSRF header](#csrf-header))
   3. the one-time password: until the user replaces it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required`
-  4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating a user, resetting a password, editing or rotating a registration token, and logout. A stolen token therefore cannot mint a lasting credential
+  4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating or deleting a user, resetting a password, setting up, resetting or turning off two-step sign-in (your own or another user's), editing or rotating a registration token, uploading or deleting an agent version and choosing the default one, and logout. A stolen token therefore cannot mint a lasting credential
   5. `rbac.Require`: a missing permission gives `403 forbidden` naming it. A grant at Own scope passes this gate; the handler applies ownership
 
   A database error at any gate gives `500 internal`, never a pass.
@@ -237,7 +237,8 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | Route | Permission |
 |---|---|
 | `POST /api/auth/login` | public |
-| `POST /api/auth/logout`, `/api/me`, `/api/me/password`, `/api/me/preferences` (own only),`/api/me/tokens…`, `GET /api/permissions`, `GET /api/projects` | signed-in |
+| `POST /api/auth/logout`, `/api/me`, `/api/me/password`, `/api/me/preferences` (own only), `/api/me/tokens…`, `/api/me/mfa…`, `/api/me/notifications…`, `GET /api/permissions`, `GET /api/projects`, `GET /api/pipeline-schema` | signed-in |
+| `POST /api/mcp` | signed-in, with an API token only; each tool then needs the permission of the route it calls ([api/mcp.md](api/mcp.md)) |
 | `GET /api/roles` | signed-in; the grants of each role only with `roles.view` |
 | `/api/roles` (writes) | `roles.create`, `roles.edit`, `roles.delete` |
 | `POST /api/projects` | `projects.create` |
@@ -245,24 +246,37 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/users`, `GET /api/users/{id}` | `users.view` |
 | `POST /api/users` | `users.create` |
 | `PATCH /api/users/{id}` (profile and assignments) | `users.edit` |
-| `POST /api/users/{id}/disable`, `…/enable` | `users.disable` |
+| `POST /api/users/{id}/disable`, `…/enable`, `DELETE /api/users/{id}` | `users.disable` |
 | `POST /api/users/{id}/password-reset` | `users.resetpassword` |
 | `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` | `users.tokens` |
+| `GET /api/mfa/users` | `mfa.view` |
+| `POST /api/users/{id}/mfa-resync`, `…/mfa-reset` | `mfa.manage` |
+| `/api/auth/providers…` | `auth.view` to read, `auth.manage` to change or test |
+| `GET /api/auth/settings`, `PUT /api/auth/settings` | signed-in, then judged in the handler: a read needs `auth.view`, `security.view` or `mfa.view`; a change of `requireSso` needs `auth.manage`, of `requireMfa` `mfa.manage`, of any other field `security.manage` |
+| `/api/org/settings`, `/api/org/smtp`, `/api/org/mcp`, `/api/org/logo` | `org.view` to read (the logo is public), `org.settings.manage` to change |
+| `/api/org/brandings…`, `PUT /api/org/active-branding`, `PUT /api/org/default-branding` | `branding.view` to read (a branding's logo is public), `branding.manage` to change |
+| `/api/backups/destinations…`, `/api/backups/jobs…`, `GET /api/backups/database` | `backups.view` to read, `backups.manage` to change, test or run |
+| `POST /api/backups/runs/{id}/restore` | `backups.restore` |
 | `GET /api/audit`, `GET /api/audit/chain` | `audit.view` |
+| `GET /api/audit/exports`, `POST /api/audit/exports/{id}/load`, `POST /api/audit/exports/upload` | `audit.view` at All and `backups.view`: an audit log backup holds every user's rows |
 | `POST /api/audit/verify` | `audit.verify` |
 | `GET /api/regtokens`, `POST /api/regtokens`, `POST /api/regtokens/{id}/revoke`, `POST /api/regtokens/{id}/renew` | `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew` |
+| `PUT /api/regtokens/{id}`, `POST /api/regtokens/{id}/rotate` | `regtokens.create`, `regtokens.rotate`; session only |
+| `DELETE /api/regtokens/{id}` (a revoked token) | `regtokens.revoke` |
 | `GET /api/pools`, `POST /api/pools` | `pools.view`, `pools.create` |
-| `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents or registration tokens also needs `agents.delete` or `regtokens.revoke` at All |
+| `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents or registration tokens also needs `agents.delete` or `regtokens.revoke` at All. A pool that is a resource of an environment is refused (`409 pool_in_use`), forced or not |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
+| `GET /api/agents/{id}/jobs`, `GET /api/pools/{id}/jobs` | `agents.view` |
 | `POST /api/agents/{id}/update`, `POST /api/pools/{id}/agents/update` | `agents.update` |
 | `GET /api/agent-packages`, `GET /api/agent-versions` | `binaries.view` |
-| `POST /api/agent-versions/{name}`, `DELETE /api/agent-versions/{version}` | `binaries.manage`; session only, so an API token cannot publish a binary the fleet will run (ADR 0058) |
+| `POST /api/agent-versions/{name}`, `DELETE /api/agent-versions/{version}`, `DELETE /api/agent-versions/{version}/{name}`, `PUT /api/agent-versions/default` | `binaries.manage`; session only, so an API token cannot publish a binary the fleet will run (ADR 0058) |
 | `GET /api/tasks` | `tasks.view` |
 | `POST /api/tasks/import` | `tasks.import` |
 | `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |
 | `GET /api/environments…` | `environments.view`, in the environment's project |
 | `POST /api/environments` | `environments.create` |
-| `PATCH /api/environments/{id}` | `environments.edit`; at Own, only an environment the caller created |
+| `PATCH /api/environments/{id}` (production flag, keep releases) | `environments.edit`; at Own, only an environment the caller created |
+| `DELETE /api/environments/{id}` | `environments.delete`; at Own, only an environment the caller created. `?force=true` with the environment's name in the body also detaches its resources |
 | `PUT /api/projects/{p}/environments/order` | `environments.edit` in project `{p}`, at All: the whole delivery path moves at once, so Own is refused with `own_scope` |
 | `POST /api/environments/{id}/checks` | `environments.checks.edit` |
 | `GET /api/environments/{id}/repositories`, `POST /api/environments/{id}/branches` | `environments.checks.edit`, at Own only an environment the caller created, and the connection the call names must be in the same project and visible under `connections.view` (at Own, one the caller created). The Branch control picker browses a repository's branches with them; they read the git host and write nothing |
@@ -281,15 +295,18 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/projects/{p}/pipelines/{id}/disable`, `/resume` | `pipelines.edit` |
 | `GET /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.view` |
 | `PUT /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.edit` |
+| `PUT` and `DELETE /api/projects/{p}/pipelines/{id}/draft` | `pipelines.edit`. A draft belongs to the user who saved it: only they see it, in the `draft` field of their own `GET …/yaml`. No audit row |
 | `GET /api/templates`, `GET /api/templates/{id}`, `/versions`, `/versions/{version}` | `templates.view`, judged on the global role; at Own a caller sees only the libraries they created |
 | `POST /api/templates` | `templates.create`; each project the library applies to also needs `pipelines.edit` there, and `allProjects` needs `templates.create` and `pipelines.edit` both at All on the global role |
 | `PATCH /api/templates/{id}` | `templates.edit` (the description and the projects the library applies to); adding a project needs `pipelines.edit` there, and `allProjects` needs `templates.edit` and `pipelines.edit` both at All on the global role. Taking projects away needs nothing more |
 | `DELETE /api/templates/{id}` | `templates.delete` |
 | `POST /api/templates/{id}/versions`, `PUT` and `DELETE /api/templates/{id}/tags/{tag}` | `templates.edit` |
+| `PUT` and `DELETE /api/templates/{id}/draft` | `templates.edit`. As for a pipeline, a draft is seen only by the user who saved it |
 | `POST /api/templates/{id}/push`, `POST /api/templates/{id}/pull` | `templates.edit`, plus `connections.view` on the chosen connection and `pipelines.edit`, both in the project the body names |
 | `GET /api/projects/{p}/templates` | `pipelines.view` in `{p}`, no Own rule: the name, description and head of each library that applies to `{p}`, for pickers |
 | `GET /api/projects/{p}/folders`, `POST /api/projects/{p}/folders`, `DELETE /api/projects/{p}/folders?path=` | `pipelines.view`, `pipelines.folders.create`, `pipelines.folders.delete`; at Own a caller lists and deletes only the records they created; on delete a record of another user answers `404` when `pipelines.view` is Own, and `403 own_scope` when `pipelines.view` is All and `pipelines.folders.delete` is Own; a create without `pipelines.view` answers `404` |
-| `POST /api/projects/{p}/pipelines/{id}/runs`, `GET …/parameters` | `runs.queue`; the parameters read may fetch from the git host |
+| `PATCH /api/projects/{p}/folders?path=` (rename) | `pipelines.move` at All: a rename moves every pipeline in the folder |
+| `POST /api/projects/{p}/pipelines/{id}/runs`, `GET …/parameters`, `GET …/ref-branches` | `runs.queue`; the two reads may fetch from the git host |
 | `GET /api/runs…`, `GET /api/projects/{p}/deployments/current`, `GET /api/dispatches/{id}/logs` | `runs.view`, in the run's project |
 | `POST /api/runs/{id}/cancel` | `runs.cancel` |
 | `POST /api/runs/{id}/authorize` | `runs.authorize` |
@@ -306,7 +323,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `…/reject` | `approvals.view`, then the approval rules above in the handler |
 | `GET /api/retention/default` | `retentiondefaults.view`, judged on a global assignment only |
 | `PUT /api/retention/default`, `POST /api/retention/default/preview` | `retentiondefaults.edit`, judged on a global assignment only |
-| `PUT /api/retention/logs` | `retentiondefaults.edit`, judged on a global assignment only; sets the log-retention window |
+| `PUT /api/retention/logs`, `PUT /api/retention/artifacts` | `retentiondefaults.edit`, judged on a global assignment only; they set the log-retention window, and the artifact-retention window and kept-runs count |
 | `GET /api/projects/{p}/retention`, `POST …/retention/preview`, and the same under `…/pipelines/{id}` | `retention.view` in `{p}`; a pipeline route also needs the pipeline visible under `pipelines.view` |
 | `PUT /api/projects/{p}/retention`, `PUT …/pipelines/{id}/retention` | `retention.edit` in `{p}`; every change writes `retention.update` to the audit log. `keepProdReleases` (ADR 0061) joins the project and global bodies under the same permissions; a pipeline body may not set it |
 
@@ -374,7 +391,7 @@ Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-pref
 ### Passwords
 
 - Hashed with **argon2id**: 19 MiB of memory, 2 passes, 1 thread, a 16-byte salt and a 32-byte key, stored as a PHC string. The server computes at most 4 hashes at once.
-- A password is 12 to 256 characters. There are no other composition rules.
+- A password is 12 to 256 characters by default, with no other composition rules. The sign-in policy can change the shortest and longest length and require distinct characters, an uppercase letter, a lowercase letter, a digit or a symbol ([security.md](security.md#sign-in-policy)).
 - Login: `POST /api/auth/login` with username and password. An unknown username and a wrong password give the same `401 unauthorized` in comparable time. A disabled user gets the same answer.
 - An admin never sets a password. Creating a user and resetting a password return a one-time password, shown once. The user must replace it before doing anything else ([Enforcement](#enforcement)).
 - A user changes their own password with `POST /api/me/password`, sending the current one. This ends all of their other sessions and revokes all of their API tokens, so a token that may have leaked with the old password stops working; the session they changed it from stays signed in.
@@ -383,9 +400,9 @@ Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-pref
 ### Login rate limit
 
 Every login attempt counts against three limits, shared by all server replicas. Each is a sign-in
-policy setting (Organization preferences > Single sign-on, ADR 0057);
+policy setting (Organization preferences > Security, ADR 0057);
 the defaults are what the server enforced before they were settings, and the ranges are floors a
-holder of `auth.manage` cannot go below:
+holder of `security.manage` cannot go below:
 
 | Limit | Setting | Default per minute | Range |
 |---|---|---|---|
@@ -409,14 +426,14 @@ A successful login sets a session cookie. Its id is a row in `sessions`.
 | `HttpOnly` | yes: scripts cannot read it |
 | `Secure` | yes: sent over HTTPS only |
 | `SameSite` | `Strict` |
-| Idle timeout | `MZ_SESSION_TTL`, default 12 h (see [configuration.md](configuration.md)) |
-| Lifetime | 7 days after login, whatever the activity |
+| Idle timeout | The sign-in policy's `sessionIdleMinutes`, default 12 h. `MZ_SESSION_TTL` only set its first value, when the policy was created (see [configuration.md](configuration.md)) |
+| Lifetime | The sign-in policy's `sessionAbsoluteHours`, default 7 days after login, whatever the activity |
 
 The cookie value is 32 random bytes; the `sessions` row stores only its SHA-256. Expiry is decided by the database clock, so every replica agrees. `POST /api/auth/logout` deletes the session. Disabling a user or resetting their password ends all of their sessions.
 
 ### CSRF header
 
-Login, and every mutation (`POST`, `PATCH`, `DELETE`) authenticated by the session cookie, must send:
+Login, and every mutation (`POST`, `PUT`, `PATCH`, `DELETE`) authenticated by the session cookie, must send:
 
 ```
 X-Requested-With: minzo
@@ -433,9 +450,9 @@ Authorization: Bearer <api token>
 ```
 
 - A user creates, lists and revokes their own tokens (`/api/me/tokens`, see [api/rest.md](api/rest.md#api-tokens)). Only a signed-in browser session can create one; a token cannot create another.
-- The value is `mzt_` followed by 43 characters, or `mzt_` on a token minted before the Minzo rename, which keeps working. It is shown once at creation and stored only as a SHA-256 (`api_tokens.token_hash`).
+- The value is `mzt_` followed by 43 characters. It is shown once at creation and stored only as a SHA-256 (`api_tokens.token_hash`).
 - Each token belongs to a user and acts with that user's roles.
-- A token expires after 90 days by default, at most 365. `last_used_at` is updated on use, at most once a minute, so stale tokens are easy to find.
+- A token expires after 90 days by default, at most 365; both are sign-in policy settings. `last_used_at` is updated on use, at most once a minute, so stale tokens are easy to find.
 - A user with `users.tokens` lists and revokes any user's tokens. Disabling a user or resetting their password deletes their tokens.
 
 ### Bootstrap admin
@@ -467,7 +484,7 @@ The claim writes an `auth.setup_admin` audit row with the new account as actor; 
 
 ### Single sign-on
 
-OIDC providers (Entra ID, Keycloak, Okta, Google and others) sign users in and map their groups to roles, and local accounts can require two-step sign-in. See [sso.md](sso.md).
+OpenID Connect providers (Entra ID, Keycloak, Okta, Google and others) and plain OAuth 2.0 providers sign users in and map their groups to roles, and local accounts can require two-step sign-in. See [sso.md](sso.md).
 
 ## Migration 0024 (notifications)
 
@@ -506,19 +523,26 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 | Area | Events |
 |---|---|
-| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password` or `disabled`), `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.setup_admin`, `auth.password_change`, `user.preferences_update` |
-| Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants), `role.delete` |
+| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password`, `disabled`, `locked` or `sso_required` for a password sign-in), `auth.mfa_failed`, `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.setup_admin`, `auth.password_change`, `user.preferences_update`, `auth.settings_update` (with the keys that changed), `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete` (both provider kinds) |
+| Two-step sign-in and identities | `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_self_reset`, `user.mfa_resync`, `user.mfa_reset`, `user.identity_link` |
+| Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.delete`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants), `role.delete` |
 | API tokens | `apitoken.create`, `apitoken.revoke` |
 | Projects | `project.create`, `project.delete` (name, `force`, the count of each kind of child, the artifact and cache bytes, and the users left with no role) |
 | Connections | `connection.create`, `connection.update`, `connection.delete` |
 | Notifications | `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` (with `ok` and the error), `notification.subscription.create`, `notification.subscription.update`, `notification.subscription.delete`. A webhook URL is audited as `"***"` |
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
+| Organization | `org.settings_update`, `org.smtp_update`, `org.mcp_update`, `org.logo_update`, `org.logo_delete`, `org.branding_create`, `org.branding_update`, `org.branding_delete`, `org.branding_logo_update`, `org.branding_logo_delete` |
+| Backups | `backup.destination.create`, `backup.destination.update`, `backup.destination.delete`, `backup.destination.test`, `backup.job.create`, `backup.job.update`, `backup.job.delete`, `backup.job.run`, `backup.restore_start`, `backup.restore`, `backup.restore_failed` |
+| Retention | `retention.update`, `retention.pass` (system) |
+| Audit log | `audit.export_view` (an audit log backup was loaded) |
+| MCP | `mcp.tool` (a tool that changes something was called, [security.md](security.md#mcp-endpoint)) |
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
-| Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
-| Registration tokens | `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke`, `regtoken.renew`. Rows written before the token merge also carry `robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke`; the log is a hash chain, so they are never rewritten (ADR 0056) |
-| Environments | `environment.create`, `environment.update`, `environment.reorder`, `environment.checks.update`, `environment.resource.add`, `environment.resource.update`, `environment.resource.remove`, `environment.rollback` |
-| Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `folder.create`, `folder.delete` |
-| Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts) |
+| Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.update.request`, `agent.update.pool.request`, `agent.delete`, `agent.version.upload`, `agent.version.default`, `agent.version.delete`, `agent.version.file.delete` |
+| Registration tokens | `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke`, `regtoken.renew`, `regtoken.delete`. Rows written before the token merge also carry `robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke`; the log is a hash chain, so they are never rewritten (ADR 0056) |
+| Environments | `environment.create`, `environment.update`, `environment.reorder`, `environment.delete`, `environment.checks.update`, `environment.resource.add`, `environment.resource.update`, `environment.resource.remove`. Rows written before 2026-12-09 also carry `environment.rollback` |
+| Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `pipeline.yaml.commit`, `folder.create`, `folder.rename`, `folder.delete` |
+| Templates | `template.create`, `template.update`, `template.delete`, `template.version.create`, `template.tag.set`, `template.tag.delete`, `template.push`, `template.pull` |
+| Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts). Rows written before 2026-12-09 also carry `run.redeploy` |
 | Approvals | `approval.approve`, `approval.reject`, `approval.expire` (system) |
 | Denials | `access.denied` (any mutation refused with `403` or `409`, with the route, method, reason and missing permission) |
 
@@ -528,10 +552,10 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 `GET /api/audit` lists the log newest first, filtered by actor, action, target and time range ([api/rest.md](api/rest.md#audit-log)). It needs `audit.view`; at Own scope it lists only the rows whose actor is the caller.
 
-`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.rerun` records the project, pipeline, run number, stage, mode, the stage's new attempt and the names of the cascaded stages. `run.retain` records the project, pipeline, run number, the pin's id and its note; `run.release` records them with the pin's id and kind, and the target of both is the run. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.create` records the project, the name, and the `position` and `production` the environment was created with. `environment.update` records the project, the environment's name and its new `production` flag; `environment.reorder` targets the project and records the project and the environment `ids` in their new order. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor. `variablegroup.create`, `variablegroup.update` and `variablegroup.delete` record the project and name, and the first two the variables, each secret as `"***"`. `securefile.upload` and `securefile.delete` record the project, name and size, never the content.
+`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.rerun` records the project, pipeline, run number, stage, mode, the stage's new attempt and the names of the cascaded stages. `run.retain` records the project, pipeline, run number, the pin's id and its note; `run.release` records them with the pin's id and kind, and the target of both is the run. `run.redeploy`, in rows from before 2026-12-09, records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.create` records the project, the name, and the `position` and `production` the environment was created with. `environment.update` records the project, the environment's name, its `production` flag and its `keepReleases` count; `environment.delete` records the project, the name, `force` and the number of resources and checks removed; `environment.reorder` targets the project and records the project and the environment `ids` in their new order. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor. `variablegroup.create`, `variablegroup.update` and `variablegroup.delete` record the project and name, and the first two the variables, each secret as `"***"`. `securefile.upload` and `securefile.delete` record the project, name and size, never the content.
 
-Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. `pipeline.update` records a folder move, the only pipeline edit (old and new folder). No new permission covers them: connection fields need `connections.edit`, and `statusName` is set when the pipeline is created (`pipelines.create`) and cannot be changed (TD-79).
+Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. `pipeline.update` records a folder move (old and new folder), or a change of the pipeline's name, YAML path or default branch (old and new values). No new permission covers them: connection fields need `connections.edit`, and `statusName` is set when the pipeline is created (`pipelines.create`) and cannot be changed (TD-79).
 
 ## Open items
 
-None. Milestone M4 settled the eight items this page listed: project roles lower global ones, the API token endpoints and lifetime, the `MZ_SESSION_TTL` default, the CSRF rule for tokens, the forced first password change, the argon2id parameters, the audit read endpoint and the cookie name. See ADR 0012.
+None. Milestone M4 settled the eight items this page listed: project roles lower global ones, the API token endpoints and lifetime, the idle timeout's default, the CSRF rule for tokens, the forced first password change, the argon2id parameters, the audit read endpoint and the cookie name. See ADR 0012.

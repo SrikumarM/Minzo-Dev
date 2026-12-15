@@ -88,7 +88,7 @@ Notes on the arguments:
 ## 4. Signing in
 
 The endpoint takes an **API token** and nothing else. A browser session is refused with
-`403 forbidden` and the reason `token_only`, mirroring the `session_only` refusal on the routes
+`403 forbidden` (the audit log has the reason `token_only`), mirroring the `session_only` refusal on the routes
 that a signed-in browser must make. Mint a token on your profile, under **API tokens**
 ([rest.md](rest.md#api-tokens)).
 

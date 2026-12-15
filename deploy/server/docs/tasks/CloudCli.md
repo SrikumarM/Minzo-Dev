@@ -1,6 +1,6 @@
 # CloudCli@1
 
-> Status: implemented (design/cloud-tasks-plan.md). Needs a cloud connection (AWS, Azure or OCI).
+> Status: implemented. Needs a cloud connection (AWS, Azure or OCI).
 
 > Tier: Cloud.
 
@@ -56,7 +56,8 @@ None.
    agent's own CLI configuration and signs in nothing. With `exposeCredentials` the credentials are
    also set as environment variables for the script. The secret is masked in the log; `az login`
    takes it as an argument, so on Azure it is visible in the host's process list while `az` runs.
-4. It runs the script with `scriptType`, in `workingDirectory`, with `arguments`.
+4. It runs the script with `scriptType`, in `workingDirectory`, with `arguments`. An inline `pscore`
+   or `ps` script does not get `arguments`.
 5. A non-zero exit code fails the step; so does any standard-error output when
    `failOnStandardError` is `true`.
 6. The private configuration directory is removed when the step ends, whether it passed or failed.

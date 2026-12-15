@@ -24,8 +24,8 @@ needs a provider adapter, and adapters are backlog, so `command: sign` is a comp
 | Network | Outbound HTTPS to the registry for `verify`, and to the download source for `install`. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
-These inputs are compile errors, because cloud connections are not built yet
-(TD-200):
+These inputs are compile errors, because this task does not take a `cloud` connection yet
+(TD-200; the error text still says "cloud connections are not built yet"):
 
 - `plugin: cloudKeyVault`, its only value. `plugin` defaults to `cloudKeyVault` when
   `command: sign`, so `command: sign` fails to compile whether `plugin` is set or left out.

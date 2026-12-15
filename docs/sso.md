@@ -38,17 +38,17 @@ under it. Add a provider of the other protocol instead.
   `https://ci.example.com`. The provider sends the browser back to
   **`<MZ_PUBLIC_URL>/api/auth/oidc/callback`**, for example
   `https://ci.example.com/api/auth/oidc/callback`. Register exactly that redirect URI with the
-  provider. Administration › Sign-in › Providers shows it with a Copy button.
+  provider. Organization preferences › Single sign-on shows it with a Copy button.
 - The server must reach the provider's issuer URL, or an OAuth 2.0 provider's three endpoints,
   over https. A provider on a private network or on the same host is refused unless its "Allow an
   issuer on a private or loopback address" box is ticked. Link-local addresses (cloud metadata) are always refused. Provider calls do not use
   `HTTPS_PROXY`.
-- Administration › Sign-in › Providers needs `auth.view` to see and `auth.manage` to change. Only Admin holds
+- The Single sign-on tab needs `auth.view` to see and `auth.manage` to change. Only Admin holds
   them by default.
 
 ## Add a provider
 
-On **Administration › Sign-in › Providers**, select **Add provider** and fill in:
+On **Organization preferences › Single sign-on**, select **Add provider** and fill in:
 
 | Field | What to enter |
 | --- | --- |
@@ -63,7 +63,7 @@ On **Administration › Sign-in › Providers**, select **Add provider** and fil
 | Link to an existing user with the same verified email | On a person's first sign-in, links them to the one local user with that email. Only when the provider says the email is verified. |
 | Group claim and group mappings | Optional. See [Users, links and roles](#users-links-and-roles). |
 
-Then select **Test** in the row's menu. For an OpenID Connect provider it fetches the discovery
+Then select **Test** in the provider's row. For an OpenID Connect provider it fetches the discovery
 document and reports the sign-in, token and key addresses, or the reason it failed. For an OAuth 2.0
 provider it reports the endpoints you entered and says that nothing was fetched: there is no
 discovery document, and calling the endpoints without a person's sign-in proves nothing. Sign out
@@ -169,12 +169,13 @@ Deleting a provider keeps its users; the roles its mappings gave become ordinary
 provider with the same issuer again finds the same users.
 
 Disabling a user in Minzo Dev stops their sign-in through any provider. Removing a person at the
-provider stops new sign-ins; a session they already have lasts until it is idle for
-`MZ_SESSION_TTL` or reaches its 7-day lifetime.
+provider stops new sign-ins; a session they already have lasts until it passes the idle timeout (12
+hours by default) or the lifetime (7 days by default) of the sign-in policy, on
+Organization preferences › Security.
 
 ## Require single sign-on
 
-"Require single sign-on for everyone but global Admins" refuses password sign-in to every user who
+"Require single sign-on for everyone but global Admins", on the same tab, refuses password sign-in to every user who
 is not a global Admin, while at least one provider is enabled. Admins keep their password as the
 way in when the provider is down. API tokens keep working.
 
@@ -189,7 +190,8 @@ are accepted for clock drift. A recovery code signs in once if the device is los
 The app labels the entry **Minzo Dev**. The label is fixed when the person enrols and changes only
 when they enrol again; the shared secret does not depend on it.
 
-"Require two-step sign-in for local accounts" makes every user who signs in with a password set it
+"Require two-step sign-in for local accounts", on Organization preferences › MFA (changing it needs
+`mfa.manage`), makes every user who signs in with a password set it
 up before they can do anything else. It does not apply to people who sign in through a provider:
 the provider decides whether to ask for a second factor, so require one there.
 
@@ -200,28 +202,29 @@ the provider decides whether to ask for a second factor, so require one there.
 - **Codes refused because the phone's clock is off.** Use **Resync**: type the code the app shows
   now, wait for the next one, and type that too. The server finds how far the clock is off, up to
   10 minutes either way, and follows it from then on. Resync is on **My account > Two-step
-  sign-in**, and on the sign-in code step after a refused code. An admin can also resync a user
-  under **Users > MFA > Resync**, typing two codes the user reads out. Codes already
+  sign-in**, and on the sign-in code step after a refused code. An admin with `mfa.manage` can also resync a user
+  under **Organization preferences > MFA**, typing two codes the user reads out. Codes already
   used never resync, so a phone whose clock was set back works again once real time passes the
   last code it used.
 - **Phone lost or replaced, codes at hand.** Sign in with a recovery code if needed, then use
   **My account > Two-step sign-in > Reset**. It asks for your password and a current code or an
   unused recovery code, removes the old key and recovery codes, and ends your other sessions. Set
   it up again on the new phone; when two-step sign-in is required, set-up opens straight away.
-- **No device and no recovery codes.** An admin with "Reset passwords" uses **Reset** on the MFA tab
-  of Users after checking who is asking. It also ends the user's sessions.
+- **No device and no recovery codes.** An admin with `mfa.manage` uses **Reset** on
+  Organization preferences > MFA after checking who is asking. It also ends the user's sessions.
   The user then signs in with the password alone and sets it up again.
 
 The admin resync and reset refuse your own account: an admin uses My account like everyone else.
 Every set-up, resync, turn-off and reset is in the audit log.
 
-API tokens are not affected by two-step sign-in.
+API tokens never ask for a code. While two-step sign-in is required, the tokens of an account that
+still has to set it up are refused until it does.
 
 ## What is checked
 
-- The flow is the authorisation code flow with PKCE (S256), `state` and `nonce`. The state, nonce
+- The flow is the authorisation code flow with PKCE (S256), `state` and, for OpenID Connect, `nonce`. The state, nonce
   and code verifier travel in an encrypted cookie, `__Host-mz_oidc`, for at most ten minutes.
-- The ID token must be signed with RS256, PS256 or ES256 by a key the provider publishes. `none`
+- The ID token of an OpenID Connect provider must be signed with RS256, PS256 or ES256 by a key the provider publishes. `none`
   and HS256 are refused. Issuer, audience, authorised party, expiry and issue time (60 seconds of
   clock skew) and nonce are checked.
 - Every sign-in, failed sign-in and provider change is in the audit log. Failures record a reason

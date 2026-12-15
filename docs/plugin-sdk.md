@@ -1,12 +1,12 @@
 # Plugin SDK
 
-> Status: implemented after v1 (2026-10-29), in ADR 0029. It was deferred from v1 on 2026-10-21, see roadmap.
+> Status: implemented after v1 (2026-10-29), in ADR 0029. It was deferred from v1 on 2026-10-21.
 
 This document explains how to add your own task to the platform. It covers the `task.yaml` manifest, the execution handlers, the environment a task process receives, the Node and PowerShell SDKs, bundle import and versioning.
 
 Related: [tasks/README.md](tasks/README.md) (built-in catalogue), [logging-commands.md](logging-commands.md), [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip), [api/rest.md](api/rest.md#post-apitasksimport), [examples/plugins/webhook-notify](../examples/plugins/webhook-notify/), ADR 0029.
 
-Built-in tasks use the same manifest format with `execution.native: {}` (ADR 0007, see adr/). The SDK has no dependency on any other CI product's task runtime.
+Built-in tasks use the same manifest format with `execution.native: {}` (ADR 0007). The SDK has no dependency on any other CI product's task runtime.
 
 ## Contents
 
@@ -123,7 +123,7 @@ Outputs are set at runtime with `setVariable(name, value, {output: true})`. Late
 | `secureFile` | Name of a secure file in the library | `INPUT_<NAME>` holds the path of the file, which the agent downloads to `MZ_TEMP` before the task starts, readable by the agent's user only |
 | `connection:<kind>` | Name of a service connection of that kind | `INPUT_<NAME>` plus `MZ_CONNECTION_<INPUTNAME>_*` |
 
-A plugin input takes `connection:registry`, `connection:package-feed`, `connection:kubernetes`, `connection:generic` or `connection:git` (any git host with an API), the kinds the claim delivers to a step. `connection:ssh` is refused: remote login stays behind `MZ_ALLOW_REMOTE_LOGIN_TASKS`. A connection input names one connection; a comma-separated list is a compile error. A `connection:git` input takes a `github`, `gitlab` or `ms-git-repos` connection, and the agent checks the kind again when the step starts. A secure file or connection name must be known when the job starts, as for built-in tasks (TD-67, TD-75).
+A plugin input takes `connection:registry`, `connection:package-feed`, `connection:kubernetes`, `connection:generic` or `connection:git` (any git host with an API), the kinds the claim delivers to a step. `connection:ssh` is refused: remote login stays behind `MZ_ALLOW_REMOTE_LOGIN_TASKS`. `connection:cloud` is refused too: only the built-in cloud tasks take one. A connection input names one connection; a comma-separated list is a compile error. A `connection:git` input takes a `github`, `gitlab` or `ms-git-repos` connection, and the agent checks the kind again when the step starts. A secure file or connection name must be known when the job starts, as for built-in tasks (TD-67, TD-75).
 
 Connection kinds:
 
@@ -135,10 +135,10 @@ Connection kinds:
 | `kubernetes` | A kubeconfig or cluster token |
 | `ssh` | A machine reached over SSH: a username with a private key or a password, and optional `known_hosts` lines. Remote-login tasks only (Gated tier, `MZ_ALLOW_REMOTE_LOGIN_TASKS`) |
 | `winrm` | Not built: the WinRM tasks of the Gated tier take their user name and password as step inputs |
-| `cloud` | Cloud-provider tasks. A provider adapter decides the service (backlog) |
-| `code-quality` | A code-quality server |
-| `external-ci` | Another CI server whose jobs or artifacts a task uses |
-| `generic` | URL plus credentials for anything else (webhooks, REST) |
+| `cloud` | An account on AWS, Azure or OCI, for the built-in `CloudCommand@1` and `CloudCli@1` tasks |
+| `code-quality` | Not a kind: the code-quality tasks take a `generic` connection |
+| `external-ci` | Not a kind: the external-job tasks take a `generic` connection |
+| `generic` | URL plus credentials for anything else (webhooks, REST). Its extra request headers are for `HttpRequest@1`; a plugin does not receive them |
 
 ## Execution handlers
 
@@ -326,7 +326,7 @@ Every step that runs the task checks the cached zip against the pinned `sha256` 
 
 - YAML references a **major** version: `task: WebhookNotify@1`.
 - At compile time the server resolves `Name@Major` against the built-in catalogue first. Only when no built-in task has the name does it look at the imported plugin tasks, and it takes the **highest imported `Major.x.y`** and pins it in the plan with the task id. With `1.0.0` and `1.2.0` imported, `@1` pins `1.2.0`, and the JobMessage carries `"version": "1.2.0"`, the id, the bundle's sha256 and the handlers. The manifest's `demands` join the job's demands, as a built-in task's do.
-- Importing `1.3.0` later changes new runs only. Queued and running runs keep `1.2.0`. A redeploy copies the source plan, so it also keeps `1.2.0`. Keep old bundles available.
+- Importing `1.3.0` later changes new runs only. Queued and running runs keep `1.2.0`. A rerun uses its run's plan, so it also keeps `1.2.0`. Keep old bundles available.
 - A breaking change needs a new major (`2.0.0`). Pipelines opt in by writing `@2`.
 - Keep `id` the same across versions.
 - All built-in tasks start at `@1`.

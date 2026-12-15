@@ -38,16 +38,21 @@ Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-red
 - Error bodies use the REST format: `{"error": {"code": "…", "message": "…"}}`. See [rest.md](rest.md#errors).
 
 ```
-POST /register        {token, name, pool, environments:[{name,tags[]}], tags[], os, arch, version, capabilities}
-                   →  {agentId, secret, heartbeatSeconds:10, pollWaitSeconds:30}
-POST /heartbeat       {status, dispatchId?, capabilities?}  →  {cancel:[dispatchId], drain:bool}
+POST /register        {token, name, pool, environments:[{name,tags[]}], tags[], os, arch, version, publicKey, capabilities}
+                   →  {agentId, poolId, heartbeatSeconds:10, pollWaitSeconds:30, brand?}
+POST /token           {agentId, iat, exp, signature}        →  {token, expiresAt}
+POST /key             {publicKey}                           →  204   (legacy agents, once)
+POST /heartbeat       {status, dispatchId?, capabilities?, version?, updateVersion?, updateStatus?, updateError?}
+                   →  {cancel:[dispatchId], drain:bool, update?}
 GET  /jobs/next?wait=30                                     →  204 | JobMessage
 POST /dispatches/{id}/timeline   [{seq,name,kind?,inputs?,status,result,startedAt,finishedAt,issues}]
 POST /dispatches/{id}/logs       {stepSeq, fromLine, lines:[{ts,text}]}   (idempotent by line_no)
 POST /dispatches/{id}/variables  [{name,value,isSecret,isOutput,stepName}]
+POST /dispatches/{id}/secure-file  {secureFile}             →  {name, content}
+POST /dispatches/{id}/tests      {key, stepSeq, run | coverage}  →  204
 POST /dispatches/{id}/complete   {result, outputs, issues}  →  204
-POST /artifacts/presign          {dispatchId, op:"put"|"get", artifact, size?, runId?} → {url, sha256?, size?}
-POST /artifacts/commit           {dispatchId, artifact, sha256, size, properties?}  →  201 | 200
+POST /artifacts/presign          {dispatchId, op:"put"|"get", artifact, file?, size?, runId?} → {url, contentType?, sha256?, size?}
+POST /artifacts/commit           {dispatchId, artifact, file?, sha256, size, properties?}  →  201 | 200
 POST /artifacts/resolve          {dispatchId, buildType, …ArtifactDownload@1 inputs} → {runId, buildNumber, artifacts}
 POST /cache/restore              {dispatchId, key, restoreKeys?}  →  {url?, key?, size?, exact?}
 POST /cache/save                 {dispatchId, key, size}  →  {url?}
@@ -67,7 +72,7 @@ returns a one-hour `mza_` bearer token. An existing `mzs_` agent uses `POST /key
 its public key; the server then deletes the legacy secret.
 
 Every heartbeat includes the running agent version. Its reply may include
-`update: {version,url,sha256}` for a dashboard-requested same-server update, sent to an idle agent whose version differs from the requested one. **The offered update is the version the agent was asked for, not the newest the server holds**, so it may be a downgrade (ADR 0058); without a version named, the request is refused for an agent that is not older than the newest release (ADR 0034).
+`update: {version,url,sha256}` for a dashboard-requested same-server update, sent to an idle agent whose version differs from the requested one. **The offered update is the version the agent was asked for, not the newest the server holds**, so it may be a downgrade (ADR 0058); without a version named, it is the server's default version, or the newest when none is set, and the request is refused for an agent that is not older than that (ADR 0034).
 
 | Endpoint | `Authorization` | `X-Job-Token` |
 |---|---|---|
@@ -86,12 +91,12 @@ Bearer credentials use a prefix followed by 43 base64url characters (32 random b
 
 | Credential | Prefix | Issued |
 |---|---|---|
-| Registration token | `mz_`, or `mz_` on a value minted before the Minzo rename; both are accepted | By an admin, `POST /api/regtokens` |
+| Registration token | `mz_` | By an admin, `POST /api/regtokens` |
 | Agent access | `mza_` | At `/token`, valid for one hour |
 | Legacy agent secret | `mzs_` | Earlier installs only; exchanged once at `/key` |
 | Job token | `mzj_` | At claim, in the JobMessage |
 
-The agent API reads only the `Authorization` header after token exchange. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent access token (or a legacy secret on `/key`): an API token (`mzt_…` or `mzt_…`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses agent credentials in the same way.
+The agent API reads only the `Authorization` header after token exchange. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent access token (or a legacy secret on `/key`): an API token (`mzt_…`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses agent credentials in the same way.
 
 The **job token** (`mzj_…`) arrives in the JobMessage. It is accepted only for that dispatch, from the agent that claimed it, while the dispatch is running. Completing the dispatch, or the server failing it, clears it. At the latest that happens at `timeout_at` plus the cancel grace, when the watchdog fails the dispatch with `TimedOut`. A dispatch id in the path that does not match the token's dispatch is refused. Since M6 it also opens the git proxy for the commits its run pinned; from M9 it covers the run's artifacts.
 
@@ -99,7 +104,7 @@ A `401` carries one of two codes, and the agent treats them differently:
 
 | `code` | Meaning | Agent |
 |---|---|---|
-| `unauthorized` | The agent's access or signed assertion was refused: the agent was deleted, disabled, or re-registered with a new key | Stops, logs "run minzo-client configure again", exits with code 3 |
+| `unauthorized` | The agent's access or signed assertion was refused: the agent was deleted, or re-registered with a new key | Stops, logs "run minzo-client configure again", exits with code 3 |
 | `job_token_invalid` | The job token is not valid for a running dispatch of this agent | Drops the job and goes on |
 
 ## POST /register
@@ -137,7 +142,7 @@ Response `200 OK`:
 
 `brand` is the active branding's application name, which `configure` stores and `service install` puts in the service's display name; it is left out when the server cannot read it, and an older server never sends it.
 
-The response contains no persistent bearer secret. The server checks, in one transaction:
+The response contains no persistent bearer secret: it also has a `secret` field, which is empty for a request with a `publicKey` and holds the legacy `mzs_` secret for an older agent that sends none. The server checks, in one transaction:
 
 1. The token row, locked so concurrent registrations count its uses exactly: the hash matches, it is not revoked or expired, and `uses < maxUses` when a limit is set.
 2. The pool is in `allowedPools`. A missing pool is created when the token has `autoCreate`.
@@ -172,7 +177,7 @@ Every `heartbeatSeconds` (10 s).
 | `dispatchId` | The dispatch the agent runs, with `busy` |
 | `capabilities` | The agent's capabilities. Sent with every heartbeat until one carrying them is accepted, so after each start. They replace the stored reported capabilities |
 | `version` | The running agent version, used to finish or offer a requested update |
-| `updateVersion`, `updateStatus`, `updateError` | A failed update: the offered version, `failed` and the error, sent until a heartbeat is accepted. A successful update shows as the new `version` |
+| `updateVersion`, `updateStatus`, `updateError` | A failed update: the offered version, `failed` and the error, sent until a heartbeat is accepted. A successful update shows as the new `version`. The server also takes `done`; any other `updateStatus`, one without an `updateVersion` of at most 100 bytes, or an `updateError` over 2,000 bytes is `400 bad_request` |
 
 Response `200 OK`:
 
@@ -222,7 +227,7 @@ Rules:
 
 - **One job at a time.** The agent polls only when idle. The server allows one running dispatch per agent; an agent that holds one gets no other.
 - **Matching.** A dispatch is offered to an agent when it is queued, its pool is the agent's pool, it is unpinned or pinned to this agent, its demands are met by the agent's capabilities, and the agent is enabled and online. An agent that has registered but not yet heartbeated gets no work.
-- **Deployment targets.** A dispatch for a VM deployment target is offered only while the target's environment resource still belongs to the claiming agent. The claim checks it again under a lock. A queued target whose resource was removed, or whose agent re-registered without that environment, is never offered; the watchdog fails it with `TargetRemoved`. One whose agent is disabled fails with `AgentDisabled` ([issue codes](#post-dispatchesidcomplete)).
+- **Deployment targets.** A dispatch for a VM deployment target is offered only while the target's environment resource still belongs to the claiming agent, as the agent itself or as a pool resource of the agent's pool. The claim checks it again under a lock. A queued target whose resource was removed, or whose agent re-registered without that environment, is never offered; the watchdog fails it with `TargetRemoved`. One whose agent is disabled fails with `AgentDisabled` ([issue codes](#post-dispatchesidcomplete)).
 - **Demands.** `name` needs the capability to exist; `name -equals value` needs it to equal the value. Names, the operator and values ignore case. A user capability replaces a reported one with the same name. A demand that does not parse never matches.
 - **Match first, then claim.** The server reads up to 100 of the pool's oldest queued dispatches that are unpinned or pinned to this agent, without locks, and matches their demands. It then claims the oldest match in one transaction. That transaction locks the agent row, which must still hold the same secret and be enabled and online, so a disable, delete, re-registration or offline mark that committed during the poll wins. It picks the dispatch with `FOR UPDATE SKIP LOCKED`, so two agents or replicas never claim the same dispatch and never block each other.
 - **Wake-up.** A held poll keeps no database connection. A database trigger sends `NOTIFY mz_dispatch` with the pool id whenever a dispatch is queued. Each server replica listens on one connection and wakes every poll held on that pool, which then tries again. After that connection reconnects, the replica wakes every held poll.
@@ -311,8 +316,8 @@ A lifecycle dispatch of a VM deployment target:
 | `cancelTimeoutInMinutes` | int | Grace after a cancel request before the server fails the dispatch, 1 to 60: the job's `cancelTimeoutInMinutes` (default 5), with `0` giving 60 |
 | `run.id` | int | Run id (`Build.BuildId`) |
 | `run.buildNumber` | string | `Build.BuildNumber` |
-| `run.isRedeploy` | bool | `true` for a redeploy run |
-| `run.reason` | string | `Build.Reason`: `Manual`, `IndividualCI`, `BatchedCI`, `Schedule`, `PullRequest`, `ResourceTrigger`, `Redeploy` |
+| `run.isRedeploy` | bool | `true` for a redeploy run, which only runs made before 2026-12-09 can be |
+| `run.reason` | string | `Build.Reason`: `Manual`, `IndividualCI`, `BatchedCI`, `Schedule`, `PullRequest`, `ResourceTrigger`, or `Redeploy` on a redeploy run |
 | `run.attempt` | int | 1, then one more each time a stage rerun reopened the run (since M14e). The agent prints it in its Initialize job log when it is more than 1. An older server leaves it out |
 | `job.name` | string | Job or deployment name. A matrix leg or parallel slot has its job's name |
 | `job.kind` | string | `job` or `deployment`. A `pool: server` job runs in the server and has no dispatch |
@@ -351,7 +356,7 @@ A lifecycle dispatch of a VM deployment target:
 | `kind` | `registry`, `package-feed`, `kubernetes`, `ssh`, `cloud`, `generic`, or a git kind (`github`, `gitlab`, `ms-git-repos`, `generic-git`). The claim delivers a connection only when its kind is the one the input expects. A git connection is delivered only for a `connection:git` input, which takes `github`, `gitlab` and `ms-git-repos` but not `generic-git` (no host API), and only while it neither polls nor reports status ([../git-hosts.md](../git-hosts.md#71-tokens)). Checkout never receives a token |
 | `url` | The connection's URL. A registry URL may omit the scheme. An `ssh` URL is `ssh://<host>` or `ssh://<host>:<port>`. Empty on a `cloud` connection |
 | `provider`, `region` | On a `cloud` connection: the provider (`aws`, `azure`, `oci`) and the connection's default region (a task's `region` input overrides it). The CloudCommand and CloudCli tasks read them with `auth.cloud` to build the CLI environment |
-| `auth.cloud` | On a `cloud` connection: the provider's credentials. The secret fields (`secretAccessKey`, `sessionToken`, `clientSecret`, the OCI `privateKey`) are masked; `accessKeyId`, `roleArn`, `tenantId`, `clientId`, `userOcid`, `tenancyOcid`, `fingerprint`, `subscriptionId` and `ambient` are not. The agent exposes them as `MZ_CONNECTION_<name>_` variables (`SCHEME=cloud`, `DATA_PROVIDER`, `DATA_REGION`, `AUTH_*` for secrets, `DATA_*` for the rest) |
+| `auth.cloud` | On a `cloud` connection: the provider's credentials. The secret fields (`secretAccessKey`, `sessionToken`, `clientSecret`, the OCI `privateKey`) are masked; `accessKeyId`, `roleArn`, `tenantId`, `clientId`, `userOcid`, `tenancyOcid`, `fingerprint`, `subscriptionId`, `externalId` and `ambient` are not. The agent exposes them as `MZ_CONNECTION_<name>_` variables (`SCHEME=cloud`, `DATA_PROVIDER`, `DATA_REGION`, `AUTH_*` for secrets, `DATA_*` for the rest) |
 | `auth.token` | A token, when the connection has one. `HttpRequest@1` sends it as a Bearer token |
 | `auth.headers` | On a `generic` connection, optional: request headers, one `Name: value` per line. `HttpRequest@1` sends each, replacing a step header of the same name. Every value is a secret |
 | `auth.username`, `auth.password` | A user name and password, when the connection has them. `HttpRequest@1` sends them as Basic auth; the container tasks write them into the job's docker config |
@@ -529,7 +534,7 @@ A dispatch stores at most 1,000 variables. A body that would take it past that i
 
 The agent sends a secret variable once the step that set it ends, from its last attempt. It does not send one with a name or step name outside 1 to 256 characters, or a value over 64 KiB: it adds a job warning instead, so the variable cannot take the others of its post with it.
 
-- Values are stored encrypted with `MZ_MASTER_KEY` in `run_variables`. They are deleted with the dispatch's logs, once its run is completed ([../configuration.md](../configuration.md#environment-variables), `MZ_LOG_RETENTION_DAYS`).
+- Values are stored encrypted with `MZ_MASTER_KEY` in `run_variables`. They are deleted with the dispatch's logs, once its run is completed: after the log retention an administrator set ([rest.md](rest.md#put-apiretentionlogs)), else after `MZ_LOG_RETENTION_DAYS` ([../configuration.md](../configuration.md#environment-variables)).
 - A later job that maps a secret output receives it in `secrets` at its claim. The server's second masking pass masks every value stored here in the run's later reports.
 
 ## POST /dispatches/{id}/secure-file
@@ -589,7 +594,7 @@ Response: `204 No Content`.
 
 A dispatch stores at most 200 test runs and coverage summaries together. A report past that is `413 too_large`. The agent drops failed cases from the end of a run until its body fits one post (768 KiB), so a report it sends is never refused for its size.
 
-- The rows live in `test_runs` and `test_coverage` (`migrations/0016_test_results.sql`). Log retention deletes them with the dispatch's log lines, once its run is completed, and a run that holds a pin keeps them ([../configuration.md](../configuration.md#environment-variables), `MZ_LOG_RETENTION_DAYS`). The attached artifacts follow artifact retention.
+- The rows live in `test_runs` and `test_coverage` (`migrations/0016_test_results.sql`). Log retention deletes them with the dispatch's log lines, once its run is completed, and a run that holds a pin keeps them ([rest.md](rest.md#put-apiretentionlogs), else `MZ_LOG_RETENTION_DAYS` in [../configuration.md](../configuration.md#environment-variables)). The attached artifacts follow artifact retention.
 - The agent posts a report with the retries of an artifact call ([Errors, retries and back-off](#errors-retries-and-back-off)). A failure is the step's to handle: `TestResultsPublish@1` warns unless `failTaskOnFailureToPublishResults` is set, and `CoveragePublish@1` fails.
 
 ## Job report answers
@@ -671,12 +676,12 @@ Answers:
 
 Download:
 
-1. `POST /artifacts/resolve` `{"dispatchId": 90211, "buildType": "current", "artifact": "drop"}` returns `{"runId": 1234, "buildNumber": "20261020.3", "artifacts": [{"name": "drop", "sha256": "5f1c0d…e9", "size": 48213377}]}`. The body carries the `ArtifactDownload@1` inputs that pick the run, by name: `buildType` (`current`, `specific` or a pipeline resource alias), `project`, `definition`, `specificBuildWithTriggering`, `buildVersionToDownload`, `branchName`, `pipelineId`, `tags`, `allowPartiallySucceededBuilds`, `allowFailedBuilds`, and `artifact` (empty: every artifact that is not pruned).
+1. `POST /artifacts/resolve` `{"dispatchId": 90211, "buildType": "current", "artifact": "drop"}` returns `{"runId": 1234, "buildNumber": "20261020.3", "artifacts": [{"name": "drop", "sha256": "5f1c0d…e9", "size": 48213377}]}`. An artifact published as a single file also has `"file": "<its name>"`. The body carries the `ArtifactDownload@1` inputs that pick the run, by name: `buildType` (`current`, `specific` or a pipeline resource alias), `project`, `definition`, `specificBuildWithTriggering`, `buildVersionToDownload`, `branchName`, `pipelineId`, `tags`, `allowPartiallySucceededBuilds`, `allowFailedBuilds`, and `artifact` (empty: every artifact that is not pruned).
 2. `POST /artifacts/presign` `{"dispatchId": 90211, "op": "get", "artifact": "drop", "runId": 1234}` returns `{url, sha256, size}`.
 3. The agent sends a `GET` to `url`, writes the body to `_temp` while it computes the sha256, compares it with the value resolve returned, checks every entry, then extracts.
 
 The server picks the run (KTD7 of the M9 plan):
-- `current` is the run itself, or the source run in a redeploy run.
+- `current` is the run itself. In a redeploy run, made before 2026-12-09, it is the source run.
 - Picking by rule (`latest`, `latestFromBranch`) takes only completed runs that are neither pull request runs nor redeploy runs.
 - A run reads only runs of its own project (`403`). A pull request run from a fork reads only its own artifacts, and no other run reads a fork run's (`403`). A redeploy run refuses a pick by rule (`403`, "a redeploy deploys only pinned bytes").
 - `tags` answers `400`: runs carry no tags. A missing run or artifact, or a pruned artifact, answers `404`.
@@ -703,19 +708,19 @@ Answers:
 | `commit` | `400 size_mismatch` | The stored object's size differs from `size`; nothing is recorded |
 | `commit` | `410 expired` | The upload is gone or its deletion mark came due |
 
-An entry is deleted 7 days after its save, and its object soon after.
+An entry is deleted `cacheDays` days after its save (7 unless the retention policy says otherwise, `0` sets no limit), and its object soon after. When the policy sets `cacheMaxMb`, the least recently used entries of a pipeline past that size go first ([rest.md](rest.md#retention)).
 
 ## GET /tasks/{id}/{version}.zip
 
 Downloads a plugin task bundle, as `application/zip` with its `Content-Length`. `{id}` is the task's UUID from `task.yaml`; `{version}` is the exact version pinned in the job message, for example `/api/agent/v1/tasks/7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11/1.0.0.zip`. An id or version that was never imported is `404 not_found`.
 
-The route takes the agent access token alone, not `X-Job-Token`: any enabled agent may download any imported task. A bundle holds code and the defaults of its manifest, which every project can already run by naming the task, and no secret; the job token would add a per-job check without protecting anything more. The agent downloads with a timeout of 10 minutes and reads at most 100 MiB, the import limit.
+The route takes the agent access token alone, not `X-Job-Token`: any agent may download any imported task. A bundle holds code and the defaults of its manifest, which every project can already run by naming the task, and no secret; the job token would add a per-job check without protecting anything more. The agent downloads with a timeout of 10 minutes and reads at most 100 MiB, the import limit.
 
 The agent checks the zip against `task.sha256` from the job message and caches it at `_work/_tasks/<name>_<id>/<version>.zip`. Each step that runs the task checks the cached zip against `task.sha256` again, downloads it again on a mismatch, and extracts it with the rules of every agent extraction into a new folder under the job's temp folder. Native tasks are built into the agent and need no bundle. See [../plugin-sdk.md](../plugin-sdk.md#agent-cache).
 
 ## GET /externals/{name} (post-v1)
 
-Not served, and the agent downloads no externals: a Windows agent needs Git for Windows on `PATH` ([../agents.md](../agents.md#windows-install)). Plugin tasks do not use it: the `node` handler takes Node.js 24 from the agent's tool cache, or downloads it there from the upstream mirror ([../plugin-sdk.md](../plugin-sdk.md#execution-handlers)). The design: it downloads a runtime the agent needs, such as `mingit-x64.zip`, from the server, for agents without internet access, and the agent fetches missing ones at startup (TD-101).
+Not served, and the agent downloads no externals: the Windows agent binary embeds the git it needs for checkout and uses it when no `git` is on `PATH` ([../agents.md](../agents.md#externals)). Plugin tasks do not use it: the `node` handler takes Node.js 24 from the agent's tool cache, or downloads it there from the upstream mirror ([../plugin-sdk.md](../plugin-sdk.md#execution-handlers)). The design: it downloads a runtime the agent needs from the server, for agents without internet access, and the agent fetches missing ones at startup (TD-101).
 
 ## Git smart-HTTP proxy
 

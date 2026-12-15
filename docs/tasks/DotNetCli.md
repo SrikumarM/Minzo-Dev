@@ -113,8 +113,9 @@ None.
    to the `publishPlatformFeed` (`internal`) or `publishFeedCredentials` (`external`)
    connection; both are `package-feed` connections and work the same way. `dotnet nuget push`
    has no config file option, so it runs in a temporary folder whose `NuGet.Config` names the
-   connection's URL as the source `push`. The key is the connection's token; a user name and
-   password connection sends a stand-in key and the credentials.
+   connection's URL as the source `push`. The key is a stand-in and the
+   credentials go through the environment; only a push to nuget.org sends the connection's token as
+   the key, as for `NuGetCli@1` (TD-226).
 7. Output lines go through the secret masker before they reach the log.
 8. Any `dotnet` call that exits with a non-zero code fails the task.
 

@@ -70,8 +70,8 @@ Allowed values column means any value.
    files there, and keeps the `.tar`.
 6. The task sets `BuildNumber`.
 
-The redeploy rewrite treats `buildType: current` as it does for `ArtifactDownload@1`: both send
-the same pick request, so a redeploy reads the original run. `System.ArtifactsDirectory` is the
+`buildType: current` picks the run as `ArtifactDownload@1` does: this run, also in a rerun
+([ArtifactDownload.md](ArtifactDownload.md#behaviour)). `System.ArtifactsDirectory` is the
 job's staging folder, as `Build.ArtifactStagingDirectory` ([../variables.md](../variables.md)).
 
 ## Examples

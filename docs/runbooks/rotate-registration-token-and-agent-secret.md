@@ -18,7 +18,7 @@ The two credentials are independent:
 
 | Credential | Used | Rotating it affects |
 |---|---|---|
-| Registration token (`mz_…`, or `mz_…` from before the Minzo rename) | Only by `minzo-client configure` | New registrations and re-registrations only. Running agents are not affected |
+| Registration token (`mz_…`) | Only by `minzo-client configure` | New registrations and re-registrations only. Running agents are not affected |
 | An autoscaler's registration token, the same kind of value, held in its secret store | Only by `minzo-client configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
 | Agent private key (`agent.key`) | Signs assertions used to obtain one-hour `mza_…` access tokens | That one agent. It must re-run `configure` |
 
@@ -26,7 +26,7 @@ The two credentials are independent:
 
 - Admin, or a global role with `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew`, `regtokens.rotate`, `agents.view`, `agents.edit` and `agents.delete`. At Own scope you can act only on the tokens you created and the agents they registered.
 - Write access to wherever the token is stored: cloud-init templates, Windows user-data, launch templates, the secret store.
-- Root or Administrator on the agent host, for secret rotation.
+- Root or Administrator on the agent host, to replace its key.
 - An API token in `MZ_API_TOKEN`. Creating, extending and revoking a registration token accepts an API token.
 - A signed-in browser session to edit or rotate a token: both refuse API tokens, because an edit widens what an existing value reaches and a rotate mints a new one. Use the **Tokens** screen.
 
@@ -68,7 +68,7 @@ The two credentials are independent:
 
    The answer is `204`, also when it was revoked before. Running agents keep working.
 
-5. **Clean up.** Search scripts and repositories for the old value, or for `mz_` and `mz_`, and remove it.
+5. **Clean up.** Search scripts and repositories for the old value, or for `mz_`, and remove it.
 
 ### B. Replace the key of one agent
 
@@ -77,6 +77,8 @@ The two credentials are independent:
 2. **Have a valid registration token** whose scope includes this agent's pool and environments. Each `configure` spends one of its `maxUses`. If the token has `startDisabled`, the agent ends disabled and you must enable it in step 5.
 
 3. **Re-run configure with the same name, pool, environment and tags.** The server replaces the public key and keeps the agent id. Pass `--environment` and `--tags` again: the agent's environment memberships become exactly the ones you pass.
+
+   The commands use the default install. A self-contained install, the kind the install scripts make, has its service named `minzo.<pool>.<name>` and needs `MZ_AGENT_CONFIG_DIR` set to its folder, and a branded agent uses its product name in place of `minzo` ([../agents.md](../agents.md#self-contained-install-several-agents-on-one-host)).
 
    Linux:
 
@@ -146,7 +148,7 @@ The two credentials are independent:
 
 ### D. Rotate the token an autoscaler holds
 
-Rotation issues a new value for the same token, refuses the old one at once, and resets the expiry to 365 days; there is no overlap window. Agents that token registered keep their own secrets and keep running jobs. Only VMs that boot between the rotation and the secret-store update fail to register, so plan a short pause in scale-out, or accept that those VMs retry.
+Rotation issues a new value for the same token, refuses the old one at once, and resets the expiry to 365 days; there is no overlap window. Agents that token registered keep their own keys and keep running jobs. Only VMs that boot between the rotation and the secret-store update fail to register, so plan a short pause in scale-out, or accept that those VMs retry.
 
 If the value is clean and only its date is near, use **Extend expiry** instead: that changes nothing the autoscaler holds, so there is no window at all.
 
@@ -167,14 +169,14 @@ To retire the token, revoke it (**Revoke token** on the **Tokens** screen, or `P
 
 - **Token:** a new VM registers with the new token and the token's `uses` goes up. `configure` with the old token fails with `401 unauthorized`.
 - **Rotated token:** a new VM registers with the new value, the token's `uses` and `lastUsedAt` go up and its `rotatedAt` shows the rotation. `configure` with the old value fails with `401 unauthorized`. Agents registered before the rotation still run jobs.
-- **Secret:** the agent is `idle` with the **same agent id**. Its `lastHeartbeatAt` is less than 10 s old. Its environment resource keeps its tags. The audit log has an `agent.reregister` entry.
+- **Agent key:** the agent is `idle` with the **same agent id**. Its `lastHeartbeatAt` is less than 10 s old. Its environment resource keeps its tags. The audit log has an `agent.reregister` entry.
 - The next job, or a test job, runs on the agent.
 
 ## Rollback
 
 - **Token:** both tokens work until you revoke the old one. Revoke only after the test in A3 passes. If the new token has the wrong scope, **Edit token** corrects its pools and environments without changing its value.
 - **Rotated token:** there is no way back to the old value. If the new value was lost before it reached the secret store, rotate again.
-- **Secret:** there is no way back to the old secret; this is by design. If `configure` failed after the server rotated the secret, `minzo-client run` exits with code 3 and logs that the server refused its secret. Run `configure` again with a valid token.
+- **Agent key:** there is no way back to the old key; this is by design. If `configure` failed after the server replaced the key, `minzo-client run` cannot sign in: it logs one warning with `agent token request answered 401 Unauthorized` and keeps trying. Run `configure` again with a valid token.
 - **Duplicate agent** (you used a different `--name` by mistake): delete the extra agent with `DELETE /api/agents/{id}`.
 - **Agent left its environment** (you left out `--environment`): run `configure` again with the right `--environment` and `--tags`.
 

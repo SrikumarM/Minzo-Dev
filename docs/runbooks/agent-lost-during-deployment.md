@@ -18,11 +18,11 @@ How the platform reacts to a lost agent:
 - Queued dispatches pinned to the agent fail with `AgentLost` once it has been offline for 5 minutes.
 - The halt rule applies: later batches are skipped.
 - `on.failure` is queued for the lost target, when the job defines it. It runs if the agent returns before the hook's `wait_until`: the time the hook was queued plus the job's `timeoutInMinutes` (`0` gives 360). Otherwise it is `Skipped` with the issue `AgentLost`.
-- Until the agent is back, every deployment that selects this target fails before batch 1.
+- Until the agent is back, every deployment that selects this target fails before batch 1, unless it sets `offlineTargets: skip`, which leaves the target out.
 
 ## Prerequisites and access
 
-- Read access to the run (any role).
+- Read access to the run (`runs.view`).
 - To change environment resources or agents: Admin (`environments.resources.edit`, `agents.edit`, `agents.delete`).
 - Console or remote access to the target host through your normal operations path.
 - The rollback script used by the pipeline, for example `scripts/windows/iis-standard-rollback.ps1` in the template repository, at the run's pinned template SHA.
@@ -42,7 +42,7 @@ How the platform reacts to a lost agent:
      -H "Authorization: Bearer $MZ_API_TOKEN"
    ```
 
-   On the host:
+   On the host (a self-contained install names its service `minzo.<pool>.<name>`, and a branded agent uses its product name in place of `minzo`):
 
    Linux:
 
@@ -61,7 +61,7 @@ How the platform reacts to a lost agent:
    Test-NetConnection ci.example.internal -Port 443     # or the port of MZ_PUBLIC_URL
    ```
 
-   A service that stopped with exit code 3 had its credential refused: the agent was deleted or re-registered elsewhere. It does not restart on its own; run `configure` again ([rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md)).
+   A service that stopped with exit code 3 had its credential refused: the agent was deleted or re-registered elsewhere. It does not restart on its own. When the service or the host is restarted anyway, the agent keeps running but logs `agent token request answered 401 Unauthorized`. In both cases run `configure` again ([rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md)).
 
 3. **Act on the case that matches.**
 
@@ -95,6 +95,8 @@ How the platform reacts to a lost agent:
 
    Removing the resource or disabling the agent both unblock deployments: a later deployment leaves a disabled target out with a warning ([../deployment-strategies.md](../deployment-strategies.md#removed-disabled-and-moved-targets)). If the host will never return, delete the agent instead (`DELETE /api/agents/60`): that also removes its resources and fails the queued dispatches pinned to it with `AgentLost`.
 
+   When the agent is a target through its **pool** (a `pool` resource), it has no resource of its own. Do not remove the pool's resource, because that takes out every agent of the pool: only disable or delete the agent.
+
 4. **Bring the fleet to one version.** Choose one:
    - **Fix forward:** once the cause is fixed, rerun the failed stage from the run page (`Rerun failed jobs` or `Rerun all jobs`, which needs `runs.rerun`), or queue a new run. A rerun of a deployment stage asks its environment's approval and lock checks again ([../environments-and-approvals.md](../environments-and-approvals.md#reruns)).
    - **Roll back the fleet:** rerun the deploy stage of the last good run with [redeploy-previous-build.md](redeploy-previous-build.md).
@@ -115,7 +117,7 @@ How the platform reacts to a lost agent:
 
 ## Rollback
 
-- **You removed a resource (case C) and the host comes back healthy.** Re-run `minzo-client configure` on it with the same `--name`, `--environment` and `--tags`; resources are created at registration. Re-registration never enables an agent you disabled, so then enable it (`PATCH /api/agents/{id}` with `{"enabled": true}`). See [rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md) for the configure command.
+- **You removed a resource (case C) and the host comes back healthy.** Re-run `minzo-client configure` on it with the same `--name`, `--environment` and `--tags`; a machine's own resource is created at registration. An agent that is a target through its pool needs only `--tags`. Re-registration never enables an agent you disabled, so then enable it (`PATCH /api/agents/{id}` with `{"enabled": true}`). See [rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md) for the configure command.
 - **The manual rollback script failed.** Restore the site from the newest backup zip under the backup root by hand, then escalate.
 
 ## Escalation

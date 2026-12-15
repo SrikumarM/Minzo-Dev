@@ -82,7 +82,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | Name | Example value | Compile time | Description |
 |---|---|---|---|
 | `Build.BuildId` | `1234` | no | Run id. Unique across the server. In a redeploy run (made before redeploy was removed on 2026-12-09), the redeploy run's own id; the source run's id is `Build.RedeployOfBuildId`. A rerun keeps the run's id. |
-| `Build.BuildNumber` | `20261020.3` | no | Run number from root `name`. A step can change it with `build.updatebuildnumber`. A redeploy run, made before 2026-12-09, got its own build number; to name the build it deployed, use `Build.RedeployOfBuildId` or read it from the artifact. A rerun keeps the run's build number. |
+| `Build.BuildNumber` | `20261020.3` | no | Run number from root `name`. A step cannot change it yet: the agent ignores `build.updatebuildnumber` with a warning. A redeploy run, made before 2026-12-09, got its own build number; to name the build it deployed, use `Build.RedeployOfBuildId` or read it from the artifact. A rerun keeps the run's build number. |
 | `Build.DefinitionName` | `orders-api` | yes | Pipeline name. |
 | `Build.Reason` | `IndividualCI` | yes | Why the run started. See [Build.Reason values](#buildreason-values). |
 | `Build.RequestedFor` | `Jane Doe` | yes | Person the run is for. For a manual run, the user who queued it, and for a redeploy run, the user who redeployed it: their display name, else their username. For every other run, the author name of the built commit. |
@@ -112,7 +112,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `BatchedCI` | Pushes matched `trigger` with `batch: true` while a CI run of the branch was unfinished; when it finished, one run of the branch's newest commit started (see [yaml-reference.md](yaml-reference.md#batching)). |
 | `Schedule` | A `schedules` entry fired. |
 | `PullRequest` | A pull request matched `pr`. |
-| `ResourceTrigger` | A push to a repository resource matched its `trigger`, or a pipeline resource's run succeeded (see [yaml-reference.md](yaml-reference.md#resources)). |
+| `ResourceTrigger` | A push to a repository resource matched its `trigger`, or a pipeline resource's run succeeded, or finished with the stages of its trigger's `stages` filter passed (see [yaml-reference.md](yaml-reference.md#resources)). |
 | `Redeploy` | A user redeployed an older successful run, from M9 until redeploy was removed on 2026-12-09. No new run gets this reason; to deploy an earlier run again, rerun its deploy stage (see [artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-deploying-an-earlier-build-again)). |
 
 ### Pipeline
@@ -338,6 +338,10 @@ order, and reach the container by name through `docker exec -e`, never as argume
 variables hold the same paths there, because the agent mounts its folders at their own paths
 ([agents.md](agents.md#container-jobs)).
 
+Some tasks set environment variables for the later steps of the job, such as the feed sign-in tasks
+and `SshKeySetup@1`. They come after the mapped variables and before the step's `env`, so the step's
+`env` wins over them.
+
 ```yaml
 variables:
   dotnetConfiguration: Release
@@ -484,13 +488,16 @@ POST /api/projects/retail/pipelines/7/runs
 `pipelines.create`.
 
 Pipeline-settings variables are set at registration (`settings.variables` in
-`POST /api/projects/{p}/pipelines`). They cannot be edited yet: the pipeline edit endpoint changes
-only the folder (TD-79). Their
+`POST /api/projects/{p}/pipelines`). They cannot be edited yet: no endpoint changes them. Their
 values are never returned by the API. They cannot be secret (TD-66).
 
 Both rank **below** every YAML scope. A queue-time value cannot override a variable that the
 YAML defines; use a runtime parameter for values that users must be able to change.
 
+- A queue-time variable is used only when the pipeline declares its name: in the pipeline settings,
+  in the YAML `variables` that apply to the job, or in a variable group they name. Any other name is
+  dropped without a message when the job starts, also `System.Debug`. Because YAML and groups rank
+  higher, a queue-time value in practice replaces only a pipeline-settings value.
 - Neither kind is a compile-time variable: `${{ }}` and `name` do not see them.
 - A queue-time variable named like a predefined variable that the run sets at compile time, such
   as `Build.SourceBranch` (compared in any letter case), is dropped when the run is stored, so a

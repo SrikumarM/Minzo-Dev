@@ -50,6 +50,8 @@ System capabilities, detected each time the agent starts:
 | `Agent.OSArchitecture` | `X64` or `ARM64` |
 | `Agent.Version` | The agent version |
 | `Agent.ComputerName` | The host name |
+| `containerJobs` | `true` on Linux when the `docker` CLI is on `PATH` ([Container jobs](#container-jobs)) |
+| `singleFileArtifacts` | `true`: the agent can upload and download a one-file artifact as that file, without an archive (ADR 0043) |
 | `git`, `sh`, `pwsh`, `powershell`, `python3`, `python`, `docker`, `node`, `npm`, `java`, `dotnet`, `go`, `make`, `curl`, `tar`, `zip`, `unzip`, `psql`, `cmd`, `cmake`, `ant`, `pod` | The tool's path, for each one found on `PATH`. No version is detected |
 | `bash` | The bash the script tasks run. On Linux, `bash` on `PATH`. On Windows, the `bash.exe` of Git for Windows (its `InstallPath` in `HKLM\SOFTWARE\GitForWindows`, then `%ProgramFiles%\Git\bin`), else the first `bash.exe` on `PATH` outside `System32` and `WindowsApps`, which start WSL. WSL bash is not detected |
 | `maven` | The path of `mvn` on `PATH`, for `MavenBuild@1` |
@@ -92,14 +94,16 @@ sequenceDiagram
     VM->>S: GET /download/minzo-client-linux-amd64 (or -windows-amd64.exe), no sign-in
     S-->>VM: agent binary
     VM->>A: minzo-client configure --url --token mz_… --pool … [--environment … --tags …]
-    A->>S: POST /api/agent/v1/register {token, name, pool, environments, os, arch, version, capabilities}
+    A->>S: POST /api/agent/v1/register {token, name, pool, environments, tags, os, arch, version, capabilities, publicKey}
     S->>D: lock the token row: known, not revoked, not expired, uses < maxUses?
     S->>D: pool in allowedPools? (create it if autoCreate)
     S->>D: each environment resolved among allowedEnvironments, and exists?
-    S->>D: insert or take over the agent (secret hash, enabled unless held), replace its resources, uses + 1, audit
-    S-->>A: {agentId, secret, heartbeatSeconds: 10, pollWaitSeconds: 30}
-    A->>A: write agent.json + agent.key + env.json
+    S->>D: insert or take over the agent (public key, enabled unless held), replace its resources, uses + 1, audit
+    S-->>A: {agentId, poolId, heartbeatSeconds: 10, pollWaitSeconds: 30, brand}
+    A->>A: write agent.json + agent.key + env.json + .env
     VM->>A: minzo-client service install, then start the service
+    A->>S: POST /token, signed with agent.key (again before each hour ends)
+    S-->>A: access token mza_…, valid for 1 h
     loop every 10 s
         A->>S: POST /heartbeat {status, capabilities until accepted}
         S-->>A: {cancel: [], drain: false}
@@ -110,7 +114,7 @@ sequenceDiagram
     end
 ```
 
-The registration token is used once, in `configure`. After that the agent authenticates with its own secret: `Authorization: Bearer mzs_…`. A new agent is offline until its first heartbeat, and gets no work until then.
+The registration token is used once, in `configure`. After that the agent signs in with its own key: it exchanges a signed request for a one-hour access token, and sends that as `Authorization: Bearer mza_…` ([Credentials storage](#credentials-storage)). A new agent is offline until its first heartbeat, and gets no work until then.
 
 The server serves the agent files without sign-in, so a machine can fetch the agent before it holds any credential:
 
@@ -121,7 +125,7 @@ The server serves the agent files without sign-in, so a machine can fetch the ag
 | `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-Each unversioned name resolves to the default version set on **Agent binaries > Versions** (Set as default), or to the newest version imported there when none is set or the default has no file of that name, streamed out of the bucket (ADR 0058). The server image carries no agent binaries: until a version is imported, the binary and package URLs answer `404`, so import one before you install the first agent. The image does carry the two install scripts in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time, as the fallback while no script version is imported; `Range` requests work for those, not for an imported file. Any other name is `404`. Signed-in users with `binaries.view` find these files, with their version, size and SHA-256 and the install commands, on **Agent binaries** in the sidebar (ADR 0041). [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how they are built and imported.
+Each unversioned name resolves to the default version set on **Agent binaries > Versions** (Set as default), or to the newest version imported there when none is set or the default has no file of that name, streamed out of the bucket (ADR 0058). The server image carries no agent binaries: until a version is imported, the binary and package URLs answer `404`, so import one before you install the first agent. The image does carry the two install scripts in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), when its `agents/` folder held them at build time ([The server's agents/ folder](#the-servers-agents-folder)), as the fallback while no script version is imported; `Range` requests work for those, not for an imported file. Any other name is `404`. Signed-in users with `binaries.view` find these files, with their version, size and SHA-256 and the install commands, on **Agent binaries** in the sidebar (ADR 0041). [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how they are built and imported.
 
 ## Registration tokens
 
@@ -194,7 +198,7 @@ A token that is not revoked can be changed in three ways, none of which touches 
 |---|---|---|
 | **Edit token** | `PUT /api/regtokens/{id}`, `regtokens.create`, signed-in session only | Replaces `name`, `allowedPools`, `allowedEnvironments`, `startDisabled`, `ownAgentsOnly` and `maxUses`. The value and the expiry stay; the body may not carry `expiresAt` or `autoCreate`. Only registrations from now on follow the new lists |
 | **Extend expiry** | `POST /api/regtokens/{id}/renew`, `regtokens.renew` | Sets the expiry to now plus 1 to 365 days and changes nothing else, so the same value registers agents again with the same pools and environments, and the use count stays (a used-up token is extended in date only). The new expiry must be later than the current one. Works on an expired token too |
-| **Rotate value** | `POST /api/regtokens/{id}/rotate`, `regtokens.rotate`, signed-in session only | Issues a new value and a fresh 365-day expiry. The old value is refused at once; there is no overlap window. Agents it registered keep their own `mzs_` secrets and keep running jobs, so only machines that register afterwards need the new value |
+| **Rotate value** | `POST /api/regtokens/{id}/rotate`, `regtokens.rotate`, signed-in session only | Issues a new value and a fresh 365-day expiry. The old value is refused at once; there is no overlap window. Agents it registered keep their own keys and keep running jobs, so only machines that register afterwards need the new value |
 
 A revoked token cannot be edited, extended or rotated (`409`); create a new token instead. Deleting a pool also takes it out of every token's pools ([Deleting a pool](#concepts)).
 
@@ -246,8 +250,8 @@ Event Log source and its own messages. A file name without that shape, `minzo-cl
 application name; the shipped `Minzo Dev` is `minzo`) and name the file after it, so an agent installed
 on a branded server is named for the brand. `configure` also stores the server's application name in
 `agent.json` (`brand`), and `service install` puts it in the service's display name and description,
-for example `Batik Air agent`. The names are fixed when the agent is installed: the updater replaces
-the file in place, so changing the branding later renames nothing; run the install script again in the agent's folder to rename it (it removes the agent's service and file under the old name first). `service install` and `uninstall` never replace or remove a systemd unit or launchd plist the agent did not write, or a Windows service that does not run a `*-client.exe`, and refuse a Linux service account that is root, so a product name such as `docker` cannot take over another service. Control characters in the application name are dropped before it reaches the service definition.
+for example `Acme agent`. The names are fixed when the agent is installed: the updater replaces
+the file in place, so changing the branding later renames nothing. The install scripts too keep the name of an agent that is already in the folder. To rename one, remove its service from the agent's folder (`sudo MZ_AGENT_CONFIG_DIR="$PWD" ./<product>-client service uninstall`; on Windows `$env:MZ_AGENT_CONFIG_DIR = "$PWD"; .\<product>-client.exe service uninstall` in an elevated PowerShell), delete the old `<product>-client` file, and run the install script again there. Without `MZ_AGENT_CONFIG_DIR` the command removes the host's default agent service instead. `service install` and `uninstall` never replace or remove a systemd unit or launchd plist the agent did not write, or a Windows service that does not run a `*-client.exe`, and refuse a Linux service account that is root, so a product name such as `docker` cannot take over another service. Control characters in the application name are dropped before it reaches the service definition.
 Some names stay `minzo` on every install, because agents of every version depend on them: the
 download names (`minzo-client-linux-amd64` and so on), the `minzo-client <version>` line that
 `version` prints and the updater checks, and the `MZ_`/`MINZO_TOKEN` environment variables that
@@ -257,14 +261,15 @@ pipelines and scripts read.
 `minzo` for a default install, `minzo.<pool>.<name>` for a self-contained one, or the branded
 `<product>` names above — so the same command
 controls the right agent whichever install it is, and on any OS. `status` prints to the console and
-returns `0` even when the service is stopped; `start`, `stop` and `restart` need root or Administrator.
-They are a thin wrapper over the OS tools below, kept for parity with the Azure agent's `svc.sh`.
+returns `0` even when the service is stopped; `start`, `stop` and `restart` need root on Linux. On
+Windows all four need Administrator, and on macOS none needs root.
+They are a thin wrapper over the OS tools below.
 
 `configure` flags:
 
 | Flag | Required | Meaning |
 |---|---|---|
-| `--url` | yes | Server URL. Must be `https://` |
+| `--url` | yes | Server URL. Must be `https://` unless `--insecure-dev` is set |
 | `--token` | one of these three | Registration token (`mz_…`) on the command line. Readable by any local user through `/proc/<pid>/cmdline` and logged by sudo, so prefer `--token-file` or `MINZO_TOKEN` |
 | `--token-file` | one of these three | Read the token from this file, trimming surrounding whitespace |
 | `MINZO_TOKEN` (env) | one of these three | The token, read from the environment when neither flag is given. `/proc/<pid>/environ` is owner-only |
@@ -272,8 +277,10 @@ They are a thin wrapper over the OS tools below, kept for parity with the Azure 
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
 | `--work` | no | Work folder. Default: `_work` beside the minzo-client executable; relative values are resolved beside it |
 | `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. When the agent's pool is already a resource of that environment, the agent is there through its pool and gets no resource of its own |
-| `--tags` | no | Comma-separated tags of this agent, for example `iis,web`. A deployment with `resourceType: pool` selects the agent by them, in every environment its pool is a resource of. With `--environment` they are that resource's tags too. Nothing else sets an agent's own tags: to change them, run `configure` again. A tag cannot be `none`, start with `!` or contain `$(`, because deployments select with those ([yaml-reference.md](yaml-reference.md#tag-rules)); the server refuses it |
+| `--tags` | no | Comma-separated tags of this agent, for example `iis,web`. A deployment with `resourceType: pool` selects the agent by them, in every environment its pool is a resource of. With `--environment` they are that resource's tags too. Nothing else sets an agent's own tags: to change them, run `configure` again. A comma always separates two tags. A tag cannot be `none`, start with `!` or contain `$(`, because deployments select with those ([yaml-reference.md](yaml-reference.md#tag-rules)); the server refuses it |
 | `--capability` | no | `key=value` capability, reported with the detected ones. Repeatable |
+| `--env` | no | Name of an environment variable whose value now is saved in `env.json` for every job. Repeatable. `PATH` is always saved |
+| `--no-env` | no | Save nothing, not even `PATH`, and remove an `env.json` from an earlier `configure`. Not together with `--env` |
 | `--insecure-dev` | no | Allow an `http://` URL. Development only |
 
 What `configure` does:
@@ -290,7 +297,8 @@ Exit codes of `minzo-client`:
 | `0` | Done, or stopped by a signal or the service manager |
 | `1` | Failure, including a refused registration |
 | `2` | Usage error |
-| `3` | `run`: the server refused the agent's secret. Run `configure` again. The Linux and Windows services do not restart on this code; the macOS LaunchAgent restarts once a minute (TD-210) |
+| `3` | `run`: the server refused the agent's credential. Run `configure` again. The Linux and Windows services do not restart on this code; the macOS LaunchAgent restarts once a minute (TD-210) |
+| `4` | `run`: an update is in place. The service manager restarts the agent, which then runs the new version |
 
 `run` logs to standard error. As a Windows service it logs to the Windows Event Log instead (Application log, source `minzo`). As a macOS LaunchAgent its standard error goes to `~/Library/Logs/minzo.log`.
 
@@ -354,12 +362,12 @@ What it does:
 `minzo-client service install`, run as root:
 
 1. Creates the system user `minzo` when it is missing (`useradd --system`, no home folder created, shell `/usr/sbin/nologin`). It never adds the user to other groups, such as `docker`.
-2. Gives the work folder and `agent.key` to `minzo`, without following links. The config folder and `agent.json` stay owned by root and read-only to the service: install reads the work folder from `agent.json` as root, so the service account, and the jobs it runs, must not be able to change it. File modes are not changed, and nothing else in the folders.
+2. Gives the work folder, `agent.key`, `env.json` and `.env` to `minzo`, without following links. The config folder and `agent.json` stay owned by root and read-only to the service: install reads the work folder from `agent.json` as root, so the service account, and the jobs it runs, must not be able to change it. File modes are not changed, and nothing else in the folders.
 3. Writes `/etc/systemd/system/minzo.service` and runs `systemctl daemon-reload`. It does not start the service.
 
 Running it again updates the unit. Without `systemctl` or `useradd` it fails and suggests running `minzo-client run` under your own supervisor. `minzo-client service uninstall` runs `systemctl disable --now minzo` and deletes the unit; when there is no unit it does nothing.
 
-The unit runs `minzo-client run` as `minzo` with `Restart=on-failure` and `RestartPreventExitStatus=3`, so a refused secret does not restart in a loop. `KillMode=mixed` and `TimeoutStopSec=300` give a running job its stop grace and report ([Running jobs](#running-jobs)); systemd then kills what is left in the service's cgroup. The repository ships the unit for the default paths as [deploy/client/minzo.service](../deploy/client/minzo.service).
+The unit runs `minzo-client run` as `minzo` with `Restart=on-failure` and `RestartPreventExitStatus=3`, so a refused credential does not restart in a loop. `KillMode=mixed` and `TimeoutStopSec=300` give a running job its stop grace and report ([Running jobs](#running-jobs)); systemd then kills what is left in the service's cgroup. The repository ships the unit for the default paths as [deploy/client/minzo.service](../deploy/client/minzo.service).
 
 ```bash
 sudo systemctl status minzo
@@ -367,7 +375,7 @@ sudo journalctl -u minzo -f
 sudo systemctl restart minzo
 ```
 
-Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` instead does a **self-contained** install in one run, run as root (the binary, `_work` and the config all land in the script's own folder, owned by and run as the user who runs the install — see [Self-contained install](#self-contained-install-several-agents-on-one-host)): `install-agent.sh <server url> <registration token> <pool> [agent name] [tags]`. Pass the token as `-` to read it from stdin instead of argv (`echo "$MZ_TOKEN" | sudo ./install-agent.sh <server url> - <pool>`); `install-agent.ps1` reads `$env:MINZO_TOKEN` when `-Token` is omitted. Run `install-agent.sh` on an interactive terminal with only the server URL, or with no arguments, and it prompts for whatever is missing — server URL, pool, agent name (default the host name), tags (optional), then the registration token (hidden, never in argv). Passing all the arguments stays the non-interactive path. With a required value missing and no terminal attached, it prints the usage line and exits `2` instead of prompting, so cloud-init and user-data never hang.
+Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the key readable by the service. `deploy/client/install-agent.sh` instead does a **self-contained** install in one run, run as root (the binary, `_work` and the config all land in the script's own folder, owned by and run as the user who runs the install — see [Self-contained install](#self-contained-install-several-agents-on-one-host)): `install-agent.sh <server url> <registration token> <pool> [agent name] [tags]`. Pass the token as `-` to read it from stdin instead of argv (`echo "$MZ_TOKEN" | sudo ./install-agent.sh <server url> - <pool>`); `install-agent.ps1` reads `$env:MINZO_TOKEN` when `-Token` is omitted. Run `install-agent.sh` on an interactive terminal with only the server URL, or with no arguments, and it prompts for whatever is missing — server URL, pool, agent name (default the host name), tags (optional), then the registration token (hidden, never in argv). Passing all the arguments stays the non-interactive path. With a required value missing and no terminal attached, it prints the usage line and exits `2` instead of prompting, so cloud-init and user-data never hang.
 
 Linux prerequisites:
 
@@ -429,7 +437,7 @@ The token stays readable in the instance's user-data for the life of the VM. Giv
 | Account | `LocalSystem`, which IIS management needs |
 | Command | `"<path>\minzo-client.exe" run` |
 | Recovery | Restart after 5 s, 3 times; the failure count resets after 1 day |
-| Non-crash failures | No restart. An exit with a non-zero code, such as `3`, is one |
+| Non-crash failures | No restart. An exit with a non-zero code, such as `3`, is one; exit `4`, after an update, counts as a crash, so the new version starts |
 | Event Log | Source `minzo` in the Application log |
 
 It does not start the service. `minzo-client service uninstall` stops and deletes the service and removes the event source; when there is no service it does nothing.
@@ -441,7 +449,7 @@ Restart-Service minzo
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='minzo'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\<product>` for the fleet install above: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` instead does a **self-contained** install under `-Dir` (default the script's own folder), with the config and `_work` there and a per-agent service named `minzo.<pool>.<name>` (see [Self-contained install](#self-contained-install-several-agents-on-one-host)), from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Dir`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). Run it on an interactive console with only `-Url`, or with no parameters, and it prompts for whatever is missing — a missing `-Url` or `-Pool`, the agent name (default the computer name), then `-Token` read as a secure string; in a non-interactive session a missing required value throws instead of prompting. The Windows binary **embeds MinGit** (ADR 0034, TD-101): when no `git` is on `PATH`, the agent unpacks the bundled git under `<work>/_externals` and puts it on `PATH` at startup, so checkout works with no Git install. A `git` already on `PATH` wins. The bundled git supplies no `bash`, so install Git for Windows 2.31 or later (2.35 for a sparse checkout) only to run `BashScript@1`, whose bash the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\<product>` for the fleet install above: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` instead does a **self-contained** install under `-Dir` (default the script's own folder), with the config and `_work` there and a per-agent service named `minzo.<pool>.<name>` (see [Self-contained install](#self-contained-install-several-agents-on-one-host)), from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Dir`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). Run it on an interactive console with only `-Url`, or with no parameters, and it prompts for whatever is missing — a missing `-Url` or `-Pool`, the agent name (default the computer name), the tags (optional), then `-Token` read as a secure string; in a non-interactive session a missing required value throws instead of prompting. The Windows binary **embeds MinGit** (ADR 0034, TD-101): when no `git` is on `PATH`, the agent unpacks the bundled git under `<work>/_externals` and puts it on `PATH` at startup, so checkout works with no Git install. A `git` already on `PATH` wins. The bundled git supplies no `bash`, so install Git for Windows 2.31 or later (2.35 for a sparse checkout) only to run `BashScript@1`, whose bash the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
@@ -474,7 +482,7 @@ mkdir -p ~/bin && cp minzo-client-darwin-arm64 ~/bin/minzo-client
 1. Writes `~/Library/LaunchAgents/minzo.plist`. The plist runs `<binary> run` with `MZ_AGENT_CONFIG_DIR` set to the config folder and `PATH` as it was during install, because launchd's own `PATH` lacks folders such as Homebrew's. It starts at load and restarts after a failure exit, at most once a minute. On a stop launchd sends SIGTERM and, after 300 s, SIGKILL, which gives a running job its stop grace ([Running jobs](#running-jobs)). `ProcessType` `Interactive` keeps macOS from throttling builds as background work. Standard error goes to `~/Library/Logs/minzo.log`.
 2. Boots out a loaded `minzo` and runs `launchctl bootstrap gui/<uid>` on the plist, which starts the agent.
 
-Running it again rewrites the plist and restarts the agent. `minzo-client service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused secret (exit `3`) the agent starts again once a minute until you run `configure` again or uninstall it (TD-210).
+Running it again rewrites the plist and restarts the agent. `minzo-client service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused credential (exit `3`) the agent starts again, and then keeps trying to sign in until you run `configure` again or uninstall it (TD-210).
 
 ```bash
 launchctl print gui/$(id -u)/minzo
@@ -496,8 +504,7 @@ By default a host runs one agent at fixed, shared paths: the `minzo` systemd uni
 system user, the one `minzo` Windows service, the OS default config folder. That is the right posture
 for an unattended fleet VM, and it is unchanged. But to run **several agents on one build box** — say
 one per pool — use the **self-contained** install instead, which is what `install-agent.sh` and
-`install-agent.ps1` now do (ADR 0066). It installs the way the
-Azure agent does: the binary, `_work` and the config all live under one folder you pick, owned by and
+`install-agent.ps1` now do (ADR 0066): the binary, `_work` and the config all live under one folder you pick, owned by and
 (on Linux and macOS) run as the user who installs it. Put the script in another folder for another
 agent.
 
@@ -552,18 +559,42 @@ command line, because neither inherits the install-time environment; the macOS p
 
 ## Credentials storage
 
-`configure` writes two files to the config folder: `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS. `MZ_AGENT_CONFIG_DIR` overrides it, for containers and tests. Each file is written to a temporary file and renamed into place.
+`configure` writes these files to the config folder: `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS. `MZ_AGENT_CONFIG_DIR` overrides it, for containers and tests. Each file is written to a temporary file and renamed into place.
 
 | File | Contents | Protection |
 |---|---|---|
-| `agent.json` | Server URL, agent id, name, pool, work folder (made absolute), `--capability` values, heartbeat and poll intervals, and the install id that names the containers of [container jobs](#container-jobs) | Linux: mode `0644`, owner root |
+| `agent.json` | Server URL, agent id, name, pool and pool id, work folder (made absolute), `--capability` values, heartbeat and poll intervals, the install id that names the containers of [container jobs](#container-jobs), and the server's application name (`brand`) | Linux: mode `0644`, owner root |
 | `agent.key` | Ed25519 private key in PKCS#8 PEM; the server stores only its public key | Linux: mode `0600` from creation, owner `minzo`. macOS: mode `0600`, owner the build user. Windows: SYSTEM and Administrators only |
 | `env.json` | Configure-time PATH and variables explicitly selected with repeatable `--env`; `--no-env` removes it | Mode `0600`; service account only (SYSTEM and Administrators on Windows) |
-| `.env` | Variables the operator adds for every job, one `NAME=value` per line. `configure` creates it empty when it is missing and never writes into it or overwrites it | Mode `0644`; owned by the service account |
+| `.env` | Variables the operator adds for every job, one `NAME=value` per line. `configure` creates it empty when it is missing and never writes into it or overwrites it | Mode `0600`; service account only (SYSTEM and Administrators on Windows). The agent makes an older `0644` file private at its next start |
 
 **`.env`.** Edit the file beside `agent.json` to give every job an environment variable, such as a `PATH` with custom tool folders or a `LANG`. Blank lines and lines that start with `#` are skipped; one pair of single or double quotes around a value is removed; nothing is expanded, so `$HOME` stays the text `$HOME`. At start the agent sets each variable in its own environment, over the service's, so every job inherits it; a `PATH` here replaces the whole `PATH`. The log names the variables it loaded and never their values. A line with no `=`, a name that is not letters, digits and `_` (not starting with a digit), or a name that starts with `MZ_` (the agent's own settings, such as its server and its credentials) is ignored with a warning. The file is read once at start, so restart the agent after a change. `.env` is the file to edit; `env.json` is only the snapshot `configure` took, and it is applied first, so a variable in `.env` wins.
 
-On Linux, `configure` run as root gives `agent.key` to `minzo` when that user exists; otherwise `service install` does it. A legacy `credentials.json` is exchanged for a key at the next start and then removed. `agent.json` records both `pool` and `poolId`.
+On Linux, `configure` run as root gives `agent.key`, `env.json` and `.env` to `minzo` when that user exists; otherwise `service install` does it.
+
+Example `agent.json`:
+
+```json
+{
+  "url": "https://ci.example.internal",
+  "agentId": 57,
+  "poolId": 4,
+  "name": "web-01",
+  "pool": "windows-iis-prod",
+  "work": "D:\\ci\\_work",
+  "capabilities": {},
+  "heartbeatSeconds": 10,
+  "pollWaitSeconds": 30,
+  "installId": "5f0c2a9e41b37d6c8e2f90a1b4c7d3e6",
+  "brand": "Minzo Dev"
+}
+```
+
+Do not clone a configured agent or bake `agent.key` into a VM image. Configure each machine with the registration token instead.
+
+The agent signs a request to `POST /api/agent/v1/token` with the key and gets an access token, `mza_` followed by 43 characters, that is valid for one hour. It asks for a new one when less than 5 minutes are left, and keeps it only in memory. The server stores only the token's SHA-256. The access token works only on the agent API; it is never valid for the user API, git or object storage. Git goes through the job-token proxy, and artifacts use presigned URLs. See [security.md](security.md#token-types-and-lifetimes).
+
+An agent built before the key sign-in (ADR 0033) has a secret instead, `mzs_` followed by 43 characters, in `credentials.json`. It keeps working. Once that agent is updated, it exchanges the secret for a key at its next start and then removes the file.
 
 ## Building and publishing agent binaries
 
@@ -606,9 +637,9 @@ through downloading would break that agent's checksum. Import a new version inst
 > **Import the version your fleet runs today before you import a newer one,** so you can roll the
 > fleet back to it. The server image carries no agent binaries to fall back to.
 
-**The server cannot check that a binary is the version its name claims.** The binaries are built
-without ldflags, so nothing inside the file carries a version; the server checks the name and the
-file's leading bytes, and that is all (TD-289). The first agent told to
+**The server does not check that a binary is the version its name claims.** `build-agents.sh` stamps
+the version into the binary, but the server never runs it: it checks the name and the file's leading
+bytes, and that is all (TD-289). The first agent told to
 update is what verifies it: it runs `<new binary> version` and, on a mismatch, keeps its old
 binary and reports the failure, which appears as a failure count on the version row. **Watch that
 count before updating the rest of the fleet.** Nothing verifies the install scripts or the
@@ -624,7 +655,10 @@ deleted version keep running; they simply cannot be sent back to it.
 
 `deploy/server/agents/` holds only `install-agent.sh` and `install-agent.ps1`, which the image copies
 to `MZ_AGENT_DIR` and serves at `/download/` while no script version is imported. Never put agent
-binaries there; import them on the dashboard. `make-deploy-bundle.ps1` maintains the folder: each run
+binaries there; import them on the dashboard. The two scripts are not in git, so a
+server image built straight from a clone has an empty folder and `/download/install-agent.sh` answers
+`404` until you import the scripts or copy them in from `deploy/client` before the build.
+`make-deploy-bundle.ps1` maintains the folder: each run
 copies the two scripts from `deploy/client` into it when their SHA-256 differs, and the deploy bundle
 it writes carries those two scripts in `agents/` (from `deploy/client` at the bundled ref) and nothing
 else from that folder.
@@ -658,30 +692,6 @@ owns its whole folder as the installing user, so the running agent can replace i
 hardened fleet install keeps its product folder (`/opt/minzo`, `C:\Program Files\Minzo`) writable only by
 the service account for this purpose.
 
-Example contents:
-
-```json
-{
-  "url": "https://ci.example.internal",
-  "agentId": 57,
-  "name": "web-01",
-  "pool": "windows-iis-prod",
-  "work": "D:\\ci\\_work",
-  "capabilities": {},
-  "heartbeatSeconds": 10,
-  "pollWaitSeconds": 30,
-  "installId": "5f0c2a9e41b37d6c8e2f90a1b4c7d3e6"
-}
-```
-
-```json
-{"secret": "mzs_…"}
-```
-
-Do not clone a configured agent or bake `agent.key` into a VM image. Configure each machine with the registration token instead.
-
-The secret is `mzs_` followed by 43 characters. The server stores only its SHA-256. The secret works only on the agent API; it is never valid for the user API, git or object storage. Git goes through the job-token proxy, and artifacts use presigned URLs. See [security.md](security.md#token-types-and-lifetimes).
-
 ## Heartbeat, long-poll and the watchdog
 
 The agent runs two loops. It starts polling only after its first heartbeat is accepted, because a claim needs the agent online.
@@ -696,7 +706,7 @@ The agent runs two loops. It starts polling only after its first heartbeat is ac
 
 **Drain**: while an agent is disabled, every heartbeat answers `drain: true` and the server offers it no work. The agent finishes its current job and stops polling; it keeps heartbeating, so it stays online. Enabling it resumes polling at the next heartbeat. A disabled agent's environment resources are left out of the deployments that start meanwhile, with a warning, and a queued deployment dispatch pinned to it fails with `AgentDisabled` ([deployment-strategies.md](deployment-strategies.md#removed-disabled-and-moved-targets)).
 
-**Refused secret**: when the server answers `401 unauthorized` (the agent was deleted, or re-registered from another `configure`), `run` logs "run minzo-client configure again" and exits with code 3.
+**Refused credential**: when the server answers a running agent with `401 unauthorized` (the agent was deleted, or re-registered from another `configure`), `run` logs "run minzo-client configure again" and exits with code 3. An agent that starts after that cannot get an access token: it logs one warning, `heartbeats are failing`, with `agent token request answered 401 Unauthorized`, and keeps trying. Run `configure` again in both cases.
 
 **Wake-up**: a held poll keeps no database connection. Each server replica holds one `LISTEN mz_dispatch` connection. A trigger notifies it whenever a dispatch is queued, and it wakes every poll waiting on that pool. After the listener reconnects it wakes every held poll, because notifications sent while it was away are lost. When the server shuts down, held polls end at once with `204`.
 
@@ -866,7 +876,7 @@ A server-hosted externals mirror stays a later design (post-v1): `GET /api/agent
 
 Running `configure` again with the **same name** in the same pool (ignoring case) re-registers that agent. The registration token must allow the pool and every environment requested.
 
-- The agent keeps its id and its history. It gets a new secret, and the old one stops working at once.
+- The agent keeps its id and its history. It gets a new key, and the old one stops working at once.
 - Its environment memberships become the ones requested. Pass the same `--environment` and `--tags` again, or it leaves its environments and loses its tags.
 - Its reported capabilities are replaced; user capabilities set by an admin are kept.
 - A dispatch it was running fails with `AgentLost`, because the old process can no longer complete it.
@@ -892,7 +902,7 @@ Start-Service minzo
 
 Full procedure: [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md).
 
-If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` with `{"enabled": false}`), then rotate it. The agent stays disabled after the rotation until an admin enables it. Or delete the agent and register a new one.
+If an agent's key may have leaked, first disable the agent (`PATCH /api/agents/{id}` with `{"enabled": false}`), then rotate it. The agent stays disabled after the rotation until an admin enables it. Or delete the agent and register a new one.
 
 ## Troubleshooting
 
@@ -911,7 +921,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | Agent registered, stays `offline` | The service was not started, so no heartbeat was sent | `systemctl enable --now minzo` / `Start-Service minzo` |
 | Agent online, jobs stay queued | Demands not met, wrong pool, or agent busy | Compare job demands with the agent's capabilities; add `--capability`, a user capability, or install the tool |
 | Agent shows `offline` | Service stopped, host down, or no outbound HTTPS | `systemctl status minzo` / `Get-Service minzo`; check the firewall and proxy to the server URL |
-| `minzo-client run` exits with code 3, logging that the server refused its secret | The agent was deleted, or re-registered by another `configure` with the same name | Re-run `configure` on this host with a valid token |
+| `minzo-client run` exits with code 3, logging that the server refused its credential, or stays offline after logging `agent token request answered 401 Unauthorized` | The agent was deleted, or re-registered by another `configure` with the same name | Re-run `configure` on this host with a valid token |
 | Many agents offline at once | Network partition between agents and the server, or a long outage | The watchdog waits one heartbeat timeout after its own gaps; a partition it cannot tell apart (TD-40) |
 | Deployment fails with `target offline: web-04` | An enabled target agent is not online | Bring it online, take it out of the target set, or set `offlineTargets: skip` to deploy to the rest. See [deployment-strategies.md](deployment-strategies.md#2-target-selection) |
 | Dispatch failed with `AgentLost` | No heartbeat for 45 s during a job, or the agent was deleted or re-registered | [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md) |
@@ -940,4 +950,4 @@ Milestone M5 settled the hold-until-enabled flag (`startDisabled`), the re-regis
 - Settled after v1 (2026-10-29), with container jobs: Linux only, by the demand `containerJobs`; the agent's folders mounted at their own paths; `mapDockerSocket` off by default; values passed to `docker` by name ([Container jobs](#container-jobs), ADR 0030).
 - Settled in M15, revised after v1: the Windows binary now embeds MinGit, so a Windows agent runs checkout with no Git for Windows install ([Externals](#externals), TD-101); Git for Windows is still needed only for `BashScript@1`. Dashboard self-update and checksums were added after v1 (ADR 0034).
 - Settled in M8: the temp, tools and spool folders ([Workspace layout](#workspace-layout)); steps run as the agent's service account ([security.md](security.md#pipeline-code-on-the-agent)); the stop grace, the report deadline and the requeue cap.
-- Tracked in tech-debt.md: TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused secret), TD-212 (macOS support never run on a real Mac), TD-223 (no containers in a deployment to VM or pool resources), TD-224 (a stopped container step's process runs until the job ends), TD-225 (the agent's user has no name in a container image). TD-01 (watchdog grace), TD-16 (agent self-update) and TD-37 (placeholder runner) are resolved.
+- Known limits: TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused credential), TD-212 (macOS support never run on a real Mac), TD-223 (no containers in a deployment to VM or pool resources), TD-224 (a stopped container step's process runs until the job ends), TD-225 (the agent's user has no name in a container image). TD-01 (watchdog grace), TD-16 (agent self-update) and TD-37 (placeholder runner) are resolved.

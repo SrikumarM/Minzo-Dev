@@ -4,7 +4,6 @@ Minzo Dev can back up its own PostgreSQL database to S3 buckets on a schedule. Y
 command line, into a fresh container, or from the web UI while the server runs. Each backup is
 encrypted to a public key. The server never holds the private key, so someone who takes the server
 or the bucket cannot read the backups. The design is in
-ADR 0047 and
 ADR 0047, and the routes are in
 [api/rest.md](api/rest.md#backups).
 
@@ -34,7 +33,7 @@ A backup does **not** hold:
 
 - **Artifacts and pipeline caches.** They live in the artifact bucket (`MZ_S3_BUCKET`). A restored
   run can point at an artifact that retention deleted after the backup was taken. Its download then
-  fails, and it cannot be redeployed. Protect that bucket with the storage provider's own
+  fails, and so does a rerun of its deploy stage. Protect that bucket with the storage provider's own
   versioning or replication.
 - **The git mirrors** in `MZ_GIT_CACHE_DIR`. The server fetches them again.
 - **Settings in `.env`**, the TLS files and `MZ_MASTER_KEY`. Keep a copy of `.env` somewhere safe and
@@ -66,7 +65,7 @@ Keep the private key away from the server:
 
 ## 2. Add a destination
 
-Go to **Organization > Database backups > Destinations > Add destination** and pick a **Type**:
+Go to **Backups > Database backups > Destinations > Add destination** and pick a **Type**:
 **S3 bucket** or **Local folder**.
 
 ### S3 bucket
@@ -83,7 +82,7 @@ The server reaches the bucket with the **same credentials as the artifact store*
 `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and the multipart actions on the backup bucket.
 No credential is entered in the UI or stored in the database.
 
-**Test** in the row's menu writes a small object, `<prefix>/.minzo-probe`, and deletes it again.
+**Test** in the row writes a small object, `<prefix>/.minzo-probe`, and deletes it again.
 
 ### Local folder
 
@@ -110,7 +109,7 @@ there (TD-284).
 
 ## 3. Add a backup job
 
-Go to **Organization > Database backups > Jobs > Add backup job**.
+Go to **Backups > Database backups > Jobs > Add backup job**.
 
 - **Destination**: one of the destinations.
 - **Schedule**: a five-field cron, read in **UTC**. `0 2 * * *` is every day at 02:00 UTC.
@@ -118,7 +117,7 @@ Go to **Organization > Database backups > Jobs > Add backup job**.
   are deleted from the bucket.
 - **Public key**: the line from step 1.
 
-**Run now** in the row's menu queues a backup at once. Click the job's name to open its history,
+The run button in the job's row queues a backup at once. Click the job's name to open its history,
 which shows when each backup started, how long it took, its size, its object key, its status and
 any error.
 
@@ -177,7 +176,7 @@ applies this server's migrations, so a backup from an older server works.
 
 ## Restore in the running server
 
-1. Open **Organization > Database backups > Jobs**, click the job, and choose **Restore** on a succeeded row.
+1. Open **Backups > Database backups > Jobs**, click the job, and choose **Restore** on a succeeded row.
 2. Choose the private key file. It is sent to the server for this restore only, held in memory,
    and never stored or logged.
 3. Type the database name to confirm.

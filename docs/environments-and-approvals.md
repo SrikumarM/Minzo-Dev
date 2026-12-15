@@ -1,8 +1,8 @@
 # Environments and approvals
 
-> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 (ADR 0018). The web UI's checks editor ships in M14; since M14b approvals are decided on the run page and the environment page has Deployments, Approvals and checks, and Resources tabs (sections 3 and 7, [web-ui.md](web-ui.md#8-environments)).
+> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 (ADR 0018). The web UI's checks editor ships in M14; since M14b approvals are decided on the run page and the environment page has Deployments, Approvals and checks, and Resources tabs, plus a Settings tab for `environments.edit` (sections 3 and 7, [web-ui.md](web-ui.md#8-environments)).
 
-Environments are server-side deployment targets. Each one holds VM resources (agents with tags), pool resources (whole pools, with tags per agent) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the approve flow on the run page.
+Environments are server-side deployment targets. Each one holds VM resources (agents with tags), pool resources (whole pools, whose agents carry the tags they registered with) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the approve flow on the run page.
 
 Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agents.md), [rbac.md](rbac.md), [api/rest.md](api/rest.md), [runbooks/approve-production-release.md](runbooks/approve-production-release.md).
 
@@ -23,14 +23,14 @@ Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agent
 
 | Concept | Stored in | Notes |
 |---|---|---|
-| Environment | `environments` | A name, unique per project (`staging`, `production`), a `position` in the project's delivery path and a `production` flag. Pipelines reference it by name in a `deployment` job. Written `project/environment` where the project is not implied, for example in a registration token |
+| Environment | `environments` | A name, unique per project (`staging`, `production`), a `position` in the project's delivery path, a `production` flag and a keep-releases count ([Keep releases](#keep-releases)). Pipelines reference it by name in a `deployment` job. Written `project/environment` where the project is not implied, for example in a registration token |
 | Resource | `environment_resources` | One VM (an agent plus a set of tags, named after the agent) or, since migration 0067, one pool (named after the pool, without tags). Exactly one of the agent and the pool is set. Unique per (environment, agent) and per (environment, pool), and its name unique per environment ignoring case, across both kinds |
 | Agent tags | `agents` | The tags an agent registered with (migration 0068). `resourceType: pool` deployments select the pool's agents by them, in every environment |
 | Check | `environment_checks` | `kind` + `config` (JSON) + `ordinal`. Kinds: `branch_control`, `required_template`, `approval`, `exclusive_lock` |
 | Approval | `approvals`, `approval_decisions` | Created when a stage reaches an `approval` check |
 | Lock | `environment_locks` | At most one holder (run, stage) per environment |
 
-Creating an environment needs `environments.create`, setting its production flag or reordering the project's delivery path `environments.edit`, editing its checks `environments.checks.edit`, and editing or removing its resources `environments.resources.edit` (Admin). Adding a pool resource needs `environments.resources.edit` in the project **and** `pools.create`, because it changes how that organization-wide pool's agents may be used by fork runs of every project. Reading them needs `environments.view` (every built-in role except Own). All are judged in the environment's project; a caller who cannot read that project, or holds `environments.view` only at Own and did not create the environment, gets `404`. See [rbac.md](rbac.md).
+Creating an environment needs `environments.create`, setting its production flag or keep-releases count or reordering the project's delivery path `environments.edit`, editing its checks `environments.checks.edit`, editing or removing its resources `environments.resources.edit`, and deleting it `environments.delete` (all Admin only by default). Adding a pool resource needs `environments.resources.edit` in the project **and** `pools.create`, because it changes how that organization-wide pool's agents may be used by fork runs of every project. Reading them needs `environments.view` (every built-in role except Own). All are judged in the environment's project; a caller who cannot read that project, or holds `environments.view` only at Own and did not create the environment, gets `404`. See [rbac.md](rbac.md).
 
 Create an environment:
 
@@ -43,7 +43,7 @@ curl -sS https://ci.example.internal/api/environments \
 
 ```json
 {"id": 7, "project": "platform", "name": "production", "position": 2, "production": true,
- "resources": 0, "createdAt": "2026-10-20T08:40:02Z"}
+ "resources": 0, "createdAt": "2026-10-20T08:40:02Z", "keepReleases": null, "lastDeployment": null}
 ```
 
 The environment name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique in its project without regard to case, so a job's `environment: Staging` finds the environment stored as `staging` and its run records that spelling. This answer carries no count of checks (TD-82).
@@ -58,6 +58,19 @@ An environment carries two fields that describe where it sits in the project's d
 On upgrade, migration 0039 backfills both. Positions follow creation order with the production environments last, which is right for the usual project that created production first and added staging afterwards. The production flag is set only where the name is exactly `production`, `prod`, `prd` or `live`, ignoring case: `preprod`, `pre-production`, `non-prod` and `prod-eu` are **not** flagged, because a wrong flag here would make the production deploys figure wrong and mislead a reader about what is live. A project whose environments match none of those names comes out of the upgrade with no production environment at all.
 
 Both fields can be changed afterwards, with `environments.edit` (since 2026-11-23). `PATCH /api/environments/{id}` sets one environment's `production` flag, which is how a project the backfill left with no production environment says which one it is. `PUT /api/projects/{p}/environments/order` takes the project's environment ids in their new order and renumbers them from 1 in one transaction, so no reader ever sees half a reorder; the list must name each of the project's environments exactly once, and anything else is refused before a row is written. An environment created after the upgrade is still appended, which puts it after the project's production environment until the path is reordered.
+
+### Keep releases
+
+An environment can keep more than its current release (ADR 0061). The Settings tab's **Keep releases**, or `keepReleases` in `PATCH /api/environments/{id}`, says how many of the newest passing releases of each pipeline to it are kept, from 0 to 1000. Retention then neither prunes their artifacts nor deletes their runs. Empty (`null`) inherits the project's or the global default when the environment is a production one, else 1. The current release is always kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)).
+
+### Deleting an environment
+
+`DELETE /api/environments/{id}` removes an environment and its checks (since 2026-12-08). Its past deployments stay in the runs' history, by the environment's name. The delete is refused with `409` while:
+
+- a deployment to it is queued or running (`active_deployment`)
+- a deployment holds its lock or waits for it (`environment_locked`)
+- it has approval history (`approval_history`)
+- it has resources (`environment_in_use`). `?force=true`, with the environment's name as `confirm` in the body, detaches them first; the agents stay in their pools
 
 ## 2. VM and pool resources
 
@@ -164,7 +177,7 @@ take every noted lock in one step, or wait (waitingReason lock) on the first one
 -> stage running; its ready jobs start
 ```
 
-A waiting stage keeps the status `waiting`; its `waitingReason` is `approval` or `lock`. There is no `waiting_approval` status: "Pending Approval" is a UI label. The scheduler looks at a waiting stage again on its 2 s tick, so a decision, an expiry, a check change or a lock release takes effect within about 2 s (TD-60 in tech-debt.md). When the stage's environment no longer has an approval check, its pending approval becomes `canceled` and the stage moves on.
+A waiting stage keeps the status `waiting`; its `waitingReason` is `approval` or `lock`. There is no `waiting_approval` status: "Pending Approval" is a UI label. The scheduler looks at a waiting stage again on its 2 s tick, so a decision, an expiry, a check change or a lock release takes effect within about 2 s (TD-60). When the stage's environment no longer has an approval check, its pending approval becomes `canceled` and the stage moves on.
 
 Checks run in the order of their `ordinal`, which is their position in the array you POST. The server never reorders them by kind. The reference order is `branch_control`, `required_template`, `approval`, `exclusive_lock`: with it, a rejected branch never asks a human. Whatever the order, a stage takes its locks only after every other check passed, so nobody holds a lock while waiting for approval.
 
@@ -363,7 +376,7 @@ Example:
 | pending | The same, `lockBehavior: runLatest` | Older runs of the same pipeline that wait for this lock are canceled; this run waits. A run of another pipeline, and the run that holds the lock, are not canceled |
 | expired | n/a | n/a |
 
-A lock wait has no timeout of its own. It ends when the lock is free, when the run is canceled, or when `runLatest` cancels it. The holder's job timeouts bound it once its jobs are claimed; a holder job still waiting in the queue is not timed (TD-48 in tech-debt.md), so cancel the holding run. A stage that needs several locked environments waits on one lock at a time (TD-61).
+A lock wait has no timeout of its own. It ends when the lock is free, when the run is canceled, or when `runLatest` cancels it. The holder's job timeouts bound it once its jobs are claimed; a holder job still waiting in the queue is not timed (TD-48), so cancel the holding run. A stage that needs several locked environments waits on one lock at a time (TD-61).
 
 See [deployment-strategies.md](deployment-strategies.md#10-lockbehavior-interplay).
 
@@ -440,7 +453,7 @@ A `ManualPause@1` step's approval (after v1) skips rule 3 and rule 4: it has no 
 
 Project-scoped roles override global roles. A user who is a Release Manager in project `platform` can approve `platform` releases even if their global role is Developer. See [rbac.md](rbac.md#project-scoped-vs-global-roles).
 
-The requester is the user who queued the run by hand. For a redeploy run, made before redeploy was removed on 2026-12-09, it is the user who clicked Redeploy. A rerun keeps the run's original requester, so the rule does not refuse the user who clicked Rerun ([Reruns](#reruns)). A run started by a push, pull request, schedule or pipeline trigger has no requester, because git identities are not mapped to users, so the self-approval rule refuses nobody for it (TD-59 in tech-debt.md). Queue protected releases by hand, or list approvers who do not push to the branch.
+The requester is the user who queued the run by hand. For a redeploy run, made before redeploy was removed on 2026-12-09, it is the user who clicked Redeploy. A rerun keeps the run's original requester, so the rule does not refuse the user who clicked Rerun ([Reruns](#reruns)). A run started by a push, pull request, schedule or pipeline trigger has no requester, because git identities are not mapped to users, so the self-approval rule refuses nobody for it (TD-59). Queue protected releases by hand, or list approvers who do not push to the branch.
 
 ## 6. Reject and timeout
 
@@ -461,13 +474,13 @@ curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
 
 Approvals are decided on the run they hold up; the web UI has no separate Approvals menu ([web-ui.md](web-ui.md#7-approvals-on-the-run-page)).
 
-1. **Finding it.** The Dashboard's sidebar item counts the pending approvals the user can decide, across every project they can read, and its "Waiting for your review" panel lists them, oldest first, from `GET /api/approvals?decidable=true`. Each row links to the run page.
+1. **Finding it.** The Dashboard's sidebar item counts the pending approvals the user can decide, across every project they can read, and its **Waiting for your review** tab lists them, oldest first, from `GET /api/approvals?decidable=true`. Each row links to the run page.
 2. **The banner.** The run page shows a banner while the run has pending approvals the user can see: "n approval(s) need(s) your review before this run can continue to `<environment>`" when the user can decide at least one, with a **Review** button, otherwise "Waiting for n approval(s) before `<environment>`".
 3. **The review panel.** **Review** opens "Waiting for review". It groups the run's pending approvals by environment (a manual approval by its job). Each shows "Approval", the environment as a link to its page, "Waiting for approval" with the progress, for example "1 of 2", the stage, when it expires, and the check's `instructions`, for example "Check the change ticket before releasing to production." A `ManualPause@1` step's approval (`task: ManualPause`) shows "Pause" and "Paused" instead, with **Reject** and **Resume**, and a decided one reads "Resumed". The run page itself shows the stage graph, the artifacts and, for a redeploy, "Redeploy of" the source build, so the approver reviews what would be released in one place.
 4. **Approve.** The approver adds an optional comment and clicks **Approve**. The SPA calls `POST /api/approvals/{id}/approve`. With `minApprovals: 2`, the progress reads "1 of 2" until a second approver decides.
 5. When the count is reached, the stage leaves "Pending Approval". It may still wait for the environment lock, then it starts. The stage card shows a "Waiting" badge with "n check(s) in progress" while it waits for approvals or the lock.
 6. **Reject** needs a comment and calls `POST /api/approvals/{id}/reject`.
-7. **Refusals** keep the panel open with the server's message, and the run polls again at once: `403` ("you are not an approver of approval 512"), `409` ("self-approval is not allowed for this environment", or "approval 512 is approved" when other approvers already reached the count). An approval the user cannot decide shows why instead of the buttons.
+7. **Refusals** keep the panel open with the server's message, and the page reads the run again at once: `403` ("you are not an approver of approval 512"), `409` ("self-approval is not allowed for this environment", or "approval 512 is approved" when other approvers already reached the count). An approval the user cannot decide shows why instead of the buttons.
 8. **Decided approvals.** The panel also lists the run's approved, rejected, expired and canceled approvals with each decision's user, time and comment, from `GET /api/approvals?runId=`.
 
 Request and response:
@@ -506,11 +519,11 @@ Changes to checks and resources are audited too: who changed which check of whic
 
 ## 8a. Deployment history
 
-The Environment page's Deployments tab shows the version live per pipeline (build, commit, artifacts, approvers) above a timeline of every deployment with its result, approvers and duration, and each VM resource opens the history of the deployments that reached it. All of it is derived from `run_jobs`, `approvals` and `dispatches` at read time (ADR 0038, [API](api/rest.md#get-apienvironmentsidcurrent)). **Roll back** and its route were removed on 2026-12-09 (ADR 0039); earlier `environment.rollback` audit rows stay. To go back to an earlier deployment, open its run and rerun the deploy stage ([Reruns](#reruns), [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md)).
+The Environment page's Deployments tab shows the version live per pipeline (build, commit, artifacts, approvers) above a timeline of every deployment with its result, approvers and duration, and each resource opens the history of the deployments that reached it. All of it is derived from `run_jobs`, `approvals` and `dispatches` at read time (ADR 0038, [API](api/rest.md#get-apienvironmentsidcurrent)). **Roll back** and its route were removed on 2026-12-09 (ADR 0039); earlier `environment.rollback` audit rows stay. To go back to an earlier deployment, open its run and rerun the deploy stage ([Reruns](#reruns), [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md)).
 
 ## 9. Why checks are never in YAML
 
-Checks live on the environment, in server configuration (ADR 0004, see adr/).
+Checks live on the environment, in server configuration (ADR 0004).
 
 - **A YAML edit cannot remove the gate.** If the approval lived in `pipeline.yml`, anyone who can push a branch could delete it and deploy. Environment checks apply whatever the YAML says.
 - **Branch control stops unreviewed code.** A feature branch that edits the deploy stage still fails `branch_control` before it reaches production.

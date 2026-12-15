@@ -43,11 +43,11 @@ None.
    creates a pending approval of kind `manual`, as `ManualApproval@1` does, with `task:
    ManualPause` and no approvers. It names the job instead of an environment.
 2. The job waits. The pause is listed by `GET /api/approvals` with its `instructions` and, as
-   `notifyUsers`, its `emailRecipients`. The platform sends no email: the inbox is the web UI.
+   `notifyUsers`, its `emailRecipients`. The task sends no email to them: the inbox is the web UI.
    The run page shows **Review**, whose panel shows the pause with **Reject** and **Resume**, and
    the Dashboard's "Waiting for your review" lists it for every user who may decide it. The
-   recipients are not resolved to users and get no extra rights; they are not told (TD-245 in
-   ../tech-debt.md); a project channel subscribed to `approval.waiting` is
+   recipients are not resolved to users and get no extra rights; they are not told
+   (TD-245); a project channel subscribed to `approval.waiting` is
    (ADR 0036).
 3. A user who holds `approvals.decide` in the run's project responds with
    `POST /api/approvals/{id}/approve` (resume) or `…/reject`. A user without it gets `403`

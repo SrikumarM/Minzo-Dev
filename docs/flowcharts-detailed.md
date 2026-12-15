@@ -59,7 +59,7 @@ flowchart LR
         QW["Trigger queue workers<br/>2 loops"]
         SW["Status workers<br/>2 loops"]
         Mir["Git mirror cache<br/>MZ_GIT_CACHE_DIR"]
-        Hub["Wake-up hub<br/>LISTEN mz_dispatch"]
+        Hub["Wake-up hubs<br/>LISTEN mz_dispatch, mz_run_view"]
     end
 
     subgraph Lead["Leader only (advisory lock 1)"]
@@ -67,7 +67,8 @@ flowchart LR
         WD["Watchdog 15 s"]
         Cron["Cron runner 15 s"]
         Seal["Audit sealer 1 s"]
-        Ret["Log and artifact retention 24 h"]
+        Ret["Log and artifact retention 24 h,<br/>run retention 1 h"]
+        Bak["Database and audit log backups"]
     end
 
     DB[("PostgreSQL 16")]
@@ -84,12 +85,13 @@ flowchart LR
 
     Replica -- "SQL: tables, claims with SKIP LOCKED" --> DB
     Lead -- "SQL, lock connection" --> DB
-    DB -- "NOTIFY mz_dispatch" --> Hub
+    DB -- "NOTIFY mz_dispatch, mz_run_view" --> Hub
     DB -- "NOTIFY mz_run" --> Sch
 
     Agent -- "HTTPS out: presigned PUT and GET" --> Obj
     Listen -- "presign only, no artifact bytes" --> Obj
     Ret -- "delete objects" --> Obj
+    Bak -- "HTTPS out: encrypted backup files<br/>(or a folder under MZ_BACKUP_DIR)" --> Obj
 ```
 
 ## 2a. Trigger intake: webhook and poller
@@ -317,7 +319,7 @@ flowchart TD
     T5 -- "passed" --> FAIL
     T5 --> S1["schema.Build: decode, normalize shorthands to tasks"]
     S1 --> S2["Per task step: tasks.Resolve Name@Major"]
-    S2 --> S3["AllowsPool: server pool runs only<br/>ManualApproval, Wait, HttpRequest"]
+    S2 --> S3["AllowsPool: server pool runs only<br/>ManualApproval, ManualPause,<br/>Wait, HttpRequest"]
     S3 --> S4["CheckInputs: types, enums, requiredWhen"]
     S4 --> S5["Connection inputs: kind must match,<br/>literal names must exist"]
     S5 --> S6["Graph checks: unique names,<br/>dependsOn exists, no cycle"]
@@ -349,7 +351,7 @@ flowchart TD
     subgraph Term["Leader election"]
         L1["Every replica retries every 5 s:<br/>pg_try_advisory_lock 1<br/>on a dedicated connection"] --> L2{"Got the lock?"}
         L2 -- "no" --> L1
-        L2 -- "yes" --> L3["Start the term:<br/>watchdog, scheduler, cron runner,<br/>log retention, artifact pruner, audit sealer"]
+        L2 -- "yes" --> L3["Start the term:<br/>watchdog, scheduler, cron runner,<br/>log, artifact and run retention,<br/>audit sealer, backups"]
         L3 --> L4["Ping every 5 s.<br/>idle_session_timeout 15 s frees the lock<br/>if the host dies"]
         L4 -- "ping fails" --> L5["Term ends, all leader loops stop"]
         L5 --> L1
@@ -429,8 +431,8 @@ flowchart TD
     J3 -- "job" --> JA["throttled by maxParallel?<br/>variables, pool exists, fork agent rule,<br/>connections re-checked"]
     JA --> JB["Insert dispatch: pool, demands = job demands + task manifest demands,<br/>timeouts, job message"]
     J3 -- "deployment" --> JD["runOnce or rolling, targets and batches (see 7b)"]
-    J3 -- "server" --> JV["Leader runs the steps each reconcile:<br/>Wait@1, ManualApproval@1,<br/>HttpRequest@1 via the 16-worker pool"]
-    JV --> JV2["HttpRequest result stored in run_server_results,<br/>a later reconcile reads it. ManualApproval writes<br/>approvals rows of kind manual"]
+    J3 -- "server" --> JV["Leader runs the steps each reconcile:<br/>Wait@1, ManualApproval@1, ManualPause@1,<br/>HttpRequest@1 via the 16-worker pool"]
+    JV --> JV2["HttpRequest result stored in run_server_results,<br/>a later reconcile reads it. ManualApproval and<br/>ManualPause write approvals rows of kind manual"]
 
     JB --> JC["advanceJob: instance completes when its dispatch is finished"]
     JD --> JC2["advanceDeployment: halt, next batch,<br/>on_failure or on_success hooks"]
@@ -551,7 +553,7 @@ sequenceDiagram
     S->>DB: lock token row, check expiry, uses and allowed pools
     S->>DB: upsert agent by pool and name, join environments, audit agent.register
     S-->>A: agentId, poolId, heartbeatSeconds 10, pollWaitSeconds 30
-    Note over A: Private key is stored in agent.key; PATH and selected variables in env.json
+    Note over A: Private key is stored in agent.key, PATH and selected variables in env.json
     A->>S: token (agentId, issued/expiry times, Ed25519 signature)
     S-->>A: one-hour access token mza_
 
@@ -852,7 +854,7 @@ flowchart TD
     D0["Deployment instance starts"] --> D1{"Environment resource type"}
     D1 -- "none" --> D2["One lifecycle dispatch in the job's pool"]
     D1 -- "virtualMachine" --> D3["snapshotTargets: agent resources<br/>matching tags, resourceName, resourceId,<br/>sorted by name"]
-    D1 -- "pool" --> P1["snapshotTargets: each agent of the pool resources.<br/>resourceName, resourceId pick the pool resource.<br/>Tags: the resource's plus the agent's own.<br/>Sorted by agent name"]
+    D1 -- "pool" --> P1["snapshotTargets: each agent of the pool resources.<br/>resourceName, resourceId pick the pool resource.<br/>Tags: the ones each agent registered with.<br/>Sorted by agent name"]
     D3 --> D4{"Targets"}
     P1 --> D4
     D4 -- "none left, or one offline with offlineTargets fail,<br/>or every target offline" --> DF(["Instance Failed before any dispatch"])
@@ -931,17 +933,20 @@ PNG: [flowcharts-detailed-09a-retention-leases-pruner.png](diagrams/flowcharts-d
 
 Shows why a run keeps its artifacts and logs, and what the leader deletes. A pin is a row in
 `run_leases`. The other leases are derived by one SQL fragment, `derivedLeases`, shared by the
-pruner and the leases screen, so the two cannot disagree. The pruner runs at each term start and
-then daily. Follows `internal/server/store/leases.go`, `internal/server/store/prune.go`,
+pruner and the leases screen, so the two cannot disagree. The artifact pruner runs at each term
+start and then daily, the run pruner hourly. The windows are settings in the database
+(`retention_settings`, `retention_policies`). Follows `internal/server/store/leases.go`, `internal/server/store/prune.go`,
 `internal/server/store/logs.go`, `internal/server/retention/retention.go`,
-`internal/server/retention/artifacts.go` and `internal/server/api/leases.go`.
+`internal/server/retention/artifacts.go`, `internal/server/retention/runs.go`,
+`internal/server/store/retention.go` and `internal/server/api/leases.go`.
 
 ```mermaid
 flowchart TD
     subgraph Lease["Why a run is kept"]
         L1["pin: row in run_leases<br/>POST /api/runs/id/leases (runs.retain),<br/>one per user, 100 per pipeline,<br/>run must be completed"]
-        L2["recent: the newest MZ_ARTIFACT_KEEP_RUNS<br/>Succeeded runs of the pipeline"]
+        L2["recent: the newest Succeeded runs of the pipeline,<br/>as many as artifact_keep_runs (10 by default)"]
         L3["environment: the newest run whose deployments<br/>to an environment all passed, and the run of each<br/>resource's newest passed lifecycle dispatch"]
+        L6["environment_keep: the next newest such runs,<br/>up to the environment's keep releases"]
         L4["redeploy_source: a redeploy run points to it"]
         L5["pinned_resource: a kept, redeploy-source<br/>or unfinished run pins it as a pipeline resource"]
     end
@@ -949,21 +954,30 @@ flowchart TD
     L1 --> HELD
     L2 --> HELD
     L3 --> HELD
+    L6 --> HELD
     L4 --> HELD
     L5 --> HELD["Run is held"]
 
     subgraph ArtPass["Artifact pruner (leader, daily)"]
-        A1["PruneCandidates: runs finished more than<br/>MZ_ARTIFACT_RETENTION_DAYS ago with unpruned artifacts,<br/>not held, no pin, run completed"] --> A2["Per run: transaction, LockRun"]
+        A1["PruneCandidates: runs finished more than<br/>artifact_days ago (30 by default) with unpruned artifacts,<br/>not held, no pin, run completed"] --> A2["Per run: transaction, LockRun"]
         A2 --> A3{"Pin, redeploy source, or pinned by an<br/>unfinished or redeploy-source run? (read again under the lock)"}
         A3 -- "yes" --> A4(["skip"])
         A3 -- "no" --> A5["PruneRun: admin_prune sets pruned_at<br/>(the only update the trigger allows),<br/>object_deletions rows due now"]
-        A5 --> A6["ExpireCache: cache_entries older than 7 days,<br/>objects queued"]
+        A5 --> A6["ExpireCache: cache_entries older than cacheDays (7 by default).<br/>EvictCache: least recently used beyond cacheMaxMb.<br/>Objects queued"]
         A6 --> A7["DueDeletions: delete each object from the store,<br/>failed ones stay due for the next pass"]
     end
 
     HELD -. "blocks" .-> A1
 
-    subgraph LogPass["Log purge (leader, daily, needs MZ_LOG_RETENTION_DAYS)"]
+    subgraph RunPass["Run pruner (leader, hourly, needs a policy with keepRuns or keepDays)"]
+        V1["RetentionCandidates: completed runs outside<br/>every limit that is set, not held, no pin"] --> V2["Per batch of 20: LockRun, run delete guard again"]
+        V2 --> V3["DeleteRuns, one run.delete audit row each,<br/>one retention.pass row for the pass"]
+        V3 --> V4["Sweep the due object deletions"]
+    end
+
+    HELD -. "blocks" .-> V1
+
+    subgraph LogPass["Log purge (leader, daily). Window: the admin setting,<br/>else MZ_LOG_RETENTION_DAYS. 0 = never"]
         P1["PurgeCandidates: dispatches finished before the cutoff,<br/>logs_purged_at NULL, run has no pin"] --> P2["DeleteLogChunk: 10000 lines per statement"]
         P2 --> P3["FinishPurge: if the run is completed,<br/>delete run_variables and set logs_purged_at"]
     end
@@ -1025,7 +1039,7 @@ flowchart TD
 PNG: [flowcharts-detailed-10a-authorization-gates.png](diagrams/flowcharts-detailed-10a-authorization-gates.png)
 
 Shows the gates every `/api/*` request passes, in order. Authentication is a session cookie or an
-API token (`mzt_`, or `mzt_` from before the Minzo rename). The agent API is separate and accepts only agent credentials. Follows
+API token (`mzt_`). The agent API is separate and accepts only agent credentials. Follows
 `internal/server/api/server.go` (`gates`), `internal/server/auth/authenticator.go`,
 `internal/server/rbac/route.go`, `internal/server/rbac/principal.go` and
 `internal/server/rbac/catalogue.go`.
@@ -1033,13 +1047,13 @@ API token (`mzt_`, or `mzt_` from before the Minzo rename). The agent API is sep
 ```mermaid
 flowchart TD
     Q0["Request to /api/..."] --> Q1{"Route kind"}
-    Q1 -- "POST /api/auth/login (public)" --> Q2["Needs header X-Requested-With: minzo"]
-    Q1 -- "agent route under /api/agent/v1" --> AG["Agent gate: Authorization Bearer mzs_ only.<br/>No cookie, no CSRF, no role"]
+    Q1 -- "public: login, sign-in steps,<br/>setup, org identity and logos" --> Q2["Needs header X-Requested-With: minzo<br/>(a logo image does not)"]
+    Q1 -- "agent route under /api/agent/v1" --> AG["Agent gate: Authorization Bearer mza_<br/>(or mzs_ of an agent registered without a key).<br/>No cookie, no CSRF, no role"]
     Q1 -- "POST /api/hooks/id" --> HK["No session: the signature is the credential"]
     Q1 -- "other user route" --> A1["Authenticate"]
     A1 --> A2{"Credential"}
-    A2 -- "Bearer mzt_ or mzt_ token" --> A3["Token hash lookup, ViaToken"]
-    A2 -- "cookie __Host-mz_session" --> A4["Session hash lookup, idle limit MZ_SESSION_TTL,<br/>7 days at most, ViaSession"]
+    A2 -- "Bearer mzt_ token" --> A3["Token hash lookup, ViaToken"]
+    A2 -- "cookie __Host-mz_session" --> A4["Session hash lookup, idle and absolute limits<br/>of the sign-in policy (12 h, 7 days), ViaSession"]
     A2 -- "none or invalid" --> E401(["401"])
     A3 --> P1
     A4 --> P1["Principal: user with role assignments,<br/>judged by the cached role matrix"]
@@ -1047,7 +1061,9 @@ flowchart TD
     G1 -- "yes" --> E403a(["403 csrf"])
     G1 -- "no" --> G2{"must_change_password and the route is not pending-safe?"}
     G2 -- "yes" --> E403b(["password change due"])
-    G2 -- "no" --> G3{"SessionOnly route and the caller used a token?"}
+    G2 -- "no" --> G2b{"MFA required, not set up yet,<br/>and the route is not pending-safe?"}
+    G2b -- "yes" --> E403e(["403 mfa_enrolment_required"])
+    G2b -- "no" --> G3{"SessionOnly route and the caller used a token?"}
     G3 -- "yes" --> E403c(["403 session_only"])
     G3 -- "no" --> G4["Project name in the path: resolve any case<br/>to the stored name (store.ProjectName)"]
     G4 --> G5["rbac.Require"]
@@ -1163,6 +1179,7 @@ flowchart TD
         T2 --> T5["PUT /api/regtokens/id (regtokens.create, session only)<br/>pools, environments, hold, ownAgentsOnly, maxUses;<br/>no expiresAt, no autoCreate"]
         T2 --> T6["POST /api/regtokens/id/rotate (regtokens.rotate, session only):<br/>new hash and a fresh 365-day expiry,<br/>old value stops at once"]
         T2 --> T4["POST /api/regtokens/id/revoke (regtokens.revoke)"]
+        T4 --> T7["DELETE /api/regtokens/id (regtokens.revoke):<br/>only a revoked token whose agents are all gone"]
     end
 
     subgraph Reg["Registration (POST /api/agent/v1/register)"]
@@ -1182,7 +1199,7 @@ flowchart TD
         G8 -- "yes, ownAgentsOnly on" --> G11{"registration_token_id is this token?"}
         G11 -- "no" --> E4(["401 as unknown token: takeover refused"])
         G11 -- "yes" --> G10
-        G9 --> G12["Replace environment_resources:<br/>delete the others, upsert named ones"]
+        G9 --> G12["Replace environment_resources:<br/>delete the others, upsert named ones.<br/>None where the agent's pool is already a resource"]
         G10 --> G12
         G12 --> G13["uses + 1, last_used_at, audit agent.register<br/>or agent.reregister"]
     end
@@ -1297,15 +1314,17 @@ PNG: [flowcharts-detailed-14a-web-route-map.png](diagrams/flowcharts-detailed-14
 
 Shows the routes of the single-page app and the sidebar that links them. There is no router
 library: `web/src/lib/router.js` matches the path against a table, and `web/src/hooks.js` moves
-with the history API. `/approvals` has no screen: it redirects to the project dashboard. Follows
+with the history API. `/approvals` and `/account` have no screen: the first redirects to the
+project dashboard's reviews tab, the second to `/`. My account opens as a dialog. The old
+`/admin/*` paths redirect too. Follows
 `web/src/app.jsx`, `web/src/lib/router.js` and `web/src/lib/nav.js`.
 
 ```mermaid
 flowchart LR
-    Shell["App shell: sidebar, project switcher,<br/>user menu, approvals badge"]
+    Shell["App shell: sidebar, project switcher,<br/>account menu, approvals badge"]
     Shell --> Home["/ (no project: empty page)"]
-    Shell --> Login["/login"]
-    Shell --> Acct["/account"]
+    Shell --> Login["/login, /signup"]
+    Shell --> Ovw["/overview : all projects"]
     Shell --> Guide["/guide and /guide/page"]
     Shell --> Appr["/approvals: redirect to the dashboard"]
 
@@ -1313,30 +1332,39 @@ flowchart LR
     Dash --> Pls["/p/project/pipelines : Pipelines<br/>tabs Recent, All, Runs"]
     Pls --> New["/p/project/pipelines/new : wizard"]
     Pls --> Pl["/p/project/pipelines/id : Pipeline<br/>tabs Runs, Stages, Branches, Analytics"]
+    Pl --> PEd["/p/project/pipelines/id/edit : YAML editor"]
     Dash --> Envs["/p/project/environments : Environments"]
-    Envs --> Env["/p/project/environments/id : Environment<br/>tabs Deployments, Approvals and checks, Resources"]
+    Envs --> Env["/p/project/environments/id : Environment<br/>tabs Deployments, Approvals and checks,<br/>Resources, Settings"]
     Dash --> Conn["/p/project/connections : Connections"]
     Dash --> Lib["/p/project/library : Library<br/>variable groups, secure files"]
+    Dash --> Ntf["/p/project/notifications : Notifications"]
+    Dash --> Rtn["/p/project/retention : Retention"]
 
-    Shell --> Run["/runs/id : Run<br/>Summary and Environments tabs,<br/>Stages and Jobs views"]
+    Shell --> Run["/runs/id : Run<br/>tabs Summary, Tests, Environments,<br/>views Stages, Jobs, Graph"]
     Pl --> Run
     Pls --> Run
 
     Shell --> Ag["/agents : Pools and agents"]
     Shell --> Po["/pools"]
-    Shell --> Tk["/admin/regtokens : Tokens"]
-    Shell --> Us["/admin/users : Users"]
-    Shell --> Ro["/admin/roles : Roles"]
-    Shell --> Au["/admin/audit : Audit log"]
-    Shell --> Pr["/admin/projects : Projects<br/>(link in the project switcher)"]
+    Shell --> Tpl["/templates and /templates/id : Templates"]
+    Shell --> Tk["/agents/tokens : Tokens"]
+    Shell --> Bin["/agents/binaries : Agent binaries"]
+    Shell --> Us["/user-management/users : Users"]
+    Shell --> Ro["/user-management/roles : Roles"]
+    Shell --> Org["/organization : Organization preferences"]
+    Shell --> Pr["/organization/projects : Projects"]
+    Shell --> Au["/organization/audit : Audit log"]
+    Shell --> Bk["/backups/database and /backups/audit-log"]
 
     subgraph SB["Sidebar groups (lib/nav.js), each item shown by its view permission"]
         N0["top: Dashboard"]
         N1["Delivery: Pipelines, Environments"]
-        N2["Agents: Pools and agents, Tokens, Downloads"]
-        N3["Project settings: Connections, Library"]
-        N4["Administration: Users, Roles, Audit log"]
-        N5["bottom: Guide, My account"]
+        N2["Agents: Templates, Pools and agents, Tokens, Agent binaries"]
+        N3["Project settings: Connections, Library, Notifications, Retention"]
+        N4["User management: Users, Roles"]
+        N6["Organization: Organization preferences, Projects, Audit log"]
+        N7["Backups: Database backups, Audit log backups"]
+        N5["top bar, not the sidebar: Guide, account menu<br/>(My account, Sign out)"]
     end
 ```
 
@@ -1345,8 +1373,9 @@ flowchart LR
 PNG: [flowcharts-detailed-14b-web-screens-api.png](diagrams/flowcharts-detailed-14b-web-screens-api.png)
 
 Shows which API calls each main screen makes. Calls are read from the `api(...)` and `usePoll`
-calls in the screen files. The shell itself reads `/api/me`, `/api/permissions`, `/api/roles` and
-`/api/projects` at start, and `/api/approvals?decidable=true` every 15 s for the badge. Follows
+calls in the screen files. The Templates, Notifications, Retention, Organization and Backups
+screens are not drawn. The shell itself reads `/api/me`, `/api/me/preferences`,
+`/api/permissions`, `/api/roles` and `/api/projects` at start, and `/api/approvals?decidable=true` every 15 s for the badge. Follows
 `web/src/screens/*.jsx`, `web/src/screens/run/*.jsx` and `web/src/app.jsx`.
 
 ```mermaid
@@ -1354,6 +1383,7 @@ flowchart LR
     subgraph Screens
         Pls["Pipelines"]
         Pl["Pipeline"]
+        Ped["Pipeline editor"]
         Run["Run"]
         Jobs["Run: Jobs view and step log"]
         Rev["Run: Review panel (approvals)"]
@@ -1364,15 +1394,16 @@ flowchart LR
         Gd["Guide"]
     end
 
-    Pls --> A1["GET /api/projects/p/pipelines<br/>GET /api/projects/p/folders<br/>PATCH /api/projects/p/pipelines/id (move)<br/>PUT and DELETE .../pipelines/id/favourite<br/>GET /api/runs and GET /api/runs/facets<br/>POST /api/runs/id/leases<br/>DELETE /api/runs/id/leases/leaseId"]
-    Pl --> A2["GET /api/projects/p/pipelines/id/stages<br/>GET .../branches and .../analytics<br/>GET /api/runs?pipelineId=<br/>POST .../pipelines/id/runs<br/>GET .../pipelines/id/parameters"]
-    Run --> A3["GET /api/runs/id (every 3 s)<br/>GET /api/runs/id/timeline<br/>GET /api/approvals?runId=<br/>GET /api/runs/id/leases<br/>GET /api/runs/id/change<br/>GET /api/projects/p/deployments/current<br/>POST /api/runs/id/cancel<br/>POST /api/runs/id/stages/name/rerun"]
+    Pls --> A1["GET /api/projects/p/pipelines<br/>GET, POST and PATCH /api/projects/p/folders<br/>PATCH /api/projects/p/pipelines/id (move)<br/>PUT and DELETE .../pipelines/id/favourite<br/>GET /api/runs and GET /api/runs/facets<br/>POST /api/runs/id/leases<br/>DELETE /api/runs/id/leases/leaseId"]
+    Pl --> A2["GET /api/projects/p/pipelines/id/stages<br/>GET .../branches and .../analytics<br/>GET /api/runs?pipelineId=<br/>POST .../pipelines/id/runs<br/>GET .../pipelines/id/parameters and .../ref-branches"]
+    Ped --> A12["GET and PUT .../pipelines/id/yaml<br/>PUT and DELETE .../pipelines/id/draft<br/>POST /api/projects/p/pipeline-checks<br/>GET /api/pipeline-schema and /api/tasks"]
+    Run --> A3["GET /api/runs/id/events (EventSource)<br/>GET /api/runs/id (again on each event)<br/>GET /api/runs/id/timeline<br/>GET /api/approvals?runId=<br/>GET /api/runs/id/leases<br/>GET /api/runs/id/change<br/>GET /api/projects/p/deployments/current<br/>POST /api/runs/id/cancel<br/>POST /api/runs/id/stages/name/rerun"]
     Jobs --> A4["GET /api/dispatches/id/logs<br/>(EventSource with stream=1, paged, search with q)"]
     Rev --> A5["POST /api/approvals/id/approve<br/>POST /api/approvals/id/reject"]
-    Envs --> A6["GET /api/environments and .../resources<br/>GET /api/environments/id/deployments<br/>GET and POST /api/environments/id/checks<br/>PATCH and DELETE .../resources/resourceId"]
-    Tok --> A7["GET and POST /api/regtokens<br/>PUT /api/regtokens/id<br/>POST /api/regtokens/id/renew, rotate and revoke"]
+    Envs --> A6["GET /api/environments and .../resources<br/>PATCH /api/environments/id<br/>GET /api/environments/id/current and .../deployments<br/>GET and POST /api/environments/id/checks<br/>POST .../resources (add a pool)<br/>PATCH and DELETE .../resources/resourceId<br/>GET .../resources/resourceId/agents"]
+    Tok --> A7["GET and POST /api/regtokens<br/>PUT /api/regtokens/id<br/>POST /api/regtokens/id/renew, rotate and revoke<br/>DELETE /api/regtokens/id"]
     Rol --> A9["GET /api/roles and /api/permissions<br/>POST /api/roles, PATCH and DELETE /api/roles/id"]
-    Aud --> A10["GET /api/audit (cursor)<br/>GET /api/audit/chain<br/>POST /api/audit/verify"]
+    Aud --> A10["GET /api/audit (cursor)<br/>GET /api/audit/chain<br/>POST /api/audit/verify<br/>GET /api/audit/exports, POST .../id/load and .../upload"]
     Gd --> A11["GET /api/guide and /api/guide/page"]
 ```
 
@@ -1380,12 +1411,16 @@ flowchart LR
 
 PNG: [flowcharts-detailed-14c-web-polling-sse.png](diagrams/flowcharts-detailed-14c-web-polling-sse.png)
 
-Shows how the UI keeps a screen fresh. Most screens poll every 15 s with `usePoll`; the Run page
-polls every 3 s and, once the run is final, only every 30 s. Polling stops while the tab is
-hidden. A live log uses Server-Sent Events. The server polls the database once a second per
+Shows how the UI keeps a screen fresh. Most screens poll every 15 s with `usePoll`. Polling stops
+while the tab is hidden. The Run page opens an event stream, `GET /api/runs/{id}/events`, and reads
+the run again when the server says it changed. While that stream is open it polls only as a
+backstop, every 60 s, or every 10 s while a job waits for an agent. Without the stream it polls
+every 3 s, or every 15 s while the run waits for a person. A final run is read again every 30 s at
+most, unless an event says it changed. A live log uses Server-Sent Events too. For a log, the server polls the database once a second per
 open stream, ends each stream after 5 minutes, sends a keepalive after 15 s of quiet, and the
 browser resumes after the last line it saw. Follows `web/src/hooks.js`, `web/src/logstream.jsx`,
-`web/src/screens/Run.jsx` and `internal/server/api/logstream.go`.
+`web/src/screens/Run.jsx`, `internal/server/api/runevents.go` and
+`internal/server/api/logstream.go`.
 
 ```mermaid
 sequenceDiagram
@@ -1394,11 +1429,19 @@ sequenceDiagram
     participant S as minzo-server
     participant DB as PostgreSQL
 
-    loop every 3 s while the run is not final (30 s after)
+    B->>S: GET run, timeline, approvals, leases
+    S->>DB: read rows
+    S-->>B: JSON
+    B->>S: runs/id/events (EventSource), same stream cap
+    S-->>B: text/event-stream, retry 2000
+    loop while the page is open
+        DB-->>S: NOTIFY mz_run_view with the run id
+        S-->>B: event changed, at most one a second
         B->>S: GET run, timeline, approvals, leases
-        S->>DB: read rows
-        S-->>B: JSON (the next call waits for this one)
+        S-->>B: JSON
     end
+    Note over B,S: The stream ends after 5 minutes. The browser reconnects and reads the run again
+    Note over B,S: Backstop poll every 60 s, or 3 s while the stream is down
     Note over B: usePoll stops while the tab is hidden and calls once when it is visible again
 
     B->>S: dispatches/id/logs?stream=1 (EventSource, Last-Event-ID or after=step:line)
@@ -1616,6 +1659,7 @@ Shows the tables behind pools, agents, registration, environments, checks, appro
 Locks are the table `environment_locks`, with one row per environment. A resource row names an
 agent or a pool, exactly one of them; a pool's agents carry their own tags. Names and keys come
 from `migrations/0002_agents.sql`, `0007_checks.sql`, `0011_access.sql`,
+`0039_environment_order.sql`, `0046_environment_release_retention.sql`,
 `0067_environment_pool_resources.sql` and `0068_agent_tags.sql`. The PNG lacks the pool resource until it is made again from
 this source.
 
@@ -1672,6 +1716,9 @@ erDiagram
         bigint id PK
         bigint project_id FK
         text name UK
+        int position "place in the delivery path"
+        boolean production
+        int keep_releases "null inherits"
         bigint created_by_user_id FK
     }
     environment_resources {
@@ -1680,6 +1727,7 @@ erDiagram
         bigint agent_id FK "or pool_id, exactly one"
         bigint pool_id FK "ON DELETE RESTRICT"
         text name UK
+        text tags "array, of an agent resource"
     }
     environment_checks {
         bigint id PK
@@ -1884,7 +1932,8 @@ Shows N identical replicas behind a reverse proxy. Every replica serves the API,
 the git proxy and log streams, and runs the poller, the queue workers and the status workers.
 One replica holds the advisory lock and also runs the leader-only loops. Each replica keeps its
 own git mirror. Agents may reach any replica. The proxy must keep a request open for more than
-the 30 s long-poll (use 60 s or more), must not buffer the log stream, and must allow large
+the 30 s long-poll (use 60 s or more), must not buffer the log stream or the run page's event
+stream, and must allow large
 bodies on `/api/agent/v1/git/`. The database must be reached by session or direct connections:
 a transaction-pooling pooler breaks the session lock and `LISTEN`. Follows `docs/architecture.md`
 (scale and reliability) and `docs/configuration.md` (TLS and reverse proxy).
@@ -1901,7 +1950,7 @@ flowchart TD
     LB["Reverse proxy or load balancer<br/>TLS, idle and read timeout 60 s or more,<br/>no buffering of text/event-stream,<br/>large bodies on /api/agent/v1/git/<br/>MZ_TRUSTED_PROXIES for client addresses"]
 
     subgraph Rep["minzo-server replicas"]
-        R1["Replica 1 (leader)<br/>API, polls, git proxy, SSE<br/>poller, queue, status workers<br/>scheduler, watchdog, cron, retention, sealer"]
+        R1["Replica 1 (leader)<br/>API, polls, git proxy, SSE<br/>poller, queue, status workers<br/>scheduler, watchdog, cron, retention, sealer, backups"]
         R2["Replica 2<br/>API, polls, git proxy, SSE<br/>poller, queue, status workers"]
         R3["Replica 3<br/>same as replica 2"]
         M1[("Mirror 1")]
@@ -1909,7 +1958,7 @@ flowchart TD
         M3[("Mirror 3")]
     end
 
-    PG[("PostgreSQL 16<br/>direct or session connections only:<br/>advisory locks 1 to 4 and LISTEN")]
+    PG[("PostgreSQL 16<br/>direct or session connections only:<br/>advisory locks 1 to 6 and LISTEN")]
     Obj[("Object store<br/>reachable from agents at MZ_S3_PUBLIC_ENDPOINT")]
 
     User -- "HTTPS" --> LB
@@ -1924,7 +1973,7 @@ flowchart TD
     R1 --> PG
     R2 --> PG
     R3 --> PG
-    PG -. "NOTIFY mz_dispatch to every replica,<br/>NOTIFY mz_run to the leader" .-> Rep
+    PG -. "NOTIFY mz_dispatch and mz_run_view to every replica,<br/>NOTIFY mz_run to the leader" .-> Rep
     AG -- "presigned PUT and GET" --> Obj
     R1 -- "presign, delete" --> Obj
     R2 -- "presign" --> Obj

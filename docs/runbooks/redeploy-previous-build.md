@@ -25,7 +25,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose in
   - its deploy stage ended `Succeeded`, `SucceededWithIssues`, `Failed` or `Canceled` (a `Skipped` stage cannot be rerun)
   - its inputs still present: no artifact pruned and no logs purged in the stages the deploy stage reads from. A pinned run keeps both
   - template commits it pinned still on the git host or the server's mirror
-- Every target agent of the environment is online. An enabled offline target fails the job before batch 1.
+- Every target agent of the environment is online. An enabled offline target fails the job before batch 1, unless the deployment sets `offlineTargets: skip`, which leaves it on the build it has.
 - For the API path: an API token in `MZ_API_TOKEN`.
 
 ## Steps
@@ -99,7 +99,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose in
 
 | Situation | Escalate to |
 |---|---|
-| `409 inputs_gone`, or the Rerun buttons are disabled: retention pruned an artifact or purged logs the stage reads | Pick another run. If every good run lost its inputs: platform admin (`MZ_ARTIFACT_RETENTION_DAYS`, `MZ_ARTIFACT_KEEP_RUNS`, `MZ_LOG_RETENTION_DAYS`). Pin release runs from now on |
+| `409 inputs_gone`, or the Rerun buttons are disabled: retention pruned an artifact or purged logs the stage reads | Pick another run. If every good run lost its inputs: platform admin (log and artifact retention on Organization preferences > Housekeeping, and the production environment's **Keep releases**). Pin release runs from now on |
 | `409 rerun_in_progress` or `run_not_finished` | Wait for the run, or cancel the rerun in progress. One rerun at a time |
 | sha256 verification fails | **Stop.** Possible tampering or storage damage. Platform admin and security. Do not work around it |
 | No second approver available | Release Manager on duty, or an Admin. Do not change `allowRequester` as a shortcut: that is an audited change to a production control |

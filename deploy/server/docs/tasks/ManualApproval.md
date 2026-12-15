@@ -2,7 +2,7 @@
 
 > Status: implemented in milestone M10 (ADR 0018).
 > The request appears in `GET /api/approvals` and is answered through the approvals API
-> ([../api/rest.md](../api/rest.md#approvals)); the SPA inbox arrives with the web UI (M14).
+> ([../api/rest.md](../api/rest.md#approvals)) or in the web UI, on the Dashboard and the run page.
 
 > Tier: T1. Implemented in v1.
 
@@ -51,10 +51,10 @@ None.
    - Approve: the task succeeds and the job goes on to its next step.
    - Reject: the task fails with `approval <id> was rejected by <user>: <comment>`, and the job
      fails. A reject needs a comment (`400` without one).
-4. The user who queued the run, or asked for the redeploy, may respond only when
+4. The user who queued the run may respond only when
    `allowApproversToApproveTheirOwnRuns` is `true`; otherwise they get `409`, even when they hold
    `approvals.decide`. A run started by a trigger has no requester, so this rule refuses nobody
-   for it (TD-59 in ../tech-debt.md).
+   for it (TD-59).
 5. The step's `timeoutInMinutes`, capped by the job's deadline, limits the wait; the approval's
    `expiresAt` shows it. The wait never exceeds 30 days. When the time runs out, the approval
    becomes `expired`:

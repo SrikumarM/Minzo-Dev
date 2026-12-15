@@ -152,7 +152,7 @@ sequenceDiagram
     participant D as PostgreSQL
     participant O as Object storage
     A->>S: POST /api/agent/v1/artifacts/resolve {dispatchId, buildType:"current", artifact:"drop"}
-    S->>D: pick the run; project, fork and redeploy rules; artifacts not pruned
+    S->>D: pick the run (project, fork and redeploy rules, artifacts not pruned)
     S-->>A: {runId:1234, buildNumber, artifacts:[{name, sha256, size}]}
     A->>S: POST /api/agent/v1/artifacts/presign {dispatchId, op:"get", artifact:"drop", runId:1234}
     S-->>A: {url, sha256, size}
@@ -215,10 +215,10 @@ A rerun ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) g
 
 Once a day, and at the start of each leader term, the leader prunes artifacts:
 
-- It looks at runs that finished more than `MZ_ARTIFACT_RETENTION_DAYS` days ago (default 30; `0` never prunes).
+- It looks at runs that finished more than **Prune artifacts after** days ago (default 30; `0` never prunes). An admin sets this and the next count on Organization preferences > Housekeeping, or with `PUT /api/retention/artifacts` ([api/rest.md](api/rest.md#retention)).
 - It keeps the artifacts of every run that holds a lease ([Retention leases](#retention-leases)):
   - **redeploy sources**: runs that a redeploy run points at;
-  - the newest `MZ_ARTIFACT_KEEP_RUNS` (default 10; `0` keeps none by count) `Succeeded` runs of each pipeline that are neither pull request runs nor redeploy runs;
+  - the newest `Succeeded` runs of each pipeline that are neither pull request runs nor redeploy runs, up to the kept-runs count (default 10; `0` keeps none by count);
   - runs that one of those, or a run that has not completed, pinned as a pipeline resource;
   - the newest run of each pipeline whose deployments to an environment all passed, and the run of each environment resource's newest passed lifecycle deployment;
   - the next newest such runs of an environment, up to its configured **keep releases** count (ADR 0061);
@@ -234,7 +234,7 @@ The same daily pass deletes objects from the bucket. The `object_deletions` tabl
 - Pruning adds the key, due at once.
 - Deleting a run (`DELETE /api/runs/{id}`) or force-deleting a pipeline adds the key of each of its artifacts not pruned yet, and a pipeline delete each of its cache entries' keys, due at once, so the next pass frees the space without waiting for the retention age (since 2026-10-30).
 
-The same pass deletes `PipelineCache@1` entries saved more than 7 days ago and schedules their objects.
+The same pass deletes `PipelineCache@1` entries saved more than 7 days ago, or more than the retention policy's `cacheDays` ([Retention policy](#retention-policy)), and schedules their objects.
 
 The pass deletes each object more than 5 minutes past due, then its row. A key that an artifact which is not pruned, or a cache entry, holds is never deleted. A delete that fails stays for the next pass, so a missed day is caught up.
 
@@ -249,7 +249,7 @@ A lease is a reason a run keeps its artifacts. Since M14e each reason has a name
 | `environment_keep` | no | it is one of the next newest such runs, within the environment's **keep releases** count (ADR 0061) | `One of the N newest releases to <environment>` |
 | `redeploy_source` | no | another run is a redeploy of it | `Source of redeploy #N` |
 | `pinned_resource` | no | a run that is kept, a redeploy source, or has not completed pins it as a pipeline resource | `Pinned as a resource by run #N` |
-| `recent` | no | it is one of the newest `MZ_ARTIFACT_KEEP_RUNS` successful runs of its pipeline | `One of the N newest successful runs of <pipeline>` |
+| `recent` | no | it is one of the newest successful runs of its pipeline, within the kept-runs count | `One of the N newest successful runs of <pipeline>` |
 
 The list is in that priority order, with `pin` first, then `environment`, `environment_keep`, `redeploy_source`, `pinned_resource` and `recent`. A run can hold several. The effective keep-releases count is the environment's own `keep_releases`, else the project or global `keep_prod_releases` default when the environment is production, else 1 (the current deployment); so N = 1 keeps exactly today's current deployment and adds no `environment_keep` rows.
 
@@ -259,21 +259,21 @@ The list is in that priority order, with `pin` first, then `environment`, `envir
 
 - `POST /api/runs/{id}/leases` retains a finished run with an optional note of up to 200 characters. Each user has one pin per run, a repeat changes nothing, and a pipeline holds at most 100 pins at once (`409 too_many_pins`; the count and the insert run under a lock of the pipeline).
 - A pin never expires. `DELETE /api/runs/{id}/leases/{leaseId}` releases it. Its creator and a holder of `runs.retain` at All may release it ([rbac.md](rbac.md#retention-pins)). Releasing a pin prunes nothing at once: the run is then kept or pruned by its other leases and its age.
-- A pin keeps the run's artifacts and its logs. The prune pass leaves a pinned run alone, and the log purge by dispatch age skips the dispatches of a pinned run. The derived kinds keep artifacts only: the logs of a run that is kept by a derived lease still go `MZ_LOG_RETENTION_DAYS` after its dispatches finished.
+- A pin keeps the run's artifacts and its logs. The prune pass leaves a pinned run alone, and the log purge by dispatch age skips the dispatches of a pinned run. The derived kinds keep artifacts only: the logs of a run that is kept by a derived lease still go when the log retention window passes after its dispatches finished.
 - The prune pass checks for a pin again under the run's row lock, so a pin made while the pass runs keeps the run.
 
 **The keep rule is per pipeline, not per branch.** The reference keeps recent runs for each branch. Here one number bounds storage for a pipeline, so one-off pull request branches cannot multiply it (TD-128).
 
-Rollback reach is `MZ_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `MZ_ARTIFACT_KEEP_RUNS` extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to. A rerun also needs the logs of the stages it reads from, which only a pin keeps past `MZ_LOG_RETENTION_DAYS` ([Part 2](#part-2-deploying-an-earlier-build-again)).
+Rollback reach is the artifact retention window on a busy pipeline. The kept-runs count extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to. A rerun also needs the logs of the stages it reads from, which only a pin keeps past the log retention window ([Part 2](#part-2-deploying-an-earlier-build-again)).
 
-Log retention is a separate setting (`MZ_LOG_RETENTION_DAYS`, see [configuration.md](configuration.md)).
+Log retention is a separate setting on the same Housekeeping tab (`PUT /api/retention/logs`). Until an admin sets it, `MZ_LOG_RETENTION_DAYS` applies (default 30, see [configuration.md](configuration.md)).
 
 ### Retention policy
 
 Since 2026-11-01 (ADR 0037) the leader also deletes whole runs, as a policy says; the pass above only prunes the artifacts of runs it leaves in place. The policy has a global default, a project override and a pipeline override ([api/rest.md](api/rest.md#retention)).
 
 - **What a limit means.** `keepRuns` N keeps the newest N finished runs of each pipeline; `keepDays` D keeps a run for D days after it finished; `0` or unset at every level means no limit. A run is deleted only when it is outside every limit that is set: beyond the newest N **and** older than D days. With only one limit set, that one decides; with neither, no run is deleted. Counting is per pipeline, over finished runs of any result.
-- **Never deleted.** The run delete route's guard and the retention leases above decide it, in one query shared by the pruner and the dry run: a run with a pin (a lease with no expiry; there is no other pin concept), a run that is an environment's current deployment, a redeploy source, a run an unfinished or redeploy-source run reads as a resource, the newest successful run of each pipeline (the rollback base), and every run that has not finished. The pruner checks the same guard again under each run's row lock, so a pin made after the query still wins. A redeploy run is deleted before its source; the source follows on a later pass.
+- **Never deleted.** The run delete route's guard and the retention leases above decide it, in one query shared by the pruner and the dry run: a run with a pin (a lease with no expiry; there is no other pin concept), a run that is an environment's current deployment or one of its **keep releases**, a redeploy source, a run an unfinished or redeploy-source run reads as a resource, the newest successful run of each pipeline (the rollback base), and every run that has not finished. The pruner checks the same guard again under each run's row lock, so a pin made after the query still wins. A redeploy run is deleted before its source; the source follows on a later pass.
 - **How a run goes.** Through `store.DeleteRuns`, the code behind `DELETE /api/runs/{id}`: stages, jobs, dispatches with logs and timelines, variables, test results, approvals, counters and trigger events. The objects of its artifacts are queued in the deletion schedule and swept like any other. The pipeline's run counter stays, so a number is never reused.
 - **Cache.** `cacheDays` expires an entry that many days after its save; `cacheMaxMb` evicts, per pipeline, the least recently used entries beyond that size. An entry is used when saved and, at most once an hour, when restored.
 - **Dry run.** The Retention screens and `POST …/retention/preview` run the pruner's query over the policy being edited, in a transaction that is rolled back, and list the runs it would delete now.
@@ -287,7 +287,6 @@ Since 2026-11-01 (ADR 0037) the leader also deletes whole runs, as a policy says
 | `MZ_S3_PUBLIC_ENDPOINT` | Endpoint the agents dial; presigned URLs sign this host. Defaults to `MZ_S3_ENDPOINT` |
 | `MZ_S3_BUCKET` | Bucket for artifacts. Required by `serve`. The server does not create it |
 | `MZ_S3_REGION` | Region. Default `us-east-1` |
-| `MZ_ARTIFACT_RETENTION_DAYS`, `MZ_ARTIFACT_KEEP_RUNS` | [Retention](#retention) |
 | Credentials | From the standard S3 SDK chain: environment variables, shared files or an instance role. They are never sent to agents |
 
 Self-hosted SeaweedFS, as in the compose file ([deploy/server/docker-compose.yml](../deploy/server/docker-compose.yml)), where an `objects-init` service creates the bucket:
@@ -313,19 +312,19 @@ To put an environment back on an earlier build, open that build's run and rerun 
 - **Same bytes.** The deploy hook's `current` download reads the run's own artifacts and checks each against its sha256 ([Immutability](#immutability)). Checkouts use the commits the run pinned. Nothing is built, and the stored Plan is not compiled again. Variable groups are read when the jobs start, so the rerun gets their current values, not the old ones.
 - **Gates run again.** The environment's checks and approvals apply to the new attempt ([environments-and-approvals.md](environments-and-approvals.md#reruns)). The approval's requester is the run's original requester, not the user who clicked Rerun.
 - **No plan rewrite.** The stage runs as the Plan wrote it. A `checkout: self` in a deploy hook checks out the pinned commit. A download that picks its run by rule (`latest`, `latestFromBranch`) picks today's newest run, not the run you rerun, so deploy from `current`, a pipeline resource or a run id.
-- **The inputs must still exist.** When retention pruned an artifact the stage reads, or purged the logs and variables of a stage it reads from, the rerun answers `409 inputs_gone` and the Rerun buttons are disabled ([Attempts](#attempts)). Derived leases keep artifacts only, and logs go `MZ_LOG_RETENTION_DAYS` after their dispatches finished. Pin a release run you may want to go back to ([Retention leases](#retention-leases)): a pin keeps both.
+- **The inputs must still exist.** When retention pruned an artifact the stage reads, or purged the logs and variables of a stage it reads from, the rerun answers `409 inputs_gone` and the Rerun buttons are disabled ([Attempts](#attempts)). Derived leases keep artifacts only, and logs go when the log retention window passes. Pin a release run you may want to go back to ([Retention leases](#retention-leases)): a pin keeps both.
 - **The current version may not follow.** In an environment without VM or pool resources, the Deployments tab's **Current version** and the `environment` lease take the newest run by id whose deployment passed. After a rerun of an older run they can keep naming the newer run, and the older run may lose its derived leases. Pin the run you went back to.
 
 Redeploy runs made before 2026-12-09 stay as history. They keep `isRedeploy`, `redeployOfRunId`, `Build.Reason` `Redeploy` and the "Redeploy of" label. Their source run keeps the `redeploy_source` lease, and deleting it answers `409 redeploy_source`. A `current` download in such a run still reads its source run, and a download by rule there is still refused. The audit log keeps its `run.redeploy` and `environment.rollback` rows. How redeploy worked is in ADR 0005 and ADR 0039.
 
 ## Open items
 
-- **Settled in M9:** URL lifetime (15 minutes); spooling to a temporary file; the auto-name format; `properties` stored with the artifact; a pipeline resource's `version` is the build number; cross-project downloads are refused; retention through `MZ_ARTIFACT_RETENTION_DAYS` (30) and `MZ_ARTIFACT_KEEP_RUNS` (10).
+- **Settled in M9:** URL lifetime (15 minutes); spooling to a temporary file; the auto-name format; `properties` stored with the artifact; a pipeline resource's `version` is the build number; cross-project downloads are refused; retention by age (30 days) and by the newest successful runs (10), admin settings since migration 0058.
 - **Settled in M14e:** artifacts per stage attempt with the newest attempt winning by name; retention leases, the pin, and one rule for the pruner and the leases screen; an environment's newest successful deployment is kept ([Attempts](#attempts), [Retention leases](#retention-leases)).
-- **TD-118:** the check that refuses a rerun whose inputs are gone is per stage, not per artifact. See tech-debt.md.
-- **TD-128:** leases are per pipeline, not per branch. See tech-debt.md.
-- **TD-15:** no multipart upload, so one artifact is limited to 5 GiB. See tech-debt.md.
-- **TD-41:** git mirrors are never garbage collected; reruns of old runs rely on that for their pinned checkouts. See tech-debt.md.
+- **TD-118:** the check that refuses a rerun whose inputs are gone is per stage, not per artifact.
+- **TD-128:** leases are per pipeline, not per branch.
+- **TD-15:** no multipart upload, so one artifact is limited to 5 GiB.
+- **TD-41:** git mirrors are never garbage collected; reruns of old runs rely on that for their pinned checkouts.
 - **TD-57:** no grant lets one project read another project's artifacts.
 - **TD-58:** runs carry no tags, so `tags` filters match no run.
 - Not built: object-store keys for task bundles (post-v1). `PipelineCache@1` archives share the bucket under `cache/` ([tasks/PipelineCache.md](tasks/PipelineCache.md)).

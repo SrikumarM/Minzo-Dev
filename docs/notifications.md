@@ -6,12 +6,12 @@ There are two places to set them up:
 
 - **Project channels:** a project's **Notifications** screen. Each channel subscribes to events
   of the whole project or of one pipeline. You need `notifications.edit` in the project.
-- **Personal destinations:** **My account › Preferences › Notifications for runs I queued**.
-  These get the events of the runs you queued yourself: a run you queued by hand, a redeploy you
-  started, and a rerun of either. Any signed-in user can add them.
+- **Personal destinations:** **My account › Notifications**. These get the events of the runs you
+  queued yourself: a run you queued by hand, and a rerun of it. Any signed-in user can add them.
 
 Both kinds go through the same queue. A failed send is retried for about twenty minutes, then
-given up. The screen shows the last result and its error. Design: ADR 0036
+given up; a message the receiver refuses outright, such as a webhook answer of 400 or 404, is not
+retried. The screen shows the last result and its error. Design: ADR 0036
 and ADR 0049. API:
 [api/rest.md](api/rest.md#notifications).
 
@@ -132,7 +132,7 @@ add a personal destination, and a webhook can point at any host on the server's 
 
 ## Personal destinations
 
-In **My account › Preferences**, under **Notifications for runs I queued**:
+In **My account**, on the **Notifications** tab:
 
 1. Choose **Add destination**.
 2. Pick a kind (email or a chat app), fill in its fields, and tick the events:

@@ -27,7 +27,7 @@ uses it to rename tasks. It is the only place, together with
   | T1 | v1 |
   | T2 | after the v1 core |
   | T3 | backlog |
-  | Cloud | provider-pluggable through a cloud connection kind; backlog |
+  | Cloud | provider-pluggable through a cloud connection kind; backlog, except `CloudCli@1`, which is built |
   | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog |
   | Gated | logs in to remote machines; off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` |
   | Dep | deprecated at the source; spec only, not planned |

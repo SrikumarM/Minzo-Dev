@@ -9,7 +9,7 @@
 Downloads the artifacts that a job on an external CI server produced, into a folder on the
 agent. It reads them from the external CI server itself. It can also save the commits that the
 external builds contain. Reading artifacts that the external job copied to cloud object storage
-is not built yet: it needs a cloud connection.
+is not built yet.
 
 ## Platforms & demands
 
@@ -37,9 +37,9 @@ the Allowed values column means any value.
 | `downloadCommitsAndWorkItems` | — | boolean | `false` | `true`, `false` | No | Also save the commits of the external builds as a JSON file. Work items are not saved: the platform has no work-item tracker. |
 | `startCiBuildNumber` | — | string | — | A build number of the external job | No. Shown when `downloadCommitsAndWorkItems` = `true` and `ciBuild` = `BuildNumber` | First external build of the range whose commits are saved. The range ends at `ciBuildNumber`. |
 | `artifactDetailsFileNameSuffix` | — | string | — | — | No. Shown when `downloadCommitsAndWorkItems` = `invalid`, so never in practice | Suffix for the saved file: `commits_<suffix>.json`. Without it the file is `commits.json`. |
-| `propagatedArtifacts` | — | boolean | `false` | `false` | No | `true` would read the artifacts from cloud object storage; it fails to compile, because cloud connections are not built yet. |
+| `propagatedArtifacts` | — | boolean | `false` | `false` | No | `true` would read the artifacts from cloud object storage; it fails to compile, because this task does not take a `cloud` connection yet. |
 | `artifactProvider` | — | pickList | `objectStorage` | `objectStorage` | When `propagatedArtifacts` = `notValid`, so never in practice | Storage that holds propagated artifacts. Setting it fails to compile. |
-| `ConnectedServiceNameCloud` | — | connection:cloud | — | A `cloud` connection | When `propagatedArtifacts` = `true` | Connection whose identity may read the storage. Setting it fails to compile: cloud connections are not built yet. |
+| `ConnectedServiceNameCloud` | — | connection:cloud | — | A `cloud` connection | When `propagatedArtifacts` = `true` | Connection whose identity may read the storage. Setting it fails to compile: this task does not take a `cloud` connection yet. |
 | `storageAccountName` | — | string | — | — | When `propagatedArtifacts` = `true` | Storage account that holds the artifacts. Setting it fails to compile. |
 | `containerName` | — | string | — | — | When `propagatedArtifacts` = `true` | Container or bucket inside the account. Setting it fails to compile. |
 | `commonVirtualPath` | — | string | — | — | No. Shown when `propagatedArtifacts` = `true` | Path prefix of the artifacts inside the container. Setting it fails to compile. |
@@ -80,8 +80,8 @@ None.
 7. The task fails when the job or build is not found or the connection cannot see it (404),
    the credentials are refused (401 or 403, naming the connection), or a file download fails.
    A failed request is not tried again (TD-199).
-8. `propagatedArtifacts: true` and the storage inputs fail to compile: cloud connections are
-   not built yet (TD-179).
+8. `propagatedArtifacts: true` and the storage inputs fail to compile: this task does not take a
+   `cloud` connection yet (TD-179).
 
 Deviations from the reference task:
 

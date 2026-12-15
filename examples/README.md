@@ -1,6 +1,6 @@
 # Examples
 
-> Status: every pipeline and template here, except `plugins/` (post-v1), compiles in v1.
+> Status: every pipeline and template here compiles in v1. `plugins/` is a plugin task, built after v1.
 > `TestExamples` (`internal/server/compiler/examples_test.go`) checks each one against a stored
 > golden Plan, and the checks test reads `environment-checks/production.json`.
 
@@ -26,10 +26,10 @@ reusable stages, steps and scripts. App pipelines reference it through
 | [templates-repo/steps/with-timing.yml](templates-repo/steps/with-timing.yml) | step template | `stepList` parameter, `${{ insert }}` |
 | [templates-repo/stages/deploy-docker.yml](templates-repo/stages/deploy-docker.yml) | stage template | `${{ if }}/${{ else }}` choosing **runOnce** or **rolling**, explicit secret mapping |
 | [templates-repo/scripts/](templates-repo/scripts/) | scripts | Git-versioned deploy and rollback scripts (`.ps1` for IIS, `.sh` for Docker) |
-| [docker-api-app/pipeline.yml](docker-api-app/pipeline.yml) | `stages:` root | Stage-template form `- template: …@templates`, `Container@1`, runOnce to staging, `25%` rolling to production |
+| [docker-api-app/pipeline.yml](docker-api-app/pipeline.yml) | `stages:` root | Stage-template form `- template: …@templates`, `Docker@1`, runOnce to staging, `25%` rolling to production |
 | [library-ci/pipeline.yml](library-ci/pipeline.yml) | `jobs:` root | Matrix + `maxParallel` with matrix variables in `pool`, output variables across jobs, `$[ ]` runtime expression |
 | [nightly-db-maintenance/pipeline.yml](nightly-db-maintenance/pipeline.yml) | `stages:` root | `schedules`, pipeline-resource trigger, `pool: server` with `ManualApproval@1` + `Wait@1`, demands |
-| [plugins/webhook-notify/](plugins/webhook-notify/) | plugin bundle | **Post-v1 (plugin SDK deferred).** `task.yaml` manifest + Node handler using the task SDK |
+| [plugins/webhook-notify/](plugins/webhook-notify/) | plugin bundle | `task.yaml` manifest + Node handler using the task SDK. Import it with `minzo-server task import` ([../docs/plugin-sdk.md](../docs/plugin-sdk.md)) |
 | [environment-checks/production.json](environment-checks/production.json) | admin API payload | Production checks: branch control, required template, **approval**, exclusive lock |
 | [../deploy/client/cloud-init.yaml](../deploy/client/cloud-init.yaml), [../deploy/client/user-data.ps1](../deploy/client/user-data.ps1) | bootstrap | Linux and Windows agent auto-registration into a pool + environment |
 
@@ -48,9 +48,9 @@ reusable stages, steps and scripts. App pipelines reference it through
    `postRouteTraffic` (health check).
 6. If any server fails, the remaining batches are skipped and `on.failure` runs
    `iis-standard-rollback.ps1` on the failed server.
-7. To roll back later, open an earlier successful run and click **Redeploy**. The server
-   removes the Build stage and the app-source checkout, then deploys that run's historic
-   `drop` package. Approval is still required.
+7. To roll back later, open an earlier successful run and choose **Rerun** on its deploy stage. The
+   same run gets a new attempt of that stage only, so nothing is built again and it deploys that
+   run's historic `drop` package. Approval is still required.
 
 ## Conventions used
 
@@ -58,8 +58,8 @@ reusable stages, steps and scripts. App pipelines reference it through
 - Secrets (`REGISTRY_TOKEN`, `MaintenanceDbUrl`) live in library variable
   groups. They reach a script only through an explicit `env:` mapping.
 - Image references point at an internal registry (`registry.internal/*`).
-- Every pipeline here uses only v1 features. Post-v1 items (container jobs, plugin tasks,
-  tier-2/3 tasks) are listed in ../docs/roadmap.md.
+- Every pipeline here uses only v1 features. Container jobs, plugin tasks and the tier 2 and 3
+  tasks came after v1 and are built, but no pipeline here uses them.
 - The IIS site and its app pool share the application name.
-- Deploy stages never read Build-stage output variables. A redeploy removes the Build stage,
-  so deploy-time inputs must come from the artifact or from parameters.
+- Deploy stages never read Build-stage output variables. Their inputs come from the artifact or
+  from parameters, so a deploy stage can be rerun on its own.

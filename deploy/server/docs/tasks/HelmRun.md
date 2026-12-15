@@ -20,7 +20,8 @@ from connections.
 
 These inputs are compile errors:
 
-- Cloud connections are not built yet (TD-179):
+- This task does not take a `cloud` connection yet (TD-179;
+  the error text still says "cloud connections are not built yet"):
   `connectionType: Cloud`, `cloudConnection`, `cloudResourceGroup`, `kubernetesCluster`,
   `useClusterAdmin`, `cloudConnectionForRegistry`, `cloudResourceGroupForRegistry`,
   `cloudContainerRegistry`, `chartNameForRegistry`, `chartPathForRegistry` and `remoteRepo`,

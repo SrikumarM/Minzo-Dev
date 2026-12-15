@@ -1,7 +1,8 @@
 # Task catalogue
 
-> Status: implemented in v1, which runs the 20 T1 tasks. A pipeline's tasks are checked against
-> this catalogue when it compiles; any other tier is a compile error. `Wait@1` runs in
+> Status: implemented. 91 of the 161 tasks are built: every T1, T2, T3 and Gated task, and the Cloud
+> tasks `CloudCommand@1` and `CloudCli@1` ([Tiers](#tiers)). A pipeline's tasks are checked against
+> this catalogue when it compiles; a task that is not built is a compile error. `Wait@1` runs in
 > `pool: server` jobs since milestone M7. Since M8 the agent runs `CommandLine@1`, `BashScript@1`, `PowerShellScript@1` and `PythonRun@1`, and the
 > shorthands that compile to them. `ManualApproval@1` runs in `pool: server` since M10, and the agent
 > runs `SecureFileDownload@1` since M11. Since M12 every T1 task runs: the agent runs the file,
@@ -44,11 +45,13 @@ Rules:
 - A value a task page lists as not supported is a compile error, and so is leaving out an
   input whose default is such a value when the input applies to the step, for example
   `HelmRun@1` without `connectionType` (default `Cloud`) for a command that reaches the cluster.
-- Some tasks add demands to their job, listed under "Automatic demands" on their page: `bash`
-  for `BashScript@1`, `docker` for `Docker@1` and `ComposeServices@1`, and
+- Some tasks add demands to their job, listed under "Automatic demands" on their page: for example
+  `bash` for `BashScript@1`, `docker` for `Docker@1` and `ComposeServices@1`, and
   `Agent.OS -equals Windows` for the IIS tasks. The server adds them to each dispatch that any
   agent of the pool may claim; a dispatch pinned to one deployment target gets none, so a
-  wrong target fails at the step instead of waiting. A demand that would depend on an input
+  wrong target fails at the step instead of waiting. A tool that an earlier installer step of the
+  same job puts on the agent is not demanded, and a job, not a deployment, with a job
+  `container` gets only `docker`. A demand that would depend on an input
   value or on the agent's platform, such as `pwsh`, is not added
   (TD-74).
 - The step keys that every step accepts (`displayName`, `name`, `condition`,
@@ -94,7 +97,7 @@ Every task below has a full reference page now. The tier decides when it is impl
 | T1 | v1 | 20 |
 | T2 | after the v1 core | 24 |
 | T3 | built after v1 | 39 |
-| Cloud | provider-pluggable via a `cloud` connection; backlog | 41 |
+| Cloud | provider-pluggable via a `cloud` connection; `CloudCommand@1` and `CloudCli@1` are built, the other 39 are backlog | 41 |
 | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog | 11 |
 | Gated | logs in to remote machines; built after v1 (batch Gated), and rejected unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` | 6 |
 | Dep | deprecated at the source; spec only, not planned | 20 |
@@ -142,6 +145,8 @@ Tier 3 is built the same way. These batches are built:
   `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and
   `SqlRemoteDacpacDeploy@1` over PowerShell remoting on Windows agents. The server rejects them
   unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
+- Cloud: `CloudCommand@1` and `CloudCli@1` over the `cloud` connection kind, which holds an AWS,
+  Azure or OCI account. No other task takes a `cloud` connection yet.
 
 Some inputs of these tasks are still compile errors; each page says which and why.
 

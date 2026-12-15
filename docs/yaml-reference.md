@@ -168,8 +168,8 @@ Rules:
 - The run's display name is the build number, then a space and the first line of the commit message unless `appendCommitMessageToRunName` is `false`. Control characters are removed, and it is cut at 255 characters.
 - A run whose pipeline could not be compiled gets the default format.
 
-A step can change the number later with `build.updatebuildnumber`
-(see [logging-commands.md](logging-commands.md)).
+A step cannot change the number yet: the agent ignores `build.updatebuildnumber` with a warning
+(see [logging-commands.md](logging-commands.md#buildupdatebuildnumber)).
 
 ### lockBehavior
 
@@ -399,7 +399,7 @@ steps:
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `repository` | string | required | Alias used by `@alias` and `checkout: <alias>`. Must not be `self` or `none`, which `checkout` uses. |
-| `type` | `git` \| `github` \| `gitlab` \| `library` | `git` | With `type: git`, the kind of the service connection in `endpoint` decides the git host. `library` reads a template library that applies to the pipeline's project ([templates.md](templates.md)): `name` is the library, global and without regard to case, `ref` is `main` (the newest version), a tag (`refs/tags/<tag>` or its bare name) or a version id, and `endpoint`, `trigger` and `checkout` of its alias are diagnostics. |
+| `type` | `git` \| `github` \| `gitlab` \| `library` | `git` | With `type: git`, the kind of the service connection in `endpoint` decides the git host. `library` reads a template library that applies to the pipeline's project ([templates.md](templates.md)): `name` is the library, global and without regard to case, `ref` is `main` or `latest` (the newest version), a tag (`refs/tags/<tag>` or its bare name) or a version id, and `endpoint`, `trigger` and `checkout` of its alias are diagnostics. |
 | `name` | string | required | Repository path under the connection URL, for example `platform/pipeline-templates`; `project/repo` on `ms-git-repos` ([git-hosts.md](git-hosts.md#1-capabilities-by-connection-kind)). |
 | `ref` | string | `refs/heads/main` | Branch, tag or 40-character commit SHA, in lowercase hex. A short name is a branch. `${{ }}` is allowed here. |
 | `endpoint` | string | the pipeline's own connection | Name of the git connection, in the pipeline's project, that gives access to the repository. A missing connection, or one that is not a git kind, is a diagnostic. With `type: github` or `type: gitlab`, the connection must be of that kind. |
@@ -408,9 +408,10 @@ steps:
 Pinning: at compile time the server resolves every `ref` to a commit SHA on its mirror and
 stores it on the run. A branch or tag is read after fetching every branch and tag; a tag pins
 the tag's commit; a SHA the mirror lacks is fetched. Every checkout and template read in that run
-uses the pinned SHA, and a redeploy reuses it (see
+uses the pinned SHA, and a rerun reuses it (see
 [artifacts-and-redeploy.md](artifacts-and-redeploy.md)). A ref that does not resolve fails the
-compile.
+compile. A run of a pull request from a fork cannot pin repository resources: a repository
+resource that its pipeline has fails the compile.
 
 #### Repository triggers
 
@@ -447,8 +448,8 @@ resources:
       endpoint: templates-repo
 ```
 
-Each repository resource exposes these variables:
-`resources.repositories.<alias>.name`, `.ref`, `.type`, `.id`, `.url`, `.version`
+Repository resources expose no variables yet. The design names them
+`resources.repositories.<alias>.name`, `.ref`, `.type`, `.id`, `.url` and `.version`
 (see [variables.md](variables.md#resources)).
 
 ### Pipeline resources
@@ -475,9 +476,9 @@ steps:
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `pipeline` | string | required | Alias. Used by `download: <alias>` and the `resources.pipeline.<alias>.*` variables. |
+| `pipeline` | string | required | Alias. Used by `download: <alias>`. |
 | `source` | string | required | Name of the source pipeline, matched in any letter case. A source that does not exist is a diagnostic. |
-| `project` | string | current project | Project of the source pipeline. Another project compiles with a warning: its artifacts cannot be downloaded (TD-57). |
+| `project` | string | current project | Project of the source pipeline. Another project resolves only in a run that a user queues by hand, when that user may see every pipeline and every run of that project. In any other run the resource pins no run, with a compile warning. Its artifacts cannot be downloaded in either case (TD-57). |
 | `version` | string | — | The build number (`Build.BuildNumber`) of the source run to consume, for example `20261020.1`. Since M9 the run pins the newest completed run of the source with that build number that is not a pull request run or a redeploy run, whatever its result. When none exists, the run fails to compile with an error naming the resource and the version. |
 | `branch` | string | the source's default branch | Branch used to pick the run when the run was not started by this resource's trigger and has no `version`: the newest `Succeeded` run of the source on it. Pull request runs and redeploy runs are never picked. |
 | `tags` | list | — | Run tags the picked run must carry. Runs carry no tags yet, so a resource with `tags` pins no run, also with `version`, and a download from it fails with a message that run tags are not supported (TD-58). |
@@ -500,18 +501,18 @@ Pipeline triggers:
 - A pull request run never fires a pipeline trigger, whatever its result.
 - When both pipelines build the same repository, the new run builds the source run's branch and
   commit. Otherwise it builds this pipeline's default-branch head.
-- A source pipeline in another project is allowed, with a compile warning. Its run is pinned and
-  can trigger this pipeline, but its artifacts cannot be downloaded: since M9 a run reads only
-  artifacts of its own project, until a grant exists (TD-57).
+- A source pipeline in another project never triggers this pipeline. A run queued by hand can still
+  pin its run (see `project` above), but its artifacts cannot be downloaded: since M9 a run reads
+  only artifacts of its own project, until a grant exists (TD-57).
 
-Each pipeline resource exposes `resources.pipeline.<alias>.runID`, `.runName`, `.pipelineName`,
-`.sourceBranch`, `.sourceCommit` and more (full list TBD; see
-[variables.md](variables.md#resources)). Artifacts of the resource run download to
+Pipeline resources expose no variables yet. The design names them
+`resources.pipeline.<alias>.runID`, `.runName`, `.pipelineName`, `.sourceBranch`, `.sourceCommit`
+and more (full list TBD; see [variables.md](variables.md#resources)). Artifacts of the resource run download to
 `$(Pipeline.Workspace)/<alias>/<artifact>`.
 
 ### Container resources
 
-> Status: implemented after v1 (2026-10-29), in ADR 0030. It was deferred from v1 on 2026-10-21, see roadmap.
+> Status: implemented after v1 (2026-10-29), in ADR 0030. It was deferred from v1 on 2026-10-21.
 
 `resources.containers[]` declares container images for container jobs (`container`), service
 containers (`services`) and step targets (`target`). Container jobs run on Linux agents with
@@ -726,7 +727,8 @@ variables:
 
 Precedence, highest first: **matrix leg > job > stage > root > queue-time > pipeline settings**. A
 variable set in YAML therefore wins over a queue-time value of the same name, and the predefined
-variables win over all of them. Secret handling, output
+variables win over all of them. A queue-time value counts only for a name the pipeline declares
+([variables.md](variables.md#queue-time-and-pipeline-settings-variables)). Secret handling, output
 variables, environment-variable mapping and groups are in [variables.md](variables.md).
 
 ## pool
@@ -766,13 +768,15 @@ Demands are matched against each agent's capabilities: the detected ones, values
 `minzo-client configure --capability key=value`, and user capabilities set by an admin (see
 [agents.md](agents.md#concepts), which lists the detected capabilities). Names, the `-equals`
 operator and values ignore case. A demand in any other form never matches.
-Some tasks add demands on their own, as their pages list under "Automatic demands": `bash` for
-`BashScript@1`, `docker` for `Docker@1` and `ComposeServices@1`, and
-`Agent.OS -equals Windows` for `IISSiteDeploy@1` and `IISSiteManage@1`. Since M12 the server adds
-them to every dispatch of the job that any agent of the pool may claim. A dispatch pinned to one
+Some tasks add demands on their own, as their pages list under "Automatic demands": for example
+`bash` for `BashScript@1`, `docker` for `Docker@1` and `ComposeServices@1`, `npm` for `NpmCli@1`,
+`maven` for `MavenBuild@1`, and `Agent.OS -equals Windows` for the IIS tasks. Since M12 the server
+adds them to every dispatch of the job that any agent of the pool may claim. A dispatch pinned to one
 deployment target or hook agent gets none, so a wrong target fails at the step instead of
-waiting. The Plan does not show them. A demand that depends on an input value, such as `pwsh`, is
-not added (TD-74).
+waiting. The server does not add a tool that an earlier installer step of the same job puts on the
+agent, such as `npm` after `InstallNode@1`. A job, not a deployment, with a job `container` gets
+only `docker`, because the image brings the tools. The Plan does not show these demands. A demand
+that depends on an input value, such as `pwsh`, is not added (TD-74).
 
 `pool: server` jobs run server tasks only: `ManualApproval@1`, `ManualPause@1`, `Wait@1` and `HttpRequest@1`
 (see [tasks/README.md](tasks/README.md)). Since M7 the server runs `Wait@1`, since M10
@@ -1285,10 +1289,10 @@ hook of a target runs on that target's agent.
   artifacts", that downloads every artifact of the run to `$(Pipeline.Workspace)/<artifact>`.
   A run without artifacts makes that step succeed with nothing downloaded. Add
   `- download: none` to the hook's steps to opt out. Artifacts of pipeline resources are not
-  downloaded automatically; add `- download: <alias>`. On a redeploy, the server sends the
-  download to the source run (see [artifacts-and-redeploy.md](artifacts-and-redeploy.md)).
+  downloaded automatically; add `- download: <alias>`. A rerun of the stage downloads the same
+  run's artifacts (see [artifacts-and-redeploy.md](artifacts-and-redeploy.md)).
 - **Implicit `checkout: none`.** Deployment hooks do not check out any repository unless a step
-  asks for one, for example `- checkout: templates`. A redeploy removes any `checkout: self`.
+  asks for one, for example `- checkout: templates`.
 
 ```yaml
 deploy:
@@ -1311,7 +1315,7 @@ execution path.
 | Shorthand | Compiles to | Notes |
 |---|---|---|
 | `script` | `CommandLine@1` | bash on Linux, cmd on Windows. |
-| `bash` | `BashScript@1` | On Windows the job gets a `bash` demand. |
+| `bash` | `BashScript@1` | The job gets a `bash` demand, on every platform. |
 | `pwsh` | `PowerShellScript@1` with `pwsh: true` | PowerShell 7+ on every OS. |
 | `powershell` | `PowerShellScript@1` | Windows PowerShell 5.1 on Windows, `pwsh` elsewhere. |
 | `publish` + `artifact` | `ArtifactPublish@1` | Immutable upload. |
@@ -1378,7 +1382,7 @@ execution path.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `download` | `current` \| pipeline alias \| `none` | required | `current`: this run; in a redeploy run, the source run. Alias: the run of a [pipeline resource](#pipeline-resources). `none`: opt out of the deployment auto-download. |
+| `download` | `current` \| pipeline alias \| `none` | required | `current`: this run. Alias: the run of a [pipeline resource](#pipeline-resources). `none`: opt out of the deployment auto-download. |
 | `artifact` | string | all artifacts | Artifact to download. Without it, every artifact of the run is downloaded, and a run without artifacts fails the step. |
 | `patterns` | string | `**` | File patterns inside the artifact, one per line; a line that starts with `!` excludes. A pattern that keeps no file gives a warning. |
 
@@ -1442,7 +1446,7 @@ The agent fails the checkout step when `path` is absolute or rooted, starts with
 the workspace with `..`, is `.`, names `a`, `b` or `TestResults` (in any case) or a folder inside
 them, or equals, holds or sits inside the checkout folder of another repository in the job. It
 does not expand `$(var)` macros in checkout options. Checkout needs git 2.31 or later on the
-agent.
+agent. The Windows agent brings its own git and uses it when none is on `PATH`.
 
 Agents fetch through the server's git proxy with a short-lived job token, and only the commit
 SHA pinned for the run (see [agents.md](agents.md)).
@@ -1741,7 +1745,9 @@ The compiler rejects these with a precise error at `file:line:col`. Nothing is s
 | Unknown keys | Rejected with a did-you-mean suggestion. |
 | Unknown tasks or versions | Rejected with a did-you-mean suggestion. |
 | A task without `@Major` | "task 'X' needs a major version". |
-| Catalogue tasks outside Tier 1 | "task 'X@n' is tier T2: task not implemented yet" (not in v1). |
+| `pool` on a deployment hook | All hooks of a target run on one agent. Set `pool` on the deployment. |
+| Catalogue tasks that are not built yet | "task 'X@n' is tier Svc: task not implemented yet". [tasks/README.md](tasks/README.md#tiers) lists what is built. |
+| Remote-login tasks (Gated tier), unless the server allows them | "task 'X@n' logs in to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true". |
 
 Example diagnostics. Each has a severity (`error` or `warning`), a position and a message. An
 error inside a template names the line that included it.

@@ -350,7 +350,9 @@ Secret output variables are not among them.
 
 A stage or job condition sees, besides the two contexts:
 
-- `variables`: the pipeline-settings and queue-time variables, the YAML variables of its scopes
+- `variables`: the pipeline-settings variables, the queue-time variables whose name the pipeline
+  declares ([variables.md](variables.md#queue-time-and-pipeline-settings-variables)), the YAML
+  variables of its scopes
   (root and stage for a stage, and the job's own for a job), and the predefined variables that
   the run has, such as `Build.Reason` and `Build.BuildId`, and the variable groups in scope (a
   secret as a placeholder that matches no value). `$[ ]` values are not there: they exist once
@@ -466,8 +468,9 @@ jobs:
   `System.*`
 
 Everything else is undefined at compile time and evaluates to `''`: agent variables, environment
-variables, outputs, `dependencies`, `counter()`, secrets, and variable-group values. The
-compile-time column in [variables.md](variables.md) marks each
+variables, outputs, `dependencies`, secrets, and variable-group values. `counter()` and the status
+functions are a compile error in `${{ }}`: "counter() is runtime only; it cannot be used in
+${{ }}". The compile-time column in [variables.md](variables.md) marks each
 predefined variable.
 
 ```yaml
@@ -509,7 +512,7 @@ variables:
   patch: $[ counter(format('{0}.{1}', variables['major'], variables['minor']), 0) ]
 
 steps:
-  - script: echo "##mz[build.updatebuildnumber]$(major).$(minor).$(patch)"
+  - script: echo "version $(major).$(minor).$(patch)"
 ```
 
 Changing `minor` to `5` starts a new prefix, so `patch` restarts at `0`.

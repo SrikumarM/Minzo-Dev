@@ -140,7 +140,7 @@ flowchart TD
     H -- "no" --> I["Wait in the queue"]
     I --> H
     H -- "yes" --> J{"Strategy"}
-    J -- "run once" --> K["One dispatch"]
+    J -- "run once" --> K["One dispatch, or one per target, all at once"]
     J -- "rolling" --> L["Batch of up to maxParallel targets"]
     L --> M{"Batch ok?"}
     M -- "yes, more targets" --> L
@@ -160,7 +160,7 @@ flowchart TD
     A["Person opens a finished stage on the run page"] --> B{"Which button?"}
     B -- "Rerun failed jobs" --> C
     B -- "Rerun all jobs" --> C
-    B -- "Rerun just this stage" --> C
+    B -- "Rerun Stage or<br/>Rerun just this stage" --> C
     C{"Earlier stages' logs, variables and artifacts still there?"}
     C -- "no" --> X(["Refused: inputs gone"])
     C -- "yes" --> D["Mark the old attempt superseded"]
@@ -172,8 +172,8 @@ flowchart TD
 
     R1["Retain on a run"] --> R2["Pin lease held by that person"]
     R3["Newest runs of a pipeline"] --> R4["Derived lease"]
-    R5["Newest successful run on each environment"] --> R4
-    R6["Source of a redeploy"] --> R4
+    R5["Newest successful runs on each environment, as many as its keep releases"] --> R4
+    R6["Source of an old redeploy run, or pinned as a resource"] --> R4
     R2 --> R7["Pruner skips any run with a lease"]
     R4 --> R7
     R7 --> R8["Everything else is deleted when retention says so"]
@@ -228,39 +228,55 @@ PNG: [flowcharts-08-web-ui-map.png](diagrams/flowcharts-08-web-ui-map.png)
 
 ```mermaid
 flowchart TD
-    Login["Sign in"] --> Shell["App shell: sidebar, project switcher above the title"]
+    Login["Sign in"] --> Shell["App shell: sidebar, and a top bar with the project switcher"]
     Shell --> Dash["Dashboard"]
     Shell --> Delivery
     Shell --> Agents
     Shell --> Settings
     Shell --> Admin
-    Shell --> Guide["Guide: every task and the authoring references"]
-    Shell --> Projects["Projects (link in the project switcher)"]
-    Shell --> Acct["My account"]
+    Shell --> Org
+    Shell --> Bak
+    Shell --> Guide["Guide (top bar): every task and the authoring references"]
+    Shell --> Acct["Account menu (top bar): My account, Sign out"]
 
     subgraph Delivery["Delivery"]
         Pipes["Pipelines: Recent, All (folders), Runs"] --> Pipe["Pipeline: Runs, Stages, Branches, Analytics"]
-        Pipe --> Run["Run: Summary, Environments, Stages and Jobs"]
+        Pipe --> Run["Run: Summary (Stages, Jobs, Graph), Tests, Environments"]
+        Pipe --> Edit["YAML editor"]
         Run --> Jobs["Jobs view: step list and log"]
         Run --> Review["Review panel: approve or reject"]
         Pipes --> Wiz["New pipeline wizard"]
-        Envs["Environments"] --> Env["Environment: Deployments, Approvals and checks, Resources"]
+        Envs["Environments"] --> Env["Environment: Deployments, Approvals and checks, Resources, Settings"]
     end
 
     subgraph Agents["Agents"]
+        Tpl["Templates"]
         Pools["Pools and agents (tabs)"]
         Tokens["Tokens (expire; extend or rotate)"]
+        Bin["Agent binaries"]
     end
 
     subgraph Settings["Project settings"]
         Conns["Connections"]
         Lib["Library: variable groups, secure files"]
+        Notif["Notifications"]
+        Keep["Retention"]
     end
 
-    subgraph Admin["Administration"]
+    subgraph Admin["User management"]
         Users["Users"]
         Roles["Roles"]
+    end
+
+    subgraph Org["Organization"]
+        Prefs["Organization preferences: branding, email, MCP, single sign-on, MFA, security, housekeeping"]
+        Projects["Projects"]
         Audit["Audit log with chain check"]
+    end
+
+    subgraph Bak["Backups"]
+        DbBak["Database backups"]
+        AudBak["Audit log backups"]
     end
 ```
 

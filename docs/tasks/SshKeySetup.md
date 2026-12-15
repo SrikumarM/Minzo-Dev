@@ -50,7 +50,8 @@ own `env:` still wins over them.
 1. The agent fetches `sshKeySecureFile` into a file of its own in `$(Agent.TempDirectory)`, so
    it neither replaces nor deletes the file a [`SecureFileDownload@1`](SecureFileDownload.md)
    step wrote for the same secure file, and limits the file's permissions to the agent user. The server gives the file to the job only because this step names it.
-2. It appends `knownHostsEntry` to `~/.ssh/known_hosts` of the agent user. A line the file
+2. It appends `knownHostsEntry` to `~/.ssh/known_hosts` of the agent user. An entry with a line break
+   in it fails the task, and so does a line break in a `config*` input. A line the file
    already holds is not added again, and is not removed at the end.
 3. It starts an `ssh-agent -s` for the job, or uses the one an earlier `SshKeySetup@1` step of
    the same job started, so every key of the job stays loaded. An `ssh-agent` the agent process

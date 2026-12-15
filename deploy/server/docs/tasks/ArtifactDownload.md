@@ -50,8 +50,8 @@ Allowed values column means any value.
 ## Behaviour
 
 1. Pick the source run:
-   - `buildType: current`: this run. On a redeploy, the server has already rewritten this to
-     the original run's id (see below).
+   - `buildType: current`: this run. A rerun of a stage reads the same run's artifacts. Only in a
+     redeploy run, made before redeploy was removed, does it mean the original run (see below).
    - A pipeline alias: the run that `resources.pipelines` resolved for this run.
    - `buildType: specific`: a run of `definition` in `project`:
      - `specificBuildWithTriggering: true` and this run was triggered by a run of
@@ -106,8 +106,9 @@ automatic download of a `deploy` hook, which then succeeds with nothing download
 
 ### Redeploy resolution
 
-A redeploy re-runs only the deployment jobs of an older successful run. The server decides which
-run a download reads:
+Redeploy was removed on 2026-12-09: rerun the deploy stage instead. This section applies only to
+redeploy runs made before that date. Such a run ran only the deployment jobs of an older successful
+run, and the server decides which run its downloads read:
 - `ArtifactDownload@1` with `buildType: current` (or `source: current`) takes the original
   run's artifacts.
 - The automatic download in the `deploy` hook also takes the original run's artifacts.

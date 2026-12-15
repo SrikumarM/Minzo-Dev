@@ -1,6 +1,6 @@
 # Migrating from Azure Pipelines YAML
 
-> Status: implemented after v1 (2026-10-29). It was deferred from v1 on 2026-10-21, see roadmap.
+> Status: implemented after v1 (2026-10-29). It was deferred from v1 on 2026-10-21.
 
 `minzo-migrate` is a one-time converter. It turns Azure Pipelines YAML files into the platform's `pipeline.yml` format and reports everything it cannot convert. This is the only document that names the source format. It does so only to say what the tool reads.
 
@@ -109,8 +109,8 @@ Original YAML comments and key order are kept.
 
 It reports, as `# TODO(minzo-migrate):` comments:
 
-- tasks that will not compile yet (Cloud, Svc, Dep), Gated tasks, and tasks that are not in the
-  task map
+- Cloud, Svc and Dep tasks, which do not compile yet (except `CloudCli@1`, [Tasks](#tasks)), Gated
+  tasks, and tasks that are not in the task map
 - `vmImage` and other unsupported keys
 - repository types and providers with no platform equivalent
 
@@ -135,9 +135,9 @@ When any TODO remains, the tool exits with code `2`.
 | `##vso[task.complete result=…]msg` | `##mz[task.complete result=…]msg` |
 | `##vso[task.prependpath]path` | `##mz[task.prependpath]path` |
 | `##vso[task.setprogress value=…]` | `##mz[task.setprogress value=…]` |
-| `##vso[task.uploadfile]`, `task.addattachment`, `task.uploadsummary` | Same action under `##mz[` |
-| `##vso[artifact.upload artifactname=…]` | `##mz[artifact.upload artifactname=…]` |
-| `##vso[build.updatebuildnumber]`, `build.addbuildtag`, `build.uploadlog` | Same action under `##mz[` |
+| `##vso[task.uploadfile]`, `task.addattachment`, `task.uploadsummary` | Same action under `##mz[`. Not supported yet: the agent ignores it with a warning |
+| `##vso[artifact.upload artifactname=…]` | `##mz[artifact.upload artifactname=…]`. Not supported yet: the agent ignores it with a warning. Use `ArtifactPublish@1` |
+| `##vso[build.updatebuildnumber]`, `build.addbuildtag`, `build.uploadlog` | Same action under `##mz[`. Not supported yet: the agent ignores it with a warning |
 | `##[group]`, `##[endgroup]`, `##[section]`, `##[warning]`, `##[error]`, `##[debug]`, `##[command]` | Unchanged |
 
 See [../logging-commands.md](../logging-commands.md).
@@ -211,7 +211,7 @@ What the tool does per tier:
 |---|---|---|
 | T1 | Rename the task to `<Platform>@1` and apply the input renames | Runs |
 | T2, T3 | Same | Runs: every T2 and T3 task has shipped |
-| Cloud | Same, plus a `# TODO(minzo-migrate):` noting that it needs a cloud provider adapter (backlog) | Compile error until an adapter exists |
+| Cloud | Same, plus a `# TODO(minzo-migrate):` noting that it needs a cloud provider adapter (backlog) | Compile error: not built yet. Exception: `CloudCli@1` is built and runs with a `cloud` connection (AWS, Azure or OCI), although the tool still adds the TODO |
 | Svc | Same, plus a TODO naming the platform service it needs (the Note column of [task-map.md](task-map.md)) | Compile error until that service exists |
 | Gated | Same, plus a TODO warning that it logs in to another machine | Rejected unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` |
 | Dep | Rename to the deprecated twin **and** add a TODO naming the replacement task when the Note column of [task-map.md](task-map.md) names one ("use ..."), else saying it is not planned | Compile error (not planned) |
@@ -284,7 +284,7 @@ done
 - **No server configuration.** Service connections, environments, approvals and checks, variable groups, secure files, agent pools and branch policies live in server configuration. Recreate them on the platform. See [After conversion](#after-conversion).
 - **No hosted agents.** Every `vmImage` needs a self-hosted pool.
 - **Unsupported features stay unsupported**: canary, Kubernetes environment resources, `resources.builds|packages|webhooks`, `checkout.lfs`, Windows container jobs.
-- **Tiers.** Tasks that map to Cloud, Svc or Dep names do not compile; Gated tasks compile only
+- **Tiers.** Tasks that map to Cloud, Svc or Dep names do not compile, except `CloudCli@1`; Gated tasks compile only
   when an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. Every T1, T2 and T3 task runs.
 - **Source versions.** Inputs are cloned from the latest source version. An input that only an
   older version had fails at compile time.
@@ -443,13 +443,15 @@ What changed:
 | `AzureCLI@2` | `CloudCli@1`; `azureSubscription` to `cloudConnection`; TODO: Cloud tier (backlog) |
 | `Agent.OS` | `Windows_NT` to `Windows` |
 
-Three TODOs remain, so the exit code is `2`.
+Three TODOs remain, so the exit code is `2`. The third one is out of date: `CloudCli@1` is built.
+Create a `cloud` connection with that name, then delete the comment. `CloudCli@1` has no
+`connectionType` and no `ciServerConnection` input, so remove them where the source step set them.
 
 ## After conversion
 
 `minzo-migrate` does not touch server configuration. Recreate it on the platform:
 
-1. **Service connections.** One per git host (`ms-git-repos` for Azure Repos, `github`, `gitlab`, `generic-git`) and per registry. Replace every `TODO-connection`. See [../api/rest.md](../api/rest.md#apiconnections).
+1. **Service connections.** One per git host (`ms-git-repos` for Azure Repos, `github`, `gitlab`, `generic-git`) and per registry, and one `cloud` connection per cloud account that `CloudCli@1` steps use. Replace every `TODO-connection`. See [../api/rest.md](../api/rest.md#apiconnections).
 2. **Pools and agents.** Create self-hosted pools and register agents. Replace every `TODO-pool`. See [../agents.md](../agents.md).
 3. **Environments and checks.** Create each environment and add its checks. Source approvals become an `approval` check; branch control, required template and exclusive lock map to `branch_control`, `required_template` and `exclusive_lock`. See [../environments-and-approvals.md](../environments-and-approvals.md).
 4. **Variable groups and secure files.** Recreate them. Map each secret explicitly in `env:`. Secrets are never mapped automatically. See [../variables.md](../variables.md).

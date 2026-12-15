@@ -283,6 +283,8 @@ Write-Host "##mz[task.setprogress value=40]Uploaded 4 of 10 files"
 
 ## task.uploadfile
 
+Not supported yet: the agent ignores the command with a warning ([Rules](#rules)).
+
 Uploads a file and attaches it to the step's log, so it can be downloaded with the logs. The
 message is the file path. Storage location TBD.
 
@@ -295,6 +297,8 @@ Write-Host "##mz[task.uploadfile]$env:BUILD_SOURCESDIRECTORY\test-output\report.
 ```
 
 ## task.addattachment
+
+Not supported yet: the agent ignores the command with a warning ([Rules](#rules)).
 
 Uploads a file as a typed, named attachment of the run. The message is the file path.
 
@@ -315,6 +319,8 @@ TBD: how attachments are listed and downloaded.
 
 ## task.uploadsummary
 
+Not supported yet: the agent ignores the command with a warning ([Rules](#rules)).
+
 Uploads a file shown on the run's summary page. The message is the file path. Format TBD
 (Markdown proposed).
 
@@ -329,6 +335,8 @@ Write-Host "##mz[task.uploadsummary]$PWD\summary.md"
 ```
 
 ## artifact.upload
+
+Not supported yet: the agent ignores the command with a warning ([Rules](#rules)).
 
 Uploads a folder or file as a run artifact. The message is the path. It follows the same rules
 as `ArtifactPublish@1`: artifacts are immutable, and a second upload with the same name in the
@@ -348,6 +356,8 @@ Write-Host "##mz[artifact.upload artifactname=drop]$env:BUILD_ARTIFACTSTAGINGDIR
 
 ## build.updatebuildnumber
 
+Not supported yet: the agent ignores the command with a warning ([Rules](#rules)).
+
 Changes the run number (`Build.BuildNumber`). The message is the new number.
 
 ```bash
@@ -361,6 +371,8 @@ Write-Host "##mz[build.updatebuildnumber]1.4.$env:BUILD_BUILDID"
 TBD: whether later steps in the same job see the new value in `Build.BuildNumber`.
 
 ## build.addbuildtag
+
+Not supported yet: the agent ignores the command with a warning ([Rules](#rules)).
 
 Adds a tag to the run. The message is the tag. Not in v1: runs carry no tags, so a pipeline
 resource's `tags` filter pins no run (TD-58,
@@ -376,6 +388,8 @@ Write-Host "##mz[build.addbuildtag]release-candidate"
 
 ## build.uploadlog
 
+Not supported yet: the agent ignores the command with a warning ([Rules](#rules)).
+
 Uploads a file and adds it to the run's logs. The message is the file path.
 
 ```bash
@@ -389,7 +403,7 @@ Write-Host "##mz[build.uploadlog]$env:BUILD_SOURCESDIRECTORY\logs\migrate.log"
 ## Formatting commands
 
 Formatting commands change how a line is shown in the log viewer. They use `##[...]` without the
-`ci` prefix and take no properties.
+`mz` prefix and take no properties.
 
 | Command | Effect |
 |---|---|
@@ -420,7 +434,7 @@ Write-Host "##[section]Tests"
 Write-Host "##[error]Database not reachable"
 ```
 
-The agent stores formatting lines as they are written; the web UI styles them. `##[warning]` and `##[error]` create no timeline issue: use `task.logissue` for that. A
+The agent stores formatting lines as they are written; the web UI styles them. It also tints other lines that read as an error or a warning, such as `error CS0103: ...`, and drops terminal colour codes; the raw log keeps them. `##[warning]` and `##[error]` create no timeline issue: use `task.logissue` for that. A
 `##[name]` that is not in the table, or one without its `]`, is malformed ([Rules](#rules)).
 
 ## Groups

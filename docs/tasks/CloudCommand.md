@@ -1,6 +1,6 @@
 # CloudCommand@1
 
-> Status: implemented (design/cloud-tasks-plan.md). Needs a cloud connection (AWS, Azure or OCI).
+> Status: implemented. Needs a cloud connection (AWS, Azure or OCI).
 
 > Tier: Cloud.
 

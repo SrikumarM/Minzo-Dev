@@ -55,12 +55,15 @@ None.
    - SqlPackage is `sqlpackage` on the step's `PATH`, else the `SqlPackage.exe` of the newest
      `%ProgramFiles%\Microsoft SQL Server\<nnn>\DAC\bin` folder
      (TD-153). When neither exists, the task fails.
-   - The target comes from `TargetMethod`: `/TargetServerName`, `/TargetDatabaseName` and, for
-     `sqlServerAuthentication`, `/TargetUser` and `/TargetPassword`; or
-     `/TargetConnectionString`; or only the profile. The whole connection string is masked in
-     the log, because it usually holds a password.
-   - Run `SqlPackage /Action:Publish /SourceFile:<dacpac>` with the target, `/Profile:` when
-     `PublishProfile` is set, and `AdditionalArguments` split into words at spaces.
+   - The target comes from `TargetMethod`: the server and database, with the SQL login for
+     `sqlServerAuthentication`; or the connection string; or only the profile. A SQL login or a
+     connection string never goes on the command line. The task writes it to a publish profile in
+     `Agent.TempDirectory`, readable by the agent's user only, and merges `PublishProfile` into it
+     when that is set; the target in the task's inputs wins. The whole connection string is masked
+     in the log, because it usually holds a password.
+   - Run `SqlPackage /Action:Publish /SourceFile:<dacpac>` with `/TargetServerName` and
+     `/TargetDatabaseName` for `windowsAuthentication`, `/Profile:` when there is a profile, and
+     `AdditionalArguments` split into words at spaces.
 2. For `TaskType: sqlQuery` or `sqlInline`:
    - The task copies `SqlFile` (UTF-8, or UTF-16 with a byte order mark) or `InlineSql` into a
      temporary `.sql` file and runs it with `Invoke-Sqlcmd -InputFile` against `ServerName` and

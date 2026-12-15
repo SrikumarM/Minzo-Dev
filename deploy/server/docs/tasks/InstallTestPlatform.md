@@ -14,7 +14,7 @@ Installs the .NET test platform package, the console test runner and its data co
 | Item | Value |
 |---|---|
 | Platforms | Windows |
-| Automatic demands | None. |
+| Automatic demands | `Agent.OS -equals Windows` |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 The installed runner is visible to later steps in the same job. It does not add an agent

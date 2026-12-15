@@ -59,7 +59,7 @@ of them.
 | Free-tier behavior | One job at a time, or none until a grant is approved | No tiers |
 | Where jobs run | Vendor-hosted VMs, or your agents counted against the quota | Your Linux, Windows and macOS machines, with several agents per host |
 | Network | Agents call the vendor's service | Agents call your server over outbound HTTPS. Targets open no inbound port. |
-| Setup time | Minutes, with no server to run | About 5 minutes with `setup.sh` (Docker Compose: server, PostgreSQL, S3-compatible store) |
+| Setup time | Minutes, with no server to run | About 5 minutes with `setup.sh` (Docker Compose: server, PostgreSQL and, when you ask for it, an S3-compatible store) |
 | YAML changes | Not applicable | Same stage / job / step / deployment style. Existing files are converted once with `minzo-migrate`, which reports anything it cannot convert. |
 | Code, logs and secrets | Stored with the vendor | Kept in your PostgreSQL and object store. Secrets are encrypted with your own `MZ_MASTER_KEY`. |
 | Production gates | Varies | Approvals, branch control and locks live on the environment, not in YAML |
@@ -97,13 +97,17 @@ The steps below use the web UI. Every step also has an API call ([docs/api/rest.
 
 **1. Start the server stack** (PostgreSQL, S3-compatible storage, `minzo-server`). It needs a
 TLS certificate in `deploy/server/tls/server.crt` and `deploy/server/tls/server.key`; that folder
-is gitignored. See [Make the TLS certificate](#2-make-the-tls-certificate).
+is gitignored. See [Make the TLS certificate](#2-make-the-tls-certificate). The three `MZ_S3_` values
+turn on the built-in object store; to use an external bucket, see
+[Choose what runs](#1-choose-what-runs-compose_profiles).
 
 ```sh
 git clone https://github.com/SrikumarM/Minzo-Dev.git minzo
 cd minzo/deploy/server
 mkdir -p tls                          # then copy server.crt and server.key into it
-./setup.sh https://localhost:8443     # writes .env with random secrets and starts the stack
+# writes .env with random secrets and starts the stack
+MZ_S3_ENDPOINT=http://objects:8333 MZ_S3_PUBLIC_ENDPOINT=http://localhost:8333 MZ_S3_ACCESS_KEY=ci \
+  ./setup.sh https://localhost:8443
 ```
 
 **2. Create the first admin.** At the end, `setup.sh` prints a **setup token** once. Open
@@ -114,8 +118,9 @@ and password. If you lost the token, see [Create the first admin](#4-create-the-
 **Auto-create** and the new pool `linux-docker-builds`. Copy the token (`mz_…`); it is shown only
 once. API: `POST /api/regtokens`.
 
-**4. Register an agent** on a Linux machine with git 2.31 or later. The machine must trust the
-server's certificate; if it is self-signed, add it to the system trust store:
+**4. Register an agent** on a Linux machine with git 2.31 or later. The server carries no agent
+binaries, so first build and import one ([Build and release the agent](#build-and-release-the-agent));
+until then the download answers `404`. The machine must trust the server's certificate; if it is self-signed, add it to the system trust store:
 
 ```sh
 sudo curl -fsSL https://localhost:8443/download/minzo-client-linux-amd64 -o /usr/local/bin/minzo-client
@@ -209,7 +214,8 @@ flowchart LR
 - **Per job:** `strategy.maxParallel` caps how many matrix legs or parallel slots run at the same
   time. `strategy.rolling.maxParallel` sets a deployment's batch size, as a count or a percentage.
 - **Per machine:** one agent runs one job, but one host can hold several agents. Each lives in its
-  own folder with its own service, named `minzo.<pool>.<name>`.
+  own folder with its own service, named `minzo.<pool>.<name>` (a branded binary uses its own name
+  in place of `minzo`).
 - **When a job waits:** the run page says why. Examples: no agent of the pool is online, all of
   them are busy (and with which pipeline), no idle agent meets the job's demands, or some number
   of jobs are ahead in the queue.
@@ -232,7 +238,7 @@ The binaries are `minzo-server`, `minzo-client` and `minzo-migrate`; the Go modu
 | Problem | How the platform addresses it |
 |---|---|
 | Hosted CI meters parallel jobs, so builds queue behind each other. | Concurrency is the number of agents you run. No license or quota limits it. |
-| Deploy tools that push into servers need stored SSH keys or WinRM passwords. | Agents **pull** work over outbound HTTPS. Targets open no inbound ports, and the server stores no credentials for them. |
+| Deploy tools that push into servers need stored SSH keys or WinRM passwords. | Agents **pull** work over outbound HTTPS. Targets open no inbound ports, and the server stores no login for them. |
 | Pipeline logic copied into every app repo drifts. | App repos stay thin and use `extends` on a central template repo through `resources.repositories`, pinned to a tag or SHA. Scripts (`.ps1`/`.sh`) live in git. |
 | A YAML edit can remove a production gate. | Approvals, branch control, required templates and locks are configured on the **environment**, never in YAML. |
 | Fleet deploys break everything at once. | `rolling` deployments with `maxParallel` as a count or a percentage. Rolling halts on the first failed batch and runs the `on.failure` rollback hook. |
@@ -270,8 +276,8 @@ whose capabilities satisfy its `demands`.
 
 **How it works.** The agent makes only **outbound HTTPS** calls: it registers once with a pre-shared
 registration token, then heartbeats every 10 s and long-polls for one job at a time. A watchdog fails
-the jobs of an agent that stops heartbeating. Targets open no inbound ports and hold no server
-credentials.
+the jobs of an agent that stops heartbeating. Targets open no inbound ports, and the
+server stores no login for them.
 
 **How to use it.** Create a registration token (**Tokens**, or `POST /api/regtokens`) scoped to a
 pool, then install an agent. The install script does a **self-contained** install in the folder you
@@ -299,7 +305,7 @@ With `--environment <project/env>` as well, the agent also joins that environmen
 the environment → **Resources** → **Edit tags** (`environments.resources.edit`).
 
 To change an agent's tags, register it again with the same pool and name. It keeps its id and history
-and gets a new secret; this spends one token use. A token marked **Only its own agents** must be the
+and gets a new key; this spends one token use. A token marked **Only its own agents** must be the
 one that registered this agent. From the agent's folder, as the user who installed it (not with
 `sudo`: the service runs as that user and must be able to read the new key):
 
@@ -325,11 +331,11 @@ resources, tags, deployment history, and the **checks** that guard it.
 **How it works.** Checks live on the environment, never in the pipeline YAML, so a YAML edit cannot
 remove a gate. An **approval** check holds the stage in **Pending Approval** until a Release Manager
 or Admin approves it on the run page; self-approval is blocked by default. Other checks: branch
-control, required template, business hours, and an exclusive lock.
+control, required template, and an exclusive lock.
 
 **How to use it.** Create an environment under **Environments**, add its checks, and reference it from
 a deployment job. An agent can also join an environment as a `virtualMachine` resource with tags that
-deployment jobs select by.
+deployment jobs select by, and a whole pool can be one resource (`pool`).
 
 See [docs/environments-and-approvals.md](docs/environments-and-approvals.md).
 
@@ -453,10 +459,10 @@ cache in the object store, and `MZ_MASTER_KEY` — back those up separately.
 
 1. Make a key pair and keep the private key offline:
    ```sh
-   docker run --rm -v "$PWD:/k" minzo-server:local backup keygen --out /k/backup.key
+   docker run --rm -v "$PWD:/k" --user "$(id -u)" minzo-server:local backup keygen --out /k/backup.key
    # prints the public key; backup.key is the private key (mode 0600)
    ```
-2. **Organization > Database backups > Destinations** — add an S3 bucket (not `MZ_S3_BUCKET`) or a
+2. **Backups > Database backups > Destinations** — add an S3 bucket (not `MZ_S3_BUCKET`) or a
    local folder under `MZ_BACKUP_DIR`, and **Test** it.
 3. **Jobs** — add a job with the destination, a 5-field UTC cron, how many to keep, and the public
    key. **Run now** once and confirm the history row says succeeded.
@@ -474,7 +480,7 @@ docker compose up -d                     # start the server
 
 Use `--file <path>` instead of `--destination-url` for a local file.
 
-**Restore on a running server** (Database backups > Jobs > history row > **Restore**; needs
+**Restore on a running server** (Backups > Database backups > Jobs > history row > **Restore**; needs
 `backups.restore`): upload the private key (kept in memory only) and type the database name to
 confirm; the server first takes a **safety backup**, enters maintenance mode (others get `503`),
 restores in **one transaction** (any failure rolls back and current data stays), then runs migrations
@@ -513,7 +519,7 @@ an admin turns it off in **Organization preferences › MCP**, and it then answe
 ### Safety (cross-cutting)
 
 A heartbeat watchdog fails stale jobs; secrets are masked on the agent and again on the server;
-`on.failure` hooks roll back; and every connection is TLS. See [docs/security.md](docs/security.md).
+`on.failure` hooks roll back; and agents reach the server over TLS. See [docs/security.md](docs/security.md).
 
 ## Tasks
 
@@ -559,6 +565,11 @@ installs touch.
 | `COMPOSE_PROFILES` | No | `local-db`, `local-s3`, both, or empty for an external database and store ([table](#1-choose-what-runs-compose_profiles)). |
 | `MZ_ALLOW_REMOTE_LOGIN_TASKS` | No | `true` enables the SSH and WinRM tasks, which break the pull-only model. Off by default. |
 | `MZ_GIT_POLL_WORKERS` | No | Concurrent git host polls per replica, 1 to 64. Default `4`. |
+
+`docker-compose.yml` gives the server only the variables listed under its `environment:`. The last two
+rows, and every other variable not listed there, have no effect from `.env` alone: add them under
+`environment:` too, for example in a `docker-compose.override.yml`
+([example](docs/configuration.md#environment-variables)).
 
 ### Agent (`minzo-client configure`)
 
@@ -638,8 +649,8 @@ another folder for another agent.
 
 ### Does the agent need inbound firewall ports?
 
-No. The agent only makes outbound HTTPS calls to the server. Deployment targets hold no server
-credentials and open no ports.
+No. The agent only makes outbound HTTPS calls to the server. Deployment targets open no ports, and
+the server stores no login for them.
 
 ### Why is my job stuck in "Queued"?
 
@@ -675,8 +686,9 @@ services run. Leave a profile out to point at an external service instead.
 | *(empty)* | external PostgreSQL | external S3 |
 
 `setup.sh` sets this from the environment (`local-db` unless `MZ_DATABASE_URL` names an external
-database, plus `local-s3` when `MZ_S3_ENDPOINT=http://objects:8333`), so the default
-`./setup.sh <url>` runs everything on one host. For external PostgreSQL, create an empty 16+ database
+database, plus `local-s3` when `MZ_S3_ENDPOINT=http://objects:8333`). A plain `./setup.sh <url>` runs
+the server and PostgreSQL and expects an external bucket. To run everything on one host, also set
+`MZ_S3_PUBLIC_ENDPOINT` (the address agents reach, port 8333) and `MZ_S3_ACCESS_KEY=ci`. For external PostgreSQL, create an empty 16+ database
 and set `MZ_DATABASE_URL=postgres://ci:<password>@<host>:5432/ci?sslmode=require`; connect directly or
 with session pooling, never transaction pooling. For external S3, create the bucket and set
 `MZ_S3_ENDPOINT`/`MZ_S3_BUCKET`. Details and managed-provider notes:
@@ -695,7 +707,9 @@ trust-store commands, and the key file owner (`65532`) the server needs are in
 
 ```sh
 cd deploy/server
-./setup.sh https://ci.example.internal:8443   # add --no-tls behind a reverse proxy
+# the MZ_S3_ values run the built-in object store; add --no-tls behind a reverse proxy
+MZ_S3_ENDPOINT=http://objects:8333 MZ_S3_PUBLIC_ENDPOINT=http://ci.example.internal:8333 \
+  MZ_S3_ACCESS_KEY=ci ./setup.sh https://ci.example.internal:8443
 ```
 
 `setup.sh` writes `.env` with random secrets only when none exists, builds and starts the stack,
@@ -712,8 +726,8 @@ docker compose exec server /minzo-server setup-token            # the current to
 docker compose exec server /minzo-server setup-token --rotate   # a new one
 ```
 
-Use `exec`, not `run`. The token lasts 24 hours and works once; after the first claim, `/signup` and
-`setup-token` answer `404` — use forced recovery below instead. Without a browser:
+Use `exec`, not `run`. The token lasts 24 hours and works once; after the first claim, `/signup`
+answers `404` and `setup-token` is refused — use forced recovery below instead. Without a browser:
 `docker compose run --rm server bootstrap-admin --username admin` prints a one-time password.
 
 Afterwards: back up `.env`, above all `MZ_MASTER_KEY` (it decrypts every stored secret and cannot be
@@ -806,23 +820,28 @@ sits next to the code it checks.
 ```
 LICENSE  NOTICE  README.md
 deploy/server/        the server module and its install folder
-  cmd/minzo-server/   serve | migrate | bootstrap-admin | setup-token | audit verify | version
+  cmd/minzo-server/   serve | migrate | bootstrap-admin | setup-token | audit verify | seed-demo |
+                      task import | backup keygen | restore | version
   internal/pipeline/      schema, template, expr, plan, cron
   internal/protocol/      agent <-> server DTOs (versioned "v1"), also in deploy/client
   internal/mask/          secret masker, also in deploy/client
   internal/httptask/      HttpRequest@1, also in deploy/client
   internal/lint/          brand-word, SPDX and licence lint tests
-  internal/server/        api, auditchain, auth, checks, cli, compiler, config, cronrunner,
-                          dispatcher, gitprovider, gitproxy, guide, leader, objects, rbac,
-                          retention, runs, scheduler, secrets, servertasks, store, tasks, watchdog
+  internal/safedial/      outbound dialer that refuses loopback and link-local addresses
+  internal/server/        api, auditchain, auth, backup, checks, cli, compiler, config, cronrunner,
+                          demoseed, dispatcher, gitprovider, gitproxy, guide, leader, mcp, notify,
+                          objects, plugins, rbac, retention, runs, scheduler, secrets, servertasks,
+                          starters, store, tasks, watchdog
   migrations/             SQL migrations (0001_init.sql ...)
   web/                    React SPA (Vite, Tailwind CSS), embedded in minzo-server; e2e/ holds
                           the browser tests
   test/e2e/               end-to-end scenario on real containers (run.sh)
   scripts/                dev.sh, testdb.sh, web.sh, combined.sh
-  Dockerfile  docker-compose.yml  setup.sh  agents/ (agent binaries)
+  docs/                   copy of docs/ that the in-app Guide serves
+  Dockerfile  docker-compose.yml  .env.template  setup.sh  make-deploy-bundle.ps1
+  agents/                 the two install scripts (copied here, not in git)
 deploy/client/        the agent module and its install folder
-  cmd/minzo-client/   configure | run | service install/uninstall | version
+  cmd/minzo-client/   configure | run | service <action> | version
   internal/agent/         config, registration, heartbeat, poll, capabilities, service,
                           executor (workspace, tasks, logging commands, git)
   sdk/                    plugin task SDKs (Node, PowerShell), embedded in minzo-client
@@ -898,7 +917,7 @@ Every guide lives in [docs/](docs/). The task pages and the pipeline references 
 | [variables.md](docs/variables.md) | Predefined variables, variable groups, secrets and output variables |
 | [templates.md](docs/templates.md) | Template libraries: versions, history, and syncing with a git repository |
 | [logging-commands.md](docs/logging-commands.md) | `##mz[...]` commands that set variables and secrets, log issues, upload files and artifacts, and group log lines |
-| [environments-and-approvals.md](docs/environments-and-approvals.md) | Environments, approval and branch checks, business hours and locks |
+| [environments-and-approvals.md](docs/environments-and-approvals.md) | Environments, approval and branch checks, required templates and locks |
 | [deployment-strategies.md](docs/deployment-strategies.md) | `runOnce` and `rolling` deployments, lifecycle hooks, and rollback on failure |
 | [artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md) | Immutable artifacts, retention leases, and deploying an earlier build again |
 | [tasks/README.md](docs/tasks/README.md) | The task catalogue, with one reference page per task ([Tasks](#tasks)) |
@@ -920,10 +939,6 @@ Every guide lives in [docs/](docs/). The task pages and the pipeline references 
 | [security.md](docs/security.md) | The threat model, secret masking, the audit log hash chain, and remote-login tasks |
 | [architecture.md](docs/architecture.md) | Components, data flow and storage |
 | [flowcharts.md](docs/flowcharts.md), [flowcharts-detailed.md](docs/flowcharts-detailed.md) | The main flows as diagrams, from the big picture down to each state machine ([diagrams/](docs/diagrams/) holds the images) |
-| adr/ | Architecture decision records: why each major design choice was made |
-| plans/ | The implementation plans behind each milestone |
-| roadmap.md | What is built, and what is planned or deferred |
-| tech-debt.md | Known shortcuts and limits, each with its trigger to fix |
 | [TRADEMARKS.md](docs/TRADEMARKS.md) | Naming rules and the trademark statement |
 
 ### Examples

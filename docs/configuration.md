@@ -2,7 +2,7 @@
 
 > Status: implemented in v1. A test checks that the variable tables below list exactly the `MZ_`
 > variables `minzo-server` and `minzo-client` read. Plugin task import is implemented after v1
-> (2026-10-29); agent externals are post-v1.
+> (2026-10-29); agent externals are post-v1, except the MinGit built into the Windows agent.
 
 This page lists every setting of `minzo-server` and `minzo-client`: server environment variables, agent
 `configure` flags, file locations and TLS. It is for operators who install and run the platform.
@@ -34,7 +34,7 @@ level=INFO msg="first-run setup token: mzt_… - open /signup to create the firs
 ```
 
 Open `/signup`, paste the token, and fill in the first administrator's username, email, display name
-and password. That account is an enabled global Admin and adds everyone else from Administration >
+and password. That account is an enabled global Admin and adds everyone else from User management >
 Users. There is no one-time password to replace: you chose this one.
 
 The token is also written to `setup-token` in `MZ_STATE_DIR` (`/var/lib/minzo/setup-token` by
@@ -266,8 +266,45 @@ and migration `0035_tokens_merge_robots.sql` converts them (ADR 0056).
    exactly as they were written: a rule that watches them keeps matching history for ever, and
    matches nothing new.
 6. **Agents need no change.** The registration route, the request body and the value a machine
-   already holds are untouched. Values minted from now on start `mz_` instead of `mz_`; both are
-   accepted, so nothing has to be re-issued.
+   already holds are untouched, so nothing has to be re-issued. Every registration token starts with
+   `mz_`; a value with any other prefix is refused.
+
+### Upgrading to pool resources and agent tags (migrations 0066 to 0069)
+
+These migrations let a whole pool be an environment resource (ADR 0067), give every agent tags of its
+own, and bring the tag rules `!tag`, `none` and `!none` (ADR 0068). They run at start like every
+migration, and only move forward: there is no rollback script, and an older server refuses the
+database afterwards.
+
+| Migration | What it changes |
+|---|---|
+| `0066_run_view_notify.sql` | Adds triggers that notify `mz_run_view` when something a run page shows changes. Changes no data. |
+| `0067_environment_pool_resources.sql` | An environment resource names an agent or a pool. A pool cannot be deleted while it is a resource. Existing resources stay as they are. |
+| `0068_agent_tags.sql` | Adds the agent's own tags. An agent that is a resource of its own starts with that resource's tags (of all its resources together, when it is in several environments). **Tags set on a pool resource, or on an agent inside one, are dropped.** |
+| `0069_editor_drafts.sql` | Adds the tables of **Save draft**. Changes no data. |
+
+1. Back up the database first, and stop every old replica before you start a new one. An old replica
+   does not know the tag rules, so it reads `!iis` as the name of a tag.
+2. **Look for tags the new version reads as rules or refuses**: `none`, a tag that starts with `!`,
+   and a tag with a `,` or `$(` in it. `tags: none` in a pipeline now means "has no tags", so a
+   deployment that selected targets by such a tag selects other targets, or does not compile. List them
+   before the upgrade and give those targets other tags:
+
+   ```sql
+   SELECT e.name AS environment, r.name AS resource, r.tags
+   FROM environment_resources r JOIN environments e ON e.id = r.environment_id
+   WHERE EXISTS (SELECT 1 FROM unnest(r.tags) t
+     WHERE lower(t) = 'none' OR t LIKE '!%' OR t LIKE '%,%' OR t LIKE '%$(%');
+   ```
+
+   Then check the `tags:` of your deployment jobs against the
+   [tag rules](yaml-reference.md#tag-rules).
+3. If your server already ran 0067 and you set tags on a pool resource in the web UI, write them down
+   before the upgrade. Afterwards set them on each agent, by running `configure` again with `--tags`
+   ([agents.md](agents.md#re-registration-and-secret-rotation)).
+4. 0067 to 0069 take brief locks and wait at most 10 s for each (`lock_timeout`); when one times out,
+   the migration fails, the server exits, and the next start tries again. 0066 sets no such limit: it
+   waits until the run tables are free.
 
 ### Environment variables
 
@@ -291,7 +328,7 @@ and migration `0035_tokens_merge_robots.sql` converts them (ADR 0056).
 | `MZ_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
 | `MZ_AGENT_DIR` | `/usr/share/minzo/agents` | No | **Fallback** folder for `/download/<name>`, consulted **per file name, and only while nothing is imported under that name** on Agent binaries > Versions (ADR 0058). The image fills it from `deploy/server/agents/`, which holds only `install-agent.sh` and `install-agent.ps1` (copied there by `make-deploy-bundle.ps1`); agent binaries are imported on the dashboard, never placed here ([agents.md](agents.md#building-and-publishing-agent-binaries)). Files are served without sign-in, with SHA-256 at `<name>.sha256`; the server re-reads a file's SHA-256 when its size or modification time changes, so a replaced file needs no restart. The Agent binaries page lists the files present (`GET /api/agent-packages`, ADR 0041). |
 | `MZ_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
-| `MZ_SESSION_TTL` | `12h` | No | The idle timeout a session starts with: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. **The database value wins after the upgrade to ADR 0057.** The server that first applies migration 0036 writes this value into the sign-in policy's `sessionIdleMinutes` once, so an operator who had set it keeps it; after that the policy is edited on Organization preferences > Single sign-on and this variable is ignored. A value the policy would refuse is clamped to the nearer end of its range, never dropped: `2m` is stored as the 5-minute floor and `30d` as the 7-day ceiling, so the upgrade can only keep or tighten the timeout you had, never loosen it. The absolute lifetime, 7 days after login, is the policy's `sessionAbsoluteHours`. |
+| `MZ_SESSION_TTL` | `12h` | No | The idle timeout a session starts with: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. **The database value wins after the upgrade to ADR 0057.** The server that first applies migration 0036 writes this value into the sign-in policy's `sessionIdleMinutes` once, so an operator who had set it keeps it; after that the policy is edited on Organization preferences > Security and this variable is ignored. A value the policy would refuse is clamped to the nearer end of its range, never dropped: `2m` is stored as the 5-minute floor and `30d` as the 7-day ceiling, so the upgrade can only keep or tighten the timeout you had, never loosen it. The absolute lifetime, 7 days after login, is the policy's `sessionAbsoluteHours`. |
 | `MZ_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
 | `MZ_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | `true` lets steps use the Gated tasks, which log in to another machine over SSH or WinRM: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` ([tasks/README.md](tasks/README.md)). The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. While it is `false` the compiler refuses such a step (`task 'SshCommand@1' logs in to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true`), and the scheduler fails a job that holds one when it starts, so a run compiled before a restart that turned it off does not run it. These tasks break the agent's pull-only model on purpose ([security.md](security.md#remote-login-tasks)). Every replica must have the same value. |
 | `MZ_MCP_ENABLED` | — | No | **No longer a setting** (migration 0063). The Model Context Protocol endpoint, `POST /api/mcp` ([api/mcp.md](api/mcp.md), ADR 0059), is turned on or off in **Organization preferences › MCP**, stored in the database, so a change applies at once on every replica with no restart. The variable is read once only: at the startup that applies migration 0063, `false` turns the endpoint off, so an install that had it off keeps it off. After that it is ignored; remove it from `.env`. |
@@ -301,6 +338,19 @@ and migration `0035_tokens_merge_robots.sql` converts them (ADR 0056).
 | `MZ_SMTP_USERNAME` | — | No | Login name (SMTP `AUTH PLAIN`). Set it together with `MZ_SMTP_PASSWORD`, or neither. |
 | `MZ_SMTP_PASSWORD` | — | No | Login password. Never written to a log, an error message or the audit log. |
 | `MZ_SMTP_FROM` | — | When `MZ_SMTP_HOST` is set | The sender address, such as `minzo@example.internal` or `Minzo Dev <minzo@example.internal>`. |
+
+**With Docker Compose**, a variable in `.env` reaches the server only when `docker-compose.yml` lists it
+under the `environment:` of the `server` service. The file passes `MZ_DATABASE_URL`, `MZ_PUBLIC_URL`,
+`MZ_TLS_CERT`, `MZ_TLS_KEY`, `MZ_MASTER_KEY` and the `MZ_S3_*` variables of this table. It also sets
+`MZ_LISTEN` from `MZ_PORT`, and the two `AWS_*` keys from `MZ_S3_ACCESS_KEY` and `MZ_S3_SECRET`. To set any other variable, add it there, for example in a
+`docker-compose.override.yml` next to the file, which Compose reads by itself:
+
+```yaml
+services:
+  server:
+    environment:
+      MZ_ALLOW_REMOTE_LOGIN_TASKS: "true"
+```
 
 \* TLS is required on every connection. Set both `MZ_TLS_CERT` and `MZ_TLS_KEY`, or neither and
 terminate TLS at a reverse proxy in front of the server; setting only one stops the server at
@@ -312,7 +362,7 @@ one is missing or invalid, while `migrate`, `bootstrap-admin` and `audit verify`
 Error messages never show the password in `MZ_DATABASE_URL` or the value of `MZ_MASTER_KEY`.
 
 One setting of the design is post-v1, and no code reads it: `MZ_EXTERNALS_DIR`, the folder
-of runtimes the server would serve to agents, such as `mingit-x64.zip`, together with the agent's
+of runtimes the server would serve to agents, together with the agent's
 externals route (TD-101). Plugin tasks do not need it: their `node`
 handler takes a Node.js 24 verified from the upstream mirror, from the agent's tool cache or
 downloaded there. `MZ_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
@@ -321,9 +371,10 @@ v1 (ADR 0028).
 At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
 missing. The server image ships git 2.47 on `debian:trixie-slim`.
 
-Each replica holds two database connections outside its connection pool: one `LISTEN mz_dispatch`
-connection that wakes held job polls, and one that holds or tries for the leader lock
-(`pg_try_advisory_lock(1)`). A transaction-pooling proxy in front of PostgreSQL breaks both;
+Each replica holds three database connections outside its connection pool: one `LISTEN mz_dispatch`
+connection that wakes held job polls, one `LISTEN mz_run_view` connection that wakes open run pages,
+and one that holds or tries for the leader lock (`pg_try_advisory_lock(1)`). The leader holds one more,
+`LISTEN mz_run`, for the scheduler. A transaction-pooling proxy in front of PostgreSQL breaks them all;
 connect the server directly or use session pooling. The leader session sets
 `idle_session_timeout = '15s'` and pings every 5 s, so when the leader's host dies PostgreSQL ends
 its session and frees the lock within about 15 s, and another replica takes it within 5 s more. A
@@ -366,11 +417,11 @@ openssl rand -base64 32
 ```
 
 > Losing `MZ_MASTER_KEY` makes every stored secret and connection credential unreadable. Key
-> rotation is not designed yet (tech-debt.md).
+> rotation is not designed yet.
 
 ### Retention policy (migration 0025)
 
-Three housekeeping windows prune the *contents* of finished runs, for every project alike, and are set in the web UI or the API, not by environment variable (Organization, Data retention defaults; [api/rest.md](api/rest.md#retention)): the log-retention window (log lines), the artifact-retention window and the kept-runs count (artifacts). The log window still has an `MZ_LOG_RETENTION_DAYS` fallback until an admin sets it; the artifact window and kept-runs count have no env var and fall back to a built-in default (30 days, 10 runs). Since 2026-11-01 (ADR 0037) a separate, database-held policy decides which whole runs are deleted, and how long and how large a pipeline's cache may be. It is set the same way, globally (Organization, Data retention defaults), per project (Project settings, Retention) and per pipeline (the pipeline's edit screen), each field inheriting from the next wider level:
+Three housekeeping windows prune the *contents* of finished runs, for every project alike, and are set in the web UI or the API, not by environment variable (Organization preferences, Housekeeping; [api/rest.md](api/rest.md#retention)): the log-retention window (log lines), the artifact-retention window and the kept-runs count (artifacts). The log window still has an `MZ_LOG_RETENTION_DAYS` fallback until an admin sets it; the artifact window and kept-runs count have no env var and fall back to a built-in default (30 days, 10 runs). Since 2026-11-01 (ADR 0037) a separate, database-held policy decides which whole runs are deleted, and how long and how large a pipeline's cache may be. It is set the same way, globally (Organization preferences, Housekeeping), per project (Project settings, Retention) and per pipeline (the pipeline's edit screen), each field inheriting from the next wider level:
 
 | Policy field | Built-in default | Replaces |
 |---|---|---|
@@ -380,7 +431,7 @@ Three housekeeping windows prune the *contents* of finished runs, for every proj
 | `cacheMaxMb`: size one pipeline's cache may reach | `0`, no limit | new; the least recently used entries go first |
 | `keepProdReleases`: newest passing releases a production environment keeps (project and global only) | `1`, the current deployment | new (ADR 0061, migration 0046) |
 
-An upgrade changes nothing until a policy sets a limit: runs are kept for ever and cache entries expire after 7 days, as before. A run is deleted only when it is beyond the newest `keepRuns` of its pipeline **and** older than `keepDays` (a field at `0` does not limit); pins, an environment's current deployment, redeploy sources, runs another run reads, unfinished runs and the newest successful run of each pipeline are never deleted ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-policy)). The environment variables above still apply to the logs and artifacts of the runs the policy keeps; the policy cannot override them per project. The Retention defaults screen shows their values read-only.
+An upgrade changes nothing until a policy sets a limit: runs are kept for ever and cache entries expire after 7 days, as before. A run is deleted only when it is beyond the newest `keepRuns` of its pipeline **and** older than `keepDays` (a field at `0` does not limit); pins, an environment's current deployment, redeploy sources, runs another run reads, unfinished runs and the newest successful run of each pipeline are never deleted ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-policy)). The three housekeeping windows above still apply to the logs and artifacts of the runs the policy keeps; the policy cannot override them per project.
 
 **Keep releases per environment (ADR 0061, migration 0046).** Besides the current deployment, an environment keeps the newest `keepReleases` passing releases — their run history **and** their artifacts — past both limits above. It is set per environment (Environment settings), empty to inherit. The inherited value is `keepProdReleases` at the project then the global level when the environment is production, else the built-in floor `1`, so an upgraded server keeps exactly today's current deployment until an operator raises it; `0` keeps nothing beyond the other leases. A release is a run whose started deployment jobs to the environment all passed.
 
@@ -432,7 +483,7 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Template limits | 100 files, depth 100, 20 MB |
 | Job timeout | `timeoutInMinutes` default 60; 0 means the maximum, 360 |
 | Job cancel timeout | `cancelTimeoutInMinutes` default 5 |
-| Artifact retention pass | Leader only, at each leader term start and then daily. It prunes as the artifact-retention window and kept-runs count say (admin settings, Data retention defaults; built-in default 30 days, 10 runs), then deletes due objects |
+| Artifact retention pass | Leader only, at each leader term start and then daily. It prunes as the artifact-retention window and kept-runs count say (admin settings, Organization preferences > Housekeeping; built-in default 30 days, 10 runs), then deletes due objects |
 | Run retention pass | Leader only, at each leader term start and then hourly (every minute while a backlog is left). It deletes at most 2,000 runs per pass, 20 to a transaction with 100 ms between transactions, through the run delete path, then sweeps due objects. It does nothing while no policy sets `keepRuns` or `keepDays`. Each pass is logged, and each deleted run is audited as `run.delete` with `by: retention` |
 | Presigned artifact URL | Valid 15 min, for one object and one method |
 | Uncommitted upload | Due for deletion 15 min + max(1 h, its size at 1 MiB/s) after the presign. The first daily pass more than 5 min after that deletes the object |
@@ -441,7 +492,7 @@ These values have no setting in v1. They are listed so operators know what to ex
 | `pool: server` HTTP requests | `HttpRequest@1` requests leave from 16 workers on the leader. A request's timeout is the smallest of its `timeoutSeconds`, 300 s and the job's remaining time; an attempt with no result 30 s after that timeout is sent again |
 | Live log streams | Each polls the database once a second; `: keepalive` after 15 s without an event; ends after 5 minutes; at most 1,000 open per replica, then `503` (TD-87) |
 | Run event streams | `GET /api/runs/{id}/events`, one per open run page. Woken by the `mz_run_view` notification, not by polling; at most one `changed` event a second; `: keepalive` after 15 s; ends after 5 minutes. Counted in the same 1,000 open streams per replica as the log streams |
-| Web UI refresh | Lists and the Dashboard every 15 s; the run page every 5 s until the run is final; nothing while the tab is hidden |
+| Web UI refresh | Lists and the Dashboard every 15 s; the run page when its event stream says the run changed, with a backstop every 60 s, or every 10 s while a job waits for an agent. Without the stream the run page reads every 3 s, or every 15 s while the run waits for a person. Nothing while the tab is hidden |
 | Notification delivery | 2 workers per replica send from a queue table; a claimed row is leased for 1 min, and an idle worker looks again after 2 s. A webhook post or an SMTP conversation times out after 20 s, a webhook redirect is not followed, and a webhook body is at most 64 KiB. A failed send waits 10 s, doubling to 10 min, and gives up at the 8th failure (about 20 minutes); a refusal that would repeat, such as a webhook answering `400` or `404` or a mail server answering `5xx`, gives up at once. Finished and given-up rows are deleted after 14 days. A user may test-send 10 times a minute |
 
 ## Agent
@@ -452,12 +503,15 @@ These values have no setting in v1. They are listed so operators know what to ex
 |---|---|
 | `minzo-client configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator; on macOS as the build user. |
 | `minzo-client run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
-| `minzo-client service install` | Creates or updates the `minzo` service, gives its account the work folder and `agent.key`, and configures restart after an update handoff. See [agents.md](agents.md#linux-install). |
+| `minzo-client service install` | Creates or updates the `minzo` service, gives its account the work folder, `agent.key`, `env.json` and `.env`, and configures restart after an update handoff. See [agents.md](agents.md#linux-install). |
 | `minzo-client service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
+| `minzo-client service status \| start \| stop \| restart` | Print the service's state, or start, stop or restart it. |
+| `minzo-client service name` | Print the name of the service. |
 | `minzo-client version` | Print the agent version. |
 
 Exit codes: `0` stopped or done, `1` failure, `2` usage error, `3` the server refused the agent's
-secret (run `configure` again). Neither service restarts on `3`.
+credential (run `configure` again), `4` an update is ready and the service manager restarts the agent.
+The Linux and Windows services do not restart on `3`.
 
 ### `configure` flags
 
@@ -480,7 +534,7 @@ The token comes from `--token`, then `--token-file`, then the `MINZO_TOKEN` envi
 | `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
 | `--work` | No | Work folder. Default: `_work` beside the minzo-client executable. A relative path is resolved beside the executable. |
 | `--environment` | No | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. The token must allow it. |
-| `--tags` | No | Comma-separated tags of the agent, for example `iis,web`. Deployment jobs select targets by tags. With `--environment` they are the environment resource's tags too. |
+| `--tags` | No | Comma-separated tags of the agent, for example `iis,web`. Deployment jobs select targets by tags. With `--environment` they are the environment resource's tags too. The server refuses the tag `none`, a tag that starts with `!`, and a tag with `$(` in it. |
 | `--capability` | No | Capability as `key=value`, matched by job `demands`. Repeatable. Reported with the detected capabilities, replacing a detected one with the same name. Admins set user capabilities with `PATCH /api/agents/{id}`. |
 | `--env` | No | Save one configure-time environment variable for service jobs. Repeatable. `PATH` is saved automatically. |
 | `--no-env` | No | Remove a previously saved environment and do not save `PATH`. Cannot be combined with `--env`. |
@@ -489,14 +543,14 @@ The token comes from `--token`, then `--token-file`, then the `MINZO_TOKEN` envi
 Behaviour:
 
 - `configure` checks it can write the config folder, then calls `POST /api/agent/v1/register`,
-  retrying network errors and `5xx` answers up to 5 attempts, and writes `agent.json` and
-  `agent.json`, `agent.key` and `env.json` (below). A refused registration prints the server's message and exits 1.
+  retrying network errors and `5xx` answers up to 5 attempts, and writes `agent.json`,
+  `agent.key`, `env.json` and, when it is missing, an empty `.env` (below). A refused registration prints the server's message and exits 1.
 - Running `configure` again with the same name re-registers. The server replaces the agent public key
   and keeps the agent id. See [agents.md](agents.md#re-registration-and-secret-rotation).
 - Heartbeat interval and poll wait come from the server; there are no agent flags for them.
-- The agent downloads no externals in v1. A Windows agent needs Git for Windows 2.31 or later on
-  `PATH` (2.35 for a sparse checkout); it also gives `BashScript@1` its bash. Downloading MinGit
-  from the server is post-v1 (TD-101).
+- The agent downloads no externals in v1. A Windows agent has MinGit built in for `checkout`;
+  `BashScript@1` still needs Git for Windows installed, for its bash. A Linux or macOS agent needs
+  git 2.31 or later (2.35 for a sparse checkout) on `PATH`.
 
 ### Agent environment variables
 
@@ -516,9 +570,10 @@ line. The cloud-init example deletes its env file after `configure`. See [agents
 
 | File or folder | Contents | Protection |
 |---|---|---|
-| `agent.json` | `url`, `agentId`, `poolId`, `name`, `pool`, `work`, capabilities and timing | Linux: mode `0644`, owner root. Windows: inherits the config folder's DACL. |
+| `agent.json` | `url`, `agentId`, `poolId`, `name`, `pool`, `work`, `installId`, `brand`, capabilities and timing | Linux: mode `0644`, owner root. Windows: inherits the config folder's DACL. |
 | `agent.key` | Ed25519 PKCS#8 private key | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
 | `env.json` | PATH plus repeatable `--env NAME` selections | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
+| `.env` | Environment variables for every job, as `KEY=VALUE` lines you write yourself. Read when the agent starts; a name that starts with `MZ_` is refused | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
 | `<work>/` | Job workspaces and the task cache | Linux: owned by `minzo`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
 
 These files live in `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows and `~/minzo` on macOS, or in `MZ_AGENT_CONFIG_DIR` — which, set to a folder you chose, makes a self-contained install owned by the installing user ([agents.md](agents.md#self-contained-install-several-agents-on-one-host)).
@@ -561,7 +616,7 @@ Work folder layout:
   binary and trusts the operating system's certificate store; install a private CA there. It has
   no CA-file flag.
 - **Reverse proxy.** Allow idle or read timeouts longer than the 30 s long-poll (60 s or more), do
-  not buffer SSE responses (`/api/dispatches/{id}/logs?stream=1`), and allow large request and
+  not buffer SSE responses (`/api/dispatches/{id}/logs?stream=1` and `/api/runs/{id}/events`), and allow large request and
   response bodies on the git proxy path (`/api/agent/v1/git/`). A log stream sends
   `X-Accel-Buffering: no`, which nginx honours, and a `: keepalive` comment after 15 s without
   an event, so a read timeout of 60 s holds it open. The server ends each stream after 5 minutes

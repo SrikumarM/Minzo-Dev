@@ -8,7 +8,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
 ## When to use
 
-- The **Dashboard** sidebar item shows a count, and its "Waiting for your review" panel lists an approval for `production`.
+- The **Dashboard** sidebar item shows a count, and its **Waiting for your review** tab lists an approval for `production`.
 - A requester asks you to release a run that is in "Pending Approval".
 
 ## Prerequisites and access
@@ -20,7 +20,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
 ## Steps
 
-1. **Open the run.** In the SPA, open the **Dashboard** and click the approval in "Waiting for your review", or open the run from the requester's link. The banner at the top says "1 approval needs your review before this run can continue to production". Click **Review**: the "Waiting for review" panel shows the check's **instructions**, for example "Check the change ticket before releasing to production", the progress and the expiry time.
+1. **Open the run.** In the SPA, open the **Dashboard**, its **Waiting for your review** tab, and click the approval, or open the run from the requester's link. The banner at the top says "1 approval needs your review before this run can continue to production". Click **Review**: the "Waiting for review" panel shows the check's **instructions**, for example "Check the change ticket before releasing to production", the progress and the expiry time.
 
 2. **Review the run.** On the run page, check:
 
@@ -32,7 +32,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
    | Staging finished and `Succeeded`. In the example pipelines, staging and production both depend only on the build, so staging can still be running | Stage graph |
    | For a rerun (**Attempt N** in the header), the run is the build you intend to deploy again | Run header |
    | The change window is open and the ticket is approved | Change system |
-   | Every production target agent is online (status `idle` or `busy`). An `offline` one fails the job at once | Environments, production, Resources tab; the Dashboard's Agents panel |
+   | Every production target agent is online (status `idle` or `busy`). An `offline` one fails the job at once, unless the deployment sets `offlineTargets: skip`: then it is left out and the job ends `SucceededWithIssues` at best | Environments, production, Resources tab; the Dashboard's Agents tab |
    | Another deployment holds the environment lock. After approval this run waits for it | Environments, production, Deployments tab |
 
 3. **Approve.** In the review panel, add a comment with the ticket id and click **Approve**. Or use the API:
@@ -48,7 +48,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
 5. **Watch the start.** Within about 2 s the stage leaves "Pending Approval". It may wait for the environment lock (`waitingReason: lock`, git status `Waiting for lock: production`), then it runs. Follow the first batch in the dispatch grid.
 
-6. **Or reject.** If anything is wrong, write the reason in the comment box and click **Reject**; a reject without a comment is refused. The stage fails and so does the run; the requester must queue a new run.
+6. **Or reject.** If anything is wrong, write the reason in the comment box and click **Reject**; a reject without a comment is refused. The stage fails and so does the run. To try again, queue a new run, or rerun the failed stage of this one: a rerun asks for a new approval.
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
@@ -73,7 +73,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo"
   ```
 
-- **During deployment:** cancel the run the same way. Running dispatches receive the cancel flag in their next heartbeat. Check the dispatch grid afterwards: whether `on.failure` runs after a cancel is not yet decided.
+- **During deployment:** cancel the run the same way. Running dispatches receive the cancel flag in their next heartbeat. Check the dispatch grid afterwards: no new `on.failure` hook starts after a cancel, so targets may be left as the cancel found them ([../deployment-strategies.md](../deployment-strategies.md#a-canceled-run)).
 - **After a bad release:** rerun the deploy stage of the last good run with [redeploy-previous-build.md](redeploy-previous-build.md).
 - An approval cannot be withdrawn once given.
 

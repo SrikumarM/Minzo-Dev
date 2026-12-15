@@ -17,8 +17,8 @@ connection. Before the command, it can create a pull secret and a ConfigMap.
 | Requirements | `kubectl` on the step's `PATH` (see `InstallKubectl@1`), or the binary that `specifyLocation` names with `versionOrLocation: location`. The task downloads no kubectl, and the agent reports no capability for it, so the task adds no automatic demand. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
-These inputs are compile errors, because cloud connections are not built yet
-(TD-179): `connectionType: Cloud`, `cloudEndpoint`,
+These inputs are compile errors, because this task does not take a `cloud` connection yet
+(TD-179; the error text still says "cloud connections are not built yet"): `connectionType: Cloud`, `cloudEndpoint`,
 `cloudResourceGroup`, `kubernetesCluster`, `useClusterAdmin`,
 `containerRegistryType: Cloud Container Registry`, `cloudEndpointForSecrets` and
 `cloudContainerRegistry`. `containerRegistryType` defaults to `Cloud Container Registry`, so a
