@@ -144,7 +144,7 @@ test('Run new on a finished run opens the dialog with its branch and parameters'
   await page.goto(`/runs/${seed().runs.params.id}`);
   await page.getByRole('button', { name: 'Run new' }).click();
   const dialog = page.getByRole('dialog', { name: 'Run params' });
-  await expect(dialog.getByLabel(/^Branch/)).toHaveValue('refs/heads/main');
+  await expect(dialog.getByRole('combobox', { name: /^Branch/ })).toHaveValue('refs/heads/main');
   await expect(dialog.getByLabel(/^Target host/)).toHaveValue('web-01');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();

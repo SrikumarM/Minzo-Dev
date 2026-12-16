@@ -37,6 +37,8 @@ test.describe('as admin', () => {
     expect(await page.content()).not.toContain(URL_SECRET);
 
     // A subscription for the whole project: failed runs, and approvals waiting.
+    const view = (name) => page.getByRole('group', { name: 'Notifications' }).getByRole('button', { name }).click();
+    await view('Subscriptions');
     await page.getByRole('button', { name: 'New subscription' }).click();
     const sub = page.getByRole('dialog', { name: 'New subscription' });
     await expect(sub.getByRole('combobox', { name: /^Channel/ })).toHaveValue(/\d+/);
@@ -51,6 +53,7 @@ test.describe('as admin', () => {
     await expect(subRow).toContainText('Run failed');
     await expect(subRow).toContainText('Approval waiting');
 
+    await view('Channels');
     // The test send shows its result beside the channel; the guard's refusal is the result here.
     await row.getByRole('button', { name: 'Send a test message to e2e-chat' }).click();
     await expect(row.getByRole('status')).toContainText('the webhook could not be reached');
@@ -70,6 +73,7 @@ test.describe('as admin', () => {
     await page.getByRole('dialog', { name: 'Delete channel e2e-chat?' }).getByRole('button', { name: 'Delete channel' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Channel e2e-chat deleted' })).toBeVisible();
     await expect(page.getByRole('row').filter({ hasText: 'e2e-chat' })).toHaveCount(0);
+    await view('Subscriptions');
     await expect(page.getByText('Nothing is sent yet.')).toBeVisible();
   });
 
@@ -83,9 +87,9 @@ test.describe('as admin', () => {
     await dialog.getByRole('button', { name: 'Create channel' }).click();
     const row = page.getByRole('row').filter({ hasText: 'e2e-mail' });
     await expect(row).toContainText('dev@example.com, ops@example.com');
-    await expect(page.getByText('This server has no mail settings')).toBeVisible();
+    await expect(page.getByText('Email is not set up, so email channels cannot send.')).toBeVisible();
     await row.getByRole('button', { name: 'Send a test message to e2e-mail' }).click();
-    await expect(row.getByRole('status')).toContainText('email is not configured on this server');
+    await expect(row.getByRole('status')).toContainText('email is not configured: set it in Organization preferences, Email');
     await page.getByRole('button', { name: 'More actions for e2e-mail' }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await page.getByRole('dialog', { name: 'Delete channel e2e-mail?' }).getByRole('button', { name: 'Delete channel' }).click();

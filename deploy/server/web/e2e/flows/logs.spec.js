@@ -53,6 +53,9 @@ test('slow-log streams live, shows Jump to latest on scroll, survives a reload a
   await page.reload();
   await jobsTab(page).click();
   await expect(line(45)).toBeAttached();
+  // The page follows the running step; one the reader opened stays open when the job moves on.
+  await list(page).getByRole('button', { name: /Print slowly/ }).click();
+  await expect(line(45)).toBeAttached();
   const ids = () => log.locator('[data-line]').evaluateAll((els) => els.map((e) => e.dataset.line));
   let seen = await ids();
   expect(new Set(seen).size).toBe(seen.length);
@@ -250,7 +253,7 @@ test('View raw log is the format=raw download of the step, with timestamps when 
 
 test('View task inputs lists the step inputs as a table and shows a masked value as ***', async ({ page }) => {
   const id = seed().runs.params.id;
-  await page.route(`**/api/runs/${id}/timeline`, async (route) => {
+  await page.route(`**/api/runs/${id}/timeline?*`, async (route) => {
     const timeline = await (await route.fetch()).json();
     for (const d of timeline.stages.flatMap((s) => s.jobs.flatMap((j) => j.dispatches))) {
       for (const st of d.steps) if (st.name === 'Show parameters') st.inputs = { script: 'echo "$TOKEN"', token: '***' };
@@ -365,7 +368,7 @@ test('arrow keys move through the list and Enter opens a step', async ({ page })
 // stream request, or for the ?limit=1 probe with n 0.
 async function liveLog(page, answer) {
   const id = seed().runs.params.id;
-  await page.route(`**/api/runs/${id}/timeline`, async (route) => {
+  await page.route(`**/api/runs/${id}/timeline?*`, async (route) => {
     const timeline = await (await route.fetch()).json();
     const d = timeline.stages[0].jobs[0].dispatches[0];
     Object.assign(d, { status: 'running', result: '' });

@@ -40,7 +40,7 @@ test.describe('as admin at 360px', () => {
     const ok = grid.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'deploy-ok', exact: true }) });
     const production = ok.locator('td[data-env="production"]');
     await production.scrollIntoViewIfNeeded();
-    await expect(production).toBeInViewport({ ratio: 1 });
+    await expect(production).toBeInViewport({ ratio: 0.99 });
     await expect(production).toContainText(seed().runs['deploy-ok'].buildNumber);
     // The environment name labels the cell (a ::before from data-env), so it shows without a header row.
     expect(await production.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"production"');

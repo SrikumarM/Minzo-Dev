@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // ADR 0048 and 0057: an admin adds a single sign-on provider (the harness's fake one) on
-// Administration > Sign-in, tests it, and a new person signs in with its button and gets an
+// Organization preferences > Single sign-on, tests it, and a new person signs in with its button and gets an
 // account. The Policy tab's floors are covered here too, because the screen is the same one. The
 // provider is deleted at the end, so the other flows see the sign-in page without buttons.
 import { test, expect, as, seed, shot } from '../setup.mjs';
@@ -10,10 +10,10 @@ test.use({ storageState: as('admin') });
 
 test('an admin adds a provider and a new person signs in with it', async ({ page, browser }) => {
   try {
-    // the retired Users tab address of ADR 0052 opens the Sign-in tab under Organization preferences
+    // the retired Users tab address of ADR 0052 opens single sign-on under Organization preferences
     await page.goto('/admin/users/sso');
     await expect(page).toHaveURL(/\/organization\/sign-in$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Sign-in' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Single sign-on' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Providers' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: 'Two-step' })).toBeVisible();
     await expect(page.getByText('/api/auth/oidc/callback')).toBeVisible();
@@ -69,10 +69,11 @@ test('an admin adds a provider and a new person signs in with it', async ({ page
     await visitor.getByRole('button', { name: 'Sign in with Corp' }).click();
     // a new account holds no role yet
     await expect(visitor.getByRole('heading', { level: 1, name: 'No projects yet' })).toBeVisible();
-    await expect(visitor.getByRole('navigation').getByText('Sso User')).toBeVisible();
+    await expect(visitor.getByRole('button', { name: 'Account menu, Sso User' })).toBeVisible();
     await context.close();
 
     await page.goto('/user-management/users');
+    await page.getByRole('searchbox', { name: 'Search users' }).fill('sso.user'); // the list shows 10 users a page
     await expect(page.getByText('sso.user', { exact: true })).toBeVisible();
   } finally {
     // the other flows expect a sign-in page without provider buttons

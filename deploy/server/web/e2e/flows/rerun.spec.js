@@ -67,18 +67,18 @@ test.describe('as relmgr', () => {
     await expect(page.getByText(/approval needs your review before this run can continue to production/)).toBeVisible();
     await shot(page, 'run-rerun-waiting');
 
-    // the earlier attempt stays in the history, on a select of the card
-    await verify.getByRole('combobox', { name: 'Attempt of Verify' }).selectOption({ label: 'Attempt 1, Failed' });
-    await expect(verify).toContainText('Attempt 1 of 2');
-    await expect(verify).toContainText('Failed');
-    // a job of the earlier attempt opens its own log: the Jobs view lists that attempt
-    await verify.getByRole('list', { name: 'Jobs of Verify' }).getByRole('button').first().click();
-    await expect(page.getByRole('region', { name: 'Job details' })).not.toBeEmpty();
+    // the earlier attempt stays in the history: the Jobs view has a select of the stage's attempts
+    await page.getByRole('button', { name: 'Jobs', exact: true }).click();
+    const attempt = page.getByRole('navigation', { name: 'Jobs' }).getByRole('combobox', { name: 'Attempt of Verify' });
+    await expect(attempt).toHaveValue('2');
+    await attempt.selectOption({ label: 'Attempt 1, Failed' });
+    await expect(attempt).toHaveValue('1');
+    await expect(page.getByRole('region', { name: 'Log', exact: true })).not.toContainText('Select a step or a job');
+    await attempt.selectOption({ label: 'Attempt 2, Succeeded' });
     await page.getByRole('button', { name: 'Stages', exact: true }).click();
     // the Stages view starts its cards collapsed again
     await toggle(page, 'Verify').click();
     await toggle(page, 'Deploy_production').click();
-    await verify.getByRole('combobox', { name: 'Attempt of Verify' }).selectOption({ label: 'Attempt 2, Succeeded' });
 
     await approve(page);
     await expect(page.getByRole('main').getByText('Succeeded', { exact: true }).first()).toBeVisible({ timeout: 90_000 });

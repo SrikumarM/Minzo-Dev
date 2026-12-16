@@ -2,7 +2,7 @@
 //
 // Extending the expiry of registration tokens (M14d U7): an expired token extends by 30 days under
 // the same value and shows Active (AE5, F1), a preset that would not extend a token is unavailable,
-// a used-up token says it extends in date only, a revoked token offers no action, a token inside a
+// a used-up token says it extends in date only, a revoked token offers only its delete, a token inside a
 // fortnight of expiry is flagged Expiring soon and filterable (ADR 0056), a caller with Own scope
 // extends only their own token (AE6), and a revoke that wins the race stays in the dialog (409).
 import { test, expect, as, seed, shot, expectCentred } from '../setup.mjs';
@@ -21,6 +21,12 @@ const renew = async (page, name) => {
   await menu(page, name).click();
   await page.getByRole('menuitem', { name: 'Extend expiry' }).click();
   return page.getByRole('dialog', { name: `Extend the expiry of ${name}` });
+};
+// onlyDelete checks that the menu of a revoked token offers its delete and nothing else.
+const onlyDelete = async (page, name) => {
+  await menu(page, name).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Delete token']);
+  await page.keyboard.press('Escape');
 };
 // preset is the segment of a day preset; the radio inside it is visually hidden.
 const preset = (dialog, days) => dialog.locator('label').filter({ has: dialog.page().getByRole('radio', { name: `${days} days` }) });
@@ -74,10 +80,10 @@ test.describe('as admin', () => {
     await expect(dialog).toBeHidden();
   });
 
-  test('a revoked token has no actions at all', async ({ page }) => {
+  test('a revoked token offers only its delete', async ({ page }) => {
     await page.goto('/agents/tokens');
     await expect(row(page, 'e2e-revoked')).toContainText('Revoked');
-    await expect(menu(page, 'e2e-revoked')).toHaveCount(0);
+    await onlyDelete(page, 'e2e-revoked');
   });
 
   // ADR 0056: a token inside 14 days of its expiry carries the flag beside its state, which is
@@ -113,7 +119,7 @@ test.describe('as admin', () => {
     await expect(dialog.getByRole('button', { name: 'Renew', exact: true })).toBeEnabled(); // not locked after the answer
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(row(page, 'e2e-tomorrow')).toContainText('Revoked');
-    await expect(menu(page, 'e2e-tomorrow')).toHaveCount(0);
+    await onlyDelete(page, 'e2e-tomorrow');
   });
 });
 

@@ -36,12 +36,18 @@ test('a global template library keeps versions, tags and restores, and is delete
   const applies = page.getByText('Applies to', { exact: false }).first();
   await expect(applies).toContainText('web');
 
-  // Edit where it applies: every project.
-  await page.getByRole('button', { name: 'Edit where the library applies' }).click();
+  // Its row in the list edits where it applies: every project.
+  const rowAction = async (name) => {
+    await page.getByRole('link', { name: 'Back to Templates' }).click();
+    await page.getByRole('button', { name: 'More actions for library shared-steps' }).click();
+    await page.getByRole('menuitem', { name }).click();
+  };
+  await rowAction('Edit where it applies');
   const where = page.getByRole('dialog', { name: 'Where shared-steps applies' });
   await where.getByRole('switch', { name: /All projects/ }).check();
   await where.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Where the library applies is saved')).toBeVisible();
+  await page.getByRole('link', { name: 'shared-steps' }).click();
   await expect(applies).toContainText('All projects');
 
   // A new file opens in the code editor; Save adds version 1.
@@ -106,35 +112,38 @@ test('a global template library keeps versions, tags and restores, and is delete
   await page.goto('/p/web/templates');
   await expect(page).toHaveURL('/templates');
   await page.getByRole('link', { name: 'shared-steps' }).click();
-  await page.getByRole('button', { name: 'More actions for library shared-steps' }).click();
-  await page.getByRole('menuitem', { name: 'Delete library' }).click();
+  await rowAction('Delete library');
   await page.getByRole('dialog', { name: 'Delete template library shared-steps?' }).getByRole('button', { name: 'Delete library' }).click();
   await expect(page).toHaveURL('/templates');
   await expect(page.getByText('No template libraries yet.')).toBeVisible();
 });
 
-test('Sync picks the project, then the repository from every repository the connection lists', async ({ page, request }) => {
-  const web = await (await request.get('/api/connections?project=web', { headers: H })).json();
-  const url = web.items.find((c) => c.name === 'web-git').url;
-  const conn = await (await request.post('/api/connections', { headers: H, data: { project: 'web', name: 'tpl-gh', kind: 'github', url, auth: { token: 'x' } } })).json();
-  const lib = await (await request.post('/api/templates', { headers: H, data: { name: 'picker', projects: ['web'] } })).json();
-  try {
-    await page.goto(`/p/web/templates/${lib.id}`);
-    await expect(page).toHaveURL(`/templates/${lib.id}`);
-    await page.getByRole('button', { name: 'Sync' }).click();
-    const sync = page.getByRole('dialog', { name: 'Sync picker with git' });
-    await pickOption(sync, 'Project of the connection', 'web');
-    await pickOption(sync, 'Connection', 'tpl-gh (github)');
-    await pickOption(sync, 'Project', 'team');
-    await sync.getByRole('combobox', { name: 'Repository' }).click();
-    await expect(page.getByRole('option', { name: 'web', exact: true })).toBeVisible();
-    await page.getByRole('option', { name: 'platform' }).click();
-    await expect(sync.getByRole('combobox', { name: 'Repository' })).toHaveValue('platform');
-    await sync.getByRole('button', { name: 'Cancel' }).click();
-  } finally {
-    await request.delete(`/api/templates/${lib.id}`, { headers: H });
-    await request.delete(`/api/connections/${conn.id}`, { headers: H });
-  }
+test.describe('a connection whose branches the fake host does not answer', () => {
+  test.use({ allowCalls: ['422 /api/templates/'] });
+
+  test('Sync picks the project, then the repository from every repository the connection lists', async ({ page, request }) => {
+    const web = await (await request.get('/api/connections?project=web', { headers: H })).json();
+    const url = web.items.find((c) => c.name === 'web-git').url;
+    const conn = await (await request.post('/api/connections', { headers: H, data: { project: 'web', name: 'tpl-gh', kind: 'github', url, auth: { token: 'x' } } })).json();
+    const lib = await (await request.post('/api/templates', { headers: H, data: { name: 'picker', projects: ['web'] } })).json();
+    try {
+      await page.goto(`/p/web/templates/${lib.id}`);
+      await expect(page).toHaveURL(`/templates/${lib.id}`);
+      await page.getByRole('button', { name: 'Sync' }).click();
+      const sync = page.getByRole('dialog', { name: 'Sync picker with git' });
+      await pickOption(sync, 'Project of the connection', 'web');
+      await pickOption(sync, 'Connection', 'tpl-gh (github)');
+      await pickOption(sync, 'Project', 'team');
+      await sync.getByRole('combobox', { name: 'Repository' }).click();
+      await expect(page.getByRole('option', { name: 'web', exact: true })).toBeVisible();
+      await page.getByRole('option', { name: 'platform' }).click();
+      await expect(sync.getByRole('combobox', { name: 'Repository' })).toHaveValue('platform');
+      await sync.getByRole('button', { name: 'Cancel' }).click();
+    } finally {
+      await request.delete(`/api/templates/${lib.id}`, { headers: H });
+      await request.delete(`/api/connections/${conn.id}`, { headers: H });
+    }
+  });
 });
 
 test('Pull picks a folder of the branch that holds YAML files, and waits for one', async ({ page, request }) => {
@@ -153,11 +162,8 @@ test('Pull picks a folder of the branch that holds YAML files, and waits for one
     await sync.getByRole('combobox', { name: 'Folder' }).click();
     await page.getByRole('option', { name: '(repository root) (1 file)' }).click();
     await expect(pull).toBeEnabled();
-    // Another branch refetches; one that does not exist leaves Pull disabled.
-    await sync.getByLabel('Branch', { exact: true }).fill('nope');
-    await expect(pull).toBeDisabled();
-    await sync.getByLabel('Branch', { exact: true }).fill('main');
-    await expect(sync.getByRole('combobox', { name: 'Folder' })).toBeVisible();
+    // the branch is picked from the repository's own, never typed
+    await expect(sync.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue('main');
     await sync.getByRole('button', { name: 'Cancel' }).click();
   } finally {
     await request.delete(`/api/templates/${lib.id}`, { headers: H });

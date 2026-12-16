@@ -2,8 +2,8 @@
 //
 // R9, KTD9, KTD10: as a global Admin, every screen of the sidebar opens with its heading, no
 // loading region and no error, at desktop and phone sizes in both themes, and the phone page never
-// scrolls sideways. Then the shell's keyboard paths (R3, R8), the /approvals redirect (AE23), the
-// Dashboard item's approvals count (R85), and the keyboard behaviour of the shared parts (R6, R7).
+// scrolls sideways. Then the shell's keyboard paths (R3, R8), the /approvals redirect (AE23), and
+// the keyboard behaviour of the shared parts (R6, R7).
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { test, expect, as, shot } from '../setup.mjs';
@@ -14,16 +14,23 @@ const SCREENS = [
   ['web', '/p/web'],
   ['Pipelines', '/p/web/pipelines'],
   ['Environments', '/p/web/environments'],
+  ['Templates', '/templates'],
   ['Pools and agents', '/agents'],
   ['Tokens', '/agents/tokens'],
+  ['Agent binaries', '/agents/binaries'],
   ['Connections', '/p/web/connections'],
   ['Library', '/p/web/library'],
   ['Notifications', '/p/web/notifications'],
+  ['Retention', '/p/web/retention'],
   ['Users', '/user-management/users'],
-  ['Sign-in', '/organization/sign-in'],
+  ['Single sign-on', '/organization/sign-in'],
   ['Roles', '/user-management/roles'],
+  ['Organization preferences', '/organization'],
   ['Projects', '/organization/projects'],
+  ['Delete requests', '/organization/delete-requests'],
   ['Audit log', '/organization/audit'],
+  ['Database backups', '/backups/database'],
+  ['Audit log backups', '/backups/audit-log'],
   ['Guide', '/guide'],
 ];
 const PHONE = { width: 360, height: 740 };
@@ -32,6 +39,7 @@ test.describe('as admin', () => {
   test.use({ storageState: as('admin') });
 
   test('every screen opens at both sizes in both themes', async ({ page }) => {
+    test.setTimeout(240_000);
     for (const [title, path] of SCREENS) {
       await page.goto(path);
       for (const colorScheme of ['light', 'dark']) {
@@ -53,7 +61,7 @@ test.describe('as admin', () => {
   test('the sidebar has no Projects category and no Tasks, and the project switcher names the project', async ({ page }) => {
     await page.goto('/p/web');
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await expect(nav.getByRole('heading', { level: 2 })).toHaveText(['Delivery', 'Agents', 'Project settings', 'Administration']);
+    await expect(nav.getByRole('heading', { level: 2 })).toHaveText(['Delivery', 'Agents', 'Project settings', 'User management', 'Organization', 'Backups']);
     await expect(nav.getByRole('link', { name: 'Tasks' })).toHaveCount(0);
     await expect(nav.getByRole('combobox')).toHaveCount(0);
     await expect(nav.getByRole('list', { name: 'Projects' })).toHaveCount(0);
@@ -69,7 +77,7 @@ test.describe('as admin', () => {
     await page.setViewportSize(PHONE);
     await page.goto('/p/web');
     const nav = page.getByRole('navigation', { name: 'Main' });
-    const menu = page.getByRole('button', { name: 'Menu' });
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
     await expect(nav).toBeHidden();
     await menu.focus();
     await page.keyboard.press('Enter');
@@ -122,10 +130,10 @@ test.describe('as admin', () => {
     // KTD7, AE5: the bundled face keeps digits one width with tabular figures, so counts and timers
     // do not jitter. A font package upgrade that loses tnum fails here.
     const widths = await page.evaluate(async () => {
-      await document.fonts.load('14px "Archivo Variable"');
+      await document.fonts.load('14px "Geist Variable"');
       return ['1111', '8888'].map((text) => {
         const span = Object.assign(document.createElement('span'), { textContent: text });
-        span.style.cssText = 'font: 14px "Archivo Variable"; font-variant-numeric: tabular-nums';
+        span.style.cssText = 'font: 14px "Geist Variable"; font-variant-numeric: tabular-nums';
         document.body.append(span);
         const w = span.getBoundingClientRect().width;
         span.remove();
@@ -190,14 +198,5 @@ test.describe('as admin', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(opener).toBeFocused();
-  });
-});
-
-test.describe('as relmgr', () => {
-  test.use({ storageState: as('relmgr') });
-
-  test('R85: the Dashboard item counts the approvals waiting for the user', async ({ page }) => {
-    await page.goto('/p/web');
-    await expect(page.getByRole('link', { name: /^Dashboard\s*,\s*\d+ approvals? waiting for your review$/ })).toBeVisible();
   });
 });

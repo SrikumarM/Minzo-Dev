@@ -22,6 +22,7 @@ import (
 	"minzo.dev/minzo/internal/agent"
 	"minzo.dev/minzo/internal/agent/executor"
 	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/safedial"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/auth/oidctest"
 	"minzo.dev/minzo/internal/server/backup"
@@ -247,6 +248,8 @@ func TestWebHarness(t *testing.T) {
 	db := connect(t, dbURL)
 	t.Cleanup(func() { gitCA, hostClient, objectStore = "", http.DefaultClient, nil })
 	gitCA, hostClient, objectStore = host.CAFile, host.Client(), objs
+	safedial.SetForTest(true) // the git host listens on loopback, which the server refuses to call
+	t.Cleanup(func() { safedial.SetForTest(false) })
 	idp := oidctest.New("minzo-e2e", "e2e-secret")
 	t.Cleanup(func() { idp.Close(); oidcClient = nil })
 	idp.SetUser(map[string]any{"sub": "sso-1", "email": "sso.user@corp.example", "email_verified": true,

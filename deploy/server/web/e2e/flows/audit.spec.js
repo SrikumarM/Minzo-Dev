@@ -92,7 +92,7 @@ test('numbered pages step through the server pages', async ({ page }) => {
   });
   await page.goto('/organization/audit');
   await expect(page.getByRole('row').filter({ hasText: 'page.1' })).toBeVisible();
-  await page.getByRole('button', { name: 'Page 2' }).click();
+  await page.getByRole('button', { name: 'Page 2', exact: true }).click();
   await expect(page.getByRole('row').filter({ hasText: 'page.2' })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'page.1' })).toHaveCount(0);
 });
@@ -111,13 +111,13 @@ test('the per-field filters and the quick ranges go to the server as query param
   await setText('Target id', '1');
   const sent = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && r.url().includes('actor=admin'));
   await page.getByRole('button', { name: 'Actor', exact: true }).click();
-  await page.getByLabel('Actor', { exact: true }).selectOption('admin'); // applies and closes the popover
+  await page.getByRole('combobox', { name: /^Actor/ }).selectOption('admin'); // applies and closes the popover
   const q = new URL((await sent).url()).searchParams;
   expect(q.get('targetType')).toBe('user');
   expect(q.get('targetId')).toBe('1');
   expect(q.get('action')).toBe('user.update');
-  await expect(page.getByText('Target type: user')).toBeVisible(); // a removable chip per active filter
-  await expect(page.getByText('Target id: 1')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove Target type: user' })).toBeVisible(); // a removable chip per active filter
+  await expect(page.getByRole('button', { name: 'Remove Target id: 1' })).toBeVisible();
 
   const ranged = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && r.url().includes('since='));
   await page.getByRole('button', { name: /^Date/ }).click();

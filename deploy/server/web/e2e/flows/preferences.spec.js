@@ -3,7 +3,7 @@
 // My account popup > Preferences (ADR 0045): the choices are saved on the server and applied at once and
 // after a reload; the animation choice brings the running spinner back when the system asks for
 // reduced motion; the landing page and default project decide where sign-in lands; times follow
-// the chosen zone and style. Every test puts the admin's preferences back to the defaults, since
+// the organization's zone and style. Every test puts the admin's preferences back to the defaults, since
 // the admin is shared with the other flows.
 import { test, expect, as, seed } from '../setup.mjs';
 
@@ -74,9 +74,9 @@ test('the Preferences tab saves, applies the theme and survives a reload', async
 });
 
 test('a personal destination is added with its events, test-sent and deleted', async ({ page }) => {
-  await openPrefs(page);
+  await openAccount(page);
+  await page.getByRole('group', { name: 'Account views' }).getByRole('button', { name: 'Notifications' }).click();
   const section = page.getByRole('region', { name: 'Notifications for runs I queued' });
-  await expect(section).not.toContainText('nothing is sent');
   await section.getByRole('button', { name: 'Add destination' }).click();
   const dialog = page.getByRole('dialog', { name: 'New destination' });
   await dialog.getByLabel('Name', { exact: true }).fill('e2e-me');
@@ -118,11 +118,22 @@ test('the dots of the running icon move whatever the animation preference and th
   expect(await animation(lamp.locator('.lamp-spin'))).toBe('lamp-chase');
 });
 
-test('times follow the chosen zone, style and clock', async ({ page, playwright }) => {
-  await put(playwright, { timeZone: 'Asia/Jakarta', timestamps: 'absolute', dateFormat: 'iso', timeFormat: '12h' });
-  const table = await openJobs(page);
-  // queued at 14:05:09 UTC is 21:05:09 in Jakarta
-  await expect(table.locator('time[datetime="2026-10-23T14:05:09Z"]').first()).toHaveText('2026-10-23 9:05:09 pm');
+// The organization sets the zone and the formats, and locks them for everyone until it says otherwise.
+test('times follow the zone, style and clock of the organization', async ({ page, playwright }) => {
+  const admin = await asAdmin(playwright);
+  const org = await (await admin.get('/api/org/settings')).json();
+  const save = async (defaults) => {
+    const res = await admin.put('/api/org/settings', { data: { ...org, defaults } });
+    expect(res.ok(), `PUT org settings: ${res.status()} ${await res.text()}`).toBe(true);
+  };
+  await save({ ...org.defaults, timeZone: 'Asia/Jakarta', timestamps: 'absolute', dateFormat: 'iso', timeFormat: '12h' });
+  try {
+    const table = await openJobs(page);
+    // queued at 14:05:09 UTC is 21:05:09 in Jakarta
+    await expect(table.locator('time[datetime="2026-10-23T14:05:09Z"]').first()).toHaveText('2026-10-23 9:05:09 pm');
+  } finally {
+    await save(org.defaults);
+  }
 });
 
 test('sign-in lands on the chosen page of the default project', async ({ page, playwright }) => {

@@ -14,12 +14,12 @@ const h1 = (page, name) => page.getByRole('heading', { level: 1, name, exact: tr
 test.describe('the global Admin, with no project', () => {
   test.use({ storageState: as('void.admin') });
 
-  test('a: Administration lists Projects, which opens the list with New project', async ({ page }) => {
+  test('a: Organization lists Projects, which opens the list with New project', async ({ page }) => {
     await page.goto(at('/'));
     await expect(h1(page, 'No projects yet')).toBeVisible();
     const link = nav(page).getByRole('link', { name: 'Projects', exact: true });
     await expect(link).toBeVisible();
-    await expect(nav(page).getByRole('heading', { level: 2 })).toHaveText(['Agents', 'Administration']);
+    await expect(nav(page).getByRole('heading', { level: 2 })).toHaveText(['Agents', 'User management', 'Organization', 'Backups']);
     await link.click();
     await expect(page).toHaveURL(at('/organization/projects'));
     await expect(h1(page, 'Projects')).toBeVisible();
@@ -42,7 +42,7 @@ test.describe('the global Admin, with no project', () => {
       ['/agents', 'Pools and agents'],
       ['/agents/tokens', 'Tokens'],
       ['/user-management/users', 'Users'],
-      ['/organization/sign-in', 'Sign-in'],
+      ['/organization/sign-in', 'Single sign-on'],
       ['/user-management/roles', 'Roles'],
       ['/organization/projects', 'Projects'],
       ['/organization/audit', 'Audit log'],

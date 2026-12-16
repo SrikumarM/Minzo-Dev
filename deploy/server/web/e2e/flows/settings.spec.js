@@ -15,7 +15,7 @@ test('a connection is created from a dialog and appears in the list', async ({ p
   await dialog.getByLabel('Name', { exact: true }).fill('e2e-registry');
   await dialog.getByLabel(/^URL/).fill('https://registry.example.internal');
   await dialog.getByLabel('Username').fill('robot');
-  await dialog.getByLabel('Password').fill('e2e-registry-password');
+  await dialog.getByRole('textbox', { name: 'Password' }).fill('e2e-registry-password');
   await dialog.getByRole('button', { name: 'Create connection' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Connection e2e-registry created' })).toBeVisible();
   const row = page.getByRole('row').filter({ hasText: 'e2e-registry' });
@@ -41,10 +41,10 @@ test.describe('the test call', () => {
     const dialog = page.getByRole('dialog', { name: 'New connection' });
     await dialog.getByLabel(/^URL/).fill('https://github.example.internal');
     await expect(dialog.getByRole('button', { name: 'Test connection' })).toHaveCount(0);
-    await dialog.getByLabel('Token').fill('e2e-token');
+    await dialog.getByRole('textbox', { name: /^Token/ }).fill('e2e-token');
     await dialog.getByRole('button', { name: 'Test connection' }).click();
     await expect(dialog.getByText('Connected. The host accepted the URL and credentials.')).toBeVisible();
-    await dialog.getByLabel('Token').fill('e2e-token-2');
+    await dialog.getByRole('textbox', { name: /^Token/ }).fill('e2e-token-2');
     await expect(dialog.getByText('Connected.')).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Test connection' }).click();
     await expect(dialog.getByText(/did not accept the url and credentials/)).toBeVisible();
@@ -54,7 +54,7 @@ test.describe('the test call', () => {
   });
 });
 
-test('a connection is deleted from its row menu after a confirmation', async ({ page }) => {
+test('a connection is deleted from its row after a confirmation', async ({ page }) => {
   await page.goto('/p/web/connections');
   await page.getByRole('button', { name: 'New connection' }).click();
   const form = page.getByRole('dialog', { name: 'New connection' });
@@ -62,11 +62,10 @@ test('a connection is deleted from its row menu after a confirmation', async ({ 
   await form.getByLabel('Name', { exact: true }).fill('e2e-doomed');
   await form.getByLabel(/^URL/).fill('https://doomed.example.internal');
   await form.getByLabel('Username').fill('robot');
-  await form.getByLabel('Password').fill('e2e-doomed-password');
+  await form.getByRole('textbox', { name: 'Password' }).fill('e2e-doomed-password');
   await form.getByRole('button', { name: 'Create connection' }).click();
   await expect(page.getByRole('row').filter({ hasText: 'e2e-doomed' })).toBeVisible();
-  await page.getByRole('button', { name: 'More actions for e2e-doomed' }).click();
-  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Delete e2e-doomed', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete connection e2e-doomed?' });
   await confirm.getByRole('button', { name: 'Delete connection' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Connection e2e-doomed deleted' })).toBeVisible();

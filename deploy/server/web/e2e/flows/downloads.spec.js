@@ -42,14 +42,13 @@ test('a package row shows platform, version, size, SHA-256 with Copy, and a Down
   await expect(page.getByRole('row', { name: /install-agent\.ps1/ })).toHaveCount(0);
 
   // The listing holds a binary, so the Quick install tab shows; its commands carry the configured
-  // server address and the token placeholder.
+  // server address only: the script asks for the pool and the token.
   await page.getByRole('navigation', { name: 'Agent binaries' }).getByRole('link', { name: 'Quick install' }).click();
   await expect(page).toHaveURL(/\/agents\/binaries\/install$/);
   const base = 'https://ci.example.test';
   const linux = page.getByLabel('Linux (run as root) install commands', { exact: true });
   await expect(linux).toContainText(`${base}/download/install-agent.sh`);
-  await expect(linux).toContainText('<TOKEN>');
-  await expect(page.getByLabel('Windows (elevated PowerShell) install commands', { exact: true })).toContainText(`-Url ${base} -Token <TOKEN>`);
+  await expect(page.getByLabel('Windows (elevated PowerShell) install commands', { exact: true })).toContainText(`install-agent.ps1 -Url ${base}`);
   await expect(page.getByRole('link', { name: 'Tokens', exact: true }).last()).toHaveAttribute('href', '/agents/tokens');
   await page.getByRole('button', { name: 'Copy Linux (run as root) install commands' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();

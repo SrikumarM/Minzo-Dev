@@ -35,7 +35,7 @@ test('a new token picks existing pools, refuses 400 days, shows once and is revo
   const form = page.getByRole('dialog', { name: 'Create token' });
   await form.getByLabel(/^Name/).fill('e2e-fleet');
   const days = form.getByLabel(/^Expires in days/);
-  await expect(days).toHaveValue('7');
+  await expect(days).toHaveValue('365');
 
   // No pool chosen: the dialog refuses and stays open.
   await form.getByRole('button', { name: 'Create token' }).click();

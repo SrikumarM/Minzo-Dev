@@ -75,6 +75,8 @@ test('set the project policy, preview what it deletes, see the storage', async (
   await expect(page.getByLabel('Keep the newest runs')).toHaveValue('1');
 
   // storage: the project's figures and one row per pipeline
+  const view = (name) => page.getByRole('group', { name: 'Retention views' }).getByRole('button', { name }).click();
+  await view('Storage');
   await expect(page.getByRole('heading', { name: 'Storage' })).toBeVisible();
   await expect(page.getByText('Logs, estimated').first()).toBeVisible();
   const usage = page.getByRole('region', { name: 'Storage by pipeline' }).getByRole('row').filter({ hasText: name });
@@ -82,12 +84,13 @@ test('set the project policy, preview what it deletes, see the storage', async (
   await expect(usage.getByRole('cell').nth(1)).toHaveText('3');
 
   // the override can be removed again
+  await view('Policy');
   await page.getByRole('button', { name: 'Remove override' }).click();
   await expect(page.getByText('Override removed')).toBeVisible();
   await expect(page.getByLabel('Keep the newest runs')).toHaveValue('');
 });
 
-test('the pipeline edit screen carries the pipeline override; the global default is under Administration', async ({ page }) => {
+test('the pipeline edit screen carries the pipeline override; the global default is under Organization', async ({ page }) => {
   await page.goto(`/p/web/pipelines/${pipeline}/edit`);
   // The override sits in a dialog behind the Retention button, not under the editor.
   await expect(page.getByText(/Overrides the policy of web for this pipeline/)).toHaveCount(0);

@@ -21,7 +21,7 @@ test.describe('as admin', () => {
   test('one sidebar item opens the Overview, with the table sizes and the jobs', async ({ page }) => {
     await page.goto('/p/web');
     await nav(page).getByRole('link', { name: 'Database backups', exact: true }).click();
-    await expect(page).toHaveURL(/\/organization\/backups$/);
+    await expect(page).toHaveURL(/\/backups\/database$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Database backups' })).toBeVisible();
     const tabs = page.getByRole('navigation', { name: 'Database backups' });
     await expect(tabs.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
@@ -32,7 +32,7 @@ test.describe('as admin', () => {
     await expect(page.getByRole('region', { name: 'Last and next backups' }).getByRole('row').filter({ hasText: 'seeded-nightly' })).toBeVisible();
     // Each tab has its own address.
     await tabs.getByRole('link', { name: 'Jobs' }).click();
-    await expect(page).toHaveURL(/\/organization\/backups\/jobs$/);
+    await expect(page).toHaveURL(/\/backups\/database\/jobs$/);
     await expect(nav(page).getByRole('link', { name: 'Database backups', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 
