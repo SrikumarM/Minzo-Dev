@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // My account popup > Preferences (ADR 0045): the choices are saved on the server and applied at once and
-// after a reload; the animation choice brings the running spinner back when the system asks for
+// after a reload; the top bar's moon or sun changes the theme alone; the animation choice brings the running spinner back when the system asks for
 // reduced motion; the landing page and default project decide where sign-in lands; times follow
 // the organization's zone and style. Every test puts the admin's preferences back to the defaults, since
 // the admin is shared with the other flows.
-import { test, expect, as, seed } from '../setup.mjs';
+import { test, expect, as, seed, shot } from '../setup.mjs';
 
 test.use({ storageState: as('admin') });
 
@@ -71,6 +71,24 @@ test('the Preferences tab saves, applies the theme and survives a reload', async
   await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
   await page.getByRole('group', { name: 'Account views' }).getByRole('button', { name: 'Preferences' }).click();
   await expect(page.getByLabel('Theme')).toHaveValue('dark');
+});
+
+test('the moon in the top bar, between the Guide and the account, saves the theme and keeps the other choices', async ({ page, playwright }) => {
+  await put(playwright, { theme: 'light', pageSize: 50 });
+  await page.goto('/');
+  const bar = page.getByRole('banner').filter({ has: page.getByRole('link', { name: 'Guide' }) });
+  await expect(bar.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
+  const names = await bar.locator('a:visible, button:visible').evaluateAll((all) => all.map((x) => x.getAttribute('aria-label')));
+  expect(names.slice(-3)).toEqual(['Guide', 'Switch to dark mode', expect.stringMatching(/^Account menu/)]);
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/api/me/preferences'));
+  await bar.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect((await (await saved).json()).overrides).toMatchObject({ theme: 'dark', pageSize: 50 });
+  await shot(page, 'theme-switch');
+  await page.reload();
+  await bar.getByRole('button', { name: 'Switch to light mode' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(bar.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
 });
 
 test('a personal destination is added with its events, test-sent and deleted', async ({ page }) => {

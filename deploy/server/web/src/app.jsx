@@ -17,6 +17,7 @@ import { PageLine } from './ui/PageLine.jsx';
 import { Popover } from './ui/Popover.jsx';
 import { ProjectSwitch } from './ui/ProjectSwitch.jsx';
 import { useSplash } from './ui/splash.js';
+import { ThemeSwitch } from './ui/ThemeSwitch.jsx';
 import { Tip } from './ui/Tip.jsx';
 import { Toasts } from './ui/Toast.jsx';
 import { UploadCard } from './ui/UploadCard.jsx';
@@ -148,7 +149,7 @@ export default function App() {
       const [roles, projects, catalogue, saved] = await Promise.all([api('/api/roles'), everyPage('/api/projects'), api('/api/permissions'), api('/api/me/preferences').catch(() => null)]);
       // A server without the route, or a failed read, leaves the defaults rather than blocking the page.
       const prefs = applyPrefs(saved);
-      setSession({ me, roles: roles.items, projects: projects.items.map((p) => p.name), catalogue: catalogue.items, prefs });
+      setSession({ me, roles: roles.items, projects: projects.items.map((p) => p.name), catalogue: catalogue.items, prefs, themeLocked: Boolean(saved?.locked?.theme) });
     } catch (err) {
       if (err.status === 401) setSession(null);
       else setBootError(err);
@@ -462,7 +463,7 @@ function Shell({ route, session, onSignedOut, children }) {
           <Mark logoUrl={logoUrl} />
           {appName}
         </span>
-        <RightControls className="ml-auto" inert={navOpen || undefined} name={name} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
+        <RightControls className="ml-auto" inert={navOpen || undefined} name={name} themeLocked={session.themeLocked} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
       </header>
       {navOpen && <div className="fixed inset-0 z-40 bg-scrim shell:hidden" onClick={closeNav} />}
       <nav
@@ -524,13 +525,11 @@ function Shell({ route, session, onSignedOut, children }) {
         </div>
       </nav>
       <div className="flex min-w-0 flex-col">
-        {/* the desktop top bar: Guide and the account menu sit at the top-right (rebrand); the phone
-            carries the same controls in its own top bar above */}
-        {/* the desktop top bar: the project switcher at the left, Guide and the account menu at the
-            right (rebrand); the phone carries the controls in its own top bar and the switcher in main */}
+        {/* the desktop top bar: the project switcher at the left, the Guide, the theme switch and the
+            account menu at the right (rebrand); the phone carries the controls in its own top bar and the switcher in main */}
         <header className="sticky top-0 z-20 hidden h-[52px] shrink-0 items-center justify-between gap-3 border-b border-rule bg-paper px-4 shell:flex sm:px-[clamp(16px,3.2vw,44px)]">
           {route.params.project || route.name === 'overview' ? <div className="flex min-w-0"><ProjectSwitch project={route.params.project ?? null} /></div> : <span />}
-          <RightControls name={name} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
+          <RightControls name={name} themeLocked={session.themeLocked} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
         </header>
         <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="w-full min-w-0 px-4 pt-5 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
         {maintenance && (
@@ -553,9 +552,13 @@ function Shell({ route, session, onSignedOut, children }) {
 }
 
 // RightControls is the top-right of every top bar (rebrand): the Guide, as a book icon that opens the
-// guide in a new tab, and the account menu, a round button of the user's initials that opens My account
-// or signs out. It keeps its own open state and anchor, so a bar can render its own instance.
-function RightControls({ name, onAccount, onSignOut, signOutError, className = '', inert }) {
+// guide in a new tab, the theme switch (not where the organization locks the theme), and the account
+// menu, a round button of the user's initials that opens My account or signs out. The Guide is always
+// first and the account menu always last: a new icon goes between them. It keeps its own open state
+// and anchor, so a bar can render its own instance.
+const ROUND = 'grid size-9 min-h-9 place-items-center rounded-full border-transparent p-0 hover:border-transparent';
+const ROUND_ICON = `${ROUND} bg-tint text-ink hover:bg-fog`;
+function RightControls({ name, themeLocked, onAccount, onSignOut, signOutError, className = '', inert }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   return (
@@ -566,18 +569,19 @@ function RightControls({ name, onAccount, onSignOut, signOutError, className = '
           target="_blank"
           rel="noopener"
           aria-label="Guide"
-          className="grid size-9 min-h-9 place-items-center rounded-full border-transparent bg-tint p-0 text-ink no-underline hover:border-transparent hover:bg-fog"
+          className={`${ROUND_ICON} no-underline`}
         >
           <Glyph name="guide" />
         </a>
       </Tip>
+      {!themeLocked && <ThemeSwitch className={ROUND_ICON} />}
       <button
         ref={ref}
         type="button"
         aria-label={`Account menu, ${name}`}
         aria-haspopup="true"
         aria-expanded={open}
-        className="grid size-9 min-h-9 place-items-center rounded-full border-transparent bg-live-tint p-0 text-xs font-bold text-live hover:border-transparent hover:brightness-95"
+        className={`${ROUND} bg-live-tint text-xs font-bold text-live hover:brightness-95`}
         onClick={() => setOpen(!open)}
       >
         {initials(name)}
