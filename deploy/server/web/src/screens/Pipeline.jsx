@@ -25,7 +25,7 @@ import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { DeletePipeline, Move, PAUSED, RunHistory, copyLink, pipelinesOf, useStars } from './Pipelines.jsx';
+import { DeletePipeline, Move, PAUSED, RunHistory, pipelinesOf, useStars } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
 // import { PipelineGraph } from './run/Graph.jsx'; // with the Graph tab: also anchorHash of lib/logs.js
 // with the Analytics tab: passRate of lib/pipelines.js and span of lib/time.js
@@ -81,7 +81,6 @@ export default function Pipeline({ project, id, session }) {
       <OverflowMenu
         label={`More actions for pipeline ${p.name}`}
         items={[
-          { label: 'Copy link', onSelect: () => copyLink(projectPath(project, `/pipelines/${id}`), toast) },
           { label: stars.isFav(p) ? 'Unstar' : 'Star', onSelect: () => stars.toggle(p) },
           session.can('pipelines.move', project) && { label: 'Move to folder', onSelect: () => setMoving(true) },
           session.can('pipelines.edit', project) && (p.enabled ? { label: 'Disable', onSelect: () => setDisabling(true) } : { label: 'Resume', onSelect: resume }),

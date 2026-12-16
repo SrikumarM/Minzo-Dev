@@ -5,7 +5,7 @@
 // runs behind a filter bar), with one search box that filters Recent and All by name. The list
 // polls every 15 s (R74). The tree is the union of the folder records and the pipelines' folders
 // (ADR 0025), so a folder made with New folder shows before it holds a pipeline. RunHistory,
-// RunFilters, TriggerLine, useStars, Move, DeletePipeline and copyLink are also the
+// RunFilters, TriggerLine, useStars, Move, and DeletePipeline are also the
 // pipeline page's; EditPipeline is the YAML editor's Settings.
 // New pipeline is the wizard page (screens/NewPipeline.jsx). Props: see the route table in app.jsx.
 import { useEffect, useRef, useState } from 'react';
@@ -68,16 +68,6 @@ export const pipelinesOf = (project) => allPages(api, `/api/projects/${encodeURI
 
 // foldersOf reads the project's folder records ({path, ...}); the route answers a page like the other lists.
 const foldersOf = (project) => allPages(api, `/api/projects/${encodeURIComponent(project)}/folders`);
-
-// copyLink copies the absolute address of path and says so; a browser without clipboard access says that instead.
-export async function copyLink(path, toast) {
-  try {
-    await navigator.clipboard.writeText(`${location.origin}${path}`);
-    toast('Link copied');
-  } catch {
-    toast('Could not copy the link. Copy it from the address bar.');
-  }
-}
 
 // useStars gives a list's star state: isFav(p) is the star as the caller sees it now, toggle(p)
 // flips it at once and puts it back, with a toast, when the server refuses (200 stars at most). A
@@ -155,7 +145,6 @@ export default function Pipelines({ project, query, session }) {
     session.can('runs.queue', project) && p.enabled && { label: 'Run pipeline', onSelect: () => setRunning(p) },
     session.can('pipelines.edit', project) && { label: 'Edit', href: projectPath(project, `/pipelines/${p.id}/edit`) },
     session.can('pipelines.move', project) && { label: 'Move to folder', onSelect: () => setMoving(p) },
-    { label: 'Copy link', onSelect: () => copyLink(pipeHref(project, p), toast) },
     session.can('pipelines.delete', project) && { label: 'Delete', danger: true, onSelect: () => setRemoving(p) },
   ].filter(Boolean);
   // A folder's menu (R61 enriched): Rename and a New folder under it, New pipeline into it, and Delete
@@ -425,7 +414,7 @@ function Tree({ project, node, open, stars, menu, folderMenu }) {
             <button type="button" className={`icon ${on ? 'text-warn' : ''}`} aria-label={`Star ${p.name}`} aria-pressed={on} onClick={() => stars.toggle(p)}>
               <PipeGlyph name="star" filled={on} />
             </button>
-            <OverflowMenu label={`More actions for pipeline ${p.name}`} items={menu(p)} />
+            {menu(p).length > 0 && <OverflowMenu label={`More actions for pipeline ${p.name}`} items={menu(p)} />}
           </li>
         );
       })}

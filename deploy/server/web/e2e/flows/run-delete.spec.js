@@ -112,7 +112,7 @@ test('without runs.delete there is no Delete in the run row menu or the run page
   await page.keyboard.press('Escape');
   await page.goto(`/runs/${run.id}`);
   await page.getByRole('button', { name: 'More actions for this run' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Edit pipeline' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Delete' })).toHaveCount(0);
 });
 

@@ -554,7 +554,6 @@ A folder tree, sorted by name at each level. Each folder is a button that collap
 | **Run pipeline** (row menu) | `runs.queue` | Opens the queue dialog |
 | **Edit** (row menu) | `pipelines.edit` | Opens the YAML editor, as on the pipeline page |
 | **Move to folder** (row menu) | `pipelines.move` | The move dialog, `PATCH /api/projects/{p}/pipelines/{id}` |
-| **Copy link** (row menu) | None | Copies the pipeline page's address and toasts "Link copied" |
 | **Delete** (row menu) | `pipelines.delete` | The plain confirmation or the danger dialog, as on the pipeline page |
 
 A star belongs to the user and follows the pipeline into any folder. It is a personal preference: it needs only `pipelines.view`, and no audit row is written.
@@ -578,7 +577,6 @@ Route `/p/{project}/pipelines/{id}`.
 |---|---|---|
 | **Edit** (beside Run pipeline) | `pipelines.edit` | Opens the YAML editor ([below](#pipeline-yaml-editor)) |
 | **Run pipeline** (primary) | `runs.queue` | Opens the queue dialog below. Disabled, with the tooltip "The pipeline is disabled. Resume it to run it.", while the pipeline is disabled |
-| **Copy link** (overflow, "More actions for pipeline `<name>`") | None | Copies the page's address |
 | **Star** or **Unstar** (overflow) | `pipelines.view` | `PUT` or `DELETE .../favourite`, as on All |
 | **Move to folder** (overflow): the folder select, or a new path | `pipelines.move` | `PATCH /api/projects/{p}/pipelines/{id}` with `{folder}` ([api/rest.md](api/rest.md#patch-apiprojectsppipelinesid)), audited as `pipeline.update` |
 | **Disable** or **Resume** (overflow) | `pipelines.edit` | **Disable** asks first, "Disable pipeline `<name>`?": while it is disabled its triggers (pushes, pull requests, schedules, pipeline completions) are ignored and no run can be queued, runs already queued or running go on, and **Resume** does not replay the triggers it missed. Then `POST .../disable`. **Resume** calls `POST .../resume` at once and toasts that missed triggers are not replayed; a schedule fires at its next time. Both are audited (`pipeline.disable`, `pipeline.resume`). While a pipeline is disabled, a push to a pull request gets no run and no status, so a required check stays pending until the pipeline is resumed and a new push arrives |
@@ -663,7 +661,6 @@ When the run has pending approvals, a banner sits above the header ([section 7](
 | **Run new** (primary) | The pipeline is known | `runs.queue` | The queue dialog, filled with this run's branch and the parameters the branch still declares. Disabled, with the tooltip "The pipeline is disabled. Resume it to run it.", while the pipeline is disabled |
 | **Cancel** (overflow) | The run is not final | `runs.cancel` | `POST /api/runs/{id}/cancel` |
 | **Edit pipeline** (overflow) | Always | `pipelines.edit` | Opens the run's pipeline in the YAML editor (`/p/{project}/pipelines/{id}/edit`). The run page has no Redeploy: repeat a deploy with **Rerun** on its stage card (same run, new attempt) ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-deploying-an-earlier-build-again)) |
-| **Copy link** (overflow) | Always | None | Copies the run's address and toasts "Link copied" |
 | **Retain** (overflow) | The run is completed and the user holds no pin on it | `runs.retain` | `POST /api/runs/{id}/leases`, toast "Run retained" |
 | **Release my pin** (overflow) | The user holds a pin they may release | `runs.retain` | `DELETE /api/runs/{id}/leases/{leaseId}`, toast "Pin released" |
 | **Delete** (overflow) | Always | `runs.delete` | The [run delete dialog](#run-delete); after the delete the page opens the pipeline's page |

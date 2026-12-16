@@ -2,7 +2,7 @@
 //
 // Run (docs/web-ui.md section 6, design 5, plan R71-R73, R82-R86): the approvals banner, the header
 // (status, "#number - commit message", the pipeline, Run new and an overflow menu with Cancel,
-// Edit pipeline, Copy link, Retain and Delete), the retention banner, then two tabs. Summary holds the summary
+// Edit pipeline, Retain and Delete), the retention banner, then two tabs. Summary holds the summary
 // card, the errors, the Stages, Jobs and Graph sub-tabs (stage cards with rerun, the jobs and
 // their log, or the stage and job graph of run/Graph.jsx), the Repositories table and the git status; Tests shows the published test runs and coverage
 // (run/Tests.jsx); Environments lists the run's deployment jobs.
@@ -139,19 +139,10 @@ function RunPage({ id, session, query }) {
   const cancel = () => call(`/api/runs/${id}/cancel`, 'POST', refresh);
   const retain = () => call(`/api/runs/${id}/leases`, 'POST', () => (toast('Run retained'), refresh()));
   const release = () => call(`/api/runs/${id}/leases/${pin.id}`, 'DELETE', () => (toast('Pin released'), refresh()));
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(`${location.origin}/runs/${id}`);
-      toast('Link copied');
-    } catch {
-      toast('The browser did not allow copying. Copy the address from the bar.');
-    }
-  };
 
   const items = [];
   if (!done && can('runs.cancel')) items.push({ label: 'Cancel', danger: true, onSelect: cancel });
   if (can('pipelines.edit')) items.push({ label: 'Edit pipeline', href: projectPath(run.project, `/pipelines/${run.pipelineId}/edit`) });
-  items.push({ label: 'Copy link', onSelect: copy });
   if (pin?.releasable) items.push({ label: 'Release my pin', onSelect: release });
   else if (!pin && done && can('runs.retain')) items.push({ label: 'Retain', onSelect: retain });
   if (can('runs.delete')) items.push({ label: 'Delete', danger: true, onSelect: () => setDialog('delete') });
@@ -212,7 +203,7 @@ function RunPage({ id, session, query }) {
                 Run new
               </button>
             )}
-            <OverflowMenu label="More actions for this run" items={items} />
+            {items.length > 0 && <OverflowMenu label="More actions for this run" items={items} />}
           </div>
         </div>
         <Diagnostics error={act.error} />

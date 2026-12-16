@@ -15,7 +15,6 @@ test.describe('as admin', () => {
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
     await menu(page).click();
-    await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
     await page.getByRole('menuitem', { name: 'Retain' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Run retained' })).toBeVisible();
     const banner = page.getByText(/^Retained by Admin/);
@@ -58,8 +57,7 @@ test.describe('as a viewer', () => {
 
   test('a viewer cannot retain', async ({ page }) => {
     await page.goto(`/runs/${seed().runs.params.id}`);
-    await menu(page).click();
-    await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Retain' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(menu(page)).toHaveCount(0); // nothing in it is theirs to do
   });
 });

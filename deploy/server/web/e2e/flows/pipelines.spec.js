@@ -309,23 +309,21 @@ test('a refused star goes back and says why', async ({ page }) => {
   await expect(star).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('All: a pipeline row has a star and a menu with Run pipeline, Move to folder and Copy link, all by keyboard', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const id = seed().pipelines['deploy-ok'];
+test('All: a pipeline row has a star and a menu with Run pipeline and Move to folder, all by keyboard', async ({ page }) => {
   await page.goto('/p/web/pipelines?tab=all');
   await page.getByRole('button', { name: 'Star deploy-ok' }).focus();
   await page.keyboard.press('Tab'); // the row's menu button follows the star
   await expect(page.getByRole('button', { name: 'More actions for pipeline deploy-ok' })).toBeFocused();
   await page.keyboard.press('Enter');
   const menu = page.getByRole('menu', { name: 'More actions for pipeline deploy-ok' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Run pipeline', 'Edit', 'Move to folder', 'Copy link', 'Delete']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Run pipeline', 'Edit', 'Move to folder', 'Delete']);
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('status').filter({ hasText: 'Link copied' })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/p/web/pipelines/${id}`);
+  const move = page.getByRole('dialog');
+  await expect(move).toContainText('deploy-ok');
+  await move.getByRole('button', { name: 'Cancel' }).click();
 
   await page.getByRole('button', { name: 'More actions for pipeline deploy-ok' }).click();
   await page.getByRole('menuitem', { name: 'Run pipeline' }).click();
@@ -434,7 +432,7 @@ test('the pipeline page: the menu stars the pipeline and the filter button shows
   await page.goto(`/p/web/pipelines/${seed().pipelines['deploy-ok']}`);
   const more = page.getByRole('button', { name: 'More actions for pipeline deploy-ok' });
   await more.click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Copy link', 'Star', 'Move to folder', 'Disable', 'Delete']);
+  await expect(page.getByRole('menuitem')).toHaveText(['Star', 'Move to folder', 'Disable', 'Delete']);
   await page.getByRole('menuitem', { name: 'Star', exact: true }).click();
   await page.reload();
   await more.click();
