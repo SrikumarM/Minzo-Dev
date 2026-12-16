@@ -10,7 +10,7 @@
 // new shape on the screen and is backed by a real file input so it is not the only way in.
 import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
-import { namesHelp, parseName, uploadError } from '../lib/agentVersions.js';
+import { namesHelp, newestFirst, parseName, uploadError } from '../lib/agentVersions.js';
 import { hasBinaries, installCommands, kind, platform, sizeText } from '../lib/downloads.js';
 import { startUploads } from '../lib/uploads.js';
 import { usePoll } from '../hooks.js';
@@ -177,7 +177,7 @@ export function AgentVersions({ session }) {
       >
         {(d) => (
           <Table label="Agent versions" head={['Version', 'Files', 'Fleet', 'Uploaded', ...(manage ? [''] : [])]}>
-            {d.items.map((v) => (
+            {newestFirst(d.items).map((v) => (
               <tr key={v.version}>
                 <td className="align-top">
                   <span className="font-semibold">{v.version}</span>

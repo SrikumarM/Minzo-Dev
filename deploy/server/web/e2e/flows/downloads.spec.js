@@ -55,6 +55,15 @@ test('a package row shows platform, version, size, SHA-256 with Copy, and a Down
   await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
 });
 
+test('the Versions tab lists the highest version first, whatever was uploaded last', async ({ page }) => {
+  const version = (v, createdAt) => ({ version: v, createdAt, files: [], running: 0, updating: 0, failed: 0, default: false });
+  const items = [version('1.0.4', '2026-12-16T10:04:00Z'), version('1.0.10', '2026-12-16T10:02:00Z'), version('1.0.5', '2026-12-16T10:00:00Z')];
+  await page.route('**/api/agent-versions', (route) => route.fulfill({ json: { items } }));
+  await page.goto('/agents/binaries/versions');
+  const rows = page.getByRole('region', { name: 'Agent versions' }).locator('tbody tr');
+  await expect(rows.locator('td:first-child')).toHaveText(['1.0.10', '1.0.5', '1.0.4']);
+});
+
 // The Versions tab (ADR 0058): a real upload against the harness server, which has an object
 // store, so the whole path is exercised -- the browser's own name check, the stored file, the row
 // with its fleet counts, and the delete.
