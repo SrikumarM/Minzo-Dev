@@ -121,10 +121,11 @@ var (
 
 // checkKind checks the fields that belong to p's kind, and gives an OAuth 2.0 provider the
 // identity namespace of its accounts, which an admin never types. The namespace follows the
-// userinfo URL on every save, exactly as an OpenID Connect namespace follows the issuer: the
-// address that answers who a person is must be the address their account is recorded under, or a
-// holder of auth.manage could repoint userinfo at a server of their own and keep the namespace of
-// the accounts the real provider linked, which hands them a session as any of those people.
+// userinfo URL and the subject field on every save, exactly as an OpenID Connect namespace follows
+// the issuer: what answers who a person is must be what their account is recorded under, or a
+// holder of auth.manage could repoint userinfo at a server of their own, or read the subject from a
+// field they can edit at the provider, and keep the namespace of the accounts the real one linked,
+// which hands them a session as any of those people.
 func checkKind(p *store.OIDCProvider) error {
 	if !p.OAuth2() {
 		if err := auth.CheckIssuer(p.Issuer); err != nil {
@@ -154,7 +155,7 @@ func checkKind(p *store.OIDCProvider) error {
 			return badRequest("each userinfo field must be a claim name of letters, digits and _ . : / -")
 		}
 	}
-	p.Issuer = store.OAuth2Issuer(p.UserinfoURL)
+	p.Issuer = store.OAuth2Issuer(p.UserinfoURL, p.SubClaim)
 	return nil
 }
 

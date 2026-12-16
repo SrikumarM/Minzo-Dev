@@ -3470,11 +3470,11 @@ Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` a
 
 For `"oidc"`: `issuer` must be https without user info, query or fragment, and `scopes` must include `openid` (default `openid profile email`). The `authUrl`, `tokenUrl`, `userinfoUrl` and `trustEmail` of the body are ignored and stored empty.
 
-For `"oauth2"`: `authUrl`, `tokenUrl` and `userinfoUrl` are required and must each be https with a host, no user info and no fragment (a query is allowed); `tokenAuth` is `"client_secret_basic"` (default) or `"client_secret_post"`; `subClaim` (default `"sub"`) and any of `emailClaim`, `nameClaim`, `usernameClaim` that is set must be claim names of letters, digits and `_ . : / -`; `issuer` is ignored, because the server records the provider's accounts under `oauth2:<userinfoUrl>`.
+For `"oauth2"`: `authUrl`, `tokenUrl` and `userinfoUrl` are required and must each be https with a host, no user info and no fragment (a query is allowed); `tokenAuth` is `"client_secret_basic"` (default) or `"client_secret_post"`; `subClaim` (default `"sub"`) and any of `emailClaim`, `nameClaim`, `usernameClaim` that is set must be claim names of letters, digits and `_ . : / -`; `issuer` is ignored, because the server records the provider's accounts under `oauth2:<userinfoUrl>#<subClaim>`.
 
 ### PUT /api/auth/providers/{id}
 
-Permission: `auth.manage`. Replaces the provider; an empty or absent `clientSecret` keeps the stored one. A `kind` other than the stored one is `400 bad_request`: the provider's accounts are recorded under it. For `"oauth2"` the account namespace follows `userinfoUrl`, so a new `userinfoUrl` means the provider's next sign-ins are new people, as a new `issuer` does for `"oidc"`. Answers `200`.
+Permission: `auth.manage`. Replaces the provider; an empty or absent `clientSecret` keeps the stored one. A `kind` other than the stored one is `400 bad_request`: the provider's accounts are recorded under it. For `"oauth2"` the account namespace follows `userinfoUrl` and `subClaim`, so a new value of either means the provider's next sign-ins are new people, as a new `issuer` does for `"oidc"`. Answers `200`.
 
 ### DELETE /api/auth/providers/{id}
 

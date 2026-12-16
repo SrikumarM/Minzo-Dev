@@ -874,3 +874,37 @@ func TestMigrateSignInMethods(t *testing.T) {
 		}
 	}
 }
+
+// TestMigrateOAuth2SubjectNamespace: 0075 moves linked accounts into the namespace that names their
+// subject field, and leaves behind those no single field explains.
+func TestMigrateOAuth2SubjectNamespace(t *testing.T) {
+	pool, _ := migratedBefore(t, "0075")
+	insertID(t, pool, "INSERT INTO users (username, password_hash) VALUES ('ana', 'h') RETURNING id")
+	for _, q := range []string{
+		"INSERT INTO oidc_providers (kind, name, issuer, client_id, client_secret) VALUES ('oidc', 'O', 'https://idp.example', 'c', '')",
+		`INSERT INTO oidc_providers (kind, name, issuer, client_id, client_secret, auth_url, token_url, userinfo_url, sub_claim)
+			SELECT 'oauth2', name, 'oauth2:' || me, 'c', '', me, me, me, claim FROM (VALUES ('A', 'https://a.example/me', 'id'),
+				('B1', 'https://b.example/me', 'id'), ('B2', 'https://b.example/me', 'login')) v (name, me, claim)`,
+		`INSERT INTO user_identities (issuer, subject, user_id) SELECT i, '1', id FROM users,
+			unnest(ARRAY['https://idp.example', 'oauth2:https://a.example/me', 'oauth2:https://b.example/me', 'oauth2:https://gone.example/me']) i`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	migrateBefore(t, pool, "0076")
+	var providers, identities string
+	if err := pool.QueryRow(ctx, `SELECT (SELECT string_agg(issuer, ' ' ORDER BY name) FROM oidc_providers),
+		(SELECT string_agg(issuer, ' ' ORDER BY issuer) FROM user_identities)`).Scan(&providers, &identities); err != nil {
+		t.Fatal(err)
+	}
+	if want := store.OAuth2Issuer("https://a.example/me", "id") + " " + store.OAuth2Issuer("https://b.example/me", "id") + " " +
+		store.OAuth2Issuer("https://b.example/me", "login") + " https://idp.example"; providers != want {
+		t.Errorf("providers %s, want %s", providers, want)
+	}
+	for _, want := range []string{store.OAuth2Issuer("https://a.example/me", "id"), "oauth2:https://b.example/me", "oauth2:https://gone.example/me", "https://idp.example"} {
+		if !slices.Contains(strings.Fields(identities), want) {
+			t.Errorf("identities %s, want %s among them", identities, want)
+		}
+	}
+}

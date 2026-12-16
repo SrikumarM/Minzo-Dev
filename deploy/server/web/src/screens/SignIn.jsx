@@ -472,7 +472,7 @@ function ProviderForm({ provider, session, onClose }) {
             Which fields of the provider's userinfo response carry the account. The names below are the OpenID Connect ones; a provider that uses its own
             names, such as id or mail, needs them here.
           </p>
-          <Field label="Account id field" hint="Required. The field that never changes for a person, such as sub or id. A number is read as its digits.">
+          <Field label="Account id field" hint="Required. The field that never changes for a person, such as sub or id. A number is read as its digits. Like the userinfo URL, changing it later makes the next sign-ins new people.">
             <input required spellCheck={false} maxLength={100} value={form.subClaim} onChange={set('subClaim')} />
           </Field>
           <Field label="Email field" hint="Empty: no email is read.">

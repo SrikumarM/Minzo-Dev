@@ -316,13 +316,14 @@ database afterwards.
 A script that deletes one of these gets `202` instead of `204` while the delete waits. To keep the old
 behaviour, set **Organization > Delete requests > Settings** to Off.
 
-### Upgrading to sign-in options per user (migrations 0072 to 0074)
+### Upgrading to sign-in options per user (migrations 0072 to 0075)
 
 | Migration | What it changes |
 |---|---|
 | `0072_one_time_password_expiry.sql` | A one-time password stops working after 72 hours by default. Those already handed out get the full time from the upgrade. |
 | `0073_users_last_login.sql` | Adds when and how each user last signed in, filled from the audit log. |
 | `0074_user_sign_in_methods.sql` | Gives every user the options Local and SSO (ADR 0070). "Require single sign-on for everyone but global Admins" is gone; **when it was on and a provider is enabled, every user who is not a global Admin becomes SSO only.** Everyone else keeps the ways in they had. |
+| `0075_oauth2_subject_namespace.sql` | Files the accounts of an OAuth 2.0 provider under its account id field as well as its userinfo URL. Linked people stay linked, unless two providers share one userinfo URL and read different fields: those people are then found by email or created again. |
 
 1. Back up the database first. There is no rollback script.
 2. Afterwards open **User management > Users** and check the Sign-in column. An administrator who is not

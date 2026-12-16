@@ -682,7 +682,7 @@ func newOAuth2Env(t *testing.T) *ssoEnv {
 	}
 	// The identity namespace is the server's own, never an https issuer: an OAuth 2.0 subject must
 	// not be able to reach an account an OpenID Connect token linked.
-	if m["issuer"] != "oauth2:"+idp.UserinfoEndpoint() || m["kind"] != "oauth2" {
+	if m["issuer"] != store.OAuth2Issuer(idp.UserinfoEndpoint(), "id") || m["kind"] != "oauth2" {
 		t.Fatalf("stored as %v / %v", m["kind"], m["issuer"])
 	}
 	return &ssoEnv{env: e, idp: idp, id: int64(m["id"].(float64)), admin: admin}
@@ -728,7 +728,7 @@ func TestOAuth2SignIn(t *testing.T) {
 		t.Fatalf("user %+v", user)
 	}
 	// The account is linked under the server's namespace and the numeric subject as digits.
-	if linked, err := store.IdentityUser(ctx, e.pool, "oauth2:"+e.idp.UserinfoEndpoint(), "7001"); err != nil || linked.ID != user.ID {
+	if linked, err := store.IdentityUser(ctx, e.pool, store.OAuth2Issuer(e.idp.UserinfoEndpoint(), "id"), "7001"); err != nil || linked.ID != user.ID {
 		t.Fatalf("identity %+v %v", linked, err)
 	}
 
@@ -802,7 +802,7 @@ func TestOAuth2NamespaceFollowsUserinfo(t *testing.T) {
 	if _, cookie := e.signIn("/", nil); cookie == "" {
 		t.Fatal("the first sign-in failed")
 	}
-	first, err := store.IdentityUser(ctx, e.pool, "oauth2:"+e.idp.UserinfoEndpoint(), "u-1")
+	first, err := store.IdentityUser(ctx, e.pool, store.OAuth2Issuer(e.idp.UserinfoEndpoint(), "id"), "u-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -815,7 +815,7 @@ func TestOAuth2NamespaceFollowsUserinfo(t *testing.T) {
 		"subClaim": "id", "emailClaim": "mail", "nameClaim": "full_name", "usernameClaim": "login", "trustEmail": true,
 		"autoCreate": true,
 	}}).want(http.StatusOK)
-	if p, _ := store.GetOIDCProvider(ctx, e.pool, e.id); p.Issuer != "oauth2:"+moved {
+	if p, _ := store.GetOIDCProvider(ctx, e.pool, e.id); p.Issuer != store.OAuth2Issuer(moved, "id") {
 		t.Fatalf("the namespace did not follow the userinfo URL: %q", p.Issuer)
 	}
 
@@ -823,7 +823,7 @@ func TestOAuth2NamespaceFollowsUserinfo(t *testing.T) {
 	if _, cookie := e.signIn("/", nil); cookie == "" {
 		t.Fatal("the sign-in after the change failed")
 	}
-	second, err := store.IdentityUser(ctx, e.pool, "oauth2:"+moved, "u-1")
+	second, err := store.IdentityUser(ctx, e.pool, store.OAuth2Issuer(moved, "id"), "u-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -831,7 +831,38 @@ func TestOAuth2NamespaceFollowsUserinfo(t *testing.T) {
 		t.Fatal("a repointed userinfo URL signed in as the account the old address had linked")
 	}
 	// The first account keeps its link under the old address.
-	if again, err := store.IdentityUser(ctx, e.pool, "oauth2:"+e.idp.UserinfoEndpoint(), "u-1"); err != nil || again.ID != first.ID {
+	if again, err := store.IdentityUser(ctx, e.pool, store.OAuth2Issuer(e.idp.UserinfoEndpoint(), "id"), "u-1"); err != nil || again.ID != first.ID {
 		t.Fatalf("the first link changed: %+v %v", again, err)
 	}
+}
+
+// TestOAuth2NamespaceFollowsSubjectField: the same for the field the subject is read from. A holder of
+// auth.manage who reads it from a field people can edit, in the stored provider or in a second one at
+// the same address, must not reach the accounts linked by the real id.
+func TestOAuth2NamespaceFollowsSubjectField(t *testing.T) {
+	e := newOAuth2Env(t)
+	c := e.session(e.admin)
+	e.idp.SetUser(map[string]any{"id": "u-1", "mail": "ana@corp.example", "login": "ana"})
+	if _, cookie := e.signIn("/", nil); cookie == "" {
+		t.Fatal("the first sign-in failed")
+	}
+	// Mallory has put Ana's id in a field of their own profile.
+	e.idp.SetUser(map[string]any{"id": "u-2", "nickname": "u-1", "mail": "mal@corp.example", "login": "mallory"})
+	body := map[string]any{
+		"kind": "oauth2", "name": "Portal", "clientId": "minzo", "clientSecret": "s3cret:&", "enabled": true, "allowPrivate": true,
+		"scopes": "profile email", "authUrl": e.idp.AuthEndpoint(), "tokenUrl": e.idp.TokenEndpoint(), "userinfoUrl": e.idp.UserinfoEndpoint(),
+		"subClaim": "nickname", "emailClaim": "mail", "usernameClaim": "login", "trustEmail": true, "autoCreate": true,
+	}
+	who := func(how string) {
+		t.Helper()
+		_, cookie := e.signIn("/", nil)
+		if me := e.do(req{method: "GET", path: "/api/me", cookie: cookie}).want(http.StatusOK).json(); me["username"] != "mallory" {
+			t.Fatalf("%s: signed in as %v", how, me["username"])
+		}
+	}
+	e.do(req{method: "PUT", path: "/api/auth/providers/" + itoa(e.id), cookie: c, csrf: true, body: body}).want(http.StatusOK)
+	who("the field changed")
+	body["name"] = "Portal 2"
+	e.id = int64(e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: body}).want(http.StatusCreated).json()["id"].(float64))
+	who("a second provider")
 }

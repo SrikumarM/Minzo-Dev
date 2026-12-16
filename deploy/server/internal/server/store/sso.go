@@ -233,10 +233,10 @@ const (
 //
 // Issuer is the identity namespace of the accounts the provider signs in (user_identities), and
 // outlives the row. For KindOIDC it is the issuer URL the admin typed. For KindOAuth2 there is no
-// issuer, so the server sets it to "oauth2:" + the userinfo URL, which can never equal an https
-// issuer: no userinfo subject can reach an account linked to an OpenID Connect provider. Either
-// way the namespace is the address that answers who a person is, so changing that address makes
-// the provider's next sign-ins new people, as it does for an issuer.
+// issuer, so the server sets it (OAuth2Issuer), to a value that can never equal an https issuer: no
+// userinfo subject can reach an account linked to an OpenID Connect provider. Either way the
+// namespace says what answers who a person is, so changing that makes the provider's next sign-ins
+// new people, as it does for an issuer.
 type OIDCProvider struct {
 	ID             int64       `json:"id"`
 	Kind           string      `json:"kind"`
@@ -272,9 +272,11 @@ type OIDCProvider struct {
 // OAuth2 reports whether p is a plain OAuth 2.0 provider.
 func (p OIDCProvider) OAuth2() bool { return p.Kind == KindOAuth2 }
 
-// OAuth2Issuer is the identity namespace of an OAuth 2.0 provider whose userinfo endpoint is url.
-// It is not a URL, so it can never collide with an OpenID Connect issuer.
-func OAuth2Issuer(url string) string { return "oauth2:" + url }
+// OAuth2Issuer is the identity namespace of an OAuth 2.0 provider that reads the subject from the
+// field claim of the userinfo endpoint url. It is not a URL, so it can never collide with an OpenID
+// Connect issuer. The field belongs to it: read from another field, such as one people can edit, the
+// same text is another person. A claim name holds no #, so two pairs never give the same namespace.
+func OAuth2Issuer(url, claim string) string { return "oauth2:" + url + "#" + claim }
 
 const providerCols = `id, kind, name, issuer, client_id, client_secret, scopes, button_label, enabled, allowed_domains,
 	group_claim, group_roles, auto_create, link_by_email, allow_private, auth_url, token_url, userinfo_url, token_auth,
