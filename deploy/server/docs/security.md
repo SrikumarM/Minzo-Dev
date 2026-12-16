@@ -469,7 +469,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] `MZ_GIT_CACHE_DIR` on a volume that only the server user can read: it holds a copy of every connected repository.
 - [ ] PostgreSQL reached over TLS, with a dedicated least-privilege user. Encrypt database backups.
 - [ ] The server's own host and environment variables readable by the service account only.
-- [ ] Behind a reverse proxy, `MZ_TRUSTED_PROXIES` lists exactly the proxies, so the login limit counts real client addresses.
+- [ ] Behind a reverse proxy, `MZ_TRUSTED_PROXIES` lists exactly the proxies, so the login limit and the audit log see real client addresses.
 - [ ] Generic connections that `pool: server` `HttpRequest@1` steps use point only at endpoints the server may call, since any pipeline of the project can name them.
 - [ ] Log retention (Organization preferences > Housekeeping) set to your policy. Until an admin sets it, `MZ_LOG_RETENTION_DAYS` applies.
 

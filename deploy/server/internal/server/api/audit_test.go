@@ -4,6 +4,7 @@ package api
 
 import (
 	"net/http"
+	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
@@ -143,6 +144,39 @@ func TestAuditOwn(t *testing.T) {
 	} {
 		if got := targets(c.u, c.q); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s %q: got %v, want %v", c.u.Username, c.q, got, c.want)
+		}
+	}
+}
+
+// TestAuditOrigin: a row says where its request came from, whatever the action. Behind a trusted
+// proxy that is the user's address; a peer that is not one cannot choose its own.
+func TestAuditOrigin(t *testing.T) {
+	e := newEnvWith(t, Options{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("172.19.0.1/32")}})
+	admin := e.user("ana", global("admin"))
+	cookie := e.session(admin)
+	last := func(action string) store.Event {
+		t.Helper()
+		es, err := store.ListAudit(ctx, e.pool, store.AuditFilter{Action: action, Limit: 1})
+		if err != nil || len(es) != 1 {
+			t.Fatalf("%s: %v %v", action, es, err)
+		}
+		return es[0]
+	}
+	long := strings.Repeat("x", 300)
+	for i, c := range []struct{ peer, fwd, ua, address, forwarded, agent string }{
+		{"172.19.0.1", "10.91.1.7, 203.0.113.9", "Browser/1", "203.0.113.9", "10.91.1.7, 203.0.113.9", "Browser/1"},
+		{"172.19.0.1", "203.0.113.9", long, "203.0.113.9", "", long[:256]},
+		{"198.51.100.4", "203.0.113.9", "", "198.51.100.4", "203.0.113.9", ""},
+	} {
+		h := map[string]string{"X-Forwarded-For": c.fwd, "User-Agent": c.ua}
+		e.do(req{method: "POST", path: "/api/projects", body: map[string]string{"name": "p" + string(rune('a'+i))}, cookie: cookie, csrf: true, addr: c.peer, headers: h}).want(http.StatusCreated)
+		e.do(req{method: "POST", path: "/api/auth/login", body: map[string]string{"username": "ana", "password": "wrong"}, csrf: true, addr: c.peer, headers: h}).want(http.StatusUnauthorized)
+		for _, action := range []string{"project.create", "auth.login_failed"} {
+			d := last(action).Data
+			text := func(k string) string { s, _ := d[k].(string); return s }
+			if text("address") != c.address || text("forwardedFor") != c.forwarded || text("userAgent") != c.agent {
+				t.Errorf("%s from %s: %v", action, c.peer, d)
+			}
 		}
 	}
 }

@@ -3070,7 +3070,8 @@ for the CSV export, which walks the whole filtered history.
 ```json
 {"items": [{"id": 88213, "at": "2026-10-20T09:12:44.512Z", "actor": "admin", "action": "role.assign",
             "targetType": "user", "targetId": "3",
-            "data": {"role": "release_manager", "project": "platform"}}],
+            "data": {"role": "release_manager", "project": "platform",
+                     "address": "203.0.113.9", "userAgent": "Mozilla/5.0 …"}}],
  "total": 842, "capped": false, "newer": 0, "anchor": 88213, "page": 1, "pageSize": 50}
 ```
 

@@ -44,11 +44,29 @@ var secretKeys = map[string]bool{
 	"auth": true, "webhookSecret": true,
 }
 
-// Audit writes one audit row. Run it on the transaction of the action it records, so the row
-// commits with the action or not at all. e.ActorID 0 records a system action; e.Actor and
-// e.At are ignored.
+type originKey struct{}
+
+// WithOrigin returns ctx with where its request came from; Audit adds those fields to every row
+// written under it. A ctx that has an origin keeps it: an MCP tool calls the API again in-process,
+// and both calls come from the same client.
+func WithOrigin(ctx context.Context, origin map[string]any) context.Context {
+	if ctx.Value(originKey{}) != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, originKey{}, origin)
+}
+
+// Audit writes one audit row, with the fields of WithOrigin that e.Data does not set itself. Run it
+// on the transaction of the action it records, so the row commits with the action or not at all.
+// e.ActorID 0 records a system action; e.Actor, e.ActorName and e.At are ignored.
 func Audit(ctx context.Context, db DB, e Event) error {
-	data := redact(e.Data) // never nil: a nil map comes back empty
+	data := redact(e.Data).(map[string]any) // never nil: a nil map comes back empty
+	origin, _ := ctx.Value(originKey{}).(map[string]any)
+	for k, v := range origin {
+		if _, set := data[k]; !set {
+			data[k] = v
+		}
+	}
 	var actor *int64
 	if e.ActorID != 0 {
 		actor = &e.ActorID

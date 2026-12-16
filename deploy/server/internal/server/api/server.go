@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -226,7 +227,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errMaintenance)
 		return
 	}
-	s.mux.ServeHTTP(w, r)
+	s.mux.ServeHTTP(w, r.WithContext(store.WithOrigin(r.Context(), s.origin(r))))
+}
+
+// origin is what the audit log keeps about where r came from: the client's address, the addresses
+// the proxies passed on when they say more than that, and the program that called. The last two are
+// the sender's own words: they help a reader, and no check may trust them.
+func (s *Server) origin(r *http.Request) map[string]any {
+	addr := auth.ClientAddr(r, s.proxies)
+	o := map[string]any{"address": addr}
+	if fwd := strings.Join(r.Header.Values("X-Forwarded-For"), ", "); fwd != "" && fwd != addr {
+		o["forwardedFor"] = fwd[:min(len(fwd), 256)]
+	}
+	if ua := r.UserAgent(); ua != "" {
+		o["userAgent"] = ua[:min(len(ua), 256)]
+	}
+	return o
 }
 
 // Routes returns every declared route.

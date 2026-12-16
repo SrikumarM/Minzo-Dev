@@ -105,6 +105,8 @@ services:
       # Both set (certs in ./tls), or both empty behind a reverse proxy that terminates TLS.
       MZ_TLS_CERT: ${MZ_TLS_CERT:-}
       MZ_TLS_KEY: ${MZ_TLS_KEY:-}
+      # The reverse proxies in front of the server (see .env.template). Empty: none.
+      MZ_TRUSTED_PROXIES: ${MZ_TRUSTED_PROXIES:-}
       MZ_MASTER_KEY: ${MZ_MASTER_KEY:?run ./setup.sh or fill .env}
       # The bucket. AWS S3: leave both endpoints empty (or the regional one). OCI: the compat URL,
       # https://<namespace>.compat.objectstorage.<region>.oraclecloud.com, for both. Built-in store

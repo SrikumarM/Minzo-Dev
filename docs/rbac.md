@@ -512,6 +512,14 @@ Every privileged action and every denied mutation writes one `audit_log` row:
 | `target_type`, `target_id` | What was acted on, for example `approval` / `512` |
 | `data` | JSON details. The values of the keys `password`, `currentPassword`, `newPassword`, `oneTimePassword`, `token`, `secret`, `registrationToken`, `agentSecret`, `jobToken`, `auth` and `webhookSecret` are replaced with `***` at any depth. The whole value goes, so nothing under a connection's `auth` is kept |
 
+Every row a request writes also says where the request came from, in `data`. Rows the server writes by itself (scheduler, watchdog) have none of these:
+
+| Key | Contents |
+|---|---|
+| `address` | The client address, worked out as for the [login rate limit](#login-rate-limit). Behind a proxy it is the user's address only when `MZ_TRUSTED_PROXIES` names the proxy; otherwise it is the proxy's |
+| `forwardedFor` | The `X-Forwarded-For` header as it arrived, at most 256 bytes, when it says more than `address`. It shows every address the proxies passed on, public and private. A client can write anything in it, so it is a hint, never proof |
+| `userAgent` | The browser or program that sent the request, at most 256 bytes, in its own words |
+
 Example:
 
 ```json
