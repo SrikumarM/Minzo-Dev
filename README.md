@@ -425,8 +425,8 @@ globally or per project. See [docs/rbac.md](docs/rbac.md).
 group-to-role mapping; plus authenticator-app (TOTP) codes for local accounts.
 
 **How it works.** Add a provider under **Organization preferences > Single sign-on**. Group mappings
-apply at every sign-in; roles assigned by hand are never touched. "Require SSO" leaves password
-sign-in only for global Admins (break-glass). TOTP adds a code step after the password, with 10
+apply at every sign-in; roles assigned by hand are never touched. Each user signs
+in with SSO, a local password or both, as set on the Users page. TOTP adds a code step after the password, with 10
 single-use recovery codes.
 
 **How to use it.** Register an app at the provider, paste the client ID/secret and the redirect URI

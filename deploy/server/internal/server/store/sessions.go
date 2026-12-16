@@ -5,8 +5,6 @@ package store
 import (
 	"context"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 // CreateSession stores a session for user, keyed by the SHA-256 of its cookie value.
@@ -14,20 +12,10 @@ func CreateSession(ctx context.Context, db DB, userID int64, hash []byte) error 
 	return createSession(ctx, db, userID, hash, "password")
 }
 
-// CreateSSOSession stores a session started through an OpenID Connect provider (ADR 0048); the
-// local second factor is not asked of it. A one-time password still waiting to be replaced is
-// removed, because the person does not need it: the account has no local password then, and a
-// session that began with the one-time password ends, so it cannot go on without choosing one.
-func CreateSSOSession(ctx context.Context, tx pgx.Tx, userID int64, hash []byte) error {
-	if err := lockUser(ctx, tx, userID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `WITH u AS (UPDATE users SET password_hash = '', must_change_password = false, otp_expires_at = NULL, updated_at = now()
-			WHERE id = $1 AND must_change_password RETURNING id)
-		DELETE FROM sessions WHERE via = 'password' AND user_id IN (SELECT id FROM u)`, userID); err != nil {
-		return err
-	}
-	return createSession(ctx, tx, userID, hash, "oidc")
+// CreateSSOSession stores a session started through a single sign-on provider (ADR 0048); the local
+// second factor is not asked of it.
+func CreateSSOSession(ctx context.Context, db DB, userID int64, hash []byte) error {
+	return createSession(ctx, db, userID, hash, "oidc")
 }
 
 // createSession reads the absolute lifetime from the sign-in policy in the same statement

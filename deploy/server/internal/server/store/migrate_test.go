@@ -813,7 +813,7 @@ func TestMigrateUserLogins(t *testing.T) {
 		want string
 	}{
 		{waiting, "hash=h must=true expires=true sessions=0 login=- via=-"},
-		{sso, "hash= must=false expires=false sessions=1 login=2026-12-02 via=oidc"},
+		{sso, "hash=h must=true expires=true sessions=2 login=2026-12-02 via=oidc"},
 		{chosen, "hash=h must=false expires=false sessions=2 login=2026-12-04 via=password"},
 	} {
 		var got string
@@ -825,6 +825,52 @@ func TestMigrateUserLogins(t *testing.T) {
 		got = strings.NewReplacer("expires=t ", "expires=true ", "expires=f ", "expires=false ").Replace(got)
 		if got != c.want {
 			t.Errorf("user %d:\n got %s\nwant %s", c.id, got, c.want)
+		}
+	}
+}
+
+// TestMigrateSignInMethods: 0074 gives every user the ways in they had: the single sign-on setting and
+// the rules for linking by email become options of each user.
+func TestMigrateSignInMethods(t *testing.T) {
+	for _, c := range []struct {
+		name, settings string
+		want           map[string]string
+	}{
+		{"no provider", "", map[string]string{"plain": "local", "waiting": "local must", "linked": "local sso", "made": "sso", "admin": "local", "twostep": "local"}},
+		{"links by email", "INSERT INTO oidc_providers (name, issuer, client_id, client_secret, link_by_email) VALUES ('P', 'https://idp.example', 'c', '', true)",
+			map[string]string{"plain": "local sso", "waiting": "local sso must", "linked": "local sso", "made": "sso", "admin": "local", "twostep": "local"}},
+		{"single sign-on required", `INSERT INTO oidc_providers (name, issuer, client_id, client_secret) VALUES ('P', 'https://idp.example', 'c', '');
+			UPDATE auth_settings SET require_sso = true`,
+			map[string]string{"plain": "sso", "waiting": "sso", "linked": "sso", "made": "sso", "admin": "local", "twostep": "sso"}},
+		{"required, but the provider is off", `INSERT INTO oidc_providers (name, issuer, client_id, client_secret, enabled) VALUES ('P', 'https://idp.example', 'c', '', false);
+			UPDATE auth_settings SET require_sso = true`,
+			map[string]string{"plain": "local", "waiting": "local must", "linked": "local sso", "made": "sso", "admin": "local", "twostep": "local"}},
+	} {
+		pool, _ := migratedBefore(t, "0074")
+		ids := map[string]int64{}
+		for name, hash := range map[string]string{"plain": "h", "waiting": "h", "linked": "h", "made": "", "admin": "h", "twostep": "h"} {
+			ids[name] = insertID(t, pool, "INSERT INTO users (username, password_hash, must_change_password) VALUES ($1, $2, $1 = 'waiting') RETURNING id", name, hash)
+		}
+		for _, q := range []string{
+			"INSERT INTO user_identities (issuer, subject, user_id) SELECT 'https://idp.example', username, id FROM users WHERE username IN ('linked', 'made')",
+			"INSERT INTO user_roles (user_id, role_id) SELECT id, 'admin' FROM users WHERE username = 'admin'",
+			"INSERT INTO user_mfa (user_id, secret, confirmed_at) SELECT id, '', now() FROM users WHERE username = 'twostep'",
+			c.settings,
+		} {
+			if _, err := pool.Exec(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		migrateBefore(t, pool, "0075")
+		for name, id := range ids {
+			var got, hash string
+			if err := pool.QueryRow(ctx, `SELECT concat_ws(' ', CASE WHEN local_login THEN 'local' END, CASE WHEN sso_login THEN 'sso' END,
+				CASE WHEN must_change_password THEN 'must' END), password_hash FROM users WHERE id = $1`, id).Scan(&got, &hash); err != nil {
+				t.Fatal(err)
+			}
+			if got != c.want[name] || (hash == "") != (name == "made") {
+				t.Errorf("%s: %s: got %q with password %q, want %q and no password lost", c.name, name, got, hash, c.want[name])
+			}
 		}
 	}
 }

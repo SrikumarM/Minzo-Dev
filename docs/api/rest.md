@@ -88,7 +88,6 @@ Every error has the same body:
 | 403 | `one_time_password_expired` | A password sign-in with a one-time password that is too old ([POST /api/auth/login](#post-apiauthlogin)) |
 | 403 | `password_change_required` | The user must replace their one-time password first. Only `GET /api/me`, `POST /api/me/password` and logout work until then |
 | 403 | `mfa_enrolment_required` | A second factor is required and the user has none yet ([GET /api/me](#get-apime)). An API token of such a user is refused the same way |
-| 403 | `sso_required` | A password sign-in of a user who must use single sign-on ([POST /api/auth/login](#post-apiauthlogin)) |
 | 404 | `not_found` | Unknown id, or an object the caller may not see |
 | 404 | `commit_unavailable` | The server no longer holds the commit of a run ([GET /api/runs/{id}/change](#get-apirunsidchange)) |
 | 404 | `no_such_version` | An agent is asked for a version the server holds no binary of ([POST /api/agents/{id}/update](#post-apiagentsidupdate)) |
@@ -115,6 +114,7 @@ Every error has the same body:
 | 409 | `pipeline_disabled` | A queue on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
 | 409 | `not_restorable`, `master_key_mismatch`, `not_viewable` | A backup that cannot be restored, or an audit log backup that cannot be loaded ([Backups](#backups)) |
 | 409 | `name_taken`, `seeded` | A branding with a name in use, or the delete of a built-in one ([Organization](#organization)) |
+| 409 | `local_off` | A password reset or change for a user without a local password ([/api/users](#apiusers)) |
 | 409 | `no_public_url` | A single sign-on start on a server without `MZ_PUBLIC_URL` ([POST /api/auth/oidc/{id}/start](#post-apiauthoidcidstart)) |
 | 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)), a secure file over 1 MiB ([/api/secure-files](#apisecure-files)), an agent file over 256 MiB ([POST /api/agent-versions/{name}](#post-apiagent-versionsname)), a task bundle over 100 MiB ([POST /api/tasks/import](#post-apitasksimport)), an audit log backup over 64 MiB ([Load](#audit-log-backups-load)) |
 | 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config, a secure file name that is not a valid file name or is all digits |
@@ -242,7 +242,7 @@ The cookie has no expiry date, so the browser drops it when it closes. When `mus
 
 When the user has a second factor (ADR 0048), a right password answers `200` with `{"mfaRequired": true, "mfaToken": "…"}` and no cookie; the client sends the token and a code to `POST /api/auth/mfa` within five minutes.
 
-Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password or disabled user, all with the same body), `403 forbidden` (no `X-Requested-With`), `403 sso_required` (right password, but "require single sign-on" is on, a provider is enabled and the user is not a global Admin), `403 one_time_password_expired` (right password, but it is a one-time password older than `oneTimePasswordHours`; an administrator resets it), `429 rate_limited`.
+Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password, disabled user or a user without a local password, all with the same body), `403 forbidden` (no `X-Requested-With`), `403 one_time_password_expired` (right password, but it is a one-time password older than `oneTimePasswordHours`; an administrator resets it), `429 rate_limited`.
 
 ### POST /api/auth/logout
 
@@ -250,7 +250,7 @@ Permission: a signed-in session; an API token gets `403`. Deletes the session an
 
 ### GET /api/me
 
-Permission: a signed-in caller, session or token. Works while a one-time password is pending; then `mustChangePassword` is `true` and `oneTimePasswordExpiresAt` says until when that password works (absent otherwise).
+Permission: a signed-in caller, session or token. Works while a one-time password is pending; then `oneTimePasswordExpiresAt` says until when that password works (absent otherwise), and `mustChangePassword` is `true` when this session must replace it before anything else: not for an API token, and not for a single sign-on session once the one-time password has expired.
 
 ```json
 {
@@ -259,6 +259,8 @@ Permission: a signed-in caller, session or token. Works while a one-time passwor
   "displayName": "R. Lee",
   "email": "rm.lee@example.internal",
   "disabled": false,
+  "localLogin": true,
+  "ssoLogin": false,
   "mustChangePassword": false,
   "mfaEnabled": false,
   "roles": [
@@ -266,6 +268,7 @@ Permission: a signed-in caller, session or token. Works while a one-time passwor
     {"role": "release_manager", "project": "platform"}
   ],
   "createdAt": "2026-10-20T08:40:02Z",
+  "sessionVia": "password",
   "effective": {
     "global": {"dashboard.view": "all", "pipelines.view": "all", "runs.view": "all", "guide.view": "all"},
     "projects": {
@@ -275,11 +278,13 @@ Permission: a signed-in caller, session or token. Works while a one-time passwor
 }
 ```
 
+`localLogin` and `ssoLogin` say how the user may sign in: with a local password, through single sign-on, or both (ADR 0070). `sessionVia` (only on `/api/me`) is how this session began, `password` or `oidc` (every single sign-on); absent for an API token.
+
 `mfaEnabled` is true once the user confirmed a second factor. `mfaEnrolmentRequired` (only on `/api/me`) is true while "require a second factor" is on and the caller, signed in with a password, has none: every route but `GET /api/me`, the `/api/me/mfa` set-up routes, `POST /api/me/password` and logout then answers `403 mfa_enrolment_required`.
 
 `effective` is what the caller may do (since M14b). `global` maps each catalogue permission the caller holds globally to its scope, `all` or `own`; `projects` does the same for each project where the caller holds a role, judged as the server judges a route in that project: their role there replaces their global role for project-judged permissions, global-judged permissions come from the global role, and `guide.view` takes the widest scope of any role. A permission the caller does not hold is left out. The example is shortened. The web UI builds its menus and buttons from it.
 
-`GET /api/users/{id}` and the items of `GET /api/users` have the same shape, without `effective`.
+`GET /api/users/{id}` and the items of `GET /api/users` have the same shape, without `effective` and `sessionVia`. There `localLogin`, `ssoLogin`, `mustChangePassword`, `oneTimePasswordExpiresAt` and `mfaEnabled` of another user come only to a caller who holds `users.edit` or `users.resetpassword`.
 
 ### POST /api/me/password
 
@@ -289,9 +294,11 @@ Permission: a signed-in caller. Works while a one-time password is pending. Coun
 {"currentPassword": "…", "newPassword": "…"}
 ```
 
-The new password follows the [sign-in policy](#put-apiauthsettings) (12 to 256 characters by default) and differs from the current one. The change ends the caller's other sessions and revokes all of their API tokens (the session it was sent from stays signed in), so a token that may have leaked with the old password stops working. Response: `204 No Content`. Audited as `auth.password_change`.
+`currentPassword` is not needed, and not read, in a single sign-on session that must replace a one-time password (`mustChangePassword` is `true`): the provider has just confirmed the person.
 
-Errors: `400 bad_request` (new password against the policy, or unchanged), `403 forbidden` (wrong current password), `429 rate_limited`.
+The new password follows the [sign-in policy](#put-apiauthsettings) (12 to 256 characters by default) and differs from the current one. The change ends the caller's other sessions and revokes all of their API tokens (the session it was sent from stays signed in), so a token that may have leaked with the old password stops working. Replacing a one-time password keeps the tokens. Response: `204 No Content`. Audited as `auth.password_change`.
+
+Errors: `400 bad_request` (new password against the policy, or unchanged), `403 forbidden` (wrong current password), `409 local_off` (the account has no local password), `429 rate_limited`.
 
 ## Preferences
 
@@ -2929,7 +2936,7 @@ Users have no project, so these permissions are judged on the caller's global ro
 | `GET /api/users` | `users.view` | Lists users that are not deleted, in id order; at Own, only the caller. Paginated. For a caller who also holds `users.edit` or `users.resetpassword`, each user has `recoveryCodesLeft` (`0` without two-step sign-in) and, with it on, `mfaEnrolledAt`; `online` (a session used in the last five minutes); and, after the first sign-in, `lastLoginAt` and `lastLoginVia` (`password` or `oidc`, the latter for every single sign-on). These five are in the list only |
 | `GET /api/users/{id}` | `users.view` | One user, shaped like [GET /api/me](#get-apime) without `effective` |
 | `POST /api/users` | `users.create`, signed-in session only | Creates a user |
-| `PATCH /api/users/{id}` | `users.edit` | Changes `displayName`, `email` and `roles` |
+| `PATCH /api/users/{id}` | `users.edit`; for `localLogin` and `ssoLogin` also `users.resetpassword` and a signed-in session | Changes `displayName`, `email`, `roles`, `localLogin` and `ssoLogin` |
 | `POST /api/users/{id}/disable`, `POST /api/users/{id}/enable` | `users.disable` | Disables or enables the user (since M14b). Request body: none. Response `200 OK` with the user |
 | `DELETE /api/users/{id}` | `users.disable`, signed-in session only | Deletes the user (since ADR 0052). Request body `{"confirm": "<username>"}`. Response `204 No Content` |
 | `POST /api/users/{id}/password-reset` | `users.resetpassword`, signed-in session only | Issues a new one-time password |
@@ -2943,18 +2950,20 @@ POST /api/users
 
 ```json
 HTTP/1.1 201 Created
-{"user": {"id": 3, "username": "rm.lee", "mustChangePassword": true, …}, "oneTimePassword": "…"}
+{"user": {"id": 3, "username": "rm.lee", "localLogin": true, "ssoLogin": false, "mustChangePassword": true, …}, "oneTimePassword": "…"}
 ```
 
+- `localLogin` (default `true`) and `ssoLogin` (default `false`) say how the user may sign in (ADR 0070, [../sso.md](../sso.md#choose-how-each-user-signs-in)). Both off is `400`. `oneTimePassword` is in the answer only when `localLogin` is on. `ssoLogin` needs an `email` (`400`) that no other user has (`409 conflict`), unless the user is linked to a provider's account already.
+- In `PATCH`, turning `localLogin` on adds `oneTimePassword` and `oneTimePasswordExpiresAt` to the answer, and the user's sessions and API tokens go on; turning it off deletes the password and ends the sessions that began with it. Turning `ssoLogin` off ends the sessions that began with single sign-on and keeps the link to the provider's account. Because it can open an account, a change takes the guards of a password reset.
 - A username is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, unique in any letter case (`409 conflict` otherwise). A display name is at most 100 characters, an email at most 254.
 - `roles` holds at most one global role (`"project": null`) and at most one role per project. An unknown role or project is `400`.
-- The one-time password is shown once. The user must replace it at the first sign-in with it. It works for `oneTimePasswordHours` ([PUT /api/auth/settings](#put-apiauthsettings)); while it waits, the user has `mustChangePassword` `true` and `oneTimePasswordExpiresAt`, which lies in the past once it has expired. The user's first single sign-on removes it: it stops working, `mustChangePassword` turns `false`, and any session that began with it ends. The account then has no local password until an administrator resets it.
+- The one-time password is shown once. The user must replace it at the first sign-in with it. It works for `oneTimePasswordHours` ([PUT /api/auth/settings](#put-apiauthsettings)); while it waits, the user has `mustChangePassword` `true` and `oneTimePasswordExpiresAt`, which lies in the past once it has expired.
 - In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Since M14b, `PATCH` changes the profile and the role assignments only: a body with `disabled` is `400 bad_request`, as an unknown field. Use the disable and enable routes.
 - Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back. Disabling or enabling a user who already is so answers `200` and writes no audit row.
-- A password reset returns `{"oneTimePassword": "…", "oneTimePasswordExpiresAt": "…"}`, ends the user's sessions and deletes their API tokens.
+- A password reset returns `{"oneTimePassword": "…", "oneTimePasswordExpiresAt": "…"}`, ends the user's sessions and deletes their API tokens. For a user with `localLogin` off it is `409 local_off`.
 - A delete frees the username for reuse (ADR 0052). Its roles, sessions, API tokens, sign-in identities, second factor, stars and personal notification channels are deleted first. A user that nothing in the history names is then removed outright. A user that runs, approvals, leases or audit entries name cannot be removed without orphaning that history, so the row is kept as a tombstone instead: marked deleted and disabled, its email and password cleared, and its username suffixed with `#<id>` so the plain name is free. Either way a new account can take the name. A deleted user is `404` on every `/api/users/{id}` route and leaves the list; to keep an account but stop sign-in, disable it instead (reversible). A `confirm` that is not the username exactly is `400 confirm_mismatch`; only a global Admin can delete their own account, while another enabled one remains; anyone else is `409 own_account`.
 - `initial` is `true` on the installation's first account, the one the first-run setup or `bootstrap-admin` made. It cannot disable or delete itself (`409 own_account`); another global Admin can.
-- Audited as `user.create`, `user.update` (the changed profile fields), `role.assign` and `role.revoke` (one row per assignment added or removed), `user.disable`, `user.enable`, `user.delete` (the username and roles) and `user.password_reset`.
+- Audited as `user.create`, `user.update` (the changed profile fields and sign-in options), `role.assign` and `role.revoke` (one row per assignment added or removed), `user.disable`, `user.enable`, `user.delete` (the username and roles) and `user.password_reset`.
 
 Guards ([../rbac.md](../rbac.md#guards)):
 
@@ -3443,7 +3452,7 @@ Permission: none. Needs `X-Requested-With: minzo`. Body `{"next": "/p/web"}` (op
 
 ### GET /api/auth/oidc/callback
 
-Permission: none; the provider redirects the browser here, so no `X-Requested-With` is needed. The redirect URI to register with the provider is `MZ_PUBLIC_URL` followed by `/api/auth/oidc/callback`. On success it starts a session and answers `303` to `next`. On failure it answers `303` to `/login?sso_error=<code>`, where code is `expired` (state cookie missing, old or not matching), `denied` (the provider returned an error), `provider` (discovery, the code exchange or the userinfo call failed), `token` (the ID token failed a check, or the userinfo response carried no account id), `domain` (no verified email in an allowed domain), `no_account` (no linked user and auto-create is off), `link_refused` (the email belongs to an account with a global role or a second factor, which is never linked by email), `disabled` or `internal`. Never the provider's or the token's text.
+Permission: none; the provider redirects the browser here, so no `X-Requested-With` is needed. The redirect URI to register with the provider is `MZ_PUBLIC_URL` followed by `/api/auth/oidc/callback`. On success it starts a session and answers `303` to `next`. On failure it answers `303` to `/login?sso_error=<code>`, where code is `expired` (state cookie missing, old or not matching), `denied` (the provider returned an error), `provider` (discovery, the code exchange or the userinfo call failed), `token` (the ID token failed a check, or the userinfo response carried no account id), `domain` (no verified email in an allowed domain), `no_account` (no linked user and auto-create is off), `not_allowed` (the user's `ssoLogin` is off), `disabled` or `internal`. A refusal saves no link and applies no group role. Never the provider's or the token's text.
 
 ### POST /api/auth/mfa
 
@@ -3481,7 +3490,7 @@ Permission: any of `auth.view`, `security.view` or `mfa.view`. The row backs thr
 
 ```json
 {
-  "requireSso": false, "requireMfa": false,
+  "requireMfa": false,
   "passwordMinLength": 12, "passwordMaxLength": 256, "passwordMinUnique": 1,
   "oneTimePasswordHours": 72,
   "passwordRequireUpper": false, "passwordRequireLower": false,
@@ -3495,7 +3504,7 @@ Permission: any of `auth.view`, `security.view` or `mfa.view`. The row backs thr
 
 ### PUT /api/auth/settings
 
-Permission: the route is only signed-in and the handler judges each changed field (rebrand). A caller with none of `auth.manage`, `security.manage` or `mfa.manage` is refused outright, so a no-op write (which still audits) needs a manage. Then each changed key needs its own: `requireSso` needs `auth.manage`, `requireMfa` needs `mfa.manage`, and every policy field needs `security.manage`; a changed key whose permission is not held is `403`, and nothing is written. Body as the answer, and any subset of it: a key left out keeps its stored value. Answers the whole row. `requireSso` refuses password sign-in to users who are not global Admins while a provider is enabled. `requireMfa` makes local accounts set up a second factor before anything else.
+Permission: the route is only signed-in and the handler judges each changed field (rebrand). A caller with neither `security.manage` nor `mfa.manage` is refused outright, so a no-op write (which still audits) needs a manage. Then each changed key needs its own: `requireMfa` needs `mfa.manage`, and every policy field needs `security.manage`; a changed key whose permission is not held is `403`, and nothing is written. Body as the answer, and any subset of it: a key left out keeps its stored value. Answers the whole row. `requireSso` is gone since 2026-12-16 and sending it is `400`: each user has `localLogin` and `ssoLogin` instead ([/api/users](#apiusers)). `requireMfa` makes local accounts set up a second factor before anything else.
 
 Each number has a range it must be inside, and `400 bad_request` names the first one that is not. The settings that replaced a value once fixed in the server binary cannot be switched off or widened without limit. The rebrand added stricter options on top of those — more password rules, and account lockout — and those an administrator turns on: a boolean defaults `false`, and `lockoutThreshold` is `0` for "off" (ADR 0057).
 

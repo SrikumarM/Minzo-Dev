@@ -461,18 +461,15 @@ func (s *Server) setAuthSettings(c *call) error {
 	changed := store.AuthChanges(before, b)
 	// The route is Authenticated; each field of this row belongs to a different tab and permission.
 	// A floor first: only a sign-in manager writes at all, so a caller with no manage cannot store a
-	// no-op (which still writes and audits). Then each changed key needs its own manage: the single
-	// sign-on requirement needs auth.manage, the MFA requirement mfa.manage, every policy field
-	// security.manage (rebrand). Enforced before the write, so a refused key changes nothing.
-	if !c.p.Can(rbac.AuthManage, "") && !c.p.Can(rbac.SecurityManage, "") && !c.p.Can(rbac.MfaManage, "") {
+	// no-op (which still writes and audits). Then each changed key needs its own manage: the MFA
+	// requirement mfa.manage, every policy field security.manage (rebrand). Enforced before the write,
+	// so a refused key changes nothing.
+	if !c.p.Can(rbac.SecurityManage, "") && !c.p.Can(rbac.MfaManage, "") {
 		return missing(rbac.SecurityManage)
 	}
 	for _, k := range changed {
 		need := rbac.SecurityManage
-		switch k {
-		case "requireSso":
-			need = rbac.AuthManage
-		case "requireMfa":
+		if k == "requireMfa" {
 			need = rbac.MfaManage
 		}
 		if !c.p.Can(need, "") {
@@ -483,8 +480,7 @@ func (s *Server) setAuthSettings(c *call) error {
 		if err := store.SetAuthSettings(c.ctx(), tx, b); err != nil {
 			return err
 		}
-		return c.audit(tx, "auth.settings_update", "auth_settings", "", map[string]any{"requireSso": b.RequireSSO,
-			"requireMfa": b.RequireMFA, "changed": changed})
+		return c.audit(tx, "auth.settings_update", "auth_settings", "", map[string]any{"requireMfa": b.RequireMFA, "changed": changed})
 	})
 	if err != nil {
 		return err
@@ -561,6 +557,27 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	addr := auth.ClientAddr(r, s.proxies)
 	http.SetCookie(w, &http.Cookie{Name: oidcCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	l, p, u, err := s.oidcFinish(r)
+	value, hash := auth.NewSessionID()
+	if err == nil {
+		// shortcut: the session is not checked with the provider again, so a person removed there keeps
+		// it until MZ_SESSION_TTL or the 7-day lifetime; add back-channel logout or a periodic refresh
+		// check when offboarding must end sessions at once (TD-277)
+		err = store.InTx(r.Context(), s.pool, func(tx pgx.Tx) error {
+			// A disable or a change of the sign-in options that committed since oidcFinish wins.
+			cur, err := store.LockUser(r.Context(), tx, u.ID)
+			if err != nil {
+				return err
+			}
+			if err := ssoAllowed(cur); err != nil {
+				return err
+			}
+			if err := store.CreateSSOSession(r.Context(), tx, u.ID, hash); err != nil {
+				return err
+			}
+			return store.Audit(r.Context(), tx, store.Event{ActorID: u.ID, Action: "auth.login", TargetType: "user", TargetID: itoa(u.ID),
+				Data: map[string]any{"address": addr, "via": "oidc", "provider": p.ID}})
+		})
+	}
 	var f *ssoFail
 	if errors.As(err, &f) {
 		ev := store.Event{ActorID: u.ID, Action: "auth.login_failed", Data: map[string]any{"reason": f.reason, "address": addr, "via": "oidc"}}
@@ -578,22 +595,6 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.log.Error("oidc sign-in failed", "err", err)
-		http.Redirect(w, r, "/login?sso_error=internal", http.StatusSeeOther)
-		return
-	}
-	value, hash := auth.NewSessionID()
-	// shortcut: the session is not checked with the provider again, so a person removed there keeps
-	// it until MZ_SESSION_TTL or the 7-day lifetime; add back-channel logout or a periodic refresh
-	// check when offboarding must end sessions at once (TD-277)
-	err = store.InTx(r.Context(), s.pool, func(tx pgx.Tx) error {
-		if err := store.CreateSSOSession(r.Context(), tx, u.ID, hash); err != nil {
-			return err
-		}
-		return store.Audit(r.Context(), tx, store.Event{ActorID: u.ID, Action: "auth.login", TargetType: "user", TargetID: itoa(u.ID),
-			Data: map[string]any{"address": addr, "via": "oidc", "provider": p.ID}})
-	})
-	if err != nil {
-		s.log.Error("oidc session", "err", err)
 		http.Redirect(w, r, "/login?sso_error=internal", http.StatusSeeOther)
 		return
 	}
@@ -693,7 +694,20 @@ func (s *Server) ssoClaims(ctx context.Context, p store.OIDCProvider, l auth.Log
 	return claims, nil
 }
 
-// ssoUser finds, links or creates the user of a verified ID token and applies the group mappings.
+// ssoAllowed refuses a sign-in through a provider to a disabled user, and to one whose account does not
+// use single sign-on (ADR 0070).
+func ssoAllowed(u store.User) error {
+	if u.Disabled {
+		return &ssoFail{"disabled", "disabled"}
+	}
+	if !u.SSOLogin {
+		return &ssoFail{"not_allowed", "sso_off"}
+	}
+	return nil
+}
+
+// ssoUser finds, links or creates the user of a verified ID token and applies the group mappings. A
+// refusal changes nothing: it undoes what the transaction wrote.
 func (s *Server) ssoUser(ctx context.Context, p store.OIDCProvider, c auth.Claims) (store.User, error) {
 	sub, email := c.String("sub"), strings.TrimSpace(c.String("email"))
 	verified := email != "" && c.Bool("email_verified")
@@ -712,8 +726,8 @@ func (s *Server) ssoUser(ctx context.Context, p store.OIDCProvider, c auth.Claim
 		if err != nil {
 			return err
 		}
-		if u.Disabled {
-			return &ssoFail{"disabled", "disabled"}
+		if err := ssoAllowed(u); err != nil {
+			return err
 		}
 		if err := store.LinkIdentity(ctx, tx, p.Issuer, sub, u.ID); err != nil {
 			return err
@@ -723,18 +737,16 @@ func (s *Server) ssoUser(ctx context.Context, p store.OIDCProvider, c auth.Claim
 	return u, err
 }
 
+// ssoNewUser finds the user of a provider account seen for the first time, by verified email when the
+// provider links by it, or creates one, who signs in through single sign-on only.
+//
+// Linking hands the user's account to whoever the provider says owns the email, also one with a global
+// role or a second factor. What allows it is the user's own single sign-on option, which ssoUser checks
+// on the answer and which takes the guards of a password reset to turn on (ADR 0070).
 func (s *Server) ssoNewUser(ctx context.Context, tx pgx.Tx, p store.OIDCProvider, c auth.Claims, email string, verified bool) (store.User, error) {
 	if p.LinkByEmail && verified {
 		u, err := store.UserByEmail(ctx, tx, email)
 		if err == nil {
-			// Never take over a privileged or MFA-protected account by an email match alone. Binding a
-			// fresh SSO identity to it hands a session as that account to whoever presents a verified
-			// claim for its address - and the session is via=oidc, so its local second factor is never
-			// asked for. Such an account must link an identity deliberately, not by a claimed email.
-			global := slices.ContainsFunc(u.Roles, func(a store.Assignment) bool { return a.Project == "" })
-			if global || u.MFAEnabled {
-				return store.User{}, &ssoFail{"link_refused", "link_refused_privileged"}
-			}
 			return u, store.Audit(ctx, tx, store.Event{ActorID: u.ID, Action: "user.identity_link", TargetType: "user", TargetID: itoa(u.ID),
 				Data: map[string]any{"provider": p.ID, "issuer": p.Issuer}})
 		}
@@ -835,15 +847,4 @@ func (s *Server) syncGroups(ctx context.Context, tx pgx.Tx, p store.OIDCProvider
 		}
 	}
 	return nil
-}
-
-// ssoRequired reports whether the setting refuses u a password sign-in: it is on, a provider is
-// enabled, and u is not a global Admin (the break-glass accounts).
-func (s *Server) ssoRequired(ctx context.Context, u store.User) (bool, error) {
-	st, err := store.GetAuthSettings(ctx, s.pool)
-	if err != nil || !st.RequireSSO || slices.Contains(u.Roles, globalAdmin) {
-		return false, err
-	}
-	ps, err := store.ListOIDCProviders(ctx, s.pool)
-	return slices.ContainsFunc(ps, func(p store.OIDCProvider) bool { return p.Enabled }), err
 }

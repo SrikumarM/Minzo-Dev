@@ -3,7 +3,8 @@
 // Login, the second-factor code step, Choose a password and Set up two-step sign-in (docs/web-ui.md
 // section 4, ADR 0048). All sit outside the shell.
 // Login props: onSignedIn(user), called with the login answer's user.
-// ChoosePassword props: onDone(), called once the one-time password is replaced.
+// ChoosePassword props: me (the account; a single sign-on session is not asked for the one-time
+// password), onDone(), called once the one-time password is replaced.
 // SetUpTwoStep props: onDone(), called once a second factor is confirmed.
 // Design: the single sign-on buttons come first when a provider is enabled, because that is how
 // most people sign in then; the password form follows under a quiet rule as the local way in.
@@ -32,6 +33,7 @@ const SSO_ERRORS = {
   domain: 'Your email address is not in a domain allowed to sign in here.',
   no_account: 'There is no account for you here yet. Ask an administrator to create one.',
   disabled: 'Your account is disabled. Ask an administrator.',
+  not_allowed: 'Your account does not use single sign-on. Sign in with your username and password.',
   internal: 'Something went wrong on the server. Try again.',
 };
 
@@ -149,7 +151,8 @@ export default function Login({ onSignedIn }) {
         <Field label="Password">
           <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
-        <Diagnostics error={act.error && (['sso_required', 'one_time_password_expired'].includes(act.error.code) ? act.error.message : (LOGIN_ERRORS[act.error.status] ?? act.error))} />
+        <Diagnostics error={act.error && (act.error.code === 'one_time_password_expired' ? act.error.message : (LOGIN_ERRORS[act.error.status] ?? act.error))} />
+        {act.error?.status === 401 && providers.length > 0 && <p className="mb-3.5 text-sm text-ink-2">If your account uses single sign-on, use the button above.</p>}
         <button type="submit" className="primary" disabled={act.busy}>
           {act.busy && <Dots />}
           Sign in
@@ -228,11 +231,16 @@ function CodeStep({ token, onSignedIn, onRestart }) {
   );
 }
 
-export function ChoosePassword({ onDone }) {
+export function ChoosePassword({ me, onDone }) {
+  const sso = me.sessionVia === 'oidc';
   return (
     <Page title="Choose a password">
-      <p>Your account has a one-time password. Choose your own password to continue.</p>
-      <PasswordForm submitLabel="Save password" onDone={onDone} />
+      <p>
+        {sso
+          ? 'You signed in with single sign-on. Your account also has a local password: choose your own to continue.'
+          : 'Your account has a one-time password. Choose your own password to continue.'}
+      </p>
+      <PasswordForm submitLabel="Save password" noCurrent={sso} onDone={onDone} />
     </Page>
   );
 }

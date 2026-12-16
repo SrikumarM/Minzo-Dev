@@ -17,7 +17,6 @@ import (
 // of auth_settings. The numbers were constants in the binary until ADR 0057; each one now has a
 // range it may move in, which AuthRanges holds and the table's CHECK constraints repeat.
 type AuthSettings struct {
-	RequireSSO bool `json:"requireSso"`
 	RequireMFA bool `json:"requireMfa"`
 
 	// Password complexity toggles (rebrand). Each off by default so an upgrade changes nothing.
@@ -41,13 +40,12 @@ type AuthSettings struct {
 	LoginLimitUser        int `json:"loginLimitUser"`
 }
 
-// authBools are the boolean policy fields, handled like RequireSSO/RequireMFA (column + scan + args +
+// authBools are the boolean policy fields, handled like RequireMFA (column + scan + args +
 // change list), beside the numeric AuthRanges.
 var authBools = []struct {
 	Key, Column string
 	Field       func(*AuthSettings) *bool
 }{
-	{"requireSso", "require_sso", func(s *AuthSettings) *bool { return &s.RequireSSO }},
 	{"requireMfa", "require_mfa", func(s *AuthSettings) *bool { return &s.RequireMFA }},
 	{"passwordRequireUpper", "password_require_upper", func(s *AuthSettings) *bool { return &s.PasswordRequireUpper }},
 	{"passwordRequireLower", "password_require_lower", func(s *AuthSettings) *bool { return &s.PasswordRequireLower }},

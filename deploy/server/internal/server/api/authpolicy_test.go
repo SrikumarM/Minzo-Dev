@@ -76,13 +76,13 @@ func TestAuthPolicyRanges(t *testing.T) {
 // key leaves the rest alone.
 func TestAuthPolicyNamesChangedKeys(t *testing.T) {
 	e, c := policyEnv(t)
-	// requireSso, not requireMfa: requiring two-step would lock this session out of the next call.
-	e.putPolicy(c, map[string]any{"requireSso": true, "passwordMinLength": 16}).want(http.StatusOK)
+	// not requireMfa: requiring two-step would lock this session out of the next call.
+	e.putPolicy(c, map[string]any{"passwordRequireUpper": true, "passwordMinLength": 16}).want(http.StatusOK)
 	got, err := store.GetAuthSettings(ctx, e.pool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.RequireSSO || got.PasswordMinLength != 16 || got.SessionIdleMinutes != store.AuthDefaults.SessionIdleMinutes {
+	if !got.PasswordRequireUpper || got.PasswordMinLength != 16 || got.SessionIdleMinutes != store.AuthDefaults.SessionIdleMinutes {
 		t.Fatalf("stored %+v", got)
 	}
 	rows := e.audits("auth.settings_update")
@@ -90,12 +90,12 @@ func TestAuthPolicyNamesChangedKeys(t *testing.T) {
 		t.Fatalf("%d audit rows", len(rows))
 	}
 	changed, _ := rows[0].Data["changed"].([]any)
-	if len(changed) != 2 || changed[0] != "requireSso" || changed[1] != "passwordMinLength" {
-		t.Errorf("changed = %v, want requireSso and passwordMinLength", rows[0].Data["changed"])
+	if len(changed) != 2 || changed[0] != "passwordRequireUpper" || changed[1] != "passwordMinLength" {
+		t.Errorf("changed = %v, want passwordRequireUpper and passwordMinLength", rows[0].Data["changed"])
 	}
 	// A second call naming nothing but the idle timeout keeps the first change.
 	e.putPolicy(c, map[string]any{"sessionIdleMinutes": 60}).want(http.StatusOK)
-	if got, _ := store.GetAuthSettings(ctx, e.pool); !got.RequireSSO || got.PasswordMinLength != 16 || got.SessionIdleMinutes != 60 {
+	if got, _ := store.GetAuthSettings(ctx, e.pool); !got.PasswordRequireUpper || got.PasswordMinLength != 16 || got.SessionIdleMinutes != 60 {
 		t.Fatalf("stored %+v", got)
 	}
 	if rows := e.audits("auth.settings_update"); len(rows) != 2 {
@@ -116,9 +116,9 @@ func TestAuthSettingsPerKeyPermission(t *testing.T) {
 	authm := e.session(e.user("alex", global("authmgr")))
 	mfam := e.session(e.user("mimi", global("mfamgr")))
 
-	// A policy field needs security.manage, the single sign-on requirement auth.manage, the MFA
-	// requirement mfa.manage. First the writes that must be refused: a holder of one manage is turned
-	// away on the other two keys. Each refusal asserts the body names the permission the gate wants,
+	// A policy field needs security.manage, the MFA requirement mfa.manage, and auth.manage writes
+	// nothing here. First the writes that must be refused: a holder of one manage is turned away on the
+	// other key. Each refusal asserts the body names the permission the gate wants,
 	// not merely a 403, so a later 403 for another reason cannot hide a broken per-key check. These
 	// run while every key is still at its default, so each body is a real change the gate must judge
 	// (an unchanged key is no change, so it would never be refused).
@@ -128,11 +128,9 @@ func TestAuthSettingsPerKeyPermission(t *testing.T) {
 		body map[string]any
 		want string // the permission the refusal must name
 	}{
-		{"security.manage cannot require SSO", sec, map[string]any{"requireSso": true}, "auth.manage"},
 		{"security.manage cannot require MFA", sec, map[string]any{"requireMfa": true}, "mfa.manage"},
 		{"auth.manage cannot change a policy field", authm, map[string]any{"passwordMinLength": 20}, "security.manage"},
-		{"auth.manage cannot require MFA", authm, map[string]any{"requireMfa": true}, "mfa.manage"},
-		{"mfa.manage cannot require SSO", mfam, map[string]any{"requireSso": true}, "auth.manage"},
+		{"auth.manage cannot require MFA", authm, map[string]any{"requireMfa": true}, "security.manage"},
 		{"mfa.manage cannot change a policy field", mfam, map[string]any{"passwordMinLength": 24}, "security.manage"},
 	} {
 		if r := e.putPolicy(tc.c, tc.body); r.Code != http.StatusForbidden ||
@@ -152,12 +150,17 @@ func TestAuthSettingsPerKeyPermission(t *testing.T) {
 		!strings.Contains(r.Body.String(), "missing permission security.manage") {
 		t.Errorf("a view-only caller was not refused by the floor: status %d: %s", r.Code, r.Body.String())
 	}
-	// Now the writes that must succeed, each a real change its holder's manage covers. Requiring SSO
-	// gates only new logins, not an open session; requiring MFA is last, because once stored it
-	// blocks every non-enrolled session.
+	// Now the writes that must succeed, each a real change its holder's manage covers. Requiring
+	// MFA is last, because once stored it blocks every non-enrolled session.
 	e.putPolicy(sec, map[string]any{"passwordMinLength": 16}).want(http.StatusOK)
-	e.putPolicy(authm, map[string]any{"requireSso": true}).want(http.StatusOK)
 	e.putPolicy(mfam, map[string]any{"requireMfa": true}).want(http.StatusOK)
+}
+
+// TestRequireSsoIsGone: the setting became an option of each user (ADR 0070); a script that still sends
+// it is told so instead of believing it worked.
+func TestRequireSsoIsGone(t *testing.T) {
+	e, c := policyEnv(t)
+	e.putPolicy(c, map[string]any{"requireSso": true}).want(http.StatusBadRequest)
 }
 
 // TestAuthPolicyAppliesToPasswords: the stored minimum, not the old constant, decides. The policy

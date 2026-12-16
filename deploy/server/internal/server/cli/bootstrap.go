@@ -53,7 +53,8 @@ func bootstrapAdmin(ctx context.Context, args []string, getenv func(string) stri
 }
 
 // bootstrap makes username an enabled global Admin with a new one-time password, which it
-// returns. An existing user keeps their project roles and loses their sessions and API tokens.
+// returns. An existing user keeps their project roles, can sign in locally again, and loses their
+// sessions and API tokens.
 // Unless force is set, it refuses while an enabled global Admin exists.
 func bootstrap(ctx context.Context, pool *pgxpool.Pool, username string, force bool) (string, error) {
 	otp := auth.OneTimePassword()
@@ -83,6 +84,9 @@ func bootstrap(ctx context.Context, pool *pgxpool.Pool, username string, force b
 			return err
 		default:
 			if err := store.SetDisabled(ctx, tx, u.ID, false); err != nil {
+				return err
+			}
+			if err := store.SetSignIn(ctx, tx, u.ID, true, u.SSOLogin, hash); err != nil {
 				return err
 			}
 			if err := store.SetPassword(ctx, tx, u.ID, hash, true); err != nil {

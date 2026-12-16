@@ -18,8 +18,11 @@ test.describe('as admin', () => {
     await page.getByRole('button', { name: 'New user' }).click();
     const create = page.getByRole('dialog', { name: 'New user' });
     await create.getByLabel(/^Username/).fill('contractor.lim');
+    // no provider here, so a new user starts with a local password alone
+    await expect(create.getByLabel('Local password')).toBeChecked();
+    await expect(create.getByLabel('Single sign-on (SSO)')).not.toBeChecked();
     await create.getByRole('button', { name: 'Create user' }).click();
-    const once = page.getByRole('dialog', { name: 'User created' });
+    const once = page.getByRole('dialog', { name: 'User contractor.lim created' });
     const otp = await once.getByLabel('One-time password for contractor.lim').inputValue();
     await expect(once).toContainText(/It works until \d/);
     await once.getByRole('button', { name: 'Close' }).click();

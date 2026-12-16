@@ -401,7 +401,7 @@ func (s *Server) gates(c *call) error {
 	if caller.Via == auth.ViaSession && mutation(c.r) && !csrf {
 		return forbidden("csrf", "send the header X-Requested-With: minzo")
 	}
-	if caller.User.MustChangePassword && !c.rt.pending {
+	if passwordDue(caller) && !c.rt.pending {
 		return errPasswordDue
 	}
 	if mfaDue(caller) && !c.rt.pending {
@@ -409,8 +409,8 @@ func (s *Server) gates(c *call) error {
 	}
 	// A token caller does not trip mfaDue (it is session-scoped), so an account under require_mfa that
 	// has not enrolled would keep full token access. Refuse its tokens too, since enrolment is a
-	// browser action a token cannot perform (F2).
-	if caller.Via == auth.ViaToken && caller.User.RequireMFA && !caller.User.MFAEnabled && !c.rt.pending {
+	// browser action a token cannot perform (F2). Without a local sign-in the rule does not apply.
+	if caller.Via == auth.ViaToken && caller.User.LocalLogin && caller.User.RequireMFA && !caller.User.MFAEnabled && !c.rt.pending {
 		return errMFATokenBlocked
 	}
 	if c.rt.SessionOnly && caller.Via != auth.ViaSession {

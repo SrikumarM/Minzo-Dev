@@ -23,10 +23,14 @@ type User struct {
 	MustChangePassword bool
 	// OTPExpiresAt is when a one-time password stops working; nil for any other password.
 	OTPExpiresAt *time.Time
-	Disabled     bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Roles        []Assignment
+	// LocalLogin and SSOLogin are the ways the user may sign in; at least one is on (ADR 0070).
+	// LocalLogin, not an empty PasswordHash, says whether the account has a local password.
+	LocalLogin, SSOLogin bool
+
+	Disabled  bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Roles     []Assignment
 	// RBACVersion is the rbac_state version read with the user; a newer one than the cached role
 	// matrix makes the matrix reload (plan R25).
 	RBACVersion int64
@@ -49,7 +53,7 @@ type Assignment struct {
 // userCols selects a users row aliased u, with its role assignments as JSON and the rbac_state
 // version.
 const userCols = `u.id, u.username, u.email, u.display_name, u.password_hash, u.must_change_password,
-	u.otp_expires_at, u.disabled, u.created_at, u.updated_at,
+	u.otp_expires_at, u.local_login, u.sso_login, u.disabled, u.created_at, u.updated_at,
 	coalesce((SELECT json_agg(json_build_object('role', ur.role_id, 'project', coalesce(p.name, ''))
 		ORDER BY p.name NULLS FIRST, ur.role_id)
 		FROM user_roles ur LEFT JOIN projects p ON p.id = ur.project_id
@@ -61,7 +65,7 @@ const userCols = `u.id, u.username, u.email, u.display_name, u.password_hash, u.
 func scanUser(row pgx.Row, extra ...any) (User, error) {
 	var u User
 	err := row.Scan(append([]any{&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.PasswordHash,
-		&u.MustChangePassword, &u.OTPExpiresAt, &u.Disabled, &u.CreatedAt, &u.UpdatedAt, &u.Roles, &u.RBACVersion, &u.MFAEnabled, &u.RequireMFA, &u.Initial}, extra...)...)
+		&u.MustChangePassword, &u.OTPExpiresAt, &u.LocalLogin, &u.SSOLogin, &u.Disabled, &u.CreatedAt, &u.UpdatedAt, &u.Roles, &u.RBACVersion, &u.MFAEnabled, &u.RequireMFA, &u.Initial}, extra...)...)
 	return u, err
 }
 
@@ -77,11 +81,12 @@ func otpExpirySQL(mustChange string) string {
 }
 
 // CreateUser inserts a user, the first one ever as the initial account; a username taken in any letter
-// case returns ErrConflict.
+// case returns ErrConflict. The user signs in with the password of hash, or through single sign-on
+// when hash is empty; SetSignIn gives both.
 func CreateUser(ctx context.Context, db DB, username, email, displayName, hash string, mustChange bool) (User, error) {
 	var id int64
-	err := db.QueryRow(ctx, `INSERT INTO users (username, email, display_name, password_hash, must_change_password, otp_expires_at, initial)
-		VALUES ($1, $2, $3, $4, $5, `+otpExpirySQL("$5")+`, NOT EXISTS (SELECT 1 FROM users)) RETURNING id`, username, email, displayName, hash, mustChange).Scan(&id)
+	err := db.QueryRow(ctx, `INSERT INTO users (username, email, display_name, password_hash, must_change_password, otp_expires_at, local_login, sso_login, initial)
+		VALUES ($1, $2, $3, $4, $5, `+otpExpirySQL("$5")+`, $4 <> '', $4 = '', NOT EXISTS (SELECT 1 FROM users)) RETURNING id`, username, email, displayName, hash, mustChange).Scan(&id)
 	if err != nil {
 		return User{}, conflict(err)
 	}
@@ -163,8 +168,36 @@ func HoldCredential(ctx context.Context, tx pgx.Tx, userID int64, sessionHash []
 	return live, err
 }
 
-// SetPassword stores a new password hash and always revokes the user's API tokens, so a token
+// SetSignIn sets the ways a user may sign in (ADR 0070) and ends the sessions that began with one it
+// turns off. Turning Local on stores hash as a one-time password; turning it off deletes the password.
+// API tokens and provider links stay.
+func SetSignIn(ctx context.Context, tx pgx.Tx, id int64, local, sso bool, hash string) error {
+	if err := lockUser(ctx, tx, id); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `WITH s AS (DELETE FROM sessions WHERE user_id = $1 AND CASE via WHEN 'oidc' THEN NOT $3 ELSE NOT $2 END)
+		UPDATE users SET sso_login = $3, local_login = $2, updated_at = now(),
+			password_hash = CASE WHEN NOT $2 THEN '' WHEN local_login THEN password_hash ELSE $4 END,
+			must_change_password = $2 AND (must_change_password OR NOT local_login),
+			otp_expires_at = CASE WHEN $2 AND local_login THEN otp_expires_at ELSE `+otpExpirySQL("$2")+` END,
+			failed_logins = CASE WHEN local_login = $2 THEN failed_logins ELSE 0 END,
+			locked_until = CASE WHEN local_login = $2 THEN locked_until END
+		WHERE id = $1`, id, local, sso, hash)
+	return err
+}
+
+// SSOAccount says how single sign-on can find user id, whose email is or becomes email: it is linked to
+// a provider's account already, or it is found by the email, which then no other user may share.
+func SSOAccount(ctx context.Context, db DB, id int64, email string) (linked, shared bool, err error) {
+	err = db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_identities WHERE user_id = $1),
+		EXISTS (SELECT 1 FROM users WHERE id <> $1 AND deleted_at IS NULL AND lower(email) = lower($2))`, id, email).Scan(&linked, &shared)
+	return linked, shared, err
+}
+
+// SetPassword stores a new password hash and revokes the user's API tokens, so a token
 // that may have leaked alongside the old password stops working the moment the password changes.
+// Only choosing a password in place of a one-time one keeps them: a reset has ended the old ones, so
+// these are from before Local was turned on for a user of single sign-on.
 // A reset (mustChange true) also deletes the user's sessions; a self-service change keeps them
 // here and the handler ends only the caller's other sessions, so the caller stays signed in. It
 // locks the user's row before deleting, so a credential minted by a transaction that held the
@@ -176,7 +209,7 @@ func SetPassword(ctx context.Context, tx pgx.Tx, id int64, hash string, mustChan
 	// Setting a password clears the lockout counters: an admin reset unlocks a locked-out user, and a
 	// self-change after a lockout expires starts clean.
 	_, err := tx.Exec(ctx, `WITH s AS (DELETE FROM sessions WHERE user_id = $1 AND $3),
-		t AS (DELETE FROM api_tokens WHERE user_id = $1)
+		t AS (DELETE FROM api_tokens WHERE user_id = $1 AND ($3 OR NOT (SELECT must_change_password FROM users WHERE id = $1)))
 		UPDATE users SET password_hash = $2, must_change_password = $3, otp_expires_at = `+otpExpirySQL("$3")+`,
 			failed_logins = 0, locked_until = NULL, updated_at = now() WHERE id = $1`,
 		id, hash, mustChange)

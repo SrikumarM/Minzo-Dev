@@ -26,8 +26,9 @@ import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { everyPage } from '../lib/dashboard.js';
 
-// PasswordForm changes the signed-in user's password; Choose a password reuses it.
-export function PasswordForm({ submitLabel, onDone }) {
+// PasswordForm changes the signed-in user's password; Choose a password reuses it, without the current
+// password (noCurrent) after single sign-on.
+export function PasswordForm({ submitLabel, noCurrent = false, onDone }) {
   const [form, setForm] = useState({ current: '', next: '', again: '' });
   const [mismatch, setMismatch] = useState(false);
   const act = useAction();
@@ -43,9 +44,11 @@ export function PasswordForm({ submitLabel, onDone }) {
   };
   return (
     <form className="max-w-[420px]" onSubmit={submit}>
-      <Field label="Current password">
-        <input type="password" autoComplete="current-password" required value={form.current} onChange={set('current')} />
-      </Field>
+      {!noCurrent && (
+        <Field label="Current password">
+          <input type="password" autoComplete="current-password" required value={form.current} onChange={set('current')} />
+        </Field>
+      )}
       <Field label="New password" hint="Must meet the organization's password policy.">
         <input type="password" autoComplete="new-password" required maxLength={256} value={form.next} onChange={set('next')} />
       </Field>
@@ -67,7 +70,7 @@ const TABS = [
   { id: 'notifications', label: 'Notifications' },
 ];
 
-// MyAccount is the popup: the Account tab (password, two-step, API tokens), the Preferences tab and
+// MyAccount is the popup: the Account tab (password when the account has one, two-step, API tokens), the Preferences tab and
 // the Notifications tab (the destinations for the runs the user queues).
 export function MyAccount({ session, onClose }) {
   const [tab, setTab] = useState('account');
@@ -75,12 +78,12 @@ export function MyAccount({ session, onClose }) {
     <Dialog plain size="full" title="My account" onClose={onClose}>
       <p className="text-ink-2">Signed in as {session.me.username}.</p>
       <Tabs label="Account views" tabs={TABS} value={tab} onChange={setTab} />
-      {tab === 'preferences' ? <Preferences session={session} /> : tab === 'notifications' ? <PersonalNotifications /> : <AccountTab />}
+      {tab === 'preferences' ? <Preferences session={session} /> : tab === 'notifications' ? <PersonalNotifications /> : <AccountTab me={session.me} />}
     </Dialog>
   );
 }
 
-function AccountTab() {
+function AccountTab({ me }) {
   const tokens = usePoll(() => everyPage('/api/me/tokens'), 15000);
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState(null);
@@ -88,10 +91,12 @@ function AccountTab() {
   const now = Date.now();
   return (
     <>
-      <Panel title="Password">
-        <p className="mb-3.5 max-w-[64ch] text-ink-2">Changing the password signs out your other sessions and turns off your API tokens. Create new tokens for your scripts afterwards.</p>
-        <PasswordForm submitLabel="Change password" onDone={() => toast('Password changed. Your other sessions are signed out and your API tokens no longer work.')} />
-      </Panel>
+      {me.localLogin && (
+        <Panel title="Password">
+          <p className="mb-3.5 max-w-[64ch] text-ink-2">Changing the password signs out your other sessions and turns off your API tokens. Create new tokens for your scripts afterwards.</p>
+          <PasswordForm submitLabel="Change password" onDone={() => toast('Password changed. Your other sessions are signed out and your API tokens no longer work.')} />
+        </Panel>
+      )}
       <TwoStep />
       <Panel
         title="API tokens"

@@ -92,7 +92,6 @@ export default function SignIn({ session, embedded }) {
           <SignInTabs current="providers" session={session} />
         </>
       )}
-      <RequireSsoSetting session={session} />
       {redirect && (
         <p className="mt-[34px] mb-2 flex flex-wrap items-center gap-2 text-ink-2">
           Register this redirect URI with each provider:
@@ -160,8 +159,8 @@ export default function SignIn({ session, embedded }) {
 
 // SignInPolicy is the Security tab (ADR 0057): the sign-in policy split into Password, Session and API
 // groups, each saved on its own. The server refuses a number outside its range whatever the form
-// allows; the form's own min and max only save a round trip. The two sign-in requirement switches
-// moved out to their own tabs (rebrand): requireSso to Single sign-on, requireMfa to MFA.
+// allows; the form's own min and max only save a round trip. The two-step requirement is on
+// the MFA tab; who signs in how is set on each user (ADR 0070).
 export function SignInPolicy({ session, embedded }) {
   const poll = usePoll(() => api('/api/auth/settings'), null);
   const manage = session.can('security.manage');
@@ -231,7 +230,7 @@ function PolicyGroupForm({ group, d, manage, reload }) {
   );
 }
 
-// RequireToggle is one sign-in requirement switch, saved on its own with a partial PUT.
+// RequireToggle is the sign-in requirement switch, saved on its own with a partial PUT.
 function RequireToggle({ field, value, label, hint, manage, reload }) {
   const [on, setOn] = useState(value);
   const act = useAction();
@@ -257,27 +256,6 @@ function RequireToggle({ field, value, label, hint, manage, reload }) {
         </button>
       )}
     </form>
-  );
-}
-
-// RequireSsoSetting sits on the Single sign-on tab (rebrand): the requireSso switch that was on the
-// old Policy tab.
-export function RequireSsoSetting({ session }) {
-  const poll = usePoll(() => api('/api/auth/settings'), null);
-  return (
-    <Panel title="Sign-in requirement" poll={poll} className="mb-9">
-      {(d) => (
-        <RequireToggle
-          key={String(d.requireSso)}
-          field="requireSso"
-          value={d.requireSso}
-          manage={session.can('auth.manage')}
-          reload={poll.reload}
-          label="Require single sign-on for everyone but global Admins"
-          hint="While a provider is enabled, other users cannot sign in with a password. Admins keep their password for when the provider is down."
-        />
-      )}
-    </Panel>
   );
 }
 

@@ -475,8 +475,8 @@ func TestUserListLogins(t *testing.T) {
 		}
 	}
 	for name, u := range list(local) {
-		for _, k := range []string{"lastLoginAt", "lastLoginVia", "online"} {
-			if _, ok := u[k]; ok {
+		for _, k := range []string{"lastLoginAt", "lastLoginVia", "online", "localLogin", "ssoLogin", "mustChangePassword", "mfaEnabled"} {
+			if _, ok := u[k]; ok && (name != "viewer" || k == "online") {
 				t.Errorf("a viewer reads %s of %s", k, name)
 			}
 		}

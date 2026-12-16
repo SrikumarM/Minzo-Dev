@@ -27,7 +27,7 @@ under it. Add a provider of the other protocol instead.
 - [Okta](#okta)
 - [Google](#google)
 - [Users, links and roles](#users-links-and-roles)
-- [Require single sign-on](#require-single-sign-on)
+- [Choose how each user signs in](#choose-how-each-user-signs-in)
 - [Two-step sign-in for local accounts](#two-step-sign-in-for-local-accounts)
 - [What is checked](#what-is-checked)
 - [Troubleshooting](#troubleshooting)
@@ -60,7 +60,7 @@ On **Organization preferences › Single sign-on**, select **Add provider** and 
 | Button label | Optional. Empty shows "Sign in with <Name>". |
 | Allowed email domains | Optional. When set, only a verified email in one of them signs in. |
 | Create a user on first sign-in | Makes an account for someone the provider signs in who has none here yet. Off: an admin must create or link the account first. |
-| Link to an existing user with the same verified email | On a person's first sign-in, links them to the one local user with that email. Only when the provider says the email is verified. |
+| Link to an existing user with the same verified email | On a person's first sign-in, links them to the one user with that email. Only when the provider says the email is verified, and the user has [single sign-on turned on](#choose-how-each-user-signs-in). |
 | Group claim and group mappings | Optional. See [Users, links and roles](#users-links-and-roles). |
 
 Then select **Test** in the provider's row. For an OpenID Connect provider it fetches the discovery
@@ -155,8 +155,8 @@ A person is matched by the provider's issuer and their subject (`sub`), which ne
 sign-in with no match links to an existing user by verified email (if allowed), or creates a user
 (if allowed), or is refused with "There is no account for you here yet". A created user's name
 comes from `preferred_username`, or the email before the `@`, with `-2`, `-3` added when it is
-taken. It has no password, so it can sign in only through a provider, and it starts with no role
-unless a mapping gives one.
+taken. It signs in through single sign-on only, and it starts with no role unless a mapping gives
+one.
 
 **Group mappings** map a group from the group claim to a role, global or in one project. A user
 holds one role per scope, so in each scope the first mapping in the list whose group the token
@@ -173,11 +173,44 @@ provider stops new sign-ins; a session they already have lasts until it passes t
 hours by default) or the lifetime (7 days by default) of the sign-in policy, on
 Organization preferences › Security.
 
-## Require single sign-on
+## Choose how each user signs in
 
-"Require single sign-on for everyone but global Admins", on the same tab, refuses password sign-in to every user who
-is not a global Admin, while at least one provider is enabled. Admins keep their password as the
-way in when the provider is down. API tokens keep working.
+Every user has two options, set in **User management › Users** when the user is created and changed later with
+**Edit** (ADR 0070). At least one is on; to stop someone signing in at all, disable the user.
+
+| SSO | Local | What the person does |
+|---|---|---|
+| on | off | Signs in with the provider's button. No password of any kind, and a password sign-in is refused. |
+| off | on | Signs in with a username and password. You hand them a one-time password, and they choose their own at the first sign-in. The provider's button answers "Your account does not use single sign-on". |
+| on | on | Either. They choose their own password at the first sign-in, whichever way it is; after single sign-on the page does not ask for the one-time password. |
+
+A new user starts with SSO alone when a provider is enabled, else with Local alone. A usual setup is
+SSO alone for most people, and both for administrators, whose password is then the way in when the
+provider is down.
+
+**SSO needs an email** that no other user has: the first sign-in finds the user by it, when the provider
+has "Link to an existing user with the same verified email" on. After that the link counts, not the
+email. Whoever the provider confirms as the owner of the email gets the account, also that of an
+administrator, so turn SSO on for administrators only with a provider whose emails you trust.
+
+Changing the options later needs `users.edit` and `users.resetpassword`, from a signed-in browser:
+
+| Change | What happens |
+|---|---|
+| Local on | You get a one-time password to hand over. The person stays signed in and chooses a password at their next click. API tokens keep working. |
+| Local off | The password is deleted, and sessions that began with it end. |
+| SSO on | The provider's button works for them. |
+| SSO off | Sessions that began with it end. The link to the provider's account is kept for when it is turned on again. |
+
+A one-time password that nobody used in time (72 hours by default) stops working. Someone who also has
+SSO then goes straight in with it; for the password, reset it on Users.
+
+If nobody can sign in, for example because every administrator has SSO alone and the provider is down, run
+`minzo-server bootstrap-admin --username <name> --force` on the server: it turns that user's Local
+on and prints a one-time password ([configuration.md](configuration.md#server)).
+
+Someone with both options keeps a working password after they leave your directory. Disable them here
+too.
 
 ## Two-step sign-in for local accounts
 
@@ -217,8 +250,8 @@ the provider decides whether to ask for a second factor, so require one there.
 The admin resync and reset refuse your own account: an admin uses My account like everyone else.
 Every set-up, resync, turn-off and reset is in the audit log.
 
-API tokens never ask for a code. While two-step sign-in is required, the tokens of an account that
-still has to set it up are refused until it does.
+API tokens never ask for a code. While two-step sign-in is required, the tokens of an account with a
+local password that still has to set it up are refused until it does.
 
 ## What is checked
 

@@ -220,7 +220,7 @@ export default function App() {
   if (session === null) {
     return <Login onSignedIn={(user) => (user.mustChangePassword ? setSession({ me: user, roles: [], projects: [], catalogue: [] }) : enter())} />;
   }
-  if (session.me.mustChangePassword) return <ChoosePassword onDone={enter} />;
+  if (session.me.mustChangePassword) return <ChoosePassword me={session.me} onDone={enter} />;
   if (session.me.mfaEnrolmentRequired) return <SetUpTwoStep onDone={enter} />;
 
   const value = {

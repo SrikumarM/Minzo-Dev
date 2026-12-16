@@ -5,10 +5,10 @@
 // disable or enable, and delete live behind a three-dots menu on the row (plan R6, R7, R29). On your
 // own row the menu opens the My account popup; a global Admin may also disable or delete their own
 // account while another enabled global Admin remains, except the installation's first account, which
-// only another Admin can. Where that is refused the icon says why (the server enforces it too). A
-// Two-step column shows each account's enrolment at a glance (rebrand R1). Who is online and the last
-// login come only to a caller who may edit users or reset passwords, and only then have columns.
-// Single sign-on is Organization > Single sign-on. Each action shows only with its catalogue
+// only another Admin can. Where that is refused the icon says why (the server enforces it too). How
+// each account signs in (ADR 0070), who is online and the last login come only to a caller who may edit
+// users or reset passwords, and only then have columns.
+// The single sign-on providers are Organization > Single sign-on. Each action shows only with its catalogue
 // permission; the server checks every call. A one-time password lives only in its dialog's state and
 // is gone when the dialog closes.
 import { useState } from 'react';
@@ -23,7 +23,7 @@ import { Confirm } from '../ui/Confirm.jsx';
 import { ShownOnce } from '../ui/Copy.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
-import { Field } from '../ui/Field.jsx';
+import { CHECK, Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { DangerDelete } from '../ui/DangerDelete.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
@@ -56,6 +56,19 @@ function State({ user }) {
   );
 }
 
+// SignInWays: the ways in an account has, and the second step of its local one. A provider asks for its
+// own second step.
+function SignInWays({ user }) {
+  return (
+    <>
+      <span className="block whitespace-nowrap">{[user.localLogin && 'Local', user.ssoLogin && 'SSO'].filter(Boolean).join(' and ')}</span>
+      {(user.localLogin || user.mfaEnrolledAt) && (
+        <span className="block text-[12.5px] whitespace-nowrap text-ink-2">Two-step {user.mfaEnrolledAt ? 'on' : 'off'}</span>
+      )}
+    </>
+  );
+}
+
 // LastLogin: when and how the user last signed in.
 function LastLogin({ user }) {
   if (!user.lastLoginAt) return <span className="text-ink-2">Never</span>;
@@ -71,7 +84,10 @@ function LastLogin({ user }) {
 
 // handOver tells the admin what to do with a one-time password and how long it works.
 const handOver = (name, until) =>
-  `Hand this one-time password to ${name}. It is shown only once: closing this dialog discards it. It works until ${absolute(until)}, and ${name} chooses a new password at the first sign-in with it. Someone who uses single sign-on does not need it.`;
+  `Hand this one-time password to ${name}. It is shown only once: closing this dialog discards it. It works until ${absolute(until)}, and ${name} chooses a new password at the first sign-in.`;
+
+const UNDER = '-mt-2 mb-3.5 ml-6 max-w-[64ch] text-sm text-ink-2'; // the line under a checkbox
+const WARN = 'mb-3.5 rounded-ctl bg-warn-tint px-3 py-2 text-sm text-warn';
 
 const USERS_HEADER = 'Accounts and the roles they hold.';
 
@@ -90,6 +106,11 @@ export default function Users({ session }) {
     if (u.initial) return `${u.username} is the first administrator of this installation, and that account cannot ${verb} itself. Another administrator can do it from this page.`;
     const others = (users.data?.items ?? []).some((x) => x.id !== u.id && !x.disabled && isGlobalAdmin(x));
     return others ? null : `You are the only active administrator. Without you nobody could manage users or settings. Give another active user the Admin role first, then ${verb} your account.`;
+  };
+  // Whether u is the only active administrator who can still get in when the provider cannot be reached.
+  const lastLocalAdmin = (u) => {
+    const local = (x) => x.localLogin && !x.disabled && isGlobalAdmin(x);
+    return local(u) && !(users.data?.items ?? []).some((x) => x.id !== u.id && local(x));
   };
   // done closes the open dialog; a text is the toast of a change, which reloads the list.
   const done = (text) => {
@@ -136,7 +157,7 @@ export default function Users({ session }) {
     // that), and only when the user has one enrolled.
     const mfaOn = u.mfaEnrolledAt && may('mfa.manage') && !self;
     return [
-      !self && may('users.resetpassword') && { label: `Reset the password of ${u.username}`, onSelect: pick('reset', u) },
+      !self && may('users.resetpassword') && u.localLogin && { label: `Reset the password of ${u.username}`, onSelect: pick('reset', u) },
       mfaOn && { label: `Resync two-step sign-in of ${u.username}`, onSelect: pick('mfaResync', u) },
       !self && may('users.tokens') && { label: `API tokens of ${u.username}`, onSelect: pick('tokens', u) },
       mfaOn && { label: `Reset two-step sign-in of ${u.username}`, danger: true, onSelect: pick('mfaReset', u) },
@@ -151,7 +172,7 @@ export default function Users({ session }) {
         {(d) => (
           <Pager items={shown(d)} pkey="users">
             {(rows) => (
-          <Table label="Users" head={['User', 'Roles', 'Two-step', 'State', ...(activity ? ['Presence', 'Last login'] : []), '']}>
+          <Table label="Users" head={['User', 'Roles', ...(activity ? ['Sign-in'] : []), 'State', ...(activity ? ['Presence', 'Last login'] : []), '']}>
             {rows.map((u) => {
               return (
                 <tr key={u.id}>
@@ -169,15 +190,11 @@ export default function Users({ session }) {
                       ))}
                     </span>
                   </td>
-                  <td>
-                    {u.mfaEnrolledAt ? (
-                      <Chip lamp="succeeded">On</Chip>
-                    ) : u.recoveryCodesLeft != null ? (
-                      <Chip lamp="disabled">Off</Chip>
-                    ) : (
-                      <span className="text-ink-2">—</span>
-                    )}
-                  </td>
+                  {activity && (
+                    <td>
+                      <SignInWays user={u} />
+                    </td>
+                  )}
                   <td>
                     <State user={u} />
                   </td>
@@ -208,7 +225,7 @@ export default function Users({ session }) {
         )}
       </Panel>
       {open?.kind === 'account' && <MyAccount session={session} onClose={() => setOpen(null)} />}
-      {(open?.kind === 'new' || open?.kind === 'edit') && <UserDialog user={open.user} roles={roleList} session={session} onClose={done} />}
+      {(open?.kind === 'new' || open?.kind === 'edit') && <UserDialog user={open.user} roles={roleList} session={session} lastLocalAdmin={Boolean(open.user) && lastLocalAdmin(open.user)} onClose={done} />}
       {open?.kind === 'reset' && <ResetPassword user={open.user} onClose={done} />}
       {open?.kind === 'mfaResync' && (
         <ResyncTwoStep
@@ -262,48 +279,61 @@ export default function Users({ session }) {
           onClose={(ok) => done(ok ? `User ${open.user.username} deleted` : null)}
         />
       )}
-      {open?.kind === 'enable' && <Ask user={open.user} verb="enable" text={`${open.user.username} can sign in again with their password.`} onClose={done} />}
+      {open?.kind === 'enable' && <Ask user={open.user} verb="enable" text={`${open.user.username} can sign in again.`} onClose={done} />}
     </>
   );
 }
 
-// UserDialog creates a user (then shows the one-time password once) or edits one: profile and
-// role assignments, one global and at most one per project (plan R24).
-function UserDialog({ user, roles, session, onClose }) {
+// UserDialog creates a user or edits one: profile, the ways to sign in (ADR 0070), and role
+// assignments, one global and at most one per project (plan R24). A local sign-in turned on makes a
+// one-time password, shown once. A new user starts with single sign-on when a provider is enabled, else
+// with a local password; until the providers are known neither box is drawn.
+function UserDialog({ user, roles, session, lastLocalAdmin, onClose }) {
   const [f, setF] = useState(() => ({
     username: '',
     displayName: user?.displayName ?? '',
     email: user?.email ?? '',
     roles: rolesForm(user?.roles ?? []),
+    localLogin: user?.localLogin,
+    ssoLogin: user?.ssoLogin,
   }));
-  const [created, setCreated] = useState(null);
+  const [handed, setHanded] = useState(null); // {user, password} of a new one-time password
+  const enabled = usePoll(() => api('/api/auth/sso'), null);
+  const providers = usePoll(() => (session.can('auth.view') ? api('/api/auth/providers') : Promise.resolve(null)), null);
+  const ssoFirst = enabled.data?.providers.length > 0;
+  const sso = f.ssoLogin ?? ssoFirst;
+  const local = f.localLogin ?? !ssoFirst;
+  const ready = user || enabled.data || enabled.error;
+  // A change of the sign-in options is a password reset in all but name.
+  const maySignIn = !user || session.can('users.resetpassword');
   const projects = usePoll(() => everyPage('/api/projects'), null);
   const act = useAction();
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const setRoles = (r) => setF({ ...f, roles: { ...f.roles, ...r } });
   const setRow = (i, change) => setRoles({ projects: f.roles.projects.map((row, j) => (j === i ? { ...row, ...change } : row)) });
 
-  if (created) {
+  const saved = (name) => `User ${name} ${user ? 'saved' : 'created'}`;
+  if (handed) {
     return (
       <ShownOnce
-        title="User created"
-        message={handOver(created.user.username, created.user.oneTimePasswordExpiresAt)}
-        label={`One-time password for ${created.user.username}`}
-        value={created.oneTimePassword}
-        onClose={() => onClose(`User ${created.user.username} created`)}
+        title={saved(handed.user.username)}
+        message={handOver(handed.user.username, handed.user.oneTimePasswordExpiresAt)}
+        label={`One-time password for ${handed.user.username}`}
+        value={handed.password}
+        onClose={() => onClose(saved(handed.user.username))}
       />
     );
   }
   const submit = async () => {
-    const body = { displayName: f.displayName, email: f.email, roles: rolesBody(f.roles) };
-    if (!user) {
-      const res = await act.run(() => api('/api/users', { method: 'POST', body: { ...body, username: f.username } }));
-      if (res) setCreated(res.value);
-      return;
-    }
-    if (!(await act.run(() => api(`/api/users/${user.id}`, { method: 'PATCH', body: changes(user, body) })))) return;
-    if (user.id === session.me.id) session.reload();
-    onClose(`User ${user.username} saved`);
+    const body = { displayName: f.displayName, email: f.email, roles: rolesBody(f.roles), localLogin: local, ssoLogin: sso };
+    const res = await act.run(() =>
+      user ? api(`/api/users/${user.id}`, { method: 'PATCH', body: changes(user, body) }) : api('/api/users', { method: 'POST', body: { ...body, username: f.username } }),
+    );
+    if (!res) return;
+    if (user?.id === session.me.id) session.reload();
+    const account = user ? res.value : res.value.user;
+    if (res.value.oneTimePassword) setHanded({ user: account, password: res.value.oneTimePassword });
+    else onClose(saved(account.username));
   };
   const roleOptions = roles.map((r) => ({ value: r.id, label: r.name }));
   const names = projects.data?.items.map((p) => p.name) ?? [];
@@ -319,7 +349,7 @@ function UserDialog({ user, roles, session, onClose }) {
       onClose={() => onClose(null)}
       onSubmit={submit}
       submitLabel={user ? 'Save user' : 'Create user'}
-      busy={act.busy}
+      busy={act.busy || !ready}
       error={act.error}
     >
       {!user && (
@@ -333,6 +363,42 @@ function UserDialog({ user, roles, session, onClose }) {
       <Field label="Email">
         <input type="email" maxLength={254} value={f.email} onChange={set('email')} />
       </Field>
+      <h3 className="mt-2 mb-2 text-base font-bold">Sign-in</h3>
+      {ready && (
+        <>
+          <label className={CHECK}>
+            <input type="checkbox" disabled={!maySignIn} checked={sso} onChange={(e) => setF({ ...f, ssoLogin: e.target.checked, localLogin: local })} />
+            Single sign-on (SSO)
+          </label>
+          <p className={UNDER}>Signs in with your provider, which finds the account by the email above.</p>
+          <label className={CHECK}>
+            <input type="checkbox" disabled={!maySignIn} checked={local} onChange={(e) => setF({ ...f, localLogin: e.target.checked, ssoLogin: sso })} />
+            Local password
+          </label>
+          <p className={UNDER}>
+            {user?.localLogin && !local
+              ? 'Saving deletes their password and ends the sessions that began with it. Turning this on again makes a new one-time password.'
+              : user?.localLogin
+                ? 'Signs in with a username and password.'
+                : 'You get a one-time password to hand over, and they choose their own at the first sign-in.'}
+          </p>
+          {!sso && !local && <p className={WARN}>Pick at least one. To stop someone signing in at all, disable the user.</p>}
+          {sso && !user?.ssoLogin && providers.data && !providers.data.items.some((p) => p.enabled && p.linkByEmail) && (
+            <p className={WARN}>
+              No enabled provider links by email, so single sign-on cannot find this account yet. Turn on “Link to an existing user with the same verified email” in a provider on
+              Organization preferences, Single sign-on.
+            </p>
+          )}
+          {lastLocalAdmin && !local && (
+            <p className={WARN}>
+              {user.username} is the only active administrator with a local password. If single sign-on stops working, the only way back in is the command{' '}
+              <code>minzo-server bootstrap-admin --force</code> on the server.
+            </p>
+          )}
+          {user?.id === session.me.id && (session.me.sessionVia === 'oidc' ? !sso : !local) && <p className={WARN}>You are signed in this way now, so saving signs you out.</p>}
+          {!maySignIn && <p className="mb-3.5 text-sm text-ink-2">Changing how someone signs in needs the permission to reset passwords.</p>}
+        </>
+      )}
       <h3 className="mt-2 text-base font-bold">Roles</h3>
       <p className="mt-0.5 text-sm text-ink-2">Inside a project, its role replaces the global role, except for global-only permissions such as Users and Pools.</p>
       <Select label="Global role" value={f.roles.global} onChange={(global) => setRoles({ global })} options={[{ value: '', label: 'No global role' }, ...roleOptions]} />

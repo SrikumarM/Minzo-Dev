@@ -152,7 +152,7 @@ func connect(t *testing.T, url string) *pgxpool.Pool {
 func TestBootstrapExistingUser(t *testing.T) {
 	pool := storetest.New(t)
 	store.CreateProject(ctx, pool, "platform")
-	u, _ := store.CreateUser(ctx, pool, "dev.tan", "", "", "old", false)
+	u, _ := store.CreateUser(ctx, pool, "dev.tan", "", "", "", false) // single sign-on only
 	pool.Exec(ctx, `INSERT INTO user_roles (user_id, role_id, project_id) VALUES
 		($1, 'developer', NULL), ($1, 'release_manager', (SELECT id FROM projects WHERE name = 'platform'))`, u.ID)
 	store.CreateSession(ctx, pool, u.ID, []byte("s"))
@@ -165,7 +165,7 @@ func TestBootstrapExistingUser(t *testing.T) {
 	}
 	got, _ := store.UserByID(ctx, pool, u.ID)
 	want := []store.Assignment{{Role: "admin"}, {Role: "release_manager", Project: "platform"}}
-	if got.Disabled || !got.MustChangePassword || len(got.Roles) != 2 || got.Roles[0] != want[0] || got.Roles[1] != want[1] {
+	if got.Disabled || !got.MustChangePassword || !got.LocalLogin || !got.SSOLogin || got.PasswordHash == "" || len(got.Roles) != 2 || got.Roles[0] != want[0] || got.Roles[1] != want[1] {
 		t.Fatalf("user %+v", got)
 	}
 	var creds int

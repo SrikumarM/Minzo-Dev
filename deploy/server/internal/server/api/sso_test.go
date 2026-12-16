@@ -67,7 +67,7 @@ func ssoMatrixRows() []matrixRow {
 			return "/api/auth/providers/" + itoa(provider(f)) + "/test", nil
 		}},
 		{"GET", "/api/auth/settings", "ynnnnnnn", static("/api/auth/settings", nil)},
-		{"PUT", "/api/auth/settings", "ynnnnnnn", static("/api/auth/settings", map[string]bool{"requireSso": false, "requireMfa": false})},
+		{"PUT", "/api/auth/settings", "ynnnnnnn", static("/api/auth/settings", map[string]bool{"requireMfa": false})},
 		{"GET", "/api/mfa/users", "ynnnnnnn", static("/api/mfa/users", nil)},
 		{"GET", "/api/me/mfa", "yyyyyyyy", static("/api/me/mfa", nil)},
 		{"POST", "/api/me/mfa", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
@@ -228,46 +228,6 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 }
 
-// TestSSORemovesOneTimePassword: a user an admin created by hand, linked by email, works at once after
-// single sign-on. The one-time password is gone with that: it opens nothing, and a session that began
-// with it ends instead of going on without a chosen password. A password the user chose stays.
-func TestSSORemovesOneTimePassword(t *testing.T) {
-	e := newSSOEnv(t)
-	if _, err := e.pool.Exec(ctx, "UPDATE oidc_providers SET link_by_email = true, auto_create = false WHERE id = $1", e.id); err != nil {
-		t.Fatal(err)
-	}
-	admin := e.session(e.admin)
-	otp := e.do(req{method: "POST", path: "/api/users", cookie: admin, csrf: true, body: map[string]any{
-		"username": "ben", "email": "ben@corp.example", "roles": []map[string]any{{"role": "developer", "project": "web"}}}}).
-		want(http.StatusCreated).json()["oneTimePassword"].(string)
-	r, local := e.login("ben", otp, "192.0.2.9")
-	r.want(http.StatusOK)
-
-	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "Ben@corp.example", "email_verified": true})
-	_, sso := e.signIn("/", nil)
-	me := e.do(req{method: "GET", path: "/api/me", cookie: sso}).want(http.StatusOK).json()
-	if me["username"] != "ben" || me["mustChangePassword"] != false || me["oneTimePasswordExpiresAt"] != nil {
-		t.Fatalf("me after single sign-on: %v", me)
-	}
-	e.do(req{method: "GET", path: "/api/projects", cookie: sso}).want(http.StatusOK)
-	e.do(req{method: "GET", path: "/api/me", cookie: local}).want(http.StatusUnauthorized)
-	r, _ = e.login("ben", otp, "192.0.2.9")
-	r.want(http.StatusUnauthorized)
-
-	// After a reset the user signs in locally, chooses a password and keeps it through single sign-on.
-	ben, _ := store.UserByName(ctx, e.pool, "ben")
-	otp = e.do(req{method: "POST", path: "/api/users/" + itoa(ben.ID) + "/password-reset", cookie: admin, csrf: true}).
-		want(http.StatusOK).json()["oneTimePassword"].(string)
-	r, local = e.login("ben", otp, "192.0.2.10")
-	r.want(http.StatusOK)
-	e.do(req{method: "POST", path: "/api/me/password", cookie: local, csrf: true,
-		body: map[string]string{"currentPassword": otp, "newPassword": "a new long password"}}).want(http.StatusNoContent)
-	e.signIn("/", nil)
-	e.do(req{method: "GET", path: "/api/me", cookie: local}).want(http.StatusOK)
-	r, _ = e.login("ben", "a new long password", "192.0.2.10")
-	r.want(http.StatusOK)
-}
-
 func TestSafeNext(t *testing.T) {
 	for in, want := range map[string]string{"/runs?x=1": "/runs?x=1", "/p/web": "/p/web", "/\t/evil.example": "/", "/\t\\evil": "/",
 		`/\evil`: "/", "//evil": "/", "https://x": "/", "": "/", "/a\x7f": "/", "/a\nb": "/"} {
@@ -301,7 +261,7 @@ func TestOIDCSignInRefusals(t *testing.T) {
 	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "dev@corp.example", "email_verified": true})
 	fail("no_account", nil)
 	dev := e.user("dev")
-	e.pool.Exec(ctx, "UPDATE users SET email = 'Dev@corp.example' WHERE id = $1", dev.ID)
+	e.pool.Exec(ctx, "UPDATE users SET email = 'Dev@corp.example', sso_login = true WHERE id = $1", dev.ID)
 	e.pool.Exec(ctx, "UPDATE oidc_providers SET link_by_email = true")
 	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "dev@corp.example", "email_verified": false})
 	fail("no_account", nil)
@@ -394,30 +354,6 @@ func TestOIDCProviderMappingNoEscalation(t *testing.T) {
 	e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: map[string]any{
 		"name": "Corp3", "issuer": "https://idp3.example", "clientId": "c", "clientSecret": "s", "enabled": true,
 		"groupClaim": "g", "groupRoles": []map[string]string{{"group": "x", "role": "authviewer"}}}}).want(http.StatusCreated)
-}
-
-func TestRequireSSO(t *testing.T) {
-	e := newSSOEnv(t)
-	dev := e.user("dev.tan")
-	e.do(req{method: "PUT", path: "/api/auth/settings", cookie: e.session(e.admin), csrf: true, body: map[string]bool{"requireSso": true}}).want(http.StatusOK)
-	r, c := e.login("dev.tan", password("dev.tan"), "192.0.2.1")
-	if r.Code != http.StatusForbidden || r.code() != "sso_required" || c != "" {
-		t.Fatalf("%d %s", r.Code, r.Body.String())
-	}
-	// A wrong password still says only "wrong".
-	if r, _ := e.login("dev.tan", "wrong-password", "192.0.2.2"); r.Code != http.StatusUnauthorized {
-		t.Fatal(r.Code)
-	}
-	// Admins keep the password as break-glass.
-	if _, c := e.login("root", password("root"), "192.0.2.3"); c == "" {
-		t.Fatal("admin refused")
-	}
-	// No enabled provider: the setting does nothing.
-	e.pool.Exec(ctx, "UPDATE oidc_providers SET enabled = false")
-	if _, c := e.login("dev.tan", password("dev.tan"), "192.0.2.4"); c == "" {
-		t.Fatal("refused without a provider")
-	}
-	_ = dev
 }
 
 // enrol sets up a second factor for u through the API and returns the secret and recovery codes.

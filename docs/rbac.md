@@ -133,8 +133,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `backups.view` | Backups | View backup destinations, backup jobs and their history | Global |  | All |  |  |  |  |  |
 | `backups.manage` | Backups | Create, change, delete and test backup destinations, and create, change, delete and run backup jobs | Global |  | All |  |  |  |  |  |
 | `backups.restore` | Backups | Restore the database from a backup, replacing all current data | Global |  | All |  |  |  |  |  |
-| `auth.view` | Sign-in | View the single sign-on providers and the single sign-on requirement | Global |  | All |  |  |  |  |  |
-| `auth.manage` | Sign-in | Add, change, delete and test single sign-on providers, and change the single sign-on requirement | Global |  | All |  |  |  |  |  |
+| `auth.view` | Sign-in | View the single sign-on providers | Global |  | All |  |  |  |  |  |
+| `auth.manage` | Sign-in | Add, change, delete and test single sign-on providers | Global |  | All |  |  |  |  |  |
 | `security.view` | Sign-in | View the sign-in policy (password, session and API limits) and the MFA requirement | Global |  | All |  |  |  |  |  |
 | `security.manage` | Sign-in | Change the sign-in policy | Global |  | All |  |  |  |  |  |
 | `mfa.view` | Sign-in | View each user's two-step sign-in status and the MFA requirement | Global |  | All |  |  |  |  |  |
@@ -153,7 +153,7 @@ Notes:
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
 - Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
 - My account (own password and own API tokens), the sidebar's project list, `GET /api/me` and `GET /api/permissions` need only a signed-in user, so no role edit can stop a user from changing their own password.
-- `security.view` and `security.manage` guard no route of their own: `GET` and `PUT /api/auth/settings` are signed-in routes that each Organization-preferences sign-in tab reaches, and the handlers judge each field (the single sign-on requirement needs `auth.manage`, the MFA requirement `mfa.manage`, the policy fields `security.manage`), as `GET /api/roles` judges `roles.view` (rebrand).
+- `security.view` and `security.manage` guard no route of their own: `GET` and `PUT /api/auth/settings` are signed-in routes that each Organization-preferences sign-in tab reaches, and the handlers judge each field (the MFA requirement needs `mfa.manage`, the policy fields `security.manage`), as `GET /api/roles` judges `roles.view` (rebrand).
 
 ## Scopes: All and Own
 
@@ -218,7 +218,7 @@ Environments belong to a project, so their routes are judged in the environment'
 - Every request passes the same gates, in this order:
   1. authentication: no valid session or token gives `401 unauthorized`. The user read also returns the role version, and a replica whose cached roles are older reloads them before judging the request
   2. the CSRF header, for a mutation authenticated by the session cookie ([CSRF header](#csrf-header))
-  3. the one-time password: until the user replaces it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required`. Single sign-on removes the one-time password, so its sessions are never asked
+  3. the one-time password: until the user replaces it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required`. This holds for sessions, not for API tokens. A session that began with single sign-on may set the password without the current one, and is no longer asked once the one-time password has expired
   4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating or deleting a user, resetting a password, setting up, resetting or turning off two-step sign-in (your own or another user's), editing or rotating a registration token, uploading or deleting an agent version and choosing the default one, and logout. A stolen token therefore cannot mint a lasting credential
   5. `rbac.Require`: a missing permission gives `403 forbidden` naming it. A grant at Own scope passes this gate; the handler applies ownership
 
@@ -260,7 +260,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/mfa/users` | `mfa.view` |
 | `POST /api/users/{id}/mfa-resync`, `…/mfa-reset` | `mfa.manage` |
 | `/api/auth/providers…` | `auth.view` to read, `auth.manage` to change or test |
-| `GET /api/auth/settings`, `PUT /api/auth/settings` | signed-in, then judged in the handler: a read needs `auth.view`, `security.view` or `mfa.view`; a change of `requireSso` needs `auth.manage`, of `requireMfa` `mfa.manage`, of any other field `security.manage` |
+| `GET /api/auth/settings`, `PUT /api/auth/settings` | signed-in, then judged in the handler: a read needs `auth.view`, `security.view` or `mfa.view`; a change of `requireMfa` needs `mfa.manage`, of any other field `security.manage` |
 | `/api/org/settings`, `/api/org/smtp`, `/api/org/mcp`, `/api/org/logo` | `org.view` to read (the logo is public), `org.settings.manage` to change |
 | `/api/org/brandings…`, `PUT /api/org/active-branding`, `PUT /api/org/default-branding` | `branding.view` to read (a branding's logo is public), `branding.manage` to change |
 | `/api/backups/destinations…`, `/api/backups/jobs…`, `GET /api/backups/database` | `backups.view` to read, `backups.manage` to change, test or run |
@@ -403,7 +403,8 @@ Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-pref
 - Hashed with **argon2id**: 19 MiB of memory, 2 passes, 1 thread, a 16-byte salt and a 32-byte key, stored as a PHC string. The server computes at most 4 hashes at once.
 - A password is 12 to 256 characters by default, with no other composition rules. The sign-in policy can change the shortest and longest length and require distinct characters, an uppercase letter, a lowercase letter, a digit or a symbol ([security.md](security.md#sign-in-policy)).
 - Login: `POST /api/auth/login` with username and password. An unknown username and a wrong password give the same `401 unauthorized` in comparable time. A disabled user gets the same answer.
-- An admin never sets a password. Creating a user and resetting a password return a one-time password, shown once. A user who signs in with it must replace it before doing anything else ([Enforcement](#enforcement)). It stops working after 72 hours by default (`oneTimePasswordHours` in the [sign-in policy](security.md#sign-in-policy)), and at the user's first single sign-on, which does not need it: the account then has no local password until an admin resets it. An expired one gets `403 one_time_password_expired`, and an admin resets it again.
+- **How a user signs in** is two options of the user, Local and SSO ([sso.md](sso.md#choose-how-each-user-signs-in)). Changing them on an existing user opens or closes a way into the account, so besides `users.edit` it needs what a password reset needs: `users.resetpassword`, a signed-in session, every grant the user holds and every approver role.
+- An admin never sets a password. Creating a user with Local on, turning Local on and resetting a password return a one-time password, shown once. A user who signs in with it must replace it before doing anything else ([Enforcement](#enforcement)). It stops working after 72 hours by default (`oneTimePasswordHours` in the [sign-in policy](security.md#sign-in-policy)). An expired one gets `403 one_time_password_expired`, and an admin resets it again.
 - A user changes their own password with `POST /api/me/password`, sending the current one. This ends all of their other sessions and revokes all of their API tokens, so a token that may have leaked with the old password stops working; the session they changed it from stays signed in.
 - An admin password reset ends the user's sessions and deletes their API tokens.
 
@@ -478,7 +479,7 @@ minzo-server bootstrap-admin --username admin
 
 Log in with the one-time password and choose your own. It works for 72 hours by default; after that, run the command again with `--force`.
 
-The command refuses while any enabled global Admin exists. When every admin is locked out or has forgotten their password, run it on the host with `--force`: it makes the named user an enabled global Admin with a new one-time password, keeps their project roles, and ends their sessions and API tokens. The `auth.bootstrap_admin` row records `"forced": true`.
+The command refuses while any enabled global Admin exists. When every admin is locked out or has forgotten their password, run it on the host with `--force`: it makes the named user an enabled global Admin with the local sign-in on and a new one-time password, keeps their project roles, and ends their sessions and API tokens. The `auth.bootstrap_admin` row records `"forced": true`.
 
 ### First-run setup
 
@@ -541,7 +542,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 | Area | Events |
 |---|---|
-| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password`, `disabled`, `locked`, `sso_required` or `otp_expired` for a password sign-in), `auth.mfa_failed`, `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.setup_admin`, `auth.password_change`, `user.preferences_update`, `auth.settings_update` (with the keys that changed), `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete` (both provider kinds) |
+| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password`, `disabled`, `locked`, `local_off` or `otp_expired` for a password sign-in, `sso_off` among those of a single sign-on), `auth.mfa_failed`, `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.setup_admin`, `auth.password_change`, `user.preferences_update`, `auth.settings_update` (with the keys that changed), `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete` (both provider kinds) |
 | Two-step sign-in and identities | `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_self_reset`, `user.mfa_resync`, `user.mfa_reset`, `user.identity_link` |
 | Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.delete`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants), `role.delete` |
 | API tokens | `apitoken.create`, `apitoken.revoke` |

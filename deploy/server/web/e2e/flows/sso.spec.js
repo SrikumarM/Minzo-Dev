@@ -2,7 +2,9 @@
 //
 // ADR 0048 and 0057: an admin adds a single sign-on provider (the harness's fake one) on
 // Organization preferences > Single sign-on, tests it, and a new person signs in with its button and gets an
-// account. The Policy tab's floors are covered here too, because the screen is the same one. The
+// account. How each user signs in (ADR 0070) is set on Users: a new user starts with single sign-on,
+// and Local and SSO are turned on and off for the person who just signed in. The Policy tab's floors
+// are covered here too, because the screen is the same one. The
 // provider is deleted at the end, so the other flows see the sign-in page without buttons.
 import { test, expect, as, seed, shot } from '../setup.mjs';
 
@@ -70,13 +72,59 @@ test('an admin adds a provider and a new person signs in with it', async ({ page
     // a new account holds no role yet
     await expect(visitor.getByRole('heading', { level: 1, name: 'No projects yet' })).toBeVisible();
     await expect(visitor.getByRole('button', { name: 'Account menu, Sso User' })).toBeVisible();
-    await context.close();
-
     await page.goto('/user-management/users');
     await page.getByRole('searchbox', { name: 'Search users' }).fill('sso.user'); // the list shows 10 users a page
     const user = page.getByRole('row', { name: /sso\.user/ });
     await expect(user).toContainText(/Online\s*Today, \d\d:\d\d\s*Single sign-on/);
+    await expect(user).toContainText('SSO');
     await shot(page, 'users-last-login');
+
+    // A provider is enabled, so a new user starts with single sign-on alone: no one-time password.
+    await page.getByRole('button', { name: 'New user' }).click();
+    const create = page.getByRole('dialog', { name: 'New user' });
+    await expect(create.getByLabel('Single sign-on (SSO)')).toBeChecked();
+    await expect(create.getByLabel('Local password')).not.toBeChecked();
+    await expect(create.getByText(/^No enabled provider links by email/)).toBeVisible();
+    await create.getByLabel(/^Username/).fill('only.sso');
+    await create.getByLabel('Email').fill('only.sso@corp.example');
+    await shot(page, 'user-sign-in-options');
+    await create.getByRole('button', { name: 'Create user' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'User only.sso created' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Local on: a one-time password for the admin, and the password window, without the current
+    // password, for the person who is signed in through the provider.
+    const edit = page.getByRole('dialog', { name: 'Edit sso.user' });
+    await page.getByRole('button', { name: 'Edit sso.user' }).click();
+    await expect(edit.getByLabel('Local password')).not.toBeChecked();
+    await edit.getByLabel('Local password').check();
+    await edit.getByRole('button', { name: 'Save user' }).click();
+    const once = page.getByRole('dialog', { name: 'User sso.user saved' });
+    await expect(once.getByLabel('One-time password for sso.user')).toHaveValue(/.{12}/);
+    await once.getByRole('button', { name: 'Close' }).click();
+    await expect(user).toContainText(/Local and SSO\s*Two-step off\s*Must change password/);
+    await visitor.reload();
+    await expect(visitor.getByRole('heading', { level: 1, name: 'Choose a password' })).toBeVisible();
+    await expect(visitor.getByLabel('Current password')).toHaveCount(0);
+    await shot(visitor, 'choose-password-sso');
+    await visitor.getByLabel(/^New password/).fill('e2e-chosen-password');
+    await visitor.getByLabel('Repeat new password').fill('e2e-chosen-password');
+    await visitor.getByRole('button', { name: 'Save password' }).click();
+    await expect(visitor.getByRole('heading', { level: 1, name: 'No projects yet' })).toBeVisible();
+
+    // SSO off: that session ends, the provider's button says why, and the chosen password works.
+    await page.getByRole('button', { name: 'Edit sso.user' }).click();
+    await edit.getByLabel('Single sign-on (SSO)').uncheck();
+    await edit.getByRole('button', { name: 'Save user' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'User sso.user saved' })).toBeVisible();
+    await visitor.goto('/login');
+    await visitor.getByRole('button', { name: 'Sign in with Corp' }).click();
+    await expect(visitor.getByText('Your account does not use single sign-on.')).toBeVisible();
+    await visitor.getByLabel('Username').fill('sso.user');
+    await visitor.getByLabel('Password').fill('e2e-chosen-password');
+    await visitor.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(visitor.getByRole('heading', { level: 1, name: 'No projects yet' })).toBeVisible();
+    await context.close();
   } finally {
     // the other flows expect a sign-in page without provider buttons
     const list = await (await page.request.get('/api/auth/providers', { headers: { 'X-Requested-With': 'minzo' } })).json();

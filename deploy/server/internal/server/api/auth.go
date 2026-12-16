@@ -36,7 +36,7 @@ func (s *Server) login(c *call) error {
 		return err
 	}
 	// Account lockout (rebrand): after lockoutThreshold failed password sign-ins an account is locked
-	// for lockoutMinutes. Global Admins are exempt (as with requireSso), so a known username cannot be
+	// for lockoutMinutes. Global Admins are exempt so a known username cannot be
 	// used to lock every admin out; lockout is off while lockoutThreshold is 0.
 	pol, err := s.policy(c.ctx())
 	if err != nil {
@@ -63,21 +63,23 @@ func (s *Server) login(c *call) error {
 		reason = "unknown_user"
 	case locked:
 		reason = "locked"
+	case !u.LocalLogin:
+		reason = "local_off"
 	case !ok:
 		reason = "bad_password"
 	case u.Disabled:
 		reason = "disabled"
 	}
 	if reason != "" {
-		// A wrong password counts toward lockout (a locked, unknown or disabled account does not).
+		// A wrong password counts toward lockout; no other reason does.
 		if reason == "bad_password" && pol.LockoutThreshold > 0 && !admin {
 			if err := store.RecordLoginFailure(c.ctx(), s.pool, u.ID, pol.LockoutThreshold, pol.LockoutMinutes); err != nil {
 				return err
 			}
 		}
 		// The submitted name of an unknown user is not stored: people sometimes type their
-		// password into the username field. A locked account returns the same error as a wrong
-		// password; only the audit row says it was locked, so the response cannot enumerate users.
+		// password into the username field. Every reason gets the same error as a wrong
+		// password; only the audit row tells them apart, so the response cannot enumerate users.
 		ev := store.Event{ActorID: u.ID, Action: "auth.login_failed", Data: map[string]any{"reason": reason, "address": addr}}
 		if u.ID != 0 {
 			ev.TargetType, ev.TargetID = "user", strconv.FormatInt(u.ID, 10)
@@ -92,22 +94,14 @@ func (s *Server) login(c *call) error {
 	if err := store.ClearLoginFailures(c.ctx(), s.pool, u.ID); err != nil {
 		return err
 	}
-	required, err := s.ssoRequired(c.ctx(), u)
-	if err != nil {
-		return err
-	}
-	// Only someone who typed the right password gets one of these two answers.
-	if required || u.OTPExpired() {
-		reason, refused := "sso_required", errSSORequired
-		if !required {
-			reason, refused = "otp_expired", errOTPExpired
-		}
+	// Only someone who typed the right password gets this answer.
+	if u.OTPExpired() {
 		ev := store.Event{ActorID: u.ID, Action: "auth.login_failed", TargetType: "user", TargetID: strconv.FormatInt(u.ID, 10),
-			Data: map[string]any{"reason": reason, "address": addr}}
+			Data: map[string]any{"reason": "otp_expired", "address": addr}}
 		if err := store.Audit(c.ctx(), s.pool, ev); err != nil {
 			return err
 		}
-		return refused
+		return errOTPExpired
 	}
 	// A confirmed second factor: no session yet, only a short-lived token for the code step.
 	if u.MFAEnabled {

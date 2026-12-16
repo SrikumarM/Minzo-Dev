@@ -15,6 +15,23 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
+// administersAccounts reports whether the caller may read how other people's accounts sign in.
+// users.view alone is held by every ordinary role, and a map of who lacks a second factor, has a live
+// one-time password or is away is target selection for an attacker (F5).
+func administersAccounts(c *call) bool {
+	return c.p.Can(rbac.UsersEdit, "") || c.p.Can(rbac.UsersResetPassword, "")
+}
+
+// userView is toUser for the caller: without how the account signs in, unless the caller administers
+// accounts or it is their own.
+func userView(c *call, u store.User) userJSON {
+	j := toUser(u)
+	if u.ID != c.p.User.ID && !administersAccounts(c) {
+		j.LocalLogin, j.SSOLogin, j.MustChangePassword, j.OTPExpiresAt, j.MFAEnabled = nil, nil, nil, nil, nil
+	}
+	return j
+}
+
 func (s *Server) users(c *call) error {
 	limit, after, err := page(c)
 	if err != nil {
@@ -25,12 +42,9 @@ func (s *Server) users(c *call) error {
 	if err != nil {
 		return err
 	}
-	// Whether an account has a second factor, and how many recovery codes it has left, is told only
-	// to a caller who administers accounts (users.edit or users.resetpassword). users.view alone is
-	// held by every ordinary role, and that map of who lacks a second factor is target selection for
-	// an attacker, handed over with no administrative permission (F5). When someone last signed in, how,
-	// and whether they are here now is the same kind of map, so it follows the same rule.
-	administers := c.p.Can(rbac.UsersEdit, "") || c.p.Can(rbac.UsersResetPassword, "")
+	// The second factor, the recovery codes left and the sign-ins are told only to a caller who
+	// administers accounts, as userView does for how an account signs in.
+	administers := administersAccounts(c)
 	mfa, logins := map[int64]store.MFAStatus{}, map[int64]store.LoginStatus{}
 	if administers {
 		ids := make([]int64, len(us))
@@ -47,7 +61,7 @@ func (s *Server) users(c *call) error {
 	items := make([]userJSON, len(us))
 	zero := 0
 	for i, u := range us {
-		items[i] = toUser(u)
+		items[i] = userView(c, u)
 		if m, ok := mfa[u.ID]; ok {
 			left := m.RecoveryLeft
 			items[i].MFAEnrolledAt, items[i].RecoveryCodesLeft = optTS(m.EnrolledAt), &left
@@ -87,7 +101,7 @@ func (s *Server) user(c *call) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, toUser(u))
+	writeJSON(c.w, http.StatusOK, userView(c, u))
 	return nil
 }
 
@@ -202,14 +216,38 @@ func ownAccount(c *call, u store.User, verb string) error {
 	return nil
 }
 
-// createUser creates an account with a one-time password, returned once.
+// errNoSignIn refuses a user with both sign-in options off.
+var errNoSignIn = badRequest("localLogin and ssoLogin cannot both be off; disable the user to stop every sign-in")
+
+// ssoReachable refuses single sign-on for user id when no provider account could ever reach it: it is
+// not linked yet, and its email is missing or also another user's (store.UserByEmail).
+func ssoReachable(c *call, tx pgx.Tx, id int64, email string) error {
+	linked, shared, err := store.SSOAccount(c.ctx(), tx, id, email)
+	switch {
+	case err != nil || linked:
+		return err
+	case email == "":
+		return badRequest("single sign-on needs an email: it matches the user to the provider's account")
+	case shared:
+		return conflictErr("another user has the email %q, so single sign-on cannot tell them apart", email)
+	}
+	return nil
+}
+
+// createUser creates an account that signs in locally, with a one-time password returned once, through
+// single sign-on, or both (ADR 0070).
 func (s *Server) createUser(c *call) error {
 	var b struct {
 		Username, Email, DisplayName string
 		Roles                        []roleJSON
+		LocalLogin, SSOLogin         bool
 	}
+	b.LocalLogin = true
 	if err := decode(c, &b); err != nil {
 		return err
+	}
+	if !b.LocalLogin && !b.SSOLogin {
+		return errNoSignIn
 	}
 	if !auth.UsernameRule.MatchString(b.Username) {
 		return badRequest("%s", auth.UsernameHelp)
@@ -221,25 +259,35 @@ func (s *Server) createUser(c *call) error {
 	if err != nil {
 		return err
 	}
-	otp := auth.OneTimePassword()
-	hash, err := auth.HashPassword(c.ctx(), otp)
-	if err != nil {
-		return err
+	var otp, hash string
+	if b.LocalLogin {
+		otp = auth.OneTimePassword()
+		if hash, err = auth.HashPassword(c.ctx(), otp); err != nil {
+			return err
+		}
 	}
 	var u store.User
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
-		u, err = store.CreateUser(c.ctx(), tx, b.Username, b.Email, b.DisplayName, hash, true)
+		u, err = store.CreateUser(c.ctx(), tx, b.Username, b.Email, b.DisplayName, hash, b.LocalLogin)
 		if errors.Is(err, store.ErrConflict) {
 			return conflictErr("username %q is taken", b.Username)
 		}
 		if err != nil {
 			return err
 		}
-		err = c.audit(tx, "user.create", "user", strconv.FormatInt(u.ID, 10),
-			map[string]any{"username": u.Username, "email": u.Email, "displayName": u.DisplayName})
+		if b.SSOLogin {
+			if err := ssoReachable(c, tx, u.ID, u.Email); err != nil {
+				return err
+			}
+			if err := store.SetSignIn(c.ctx(), tx, u.ID, b.LocalLogin, true, ""); err != nil {
+				return err
+			}
+		}
+		err = c.audit(tx, "user.create", "user", strconv.FormatInt(u.ID, 10), map[string]any{"username": u.Username, "email": u.Email,
+			"displayName": u.DisplayName, "localLogin": b.LocalLogin, "ssoLogin": b.SSOLogin})
 		if err != nil {
 			return err
 		}
@@ -252,16 +300,22 @@ func (s *Server) createUser(c *call) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusCreated, map[string]any{"user": toUser(u), "oneTimePassword": otp})
+	out := map[string]any{"user": toUser(u)}
+	if b.LocalLogin {
+		out["oneTimePassword"] = otp
+	}
+	writeJSON(c.w, http.StatusCreated, out)
 	return nil
 }
 
-// updateUser changes a user's profile and roles. Absent fields stay as they are; "roles": []
-// removes every role. Disable and enable have their own routes.
+// updateUser changes a user's profile, sign-in options and roles. Absent fields stay as they are;
+// "roles": [] removes every role. Turning the local sign-in on makes a one-time password, returned
+// once. Disable and enable have their own routes.
 func (s *Server) updateUser(c *call) error {
 	var b struct {
-		DisplayName, Email *string
-		Roles              *[]roleJSON
+		DisplayName, Email   *string
+		Roles                *[]roleJSON
+		LocalLogin, SSOLogin *bool
 	}
 	if err := decode(c, &b); err != nil {
 		return err
@@ -277,6 +331,13 @@ func (s *Server) updateUser(c *call) error {
 	if err != nil {
 		return err
 	}
+	var otp, hash string
+	if b.LocalLogin != nil && *b.LocalLogin {
+		otp = auth.OneTimePassword()
+		if hash, err = auth.HashPassword(c.ctx(), otp); err != nil {
+			return err
+		}
+	}
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		if b.Roles != nil {
 			if err := store.XactLock(c.ctx(), tx, store.LockBootstrap); err != nil {
@@ -286,8 +347,11 @@ func (s *Server) updateUser(c *call) error {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
-		if u, err = store.UserByID(c.ctx(), tx, u.ID); err != nil {
+		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
 			return err
+		}
+		if u.LocalLogin {
+			otp = "" // the password they have stays
 		}
 		target := strconv.FormatInt(u.ID, 10)
 		changed := map[string]any{}
@@ -298,26 +362,62 @@ func (s *Server) updateUser(c *call) error {
 		if b.Email != nil && *b.Email != email {
 			email, changed["email"] = *b.Email, *b.Email
 		}
-		if _, emailChanged := changed["email"]; emailChanged {
+		_, emailChanged := changed["email"]
+		profile := len(changed) > 0
+		local, sso := u.LocalLogin, u.SSOLogin
+		if b.LocalLogin != nil && *b.LocalLogin != local {
+			local, changed["localLogin"] = *b.LocalLogin, *b.LocalLogin
+		}
+		if b.SSOLogin != nil && *b.SSOLogin != sso {
+			sso, changed["ssoLogin"] = *b.SSOLogin, *b.SSOLogin
+		}
+		signIn := local != u.LocalLogin || sso != u.SSOLogin
+		if signIn {
+			// A new way into the account is a password reset in all but name, so it takes that route's
+			// permission and a signed-in session too.
+			if c.caller.Via != auth.ViaSession {
+				return forbidden("session_only", "changing how a user signs in needs a signed-in browser session, not an API token")
+			}
+			if err := allowed(c, rbac.UsersResetPassword, "", u.ID == c.p.User.ID); err != nil {
+				return err
+			}
+			if !local && !sso {
+				return errNoSignIn
+			}
+		}
+		if emailChanged || signIn {
 			// Changing an account's email can hand the account to someone else: a provider with
 			// linkByEmail binds a fresh SSO identity to whatever account already holds the verified
 			// address (api/sso.go ssoNewUser), so an email change takes over the account exactly as a
-			// password reset does. Hold it to the same guards, so a user administrator cannot rewrite
-			// the email of an account more powerful than their own (ADR 0022 Guards).
+			// password reset does, and so does a new way to sign in. Hold both to the same guards, so a
+			// user administrator cannot take over an account more powerful than their own (ADR 0022
+			// Guards).
 			if err := s.coversRoles(c, u.Roles); err != nil {
 				return err
 			}
 			if err := approverRole(c, tx, u.Roles); err != nil {
 				return err
 			}
+			if sso {
+				if err := ssoReachable(c, tx, u.ID, email); err != nil {
+					return err
+				}
+			}
 		}
-		if len(changed) > 0 {
+		if profile {
 			if err := checkProfile(name, email); err != nil {
 				return err
 			}
 			if err := store.UpdateProfile(c.ctx(), tx, u.ID, name, email); err != nil {
 				return err
 			}
+		}
+		if signIn {
+			if err := store.SetSignIn(c.ctx(), tx, u.ID, local, sso, hash); err != nil {
+				return err
+			}
+		}
+		if len(changed) > 0 {
 			if err := c.audit(tx, "user.update", "user", target, changed); err != nil {
 				return err
 			}
@@ -342,7 +442,10 @@ func (s *Server) updateUser(c *call) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, toUser(u))
+	writeJSON(c.w, http.StatusOK, struct {
+		userJSON
+		OneTimePassword string `json:"oneTimePassword,omitempty"`
+	}{toUser(u), otp})
 	return nil
 }
 
@@ -371,6 +474,9 @@ func (s *Server) resetPassword(c *call) error {
 		}
 		if err := approverRole(c, tx, u.Roles); err != nil {
 			return err
+		}
+		if !u.LocalLogin {
+			return errLocalOff
 		}
 		if err := store.SetPassword(c.ctx(), tx, u.ID, hash, true); err != nil {
 			return err
@@ -436,7 +542,7 @@ func (s *Server) setDisabled(disabled bool) func(*call) error {
 		if err != nil {
 			return err
 		}
-		writeJSON(c.w, http.StatusOK, toUser(u))
+		writeJSON(c.w, http.StatusOK, userView(c, u))
 		return nil
 	}
 }

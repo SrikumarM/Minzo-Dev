@@ -72,10 +72,9 @@ var (
 	errInternal     = &apiError{status: http.StatusInternalServerError, code: "internal", msg: "internal error; the server log has the details"}
 	errMaintenance  = &apiError{status: http.StatusServiceUnavailable, code: "maintenance",
 		msg: "the database is being restored from a backup; Minzo Dev restarts when it is done, try again in a few minutes"}
-	errSSORequired = &apiError{status: http.StatusForbidden, code: "sso_required",
-		msg: "this account signs in through single sign-on; use the provider button"}
 	errOTPExpired = &apiError{status: http.StatusForbidden, code: "one_time_password_expired",
 		msg: "this one-time password has expired; ask an administrator for a new one"}
 	errPasswordDue = &apiError{status: http.StatusForbidden, code: "password_change_required",
 		msg: "change your one-time password first", reason: "password_change_required"}
+	errLocalOff = refusal(http.StatusConflict, "local_off", "this account has no local password; an administrator can turn on its local sign-in")
 )

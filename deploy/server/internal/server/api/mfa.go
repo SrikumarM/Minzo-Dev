@@ -49,6 +49,14 @@ var (
 	errWrongCode = &apiError{status: http.StatusBadRequest, code: "bad_code", msg: "wrong or used code"}
 )
 
+// passwordDue reports whether the caller must choose a password before anything else: in a session of
+// a user whose password is a one-time password. Once that has expired it opens nothing, so someone who
+// came in through single sign-on goes straight in (ADR 0070).
+func passwordDue(c auth.Caller) bool {
+	u := c.User
+	return u.MustChangePassword && c.Via == auth.ViaSession && !(u.SessionVia == "oidc" && u.OTPExpired())
+}
+
 // mfaDue reports whether the caller must enrol a second factor before anything else: the setting
 // is on, the session started with a password, and the user has no confirmed factor.
 func mfaDue(c auth.Caller) bool {
@@ -245,7 +253,7 @@ func (s *Server) myMFA(c *call) error {
 		}
 	}
 	writeJSON(c.w, http.StatusOK, map[string]any{"enabled": m.Confirmed, "required": c.p.User.RequireMFA,
-		"recoveryCodesLeft": left, "hasPassword": c.p.User.PasswordHash != ""})
+		"recoveryCodesLeft": left, "hasPassword": c.p.User.LocalLogin})
 	return nil
 }
 
@@ -253,7 +261,7 @@ func (s *Server) myMFA(c *call) error {
 // in force until confirmMFA.
 func (s *Server) startMFA(c *call) error {
 	u := c.p.User
-	if u.PasswordHash == "" {
+	if !u.LocalLogin {
 		return refusal(http.StatusConflict, "sso_account", "this account signs in through single sign-on, whose provider asks for the second factor")
 	}
 	secret := auth.NewTOTPSecret()
@@ -468,7 +476,7 @@ func (s *Server) resetMyMFA(c *call) error {
 		return badRequest("password and code are required")
 	}
 	u := c.p.User
-	if u.PasswordHash == "" {
+	if !u.LocalLogin {
 		return refusal(http.StatusConflict, "sso_account", "this account signs in through single sign-on, whose provider asks for the second factor")
 	}
 	if err := s.limit(c.ctx(), u.ID, u.Username, auth.ClientAddr(c.r, s.proxies), false); err != nil {
