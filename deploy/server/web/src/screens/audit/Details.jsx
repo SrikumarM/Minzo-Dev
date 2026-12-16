@@ -1,87 +1,125 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Details: the opened row of the Audit log (docs/web-ui.md section 15): who did what to what and
-// when, the changes as a before/after table when the event carries an old/new pair, the other data
-// as a field/value table, and the raw JSON with a copy button. Props: event (an audit row), id (the
-// element id the row's button names in aria-controls).
-import { absolute } from '../../lib/time.js';
-import { auditDetails, shown, who } from '../../lib/audit.js';
-import { CopyButton } from '../../ui/Copy.jsx';
+// Details: the opened row of the Audit log (docs/web-ui.md section 15): the account of the person who
+// did it, as it is now; each changed field before and after; the way the request took to the server;
+// and the rest of the event's data. Each part shows only when the event carries it: rows written
+// before 2026-12-16 hold less. Props: event (an audit row), id (the element id the row's button names
+// in aria-controls), user (the actor's row of GET /api/users, when the viewer may read it), roleName.
+import { absolute, dateOf, dayOf } from '../../lib/time.js';
+import { changes, facts, program, route } from '../../lib/audit.js';
 import { Table } from '../../ui/Table.jsx';
 
 const CODE = 'font-mono text-[12.5px] [overflow-wrap:anywhere]';
-const KIND = {
-  changed: ['Changed', 'text-warn'],
-  added: ['Added', 'text-ok'],
-  removed: ['Removed', 'text-bad'],
-};
 
-export function Details({ event: e, id }) {
-  const { diff, fields } = auditDetails(e.data);
-  const raw = JSON.stringify(e.data ?? {}, null, 2);
+// About: the account now. The API tells the second factor and the last sign-in only to a viewer who
+// may edit users or reset passwords, so those two can be missing.
+function About({ user: u, roleName }) {
+  const twoStep = u.mfaEnrolledAt ? `On since ${dateOf(Date.parse(u.mfaEnrolledAt))}` : u.recoveryCodesLeft != null && 'Off';
+  const rows = [
+    ['Roles', u.roles.map((r) => `${roleName(r.role)}${r.project == null ? ', everywhere' : ` in ${r.project}`}`).join('; ') || 'No role'],
+    ['Account', u.disabled ? 'Disabled' : 'Active'],
+    ['Two-step', twoStep],
+    ['Last sign-in', u.lastLoginAt && `${dayOf(u.lastLoginAt)}, ${u.lastLoginVia === 'oidc' ? 'single sign-on' : 'password'}`],
+    ['Added', dateOf(Date.parse(u.createdAt))],
+  ].filter(([, v]) => v);
   return (
-    <div id={id} className="grid gap-x-8 gap-y-5 py-2 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] content-start gap-x-4 gap-y-1.5 text-sm">
-        <dt className="text-ink-2">Event</dt>
-        <dd className={CODE}>{e.id}</dd>
-        <dt className="text-ink-2">Time</dt>
-        <dd>
-          {absolute(e.at)}
-          <span className={`block ${CODE} text-ink-2`}>{e.at}</span>
-        </dd>
-        <dt className="text-ink-2">Actor</dt>
-        <dd>{who(e)}</dd>
-        <dt className="text-ink-2">Action</dt>
-        <dd className={CODE}>{e.action}</dd>
-        <dt className="text-ink-2">Target</dt>
-        <dd className={CODE}>
-          {e.targetType} {e.targetId}
-        </dd>
-      </dl>
-      <div className="min-w-0">
-        {diff && (
-          <div className="mb-4">
-            <h3 className="mb-1.5 font-bold">Changes</h3>
-            {diff.length === 0 ? (
-              <p className="text-ink-2">The old and new values are the same.</p>
-            ) : (
-              <Table label="Changes" head={['Field', 'Change', 'Before', 'After']}>
-                {diff.map((d) => (
-                  <tr key={d.path}>
-                    <td className={CODE}>{d.path}</td>
-                    <td className={`font-semibold whitespace-nowrap ${KIND[d.kind][1]}`}>{KIND[d.kind][0]}</td>
-                    <td className={`${CODE} ${d.kind === 'removed' || d.kind === 'changed' ? 'bg-bad-tint' : ''}`}>{shown(d.before)}</td>
-                    <td className={`${CODE} ${d.kind === 'added' || d.kind === 'changed' ? 'bg-ok-tint' : ''}`}>{shown(d.after)}</td>
-                  </tr>
-                ))}
-              </Table>
-            )}
+    <section aria-label={`About ${u.displayName || u.username}`} className="rounded-ctl border border-rule bg-panel px-4 py-3.5">
+      <h3 className="flex flex-wrap items-baseline gap-x-3 text-sm">
+        <span className="font-bold">About {u.displayName || u.username}</span>
+        {u.email && <span className="font-normal [overflow-wrap:anywhere]">{u.email}</span>}
+        <span className="text-xs font-normal text-ink-2">The account as it is now.</span>
+      </h3>
+      <dl className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-x-5 gap-y-2 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt className="text-xs text-ink-2">{k}</dt>
+            <dd className="[overflow-wrap:anywhere]">{v}</dd>
           </div>
-        )}
-        {fields.length > 0 && (
-          <div className="mb-4">
-            <h3 className="mb-1.5 font-bold">{diff ? 'Other details' : 'Details'}</h3>
-            <Table label="Event details" head={['Field', 'Value']}>
-              {fields.map((f) => (
-                <tr key={f.path}>
-                  <td className={CODE}>{f.path}</td>
-                  <td className={CODE}>{shown(f.value)}</td>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+// Route: each address the request passed, in order, the one the server trusts marked in words and blue.
+function Route({ hops }) {
+  return (
+    <section>
+      <h3 className="mb-1.5 font-bold">Where it came from</h3>
+      <ol aria-label="Where it came from" className="flex flex-wrap items-center gap-y-2">
+        {[...hops, { address: 'Minzo server', note: 'Received the request' }].map((h, i) => (
+          <li key={i} className="flex items-center">
+            {i > 0 && (
+              <svg width="34" height="10" viewBox="0 0 34 10" aria-hidden="true" className="shrink-0 text-ink-2">
+                <path d="M3 5h26M25 1.5L29 5l-4 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+            )}
+            <div className={`rounded-ctl border px-3 py-1.5 ${h.trusted ? 'border-live bg-live-tint' : 'border-rule bg-panel'}`}>
+              <span className={`block ${CODE} font-semibold`}>{h.address}</span>
+              <span className="block text-xs text-ink-2">{h.note}</span>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {hops.some((h) => h.note === 'Reported by the sender') && (
+        <p className="mt-1.5 text-[12.5px] text-ink-2">The blue address is the one to trust. The sender reported the ones before it, so treat them as a hint.</p>
+      )}
+    </section>
+  );
+}
+
+export function Details({ event: e, id, user, roleName }) {
+  const diff = changes(e);
+  const hops = route(e);
+  const rest = [
+    ...facts(e),
+    { name: 'Action', value: e.action },
+    ...(e.data?.userAgent ? [{ name: 'Browser or program', value: program(e.data.userAgent) }] : []),
+    { name: 'Time', value: absolute(e.at) },
+    { name: 'Event', value: e.id },
+    ...(e.seq ? [{ name: 'Sequence', value: e.seq }] : []),
+  ];
+  return (
+    <div id={id} className="flex flex-col gap-5 px-2 py-2">
+      {user && <About user={user} roleName={roleName} />}
+      {diff.length > 0 && (
+        <section>
+          <h3 className="mb-1.5 font-bold">What changed</h3>
+          <div className="rounded-ctl border border-rule bg-panel px-2">
+            <Table label="What changed" head={['Field', 'Before', 'After']}>
+              {diff.map((d, i) => (
+                <tr key={i}>
+                  <th scope="row" className="w-[28%] [overflow-wrap:anywhere]">
+                    {d.field}
+                  </th>
+                  <td className={`w-[36%] ${CODE} ${d.kind === 'added' ? 'text-ink-2' : 'bg-bad-tint'}`}>{d.before}</td>
+                  <td className={`w-[36%] ${CODE} ${d.kind === 'removed' ? 'text-ink-2' : 'bg-ok-tint'}`}>{d.after}</td>
                 </tr>
               ))}
             </Table>
           </div>
-        )}
-        {!diff && fields.length === 0 && <p className="mb-4 text-ink-2">This event carries no extra details.</p>}
-        <details>
-          <summary className="inline-flex cursor-pointer items-center font-semibold max-sm:min-h-11">Raw JSON</summary>
-          <pre tabIndex={0} aria-label="Raw JSON" className="mt-2 max-h-[360px] overflow-auto rounded-ctl bg-log px-3.5 py-3 leading-relaxed whitespace-pre-wrap break-all text-log-ink">
-            {raw}
-          </pre>
-          <p className="mt-2">
-            <CopyButton text={raw} label="Copy raw JSON" />
-          </p>
-        </details>
-      </div>
+        </section>
+      )}
+      {hops.length > 0 && <Route hops={hops} />}
+      <section>
+        <h3 className="mb-1.5 font-bold">Details</h3>
+        <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+          {e.targetType === 'run' && (
+            <>
+              <dt className="text-ink-2">Run</dt>
+              <dd>
+                <a href={`/runs/${e.targetId}`}>Run {e.targetId}</a>
+              </dd>
+            </>
+          )}
+          {rest.map((f, i) => (
+            <div key={i} className="contents">
+              <dt className="text-ink-2 [overflow-wrap:anywhere]">{f.name}</dt>
+              <dd className="[overflow-wrap:anywhere]">{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
     </div>
   );
 }

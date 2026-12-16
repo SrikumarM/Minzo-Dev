@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Audit log (docs/web-ui.md section 15, ADR 0046): the chain state and Verify in the header (plan
-// R48), a filter bar of per-field popover buttons (actor, action, target type and id, date with quick
-// ranges) with removable chips, a free-text search, then the events newest first with the time both
-// relative and absolute, a row that opens to the event's details, numbered pages, and Export CSV of
-// everything the filters keep. The server pages the result (store.CountAudit/ListAudit) and matches
-// each field and the search as a case-insensitive substring (trigram-indexed). A page is stabilised
-// by an anchor (the newest id when paging began) so new events do not shift rows between pages; the
-// "new events" link jumps back to the newest. /organization/audit?row=<id> opens the page that holds
-// that row, the chain's first broken row. Load backup opens an audit log backup in a read-only view
-// in place of the live log (audit/Loaded.jsx).
-import { Fragment, useEffect, useId, useState } from 'react';
+// Audit log (docs/web-ui.md section 15, ADR 0046): whether the chain is intact and Check again in the
+// header (plan R48), a free-text search, Only changes and Only failed and refused, the other filters
+// (who, action, target type and id, dates with quick ranges) in one popover with removable chips, then
+// the events newest first (audit/Events.jsx), numbered pages, and Export CSV of everything the filters
+// keep. The server pages the result (store.CountAudit/ListAudit) and matches each field and the search
+// as a case-insensitive substring. A page is stabilised by an anchor (the newest id when paging began)
+// so new events do not shift rows between pages; the "new events" link jumps back to the newest.
+// /organization/audit?row=<id> opens the page that holds that row, the chain's first broken row. Load
+// backup opens an audit log backup in a read-only view in place of the live log (audit/Loaded.jsx).
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { auditRows } from '../lib/admin.js';
 import { RANGES, auditCsv, localInput, who } from '../lib/audit.js';
@@ -22,45 +21,94 @@ import { Chip } from '../ui/Chip.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dots } from '../ui/Dots.jsx';
 import { Field } from '../ui/Field.jsx';
-import { FilterBar, FilterButton } from '../ui/FilterBar.jsx';
+import { FilterBar } from '../ui/FilterBar.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { PageNav } from '../ui/PageNav.jsx';
 import { Panel } from '../ui/Panel.jsx';
-import { Table } from '../ui/Table.jsx';
+import { Popover } from '../ui/Popover.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { Details } from './audit/Details.jsx';
+import { Events } from './audit/Events.jsx';
 import { LoadDialog, LoadedView } from './audit/Loaded.jsx';
 
 const SIZES = [10, 50, 100];
 
-// TextFilter is one free-text audit field in a popover; it applies the (trimmed) value as the popover
-// closes or on Enter, so each keystroke does not re-poll. It reseeds from the applied value, so
-// removing the field's chip empties the input too.
-function TextFilter({ label, field, hint, applied, onApply }) {
-  const [v, setV] = useState(applied[field]);
-  useEffect(() => setV(applied[field]), [applied, field]);
+const MORE = ['actor', 'action', 'targetType', 'targetId', 'since', 'until'];
+
+// MoreFilters holds the filters beside the search and the two switches. They apply together, as the
+// popover closes or on Show events, so each keystroke does not re-poll.
+function MoreFilters({ applied, onApply, users }) {
+  const anchor = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState(applied);
+  useEffect(() => setF(applied), [applied]);
+  const close = () => {
+    setOpen(false);
+    const next = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim()]));
+    if (MORE.some((k) => next[k] !== applied[k])) onApply(next);
+  };
+  const field = (k) => ({ value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }) });
+  const text = (label, k, hint) => (
+    <Field label={label} hint={hint}>
+      <input {...field(k)} placeholder="Contains…" autoComplete="off" />
+    </Field>
+  );
   return (
-    <FilterButton label={label} value={applied[field]} onClose={() => onApply(field, v.trim())}>
-      {(close) => (
+    <>
+      <button ref={anchor} type="button" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+        More filters
+        <Glyph name="chevron" size={14} />
+      </button>
+      <Popover open={open} anchor={anchor} onClose={close} limit={620} onOpen={(p) => p.querySelector('select, input').focus()} className="w-[min(340px,calc(100vw/var(--zoom)-32px))] p-4">
         <form
+          role="group"
+          aria-label="More filters"
           onSubmit={(e) => {
             e.preventDefault();
-            onApply(field, v.trim());
             close();
           }}
         >
-          <Field label={label} hint={hint}>
-            <input autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder={`Contains…`} autoComplete="off" />
+          {users ? (
+            <Field label="Who">
+              <select {...field('actor')}>
+                <option value="">Everyone</option>
+                {users.map((u) => (
+                  <option key={u.username} value={u.username}>
+                    {who({ actor: u.username, actorName: u.displayName })}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            text('Who', 'actor', 'Part of the name.')
+          )}
+          {text('Action', 'action', 'An action such as role.update, or an area such as approval.')}
+          {text('Target type', 'targetType', 'Such as user, role or run.')}
+          {text('Target id', 'targetId')}
+          <Field label="From">
+            <input type="datetime-local" {...field('since')} />
           </Field>
+          <Field label="To">
+            <input type="datetime-local" {...field('until')} />
+          </Field>
+          <div className="mb-3.5 flex flex-wrap gap-2">
+            {RANGES.map((r) => (
+              <button key={r.label} type="button" onClick={() => setF({ ...f, since: localInput(Date.now() - r.ms), until: '' })}>
+                {r.label}
+              </button>
+            ))}
+          </div>
+          <button type="submit" className="primary">
+            Show events
+          </button>
         </form>
-      )}
-    </FilterButton>
+      </Popover>
+    </>
   );
 }
 
-const EMPTY = { actor: '', action: '', targetType: '', targetId: '', since: '', until: '' };
+const EMPTY = { actor: '', action: '', targetType: '', targetId: '', address: '', only: '', since: '', until: '' };
 // Export reads pages of EXPORT_PAGE until the filtered history ends or EXPORT_MAX rows are in.
 // shortcut: the export is built in the browser from the list route, stop at 20,000 rows; add a
 // streaming export route when a log needs more in one file.
@@ -70,7 +118,7 @@ const EXPORT_MAX = 20000;
 // filterParams adds the server filter values (fields, search, dates) to a query string; datetime-local
 // values are the browser's zone, sent as UTC.
 function filterParams(p, f, q) {
-  for (const [k, v] of Object.entries({ actor: f.actor.trim(), action: f.action.trim(), targetType: f.targetType.trim(), targetId: f.targetId.trim() })) if (v) p.set(k, v);
+  for (const k of ['actor', 'action', 'targetType', 'targetId', 'address', 'only']) if (f[k]) p.set(k, f[k]);
   if (q.trim()) p.set('q', q.trim());
   if (f.since) p.set('since', new Date(f.since).toISOString());
   if (f.until) p.set('until', new Date(f.until).toISOString());
@@ -88,20 +136,10 @@ function pageQuery(f, q, { page, size, anchor, row }) {
   return p.toString();
 }
 
-function Target({ e }) {
-  if (e.targetType === 'run')
-    return (
-      <a className="font-semibold" href={`/runs/${e.targetId}`}>
-        Run {e.targetId}
-      </a>
-    );
-  return `${e.targetType} ${e.targetId}`;
-}
-
 const n = (v) => v.toLocaleString('en');
 
-// Chain is the R48 line: verified with the count and head, broken with a link to the first broken
-// row, or not yet checked; and the rows the sealer has not reached yet.
+// Chain is the R48 line: whether the last check found the log as it was written, with a link to the
+// first broken row when not, and the rows the sealer has not reached yet.
 function Chain({ chain }) {
   if (chain.error) return <span className="text-bad">{chain.error.message}</span>;
   const c = chain.data;
@@ -109,32 +147,26 @@ function Chain({ chain }) {
   return (
     <span data-testid="audit-chain" className="leading-7">
       {c.state === 'verified' && (
-        <>
-          <Chip lamp="succeeded">Verified</Chip> {n(c.count)} sealed rows
-          {c.head && (
-            <>
-              , head {n(c.head.seq)} <span className="font-mono text-[12.5px] text-ink">{c.head.hash.slice(0, 12)}</span> sealed <Time iso={c.head.at} />
-            </>
-          )}
-          . Checked <Time iso={c.checkedAt} />.
-        </>
+        <span title={c.head ? `Head ${n(c.head.seq)}, ${c.head.hash}, sealed ${absolute(c.head.at)}` : undefined}>
+          <Chip lamp="succeeded">Nothing altered</Chip> All {n(c.count)} entries checked <Time iso={c.checkedAt} />.
+        </span>
       )}
       {c.state === 'broken' && (
         <>
-          <Chip lamp="failed">Broken</Chip> {c.break.kind[0].toUpperCase() + c.break.kind.slice(1)}
+          <Chip lamp="failed">Altered</Chip> {c.break.kind[0].toUpperCase() + c.break.kind.slice(1)}
           {c.break.seq != null && ` at sequence ${n(c.break.seq)}`}.{' '}
           {c.break.rowId != null && <a href={`/organization/audit?row=${c.break.rowId}`}>Show the first broken row</a>} Checked <Time iso={c.checkedAt} />.
         </>
       )}
       {c.state === 'unchecked' && (
         <>
-          <Chip lamp="unknown">Not yet checked</Chip> No verify has run on this chain yet.
+          <Chip lamp="unknown">Not yet checked</Chip> Check the log to see whether anything was altered.
         </>
       )}
       {c.unsealed > 0 && (
         <>
           {' '}
-          {n(c.unsealed)} newer {c.unsealed === 1 ? 'row waits' : 'rows wait'} for the sealer, the oldest from <Time iso={c.oldestUnsealedAt} />.
+          {n(c.unsealed)} newer {c.unsealed === 1 ? 'entry is' : 'entries are'} not sealed yet, the oldest from <Time iso={c.oldestUnsealedAt} />.
         </>
       )}
     </span>
@@ -162,16 +194,17 @@ export default function Audit({ session, query: params }) {
   const [pageNum, setPageNum] = useState(1);
   const [anchor, setAnchor] = useState(null); // the newest id when paging began; null until pinned
   const [jumpRow, setJumpRow] = useState(row); // open the page that holds this row, then clear
-  const [open, setOpen] = useState(() => new Set());
+  const opened = useState(() => new Set()); // the ids of the open rows
   const [exported, setExported] = useState(null); // rows read so far while an export runs
   const [loading, setLoading] = useState(false); // the Load dialog is open
   const [loaded, setLoaded] = useState(null); // a backup's rows, shown in place of the live log
-  const base = useId();
 
   const qs = pageQuery(applied, q, { page: pageNum, size, anchor, row: jumpRow });
   const first = usePoll(() => api(`/api/audit?${qs}`), 15000, [qs]);
   const chain = usePoll(() => api('/api/audit/chain'), 15000);
-  const actors = usePoll(() => (session.can('users.view') ? everyPage('/api/users') : null), null);
+  // The people behind the events, and the names of their roles, for the filter and the About card.
+  const users = usePoll(() => (session.can('users.view') ? everyPage('/api/users') : null), null);
+  const roles = usePoll(() => (session.can('users.view') ? api('/api/roles') : null), null);
   const verify = useAction();
   const save = useAction();
   const toast = useToast();
@@ -194,20 +227,11 @@ export default function Audit({ session, query: params }) {
     setPageNum(1);
     change?.();
   };
-  const apply = (f) => {
-    reset(() => setApplied(f));
-    setOpen(new Set());
-  };
+  const apply = (f) => reset(() => setApplied(f));
   const applyField = (field, val) => apply({ ...applied, [field]: val });
-  const range = (ms) => apply({ ...applied, since: localInput(Date.now() - ms), until: '' });
+  const toggleOnly = (kind) => applyField('only', applied.only === kind ? '' : kind);
   const chooseSize = (s) => reset(() => setSize(s));
   const toPage = (p) => setPageNum(p);
-  const toggle = (id) =>
-    setOpen((s) => {
-      const t = new Set(s);
-      t.has(id) ? t.delete(id) : t.add(id);
-      return t;
-    });
 
   // Debounce the search box into the applied query, re-pinning to the newest page.
   useEffect(() => {
@@ -226,7 +250,7 @@ export default function Audit({ session, query: params }) {
   const runVerify = async () => {
     const res = await verify.run(() => api('/api/audit/verify', { method: 'POST' }));
     if (!res) return;
-    toast(res.value.state === 'verified' ? 'Audit chain verified' : 'Audit chain verify found a break');
+    toast(res.value.state === 'verified' ? 'Nothing in the audit log was altered' : 'The audit log was altered');
     chain.reload();
   };
   const exportCsv = async () => {
@@ -252,15 +276,33 @@ export default function Audit({ session, query: params }) {
   };
 
   const filtered = Object.values(applied).some(Boolean) || q.trim() !== '';
-  const CHIP = { actor: 'Actor', action: 'Action', targetType: 'Target type', targetId: 'Target id' };
+  const clear = () => {
+    setSearch('');
+    reset(() => {
+      setApplied(EMPTY);
+      setQ('');
+    });
+  };
+  const CHIP = { actor: 'Who', action: 'Action', targetType: 'Target type', targetId: 'Target id', address: 'Address' };
   const chips = [
-    ...['actor', 'action', 'targetType', 'targetId'].filter((k) => applied[k]).map((k) => ({ key: k, label: `${CHIP[k]}: ${applied[k]}`, onRemove: () => applyField(k, '') })),
+    ...Object.keys(CHIP).filter((k) => applied[k]).map((k) => ({ key: k, label: `${CHIP[k]}: ${applied[k]}`, onRemove: () => applyField(k, '') })),
     (applied.since || applied.until) && { key: 'date', label: 'Date range', onRemove: () => apply({ ...applied, since: '', until: '' }) },
   ];
   const verifyButton = session.can('audit.verify') && (
     <button type="button" className="primary" disabled={verify.busy} onClick={runVerify}>
       {verify.busy && <Dots />}
-      {verify.busy ? 'Verifying' : 'Verify'}
+      {verify.busy ? 'Checking' : chain.data?.state === 'unchecked' ? 'Check now' : 'Check again'}
+    </button>
+  );
+  const exportButton = (
+    <button type="button" disabled={save.busy || !data} onClick={exportCsv}>
+      {save.busy ? <Dots /> : <Glyph name="export" />}
+      {save.busy ? `Exporting ${n(exported ?? 0)} events` : 'Export CSV'}
+    </button>
+  );
+  const onlyButton = (kind, name) => (
+    <button type="button" aria-pressed={applied.only === kind} className="aria-pressed:bg-brand aria-pressed:text-on-ink" onClick={() => toggleOnly(kind)}>
+      {name}
     </button>
   );
   // The server also needs audit.view over every row; a caller without it gets its refusal.
@@ -295,6 +337,7 @@ export default function Audit({ session, query: params }) {
         actions={
           <>
             {loadButton}
+            {exportButton}
             {verifyButton}
           </>
         }
@@ -302,94 +345,35 @@ export default function Audit({ session, query: params }) {
       {loadDialog}
       <Diagnostics error={verify.error} />
       <FilterBar
-        searchLabel="Search events"
+        searchLabel="Search people, actions, addresses"
         search={search}
         onSearch={setSearch}
         chips={chips}
-        onClear={() => {
-          setSearch('');
-          apply(EMPTY);
-        }}
         right={
-          <>
-            {data && (
-              <span className="text-sm text-ink-2">
-                {n(total)}
-                {data.capped ? '+' : ''} {total === 1 ? 'event' : 'events'}
-              </span>
-            )}
-            <label className="flex items-center gap-2 whitespace-nowrap text-sm text-ink-2">
-              Rows
-              <select value={size} onChange={(e) => chooseSize(Number(e.target.value))} aria-label="Rows per page">
-                {SIZES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="button" disabled={save.busy || !data} onClick={exportCsv}>
-              {save.busy ? <Dots /> : <Glyph name="export" />}
-              {save.busy ? `Exporting ${n(exported ?? 0)} events` : 'Export CSV'}
-            </button>
-          </>
+          <label className="flex items-center gap-2 whitespace-nowrap text-sm text-ink-2">
+            Rows
+            <select value={size} onChange={(e) => chooseSize(Number(e.target.value))} aria-label="Rows per page">
+              {SIZES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
         }
       >
-        {actors.data ? (
-          <FilterButton label="Actor" value={applied.actor}>
-            {(close) => (
-              <Field label="Actor" hint="Who did it. Leave empty for every actor.">
-                <select
-                  autoFocus
-                  value={applied.actor}
-                  onChange={(e) => {
-                    applyField('actor', e.target.value);
-                    close();
-                  }}
-                >
-                  <option value="">Every actor</option>
-                  {actors.data.items.map((u) => (
-                    <option key={u.username} value={u.username}>
-                      {who({ actor: u.username, actorName: u.displayName })}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
-          </FilterButton>
-        ) : (
-          <TextFilter label="Actor" field="actor" hint="Who did it. Matches part of the name." applied={applied} onApply={applyField} />
+        {onlyButton('changes', 'Only changes')}
+        {onlyButton('failed', 'Only failed and refused')}
+        <MoreFilters applied={applied} onApply={apply} users={users.data?.items} />
+        {filtered && (
+          <button type="button" onClick={clear}>
+            Clear filters
+          </button>
         )}
-        <TextFilter label="Action" field="action" hint="An action such as role.update, or an area such as approval." applied={applied} onApply={applyField} />
-        <TextFilter label="Target type" field="targetType" hint="Such as user, role or run." applied={applied} onApply={applyField} />
-        <TextFilter label="Target id" field="targetId" hint="The id of the target." applied={applied} onApply={applyField} />
-        <FilterButton label="Date" value={applied.since || applied.until ? 'range' : ''}>
-          {(close) => (
-            <div className="flex flex-col gap-3">
-              <Field label="From">
-                <input type="datetime-local" value={applied.since} onChange={(e) => apply({ ...applied, since: e.target.value })} />
-              </Field>
-              <Field label="To">
-                <input type="datetime-local" value={applied.until} onChange={(e) => apply({ ...applied, until: e.target.value })} />
-              </Field>
-              <div className="flex flex-wrap gap-2">
-                {RANGES.map((r) => (
-                  <button
-                    key={r.label}
-                    type="button"
-                    onClick={() => {
-                      range(r.ms);
-                      close();
-                    }}
-                  >
-                    {r.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </FilterButton>
       </FilterBar>
+      <p aria-live="polite" className="mb-3 text-sm text-ink-2">
+        {data && `${n(total)}${data.capped ? '+' : ''} ${total === 1 ? 'event' : 'events'}${data.failed > 0 ? `, ${n(data.failed)} failed or refused` : ''}`}
+      </p>
       <Diagnostics error={save.error} />
       {newer > 0 && (
         <p className="mb-3 text-ink-2">
@@ -412,51 +396,17 @@ export default function Audit({ session, query: params }) {
       >
         {(d) => (
           <>
-            <Table label="Audit events" head={['Time', 'Actor', 'Action', 'Target', 'Details']}>
-              {d.items.map((e) => {
-                const shown = open.has(e.id);
-                const panelId = `${base}-e${e.id}`;
-                return (
-                  <Fragment key={e.id}>
-                    <tr className={e.id === row ? '[&>td]:bg-tint' : undefined}>
-                      <td className="text-sm whitespace-nowrap">
-                        <Time iso={e.at} />
-                        <span className="block text-xs text-ink-2">{absolute(e.at)}</span>
-                      </td>
-                      <td>
-                        {e.actorName || (e.actor ?? <span className="text-ink-2">system</span>)}
-                        {e.actorName && e.actorName !== e.actor && <span className="block text-xs text-ink-2">{e.actor}</span>}
-                      </td>
-                      <td>
-                        <span className="font-mono text-[12.5px]">{e.action}</span>
-                        {e.id === chain.data?.break?.rowId && (
-                          <>
-                            {' '}
-                            <Chip lamp="failed">First break</Chip>
-                          </>
-                        )}
-                      </td>
-                      <td>
-                        <Target e={e} />
-                      </td>
-                      <td className="text-right whitespace-nowrap">
-                        <button type="button" aria-expanded={shown} aria-controls={shown ? panelId : undefined} aria-label={`${shown ? 'Hide' : 'Show'} details of ${e.action} on ${e.targetType} ${e.targetId}`} onClick={() => toggle(e.id)}>
-                          <Glyph name={shown ? 'chevron' : 'next'} />
-                          Details
-                        </button>
-                      </td>
-                    </tr>
-                    {shown && (
-                      <tr>
-                        <td colSpan={5} className="bg-tint">
-                          <Details event={e} id={panelId} />
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </Table>
+            <Events
+              label="Audit events"
+              events={d.items}
+              rowKey="id"
+              opened={opened}
+              marked={row}
+              broken={chain.data?.break?.rowId}
+              users={users.data?.items}
+              roles={roles.data?.items}
+              onAddress={(address) => applyField('address', address)}
+            />
             <PageNav page={d.page} pages={pages} onPage={toPage} />
           </>
         )}

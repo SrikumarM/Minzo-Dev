@@ -5,7 +5,7 @@
 // decrypts it and answers its rows (POST /api/audit/exports/{id}/load or /upload). LoadedView shows
 // them in place of the live log, under a banner that says so, with a search, details and pages done
 // in the browser. Nothing loaded is written to the live log; closing the view drops it.
-import { Fragment, useId, useState } from 'react';
+import { useState } from 'react';
 import { ApiError, api } from '../../lib/api.js';
 import { bytes } from '../../lib/run.js';
 import { settings } from '../../lib/prefs.js';
@@ -15,11 +15,10 @@ import { useAction, usePoll } from '../../hooks.js';
 import { Chip } from '../../ui/Chip.jsx';
 import { Dialog } from '../../ui/Dialog.jsx';
 import { Field } from '../../ui/Field.jsx';
-import { Glyph } from '../../ui/Glyph.jsx';
+import { IconButton } from '../../ui/IconButton.jsx';
 import { PageNav } from '../../ui/PageNav.jsx';
-import { Table } from '../../ui/Table.jsx';
 import { Time } from '../../ui/Time.jsx';
-import { Details } from './Details.jsx';
+import { Events } from './Events.jsx';
 
 const n = (v) => v.toLocaleString('en');
 
@@ -93,28 +92,17 @@ export function LoadDialog({ onLoaded, onClose }) {
   );
 }
 
-function Target({ e }) {
-  return `${e.targetType} ${e.targetId}`;
-}
-
 const SIZES = [10, 50, 100];
 
 export function LoadedView({ data, onClose }) {
   const [search, setSearch] = useState('');
   const [size, setSize] = useState(SIZES.includes(settings.pageSize) ? settings.pageSize : 10);
   const [page, setPage] = useState(1);
-  const [open, setOpen] = useState(() => new Set());
-  const base = useId();
+  const opened = useState(() => new Set());
   const rows = search.trim() ? data.items.filter((e) => matches(e, search)) : data.items;
   const pages = Math.max(1, Math.ceil(rows.length / size));
   const at = Math.min(page, pages);
   const shown = rows.slice((at - 1) * size, at * size);
-  const toggle = (seq) =>
-    setOpen((s) => {
-      const t = new Set(s);
-      t.has(seq) ? t.delete(seq) : t.add(seq);
-      return t;
-    });
   return (
     <>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn" role="status">
@@ -129,9 +117,7 @@ export function LoadedView({ data, onClose }) {
           )}{' '}
           The check covers this file on its own.
         </p>
-        <button type="button" onClick={onClose}>
-          Close backup
-        </button>
+        <IconButton icon="close" label="Close backup" onClick={onClose} />
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <input
@@ -170,49 +156,7 @@ export function LoadedView({ data, onClose }) {
         <p className="text-ink-2">{search.trim() ? 'No events in this backup match the search.' : 'This backup holds no events.'}</p>
       ) : (
         <>
-          <Table label="Audit events from the backup" head={[{ label: 'Seq', num: true }, 'Time', 'Actor', 'Action', 'Target', 'Details']}>
-            {shown.map((e) => {
-              const isOpen = open.has(e.seq);
-              const panelId = `${base}-s${e.seq}`;
-              return (
-                <Fragment key={e.seq}>
-                  <tr>
-                    <td className="num text-sm">{n(e.seq)}</td>
-                    <td className="text-sm whitespace-nowrap">
-                      <Time iso={e.at} />
-                      <span className="block text-xs text-ink-2">{absolute(e.at)}</span>
-                    </td>
-                    <td>{e.actor ?? <span className="text-ink-2">system</span>}</td>
-                    <td>
-                      <span className="font-mono text-[12.5px]">{e.action}</span>
-                      {!data.chain.ok && e.seq === data.chain.breakSeq && (
-                        <>
-                          {' '}
-                          <Chip lamp="failed">First break</Chip>
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      <Target e={e} />
-                    </td>
-                    <td className="text-right whitespace-nowrap">
-                      <button type="button" aria-expanded={isOpen} aria-controls={isOpen ? panelId : undefined} aria-label={`${isOpen ? 'Hide' : 'Show'} details of ${e.action} on ${e.targetType} ${e.targetId}`} onClick={() => toggle(e.seq)}>
-                        <Glyph name={isOpen ? 'chevron' : 'next'} />
-                        Details
-                      </button>
-                    </td>
-                  </tr>
-                  {isOpen && (
-                    <tr>
-                      <td colSpan={6} className="bg-tint">
-                        <Details event={e} id={panelId} />
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </Table>
+          <Events label="Audit events from the backup" events={shown} rowKey="seq" opened={opened} broken={data.chain.ok ? null : data.chain.breakSeq} />
           <PageNav page={at} pages={pages} onPage={setPage} />
         </>
       )}

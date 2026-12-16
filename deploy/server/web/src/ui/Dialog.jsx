@@ -12,7 +12,7 @@
 // Props: title, size ('sm', 'md' default or 'lg'), onClose, onSubmit (leave out for a dialog with
 // only Close), submitLabel, busy (its call runs: submit is off and shows Dots), submitDisabled (disables
 // submit alone, while the form cannot be sent yet), error (shown beside the
-// buttons), danger (red submit), children (the fields). plain wraps the body in a div, not a form, for
+// buttons), danger (red submit), tools (icon buttons before Maximize), children (the fields). plain wraps the body in a div, not a form, for
 // a container whose children carry their own forms (My account): a nested form tag is dropped by the
 // parser, so its controls and submit would wrongly bind to the outer form. checking marks a dialog that
 // another one replaces once the server has answered (DangerDelete.jsx CheckingDelete).
@@ -40,7 +40,7 @@ const SIZES = {
 // grip wrote on the element, which is still there when the dialog goes back to its normal size.
 const MAX = 'sm:h-[calc(calc(100dvh/var(--zoom))-48px)]! sm:w-[calc(calc(100vw/var(--zoom))-48px)]! resize-none!';
 
-export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, submitDisabled = false, error, danger = false, size = 'md', plain = false, checking = false, children }) {
+export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, submitDisabled = false, error, danger = false, size = 'md', plain = false, checking = false, tools, children }) {
   const ref = useRef(null);
   const closeButton = useRef(null);
   const [max, setMax] = useState(size === 'full');
@@ -81,7 +81,8 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
         <h2 id={id} className="text-xl font-extrabold font-stretch-[112%]">
           {title}
         </h2>
-        <div className="-mr-2 flex shrink-0">
+        <div className="-mr-2 flex shrink-0 items-center">
+          {tools}
           <button type="button" className="icon max-sm:hidden" aria-label={max ? 'Normal size' : 'Maximize'} title={max ? 'Normal size' : 'Maximize'} onClick={() => setMax(!max)}>
             <Glyph name={max ? 'minimize' : 'maximize'} />
           </button>

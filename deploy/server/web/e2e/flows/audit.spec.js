@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Audit log explorer (ADR 0046): the per-field filter bar sending server filters as query
-// parameters, quick ranges, the server-side search (q), the relative and absolute time, a row that
-// opens to its details with a before/after table and the raw JSON, numbered pages, Export CSV, and the
-// filter bar at phone width.
+// The Audit log explorer (ADR 0046): who did what and from where in a row, a row that opens to the
+// changes, the way the request took and the account, the raw JSON in a popup, the filters sent to the
+// server as query parameters, the server-side search (q), numbered pages, Export CSV, and phone width.
 import { readFile } from 'node:fs/promises';
 import { test, expect, as } from '../setup.mjs';
 
@@ -18,9 +17,11 @@ const events = () => [
     action: 'pipeline.update',
     targetType: 'pipeline',
     targetId: '12',
-    data: { project: 'web', old: { name: 'build', yamlPath: 'ci.yml', branch: 'main' }, new: { name: 'build-all', yamlPath: 'ci.yml', extra: true } },
+    failed: false,
+    data: { project: 'web', name: 'web-ci', address: '203.0.113.9', forwardedFor: '10.91.1.7, 203.0.113.9', userAgent: 'curl/8.9.1', signedInWith: 'oidc', old: { name: 'build', yamlPath: 'ci.yml', branch: 'main' }, new: { name: 'build-all', yamlPath: 'ci.yml', extra: true } },
   },
-  { id: 501, at: '2026-11-02T08:00:00Z', actor: null, action: 'agent.offline', targetType: 'agent', targetId: '3', data: null },
+  { id: 501, at: '2026-11-02T08:00:00Z', actor: null, action: 'agent.offline', targetType: 'agent', targetId: '3', failed: false, data: null },
+  { id: 500, at: '2026-11-02T07:00:00Z', actor: null, action: 'auth.login_failed', targetType: '', targetId: '', failed: true, data: { reason: 'unknown_user', address: '198.51.100.4' } },
 ];
 // The view uses the numbered-page body (page/row); the CSV export uses the cursor body.
 const mockAudit = (page, items = events(), over = {}) =>
@@ -31,51 +32,69 @@ const mockAudit = (page, items = events(), over = {}) =>
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ items, total: items.length, capped: false, newer: 0, anchor: items[0]?.id ?? 0, page: 1, pageSize: 10, ...over }),
+      body: JSON.stringify({ items, total: items.length, failed: 1, capped: false, newer: 0, anchor: items[0]?.id ?? 0, page: 1, pageSize: 10, ...over }),
     });
   });
 
-test('a row shows the time relative and absolute, and opens to the changes, the other data and the raw JSON', async ({ page }) => {
+test('a row says what happened and opens to the account, the changes and where it came from', async ({ page }) => {
   await mockAudit(page);
+  const user = { id: 9, username: 'dev.tan', displayName: 'Dev Tan', email: 'dev.tan@example.com', disabled: false, roles: [{ role: 'admin', project: null }], createdAt: '2026-01-12T00:00:00Z', lastLoginAt: '2026-11-02T08:30:00Z', lastLoginVia: 'oidc', mfaEnrolledAt: '2026-01-13T00:00:00Z' };
+  await page.route(/\/api\/users\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [user], nextCursor: null }) }));
   await page.goto('/organization/audit');
+  await expect(page.getByText('3 events, 1 failed or refused')).toBeVisible();
   const table = page.getByRole('region', { name: 'Audit events' });
-  const row = table.getByRole('row').filter({ hasText: 'pipeline.update' });
-  await expect(row.locator('time')).toBeVisible();
-  await expect(row.locator('td').first()).toContainText(/2026/); // the absolute time under the relative one
-  await expect(table.getByRole('row').filter({ hasText: 'agent.offline' }).getByRole('cell').nth(1)).toHaveText('system');
-  await expect(row.getByRole('cell').nth(1)).toHaveText('Dev Tandev.tan'); // the display name, the username under it
+  const row = table.getByRole('row').filter({ hasText: 'web-ci' });
+  await expect(row.locator('time')).toContainText(/2026/);
+  await expect(row.getByRole('rowheader')).toHaveText('Dev Tandev.tan'); // the display name, the username under it
+  await expect(row).toContainText('curl 8.9.1');
+  await expect(table.getByRole('row').filter({ hasText: 'agent.offline' }).getByRole('rowheader')).toHaveText('Minzo server'); // an event this build does not know
+  await expect(table.getByRole('row').filter({ hasText: 'Failed to sign in: unknown user' }).getByRole('rowheader')).toHaveText('Not signed in');
 
-  const toggle = row.getByRole('button', { name: /details of pipeline.update on pipeline 12$/ });
+  const toggle = row.getByRole('button', { name: 'Changed pipeline web-ci Name: build to build-all, and 2 more' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.focus();
   await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(toggle).toHaveAccessibleName('Hide details of pipeline.update on pipeline 12');
 
-  await expect(page.locator('dd', { hasText: 'Dev Tan (dev.tan)' })).toBeVisible();
-  const changes = page.getByRole('region', { name: 'Changes', exact: true });
-  const changed = changes.getByRole('row').filter({ hasText: 'build-all' });
-  await expect(changed).toContainText('name');
-  await expect(changed).toContainText('Changed');
-  await expect(changes.getByRole('row').filter({ hasText: 'branch' })).toContainText('Removed');
-  await expect(changes.getByRole('row').filter({ hasText: 'extra' })).toContainText('Added');
-  await expect(changes.getByRole('row').filter({ hasText: 'yamlPath' })).toHaveCount(0); // unchanged
-  await expect(page.getByRole('region', { name: 'Event details' }).getByRole('row').filter({ hasText: 'project' })).toContainText('web');
+  const about = page.getByRole('region', { name: 'About Dev Tan' });
+  await expect(about).toContainText('dev.tan@example.com');
+  await expect(about).toContainText(', everywhere');
+  await expect(about).toContainText('single sign-on');
+  const cells = (name) => page.getByRole('region', { name: 'What changed' }).getByRole('row').filter({ has: page.getByRole('rowheader', { name }) }).getByRole('cell');
+  await expect(cells('Name')).toHaveText(['build', 'build-all']);
+  await expect(cells('Branch')).toHaveText(['main', '(removed)']);
+  await expect(cells('Extra')).toHaveText(['(not set)', 'yes']);
+  await expect(cells('YAML path')).toHaveCount(0); // unchanged
+  await expect(page.getByRole('list', { name: 'Where it came from' }).getByRole('listitem')).toHaveText(['10.91.1.7Reported by the sender', '203.0.113.9Public address', 'Minzo serverReceived the request']);
+  await expect(page.getByRole('definition').filter({ hasText: /^web$/ })).toBeVisible();
 
-  await page.getByText('Raw JSON', { exact: true }).click();
-  await expect(page.locator('pre[aria-label="Raw JSON"]')).toContainText('"yamlPath": "ci.yml"');
-
-  // an event without data says so
-  await table.getByRole('row').filter({ hasText: 'agent.offline' }).getByRole('button', { name: /^Show details/ }).click();
-  await expect(page.getByText('This event carries no extra details.')).toBeVisible();
+  // an event without data opens too
+  await table.getByRole('button', { name: 'agent.offline agent 3' }).click();
+  await expect(page.getByRole('definition').filter({ hasText: /^501$/ })).toBeVisible();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the eye opens the raw JSON in a popup that copies it and closes with the X', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await mockAudit(page);
+  await page.goto('/organization/audit');
+  await page.getByRole('button', { name: 'View the raw JSON of event 502' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Raw JSON, event 502' });
+  await expect(dialog).toContainText('"yamlPath": "ci.yml"');
+  const icons = dialog.getByRole('button');
+  await expect(icons).toHaveCount(3);
+  for (const b of await icons.all()) await expect(b).toHaveText(''); // Copy, Maximize and Close are symbols
+  await dialog.getByRole('button', { name: 'Copy JSON' }).click();
+  expect(JSON.parse(await page.evaluate(() => navigator.clipboard.readText())).id).toBe(502);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test('the search box sends q to the server and resets to the first page', async ({ page }) => {
   await mockAudit(page);
   await page.goto('/organization/audit');
-  const search = page.getByRole('searchbox', { name: 'Search events' });
+  const search = page.getByRole('searchbox', { name: 'Search people, actions, addresses' });
   const sent = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && new URL(r.url()).searchParams.get('q') === 'build-all web');
   await search.fill('build-all web'); // debounced into the q parameter
   const q = new URL((await sent).url()).searchParams;
@@ -100,40 +119,44 @@ test('numbered pages step through the server pages', async ({ page }) => {
   await expect(page.getByRole('row').filter({ hasText: 'page.1' })).toHaveCount(0);
 });
 
-test('the per-field filters and the quick ranges go to the server as query parameters', async ({ page }) => {
+test('the filters and the quick ranges go to the server as query parameters', async ({ page }) => {
   await page.goto('/organization/audit');
-  // Each text field is a pill that opens a popover; the value applies when the form submits (Enter).
-  const setText = async (label, value) => {
-    await page.getByRole('button', { name: label, exact: true }).click();
-    const input = page.getByRole('textbox', { name: label });
-    await input.fill(value);
-    await input.press('Enter');
-  };
-  await setText('Action', 'user.update'); // a contains filter, sent to the server
-  await setText('Target type', 'user');
-  await setText('Target id', '1');
-  const sent = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && r.url().includes('actor=admin'));
-  await page.getByRole('button', { name: 'Actor', exact: true }).click();
-  await page.getByRole('combobox', { name: /^Actor/ }).selectOption('admin'); // applies and closes the popover
+  const asked = (test) => page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && test(new URL(r.url()).searchParams));
+  const more = page.getByRole('group', { name: 'More filters' });
+  await page.getByRole('button', { name: 'More filters' }).click();
+  await more.getByLabel('Who').selectOption('admin');
+  await more.getByLabel(/^Action/).fill('user.update');
+  await more.getByLabel(/^Target type/).fill('user');
+  await more.getByLabel('Target id').fill('1');
+  await more.getByRole('button', { name: 'Last 24 hours' }).click();
+  const sent = asked((q) => q.get('actor') === 'admin');
+  await more.getByRole('button', { name: 'Show events' }).click();
   const q = new URL((await sent).url()).searchParams;
-  expect(q.get('targetType')).toBe('user');
-  expect(q.get('targetId')).toBe('1');
-  expect(q.get('action')).toBe('user.update');
+  expect([q.get('action'), q.get('targetType'), q.get('targetId')]).toEqual(['user.update', 'user', '1']);
+  const since = Date.now() - Date.parse(q.get('since'));
+  expect(since).toBeGreaterThan(23 * 3600e3);
+  expect(since).toBeLessThan(25 * 3600e3);
   await expect(page.getByRole('button', { name: 'Remove Target type: user' })).toBeVisible(); // a removable chip per active filter
-  await expect(page.getByRole('button', { name: 'Remove Target id: 1' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove Date range' })).toBeVisible();
 
-  const ranged = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && r.url().includes('since='));
-  await page.getByRole('button', { name: /^Date/ }).click();
-  await page.getByRole('button', { name: 'Last 24 hours' }).click();
-  const since = new URL((await ranged).url()).searchParams.get('since');
-  expect(Date.now() - Date.parse(since)).toBeGreaterThan(23 * 3600e3);
-  expect(Date.now() - Date.parse(since)).toBeLessThan(25 * 3600e3);
-
-  const cleared = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && !r.url().includes('actor='));
-  await page.getByRole('button', { name: 'Clear all' }).click();
+  const cleared = asked((p) => !p.has('actor') && !p.has('since'));
+  await page.getByRole('button', { name: 'Clear filters' }).click();
   await cleared;
-  await expect(page.getByRole('button', { name: 'Clear all' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Actor', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+});
+
+test('Only changes, Only failed and an address narrow the list', async ({ page }) => {
+  await mockAudit(page);
+  await page.goto('/organization/audit');
+  const asked = (test) => page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && test(new URL(r.url()).searchParams));
+  const changes = page.getByRole('button', { name: 'Only changes' });
+  const failed = page.getByRole('button', { name: 'Only failed and refused' });
+  await Promise.all([asked((q) => q.get('only') === 'changes'), changes.click()]);
+  await Promise.all([asked((q) => q.get('only') === 'failed'), failed.click()]);
+  await expect(changes).toHaveAttribute('aria-pressed', 'false');
+  await Promise.all([asked((q) => !q.has('only')), failed.click()]);
+  await Promise.all([asked((q) => q.get('address') === '203.0.113.9'), page.getByRole('button', { name: 'Show only 203.0.113.9' }).click()]);
+  await expect(page.getByRole('button', { name: 'Remove Address: 203.0.113.9' })).toBeVisible();
 });
 
 test('Export CSV downloads the filtered events with a header line', async ({ page }) => {
@@ -149,17 +172,19 @@ test('Export CSV downloads the filtered events with a header line', async ({ pag
   await expect(page.getByText(/^Exported [\d,]+ events/)).toBeVisible();
 });
 
-test('the filter bar and the details fit a phone, with a 44px Export target', async ({ page }) => {
+test('the filters and an open row fit a phone, with 44px targets', async ({ page }) => {
   await mockAudit(page);
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/organization/audit');
-  await expect(page.getByRole('button', { name: 'Actor', exact: true })).toBeVisible();
-  const date = page.getByRole('button', { name: /^Date/ });
-  await date.click();
-  expect((await page.getByRole('button', { name: 'Last hour' }).boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await date.click(); // close the popover
-  expect((await page.getByRole('button', { name: 'Export CSV' }).boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await page.getByRole('button', { name: /^Show details of pipeline.update/ }).click();
-  await expect(page.getByRole('region', { name: 'Changes', exact: true })).toBeVisible();
+  const height = async (locator) => (await locator.boundingBox()).height;
+  expect(await height(page.getByRole('button', { name: 'Only failed and refused' }))).toBeGreaterThanOrEqual(44);
+  expect(await height(page.getByRole('button', { name: 'Export CSV' }))).toBeGreaterThanOrEqual(44);
+  await page.getByRole('button', { name: 'More filters' }).click();
+  expect(await height(page.getByRole('button', { name: 'Last hour' }))).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press('Escape');
+  const toggle = page.getByRole('button', { name: /^Changed pipeline/ });
+  expect(await height(toggle)).toBeGreaterThanOrEqual(44);
+  await toggle.click();
+  await expect(page.getByRole('region', { name: 'What changed' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });

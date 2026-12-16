@@ -107,11 +107,12 @@ test.describe('as admin', () => {
     await shot(page, 'projects');
   });
 
-  test('Verify on the Audit log shows Verified with the count and head', async ({ page }) => {
+  test('Check on the Audit log says nothing was altered, with the count and head', async ({ page }) => {
     await page.goto('/organization/audit');
-    await page.getByRole('button', { name: 'Verify', exact: true }).click();
-    await expect(toast(page, 'Audit chain verified')).toBeVisible();
-    await expect(page.getByTestId('audit-chain')).toContainText(/^Verified [\d,]+ sealed rows, head [\d,]+ [0-9a-f]{12} sealed .+\. Checked .+\./);
+    await page.getByRole('button', { name: /^Check (now|again)$/ }).click();
+    await expect(toast(page, 'Nothing in the audit log was altered')).toBeVisible();
+    await expect(page.getByTestId('audit-chain')).toContainText(/^Nothing altered All [\d,]+ entries checked .+\./);
+    await expect(page.getByTestId('audit-chain').getByTitle(/^Head [\d,]+, [0-9a-f]{64}, sealed /)).toBeVisible();
     await expect(page.getByRole('region', { name: 'Audit events' })).toBeVisible();
     await shot(page, 'audit');
   });

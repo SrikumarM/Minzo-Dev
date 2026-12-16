@@ -61,7 +61,7 @@ function dateTime(t, timeZone, full) {
 }
 
 // dateOf formats the day of t in the chosen date style.
-function dateOf(t, timeZone) {
+export function dateOf(t, timeZone = settings.timeZone) {
   const [locale, date] = DATE[settings.dateFormat] ?? DATE.medium;
   return new Intl.DateTimeFormat(locale, { ...date, timeZone: zone(timeZone) }).format(t);
 }
