@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { updateChip } from './agentUpdate.js';
+import { updateBusy, updateChip } from './agentUpdate.js';
 
 test('updateChip', () => {
   assert.deepEqual(updateChip({ updateStatus: 'failed' }), { lamp: 'failed', label: 'Failed' });
@@ -19,4 +19,8 @@ test('updateChip', () => {
   assert.equal(updateChip({ updateStatus: 'pending', version: '1.4.0', updateVersion: '1.5.0' }).label, 'Pending');
   // A failed update keeps its own word, whichever direction it went.
   assert.equal(updateChip({ updateStatus: 'failed', version: '1.5.0', updateVersion: '1.4.0' }).label, 'Failed');
+});
+
+test('updateBusy: only an update on its way hides the Update button', () => {
+  assert.deepEqual(['pending', 'updating', 'done', 'failed', ''].map((updateStatus) => updateBusy({ updateStatus })), [true, true, false, false, false]);
 });

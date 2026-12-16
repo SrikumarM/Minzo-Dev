@@ -13,9 +13,13 @@ const BY_STATUS = {
   failed: ['failed', 'Failed'],
 };
 
+// updateBusy reports an update that is asked for or running. "done" and "failed" stay on the agent for
+// good, so neither may hide the Update button of a newer version.
+export const updateBusy = (a) => a.updateStatus === 'pending' || a.updateStatus === 'updating';
+
 export function updateChip(a) {
   const back = a.updateVersion && a.version && compareVersions(a.updateVersion, a.version) < 0;
-  if (a.updateStatus === 'pending' || a.updateStatus === 'updating') {
+  if (updateBusy(a)) {
     return { lamp: BY_STATUS[a.updateStatus][0], label: back ? 'Rolling back' : BY_STATUS[a.updateStatus][1] };
   }
   if (a.updateStatus && a.updateStatus !== 'done') return { lamp: BY_STATUS[a.updateStatus]?.[0] ?? 'unknown', label: BY_STATUS[a.updateStatus]?.[1] ?? a.updateStatus };

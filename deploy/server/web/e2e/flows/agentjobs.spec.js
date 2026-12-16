@@ -52,7 +52,7 @@ test('Update agent in the dialog and the Update button in the list ask for the a
   await page.route('**/api/agents?*', async (route) => {
     const res = await route.fetch();
     const body = await res.json();
-    for (const a of body.items) Object.assign(a, { updateAvailable: true, updateStatus: '', updateError: '' });
+    for (const a of body.items) Object.assign(a, { updateAvailable: true, updateStatus: 'done', updateError: '' }); // updated before, and a newer version is there
     await route.fulfill({ response: res, body: JSON.stringify(body) });
   });
   await page.route('**/api/agents/*/update', (route) => {

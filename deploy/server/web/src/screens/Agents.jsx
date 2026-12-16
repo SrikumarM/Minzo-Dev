@@ -8,7 +8,7 @@ import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { capabilitiesText, parseCapabilities } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
-import { updateChip } from '../lib/agentUpdate.js';
+import { updateBusy, updateChip } from '../lib/agentUpdate.js';
 import { compareVersions, newestFirst } from '../lib/agentVersions.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -130,7 +130,7 @@ export default function Agents({ session, query: address }) {
                     <td className="font-mono text-[12.5px]">{a.version}</td>
                     <td className="text-sm">
                       {(({ lamp, label }) => (lamp ? <Chip lamp={lamp}>{label}</Chip> : <span className="text-ink-2">{label}</span>))(updateChip(a))}
-                      {canUpdate && a.updateAvailable && !a.updateStatus && (
+                      {canUpdate && a.updateAvailable && !updateBusy(a) && (
                         <button type="button" className="ml-2 min-h-7 px-2 text-xs" aria-label={`Update ${a.name}`} onClick={() => requestUpdate(a)}>
                           Update
                         </button>
@@ -214,7 +214,7 @@ function AgentDetail({ agent, edit, canUpdate, onUpdate, onSaved, onClose }) {
     onSaved();
     onClose();
   };
-  const pending = agent.updateStatus === 'pending' || agent.updateStatus === 'updating';
+  const pending = updateBusy(agent);
   const failedUpdate = agent.updateStatus === 'failed';
   const button = canUpdate && agent.updateAvailable && !pending && (
     <button type="button" className="min-h-7 px-2 text-xs" onClick={() => onUpdate(agent)}>
