@@ -930,3 +930,27 @@ func TestOIDCLongDisplayName(t *testing.T) {
 		t.Fatalf("display name %q", u.DisplayName)
 	}
 }
+
+// TestOAuth2ProviderNeedsAdmin: the token address of an OAuth 2.0 provider says who signs in, so only
+// someone who holds every permission of Admin may save one that is on.
+func TestOAuth2ProviderNeedsAdmin(t *testing.T) {
+	e := newEnv(t)
+	e.role("signin", map[string]string{"auth.view": "all", "auth.manage": "all"})
+	tok := e.token(e.user("lee", global("signin")))
+	body := map[string]any{"name": "Corp", "kind": "oauth2", "clientId": "minzo", "clientSecret": "s", "scopes": "profile", "authUrl": "https://sso.example.test/authorize",
+		"tokenUrl": "https://sso.example.test/token", "userinfoUrl": "https://sso.example.test/me", "enabled": true}
+	save := func(bearer string) resp {
+		return e.do(req{method: "POST", path: "/api/auth/providers", bearer: bearer, body: body})
+	}
+	if r := save(tok); r.Code != http.StatusForbidden {
+		t.Fatalf("a role without every permission saves it: %d %s", r.Code, r.Body)
+	}
+	body["enabled"] = false
+	if r := save(tok); r.Code >= 300 {
+		t.Fatalf("one that is off: %d %s", r.Code, r.Body)
+	}
+	body["enabled"], body["name"] = true, "Corp 2"
+	if r := save(e.token(e.user("ann", global("admin")))); r.Code >= 300 {
+		t.Fatalf("an administrator: %d %s", r.Code, r.Body)
+	}
+}

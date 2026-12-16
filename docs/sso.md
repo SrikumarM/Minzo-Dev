@@ -193,7 +193,7 @@ provider is down.
 has "Link to an existing user with the same verified email" on. After that the link counts, not the
 email. Whoever the provider confirms as the owner of the email gets the account, also that of an
 administrator, so turn SSO on for administrators only with a provider whose emails you trust. For the same reason only
-someone who holds every permission of the Admin role can save an enabled provider with that switch on.
+someone who holds every permission of the Admin role can save an enabled provider with that switch on, or one that speaks OAuth 2.0.
 
 Changing the options later needs `users.edit` and `users.resetpassword`, from a signed-in browser:
 
