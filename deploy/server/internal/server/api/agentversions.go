@@ -100,7 +100,7 @@ func (s *Server) uploadAgentVersion(c *call) error {
 	}
 	// A random part in the key, so a refused or racing upload can never compute the key of the row
 	// that won and have its own cleanup delete that row's object.
-	key := fmt.Sprintf("agent-versions/%s/%s/%s", version, rand.Text(), f.name)
+	key := fmt.Sprintf("agent-versions/%s/%s/%s", version, rand.Text(), savedName(f.name, f.name))
 	h := sha256.New()
 	size, err := up.Upload(c.ctx(), key, io.TeeReader(body, h))
 	var tooBig *http.MaxBytesError
@@ -298,7 +298,7 @@ func versionedName(f store.AgentVersionFile) string {
 }
 
 // Downloads serves the agent files without sign-in, so a new machine can fetch the agent before
-// it has any credential (docs/agents.md). It answers the five unversioned names of AgentFiles,
+// it has any credential (docs/agents.md). It answers the unversioned names of AgentFiles,
 // which resolve to the newest upload, the versioned names of every upload, and <name>.sha256 for
 // either. Nothing else is reachable: a name that is not in the table and does not parse as one of
 // the five versioned patterns is a 404 before any store is touched.

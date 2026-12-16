@@ -20,10 +20,12 @@ import (
 // AgentFiles maps each unversioned name served under /download/ to its file in the agents folder
 // (ADR 0041). Each of these names resolves to the newest uploaded version of that file, and to
 // the copy in the agents folder only while nothing is uploaded under it (ADR 0058).
-// Only these names are reachable: no alias is served for any name used before this one, so an
-// agent installed under an older build cannot self-update and has to be reinstalled.
-// Nothing else in that folder is reachable.
+// minzo-client and minzo-client.exe are the short addresses the dashboard links; the install scripts
+// and self-updating agents ask for the names that carry the platform. No alias is served for any name
+// used before these, so an agent installed under an older build cannot self-update and has to be
+// reinstalled. Nothing else in that folder is reachable.
 var AgentFiles = map[string]string{
+	"minzo-client": "minzo-client-linux-amd64", "minzo-client.exe": "minzo-client-windows-amd64.exe",
 	"minzo-client-linux-amd64": "minzo-client-linux-amd64", "minzo-client-windows-amd64.exe": "minzo-client-windows-amd64.exe",
 	"minzo-client-linux-amd64.tar.gz": "minzo-client-linux-amd64.tar.gz",
 	"install-agent.sh":                "install-agent.sh", "install-agent.ps1": "install-agent.ps1",

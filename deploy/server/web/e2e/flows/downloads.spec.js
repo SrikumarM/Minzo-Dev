@@ -30,13 +30,13 @@ test('the sidebar item opens the page; an empty server shows the empty state and
 test('a package row shows platform, version, size, SHA-256 with Copy, and a Download link, and Quick install shows its commands', async ({ page }) => {
   await page.route(/\/api\/agent-packages$/, (route) => route.fulfill({ json: LISTING }));
   await page.goto('/agents/binaries');
-  const row = page.getByRole('row', { name: /minzo-client-linux-amd64/ });
+  const row = page.getByRole('row', { name: /minzo-client/ });
   await expect(row).toContainText('Linux x64');
   await expect(row).toContainText('1.4.2');
   await expect(row).toContainText('12 MiB');
   await expect(row).toContainText(SHA.slice(0, 12));
-  await expect(row.getByRole('link', { name: 'Download minzo-client-linux-amd64' })).toHaveAttribute('href', '/download/minzo-client-linux-amd64');
-  await row.getByRole('button', { name: 'Copy SHA-256 of minzo-client-linux-amd64' }).click();
+  await expect(row.getByRole('link', { name: 'Download minzo-client', exact: true })).toHaveAttribute('href', '/download/minzo-client');
+  await row.getByRole('button', { name: 'Copy SHA-256 of minzo-client' }).click();
   await expect(row.getByRole('status')).toHaveText('Copied');
   // The install scripts are fetched by the Quick install commands, so the table lists binaries only.
   await expect(page.getByRole('row', { name: /install-agent\.ps1/ })).toHaveCount(0);
@@ -90,7 +90,7 @@ test('the Versions tab uploads an agent file, lists it and deletes it', async ({
   await expect(page.getByRole('region', { name: 'Uploads' }).getByRole('status')).toHaveText('Version 9.9.0 uploaded');
 
   const row = page.getByRole('row', { name: /9\.9\.0/ });
-  await expect(row).toContainText('minzo-client-linux-amd64');
+  await expect(row).toContainText('minzo-client Linux x64');
   await expect(row).toContainText('0 running');
   await expect(row.locator('time')).toBeVisible(); // when it was uploaded
   // It is served under its versioned name, streamed from the bucket rather than redirected.
@@ -98,10 +98,19 @@ test('the Versions tab uploads an agent file, lists it and deletes it', async ({
   expect(got.status()).toBe(200);
   expect(Buffer.from(await got.body()).equals(elf)).toBe(true);
 
+  // The Packages tab links the short address, and the browser saves the file under that name.
+  await page.getByRole('navigation', { name: 'Agent binaries' }).getByRole('link', { name: 'Packages' }).click();
+  const saving = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download minzo-client', exact: true }).click();
+  const saved = await saving;
+  expect(new URL(saved.url()).pathname).toBe('/download/minzo-client');
+  expect(saved.suggestedFilename()).toBe('minzo-client');
+  await page.getByRole('navigation', { name: 'Agent binaries' }).getByRole('link', { name: 'Versions' }).click();
+
   // The 409 on a re-upload is not driven here: the refused request logs a console error, which
   // this harness treats as a failure. It is covered by TestUploadAgentVersion.
 
-  await row.getByRole('button', { name: 'Delete minzo-client-linux-amd64 of version 9.9.0' }).click();
+  await row.getByRole('button', { name: 'Delete minzo-client of version 9.9.0' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete file' }).click();
   await expect(page.getByText('No agent version has been uploaded.')).toBeVisible();
 });

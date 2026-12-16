@@ -12,6 +12,10 @@ export const platform = (p) => [OS[p.os] ?? p.os, ARCH[p.arch] ?? p.arch].filter
 // kind tells a binary, the Linux package and an install script apart by file name.
 export const kind = (name) => (name.endsWith('.tar.gz') ? 'Linux package' : /^install-agent\./.test(name) ? 'Install script' : 'Agent binary');
 
+// shortName is the name an agent binary is linked, shown and saved under: the command itself,
+// minzo-client or minzo-client.exe. Every other file keeps its name.
+export const shortName = (name) => name.replace(/^minzo-client-(linux-amd64$|windows-amd64(?=\.exe$))/, 'minzo-client');
+
 // hasBinaries is true when the server offers at least one agent binary or package to install, not
 // just install scripts. The Quick install tab is pointless without one: its commands fetch a
 // binary this server would not have.

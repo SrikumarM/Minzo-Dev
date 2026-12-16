@@ -11,7 +11,7 @@
 import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { namesHelp, newestFirst, parseName, uploadError } from '../lib/agentVersions.js';
-import { hasBinaries, installCommands, kind, platform, sizeText } from '../lib/downloads.js';
+import { hasBinaries, installCommands, kind, platform, shortName, sizeText } from '../lib/downloads.js';
 import { startUploads } from '../lib/uploads.js';
 import { usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
@@ -66,7 +66,7 @@ export default function Downloads() {
             {d.items.filter((p) => kind(p.name) !== 'Install script').map((p) => (
               <tr key={p.name}>
                 <td>
-                  <div className="font-semibold [overflow-wrap:anywhere]">{p.name}</div>
+                  <div className="font-semibold [overflow-wrap:anywhere]">{shortName(p.name)}</div>
                   <div className="text-sm text-ink-2">{kind(p.name)}</div>
                 </td>
                 <td>{platform(p)}</td>
@@ -77,14 +77,14 @@ export default function Downloads() {
                     <code className="text-sm" title={p.sha256}>
                       {p.sha256.slice(0, 12)}
                     </code>
-                    <CopyButton text={p.sha256} label={`Copy SHA-256 of ${p.name}`} icon />
+                    <CopyButton text={p.sha256} label={`Copy SHA-256 of ${shortName(p.name)}`} icon />
                   </div>
                 </td>
                 <td className="w-px text-right whitespace-nowrap">
                   <span className="inline-flex items-center justify-end gap-1">
-                    <CopyButton text={`${location.origin}/download/${p.name}`} label={`Copy download URL of ${p.name}`} row />
-                    <Tip label={`Download ${p.name}`}>
-                      <a className="icon h-8 min-h-8 w-8" href={'/download/' + p.name} download aria-label={`Download ${p.name}`}>
+                    <CopyButton text={`${location.origin}/download/${shortName(p.name)}`} label={`Copy download URL of ${shortName(p.name)}`} row />
+                    <Tip label={`Download ${shortName(p.name)}`}>
+                      <a className="icon h-8 min-h-8 w-8" href={'/download/' + shortName(p.name)} download aria-label={`Download ${shortName(p.name)}`}>
                         <Glyph name="downloads" />
                       </a>
                     </Tip>
@@ -194,9 +194,11 @@ export function AgentVersions({ session }) {
                     <ul className="space-y-1">
                       {v.files.map((f) => (
                         <li key={f.name} className="flex items-center gap-2">
-                          <span className="text-sm text-ink-2 [overflow-wrap:anywhere]">{f.name}</span>
+                          <span className="text-sm [overflow-wrap:anywhere]">
+                            {shortName(f.name)} <span className="text-ink-2">{platform(f)}</span>
+                          </span>
                           {manage && (
-                            <IconButton icon="trash" danger label={`Delete ${f.name} of version ${v.version}`} onClick={() => setDeleting({ version: v.version, file: f })} />
+                            <IconButton icon="trash" danger label={`Delete ${shortName(f.name)} of version ${v.version}`} onClick={() => setDeleting({ version: v.version, file: f })} />
                           )}
                         </li>
                       ))}
@@ -230,11 +232,11 @@ export function AgentVersions({ session }) {
       {uploading && <UploadVersion onClose={() => setUploading(false)} />}
       {deleting && (
         <Confirm
-          title={`Delete ${deleting.file.name}?`}
+          title={`Delete ${shortName(deleting.file.name)}?`}
           label="Delete file"
           path={`/api/agent-versions/${encodeURIComponent(deleting.version)}/${encodeURIComponent(deleting.file.name)}`}
           text={
-            `${deleting.file.name} is removed from version ${deleting.version}, so agents of that platform can no longer be ` +
+            `${shortName(deleting.file.name)} (${platform(deleting.file)}) is removed from version ${deleting.version}, so agents of that platform can no longer be ` +
             `updated or rolled back to it. Agents already running it keep running. This cannot be undone.`
           }
           onClose={(done) => {

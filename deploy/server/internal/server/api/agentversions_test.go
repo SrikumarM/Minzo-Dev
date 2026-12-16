@@ -74,7 +74,7 @@ func TestUploadAgentVersion(t *testing.T) {
 	post("minzo-client-linux-amd64-1.4.0", elf, admin).want(http.StatusCreated)
 	keys := fake.Keys()
 	if len(keys) != 1 || !strings.HasPrefix(keys[0], "agent-versions/1.4.0/") ||
-		!strings.HasSuffix(keys[0], "/minzo-client-linux-amd64") {
+		!strings.HasSuffix(keys[0], "/minzo-client") {
 		t.Fatalf("stored keys %q", keys)
 	}
 	if b, _ := fake.Get(keys[0]); string(b) != elf {
@@ -201,6 +201,7 @@ func TestDownloadServesTheUploadedVersion(t *testing.T) {
 		"minzo-client-linux-amd64-1.4.0": elf + " old",
 		"minzo-client-linux-amd64-1.5.0": elf + " new",
 		"minzo-client-linux-amd64":       elf + " new", // the unversioned name is the newest upload
+		"minzo-client":                   elf + " new", // and so is the short one
 	} {
 		w := serveDownload(e, name)
 		if w.Code != http.StatusOK || w.Body.String() != want {
@@ -217,6 +218,14 @@ func TestDownloadServesTheUploadedVersion(t *testing.T) {
 	w := serveDownload(e, "minzo-client-linux-amd64-1.4.0.sha256")
 	if w.Code != http.StatusOK || !strings.HasPrefix(w.Body.String(), hex.EncodeToString(sum[:])) {
 		t.Errorf("checksum: %d %q", w.Code, w.Body.String())
+	}
+	sum = sha256.Sum256([]byte(elf + " new"))
+	if w := serveDownload(e, "minzo-client.sha256"); w.Body.String() != hex.EncodeToString(sum[:])+"  minzo-client\n" {
+		t.Errorf("checksum of the short name: %d %q", w.Code, w.Body.String())
+	}
+	// Nothing is uploaded for Windows, so its short name must not answer with the Linux file.
+	if w := serveDownload(e, "minzo-client.exe"); w.Code != http.StatusNotFound {
+		t.Errorf("minzo-client.exe without a Windows upload answered %d, want 404", w.Code)
 	}
 	// A version that was never uploaded is a 404, not the newest one under a wrong name.
 	if w := serveDownload(e, "minzo-client-linux-amd64-1.9.9"); w.Code != http.StatusNotFound {

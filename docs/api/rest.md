@@ -44,7 +44,7 @@ Field names in the response examples follow the data model. The examples show th
 | Item | Rule |
 |---|---|
 | Base URL | `https://ci.example.internal/api` |
-| Agent downloads | `GET /download/{name}` serves `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` without sign-in (since 2026-11-01, ADR 0041). The same names with a version, such as `minzo-client-linux-amd64-1.5.0` ([the uploaded names](#post-apiagent-versionsname)), serve that version, and `.sha256` after any of them serves its checksum. Any other name is `404` ([../agents.md](../agents.md)) |
+| Agent downloads | `GET /download/{name}` serves `minzo-client-linux-amd64` (also as `minzo-client`), `minzo-client-windows-amd64.exe` (also as `minzo-client.exe`), `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` without sign-in (since 2026-11-01, ADR 0041). The same names with a version, such as `minzo-client-linux-amd64-1.5.0` ([the uploaded names](#post-apiagent-versionsname)), serve that version, and `.sha256` after any of them serves its checksum. Any other name is `404` ([../agents.md](../agents.md)) |
 | Other paths | A `GET` outside `/api/` and `/download/` answers the web UI's page, never a JSON `404` ([../web-ui.md](../web-ui.md)) |
 | Format | JSON, UTF-8. Send `Content-Type: application/json` with a body |
 | Timestamps | RFC 3339, UTC: `2026-10-20T08:40:02Z` |

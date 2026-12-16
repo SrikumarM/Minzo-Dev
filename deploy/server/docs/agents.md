@@ -121,12 +121,12 @@ The server serves the agent files without sign-in, so a machine can fetch the ag
 
 | URL | File |
 |---|---|
-| `GET /download/minzo-client-linux-amd64` | Linux x64 agent |
-| `GET /download/minzo-client-windows-amd64.exe` | Windows x64 agent |
+| `GET /download/minzo-client`, or `/download/minzo-client-linux-amd64` | Linux x64 agent |
+| `GET /download/minzo-client.exe`, or `/download/minzo-client-windows-amd64.exe` | Windows x64 agent |
 | `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-A browser saves either agent binary as `minzo-client` (`minzo-client.exe` on Windows), the command the agent's help and this page write; only the address carries the platform and the version. The package and the scripts keep their names, and `curl -o` and `Invoke-WebRequest -OutFile` save under the name you give.
+`minzo-client` and `minzo-client.exe` are the addresses **Agent binaries** shows and links. The long names serve the same two files and stay, because the install scripts, cloud-init and running agents ask for them. Under either address a browser saves the binary as `minzo-client` or `minzo-client.exe`, the command the agent's help and this page write. The package and the scripts keep their names, and `curl -o` and `Invoke-WebRequest -OutFile` save under the name you give.
 
 Each unversioned name resolves to the default version set on **Agent binaries > Versions** (Set as default), or to the newest version imported there when none is set or the default has no file of that name, streamed out of the bucket (ADR 0058). The server image carries no agent binaries: until a version is imported, the binary and package URLs answer `404`, so import one before you install the first agent. The image does carry the two install scripts in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), when its `agents/` folder held them at build time ([The server's agents/ folder](#the-servers-agents-folder)), as the fallback while no script version is imported; `Range` requests work for those, not for an imported file. Any other name is `404`. Signed-in users with `binaries.view` find these files, with their version, size and SHA-256 and the install commands, on **Agent binaries** in the sidebar (ADR 0041). [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how they are built and imported.
 
