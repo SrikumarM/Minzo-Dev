@@ -55,9 +55,9 @@ func (s *session) Pin(repo ytree.Repo, ref string) (string, error) {
 	case err != nil:
 		return "", err
 	case !gitprovider.IsGit(conn.Kind):
-		return "", fmt.Errorf("connection '%s' is a %s connection, not a git connection", conn.Name, conn.Kind)
+		return "", fmt.Errorf("connection '%s' is %s, not a git connection", conn.Name, gitprovider.AConnection(conn.Kind))
 	case repo.Type != "git" && repo.Type != conn.Kind:
-		return "", fmt.Errorf("a repository of type %s needs a %s connection, and '%s' is a %s connection", repo.Type, repo.Type, conn.Name, conn.Kind)
+		return "", fmt.Errorf("a repository of type %s needs %s, and '%s' is %s", repo.Type, gitprovider.AConnection(repo.Type), conn.Name, gitprovider.AConnection(conn.Kind))
 	}
 	remote, err := gitprovider.RemoteOf(s.c.Sealer, conn, repo.Name)
 	if err != nil {
@@ -124,7 +124,7 @@ func (s *session) CheckConnection(name, kind string) error {
 	case err != nil:
 		return err
 	case !gitprovider.InputTakes(kind, c.Kind):
-		return fmt.Errorf("connection '%s' is a %s connection, not %s", name, c.Kind, kind)
+		return fmt.Errorf("connection '%s' is %s, not %s", name, gitprovider.AConnection(c.Kind), kind)
 	case gitprovider.IsGit(c.Kind) && (c.ReportStatus || c.TriggerMode == "poll" || c.TriggerMode == "both"):
 		return fmt.Errorf("connection '%s' polls its host or reports status, so a step cannot use it", name)
 	}

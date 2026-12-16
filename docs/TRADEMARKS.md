@@ -41,7 +41,7 @@ Only these places may name the third-party pipeline format that `minzo-migrate` 
 |---|---|
 | `tools/migrate/` | The converter must read the foreign file names, logging commands, variables and task names. |
 | [docs/migration/](migration/README.md) | Users need the mapping to migrate. |
-| `internal/server/gitprovider/kinds.go` | Its comment names the product behind the `ms-git-repos` kind. |
+| `internal/server/gitprovider/kinds.go` | It names the product behind the `ms-git-repos` kind, and holds the label the web UI, the messages and the Guide show for it (`MSGitLabel`). |
 
 The brand lint test excludes `tools/migrate/`, `internal/server/gitprovider/kinds.go` and
 `docs/migration/`. It does **not** exclude this page, so this page names no product.

@@ -201,7 +201,7 @@ func listRepoPage(ctx context.Context, hc *http.Client, kind string, base *url.U
 			} `json:"value"`
 		}
 		if err := json.Unmarshal(body, &rows); err != nil {
-			return nil, false, fmt.Errorf("ms-git-repos repositories: %w", err)
+			return nil, false, fmt.Errorf(MSGitLabel+" repositories: %w", err)
 		}
 		var all []Repo
 		for _, r := range rows.Value {

@@ -167,7 +167,7 @@ func (s *Server) connectionRepositories(c *call) error {
 // repositories answers the repository list of conn, with the query of whichever route reached it.
 func (s *Server) repositories(c *call, conn store.Connection) error {
 	if !gitprovider.IsGit(conn.Kind) {
-		return unprocessable(nil, "connection %q is a %s connection, not a git one", conn.Name, conn.Kind)
+		return unprocessable(nil, "connection %q is %s, not a git one", conn.Name, gitprovider.AConnection(conn.Kind))
 	}
 	q := c.r.URL.Query()
 	limit := 25
@@ -317,7 +317,7 @@ func (r *checkResolver) Pin(repo ytree.Repo, ref string) (string, error) {
 		return "", fmt.Errorf("repository '%s' is not pinned by a check; it is pinned when a run starts", repo.Alias)
 	}
 	if repo.Type != "git" && repo.Type != r.own.Kind {
-		return "", fmt.Errorf("a repository of type %s needs a %s connection, and '%s' is a %s connection", repo.Type, repo.Type, r.own.Name, r.own.Kind)
+		return "", fmt.Errorf("a repository of type %s needs %s, and '%s' is %s", repo.Type, gitprovider.AConnection(repo.Type), r.own.Name, gitprovider.AConnection(r.own.Kind))
 	}
 	if len(r.pinned) >= maxCheckRepos {
 		return "", fmt.Errorf("a check pins at most %d repository resources", maxCheckRepos)
@@ -378,7 +378,7 @@ func (r *checkResolver) CheckConnection(name, kind string) error {
 	}
 	switch {
 	case !gitprovider.InputTakes(kind, conn.Kind):
-		return fmt.Errorf("connection '%s' is a %s connection, not %s", name, conn.Kind, kind)
+		return fmt.Errorf("connection '%s' is %s, not %s", name, gitprovider.AConnection(conn.Kind), kind)
 	case gitprovider.IsGit(conn.Kind) && (conn.ReportStatus || conn.TriggerMode == "poll" || conn.TriggerMode == "both"):
 		return fmt.Errorf("connection '%s' polls its host or reports status, so a step cannot use it", name)
 	}
@@ -709,7 +709,7 @@ func (s *Server) checkConnection(c *call, project, name string) (store.Connectio
 		return conn, err
 	}
 	if !gitprovider.IsGit(conn.Kind) {
-		return conn, unprocessable(nil, "connection %q is a %s connection, not a git one", conn.Name, conn.Kind)
+		return conn, unprocessable(nil, "connection %q is %s, not a git one", conn.Name, gitprovider.AConnection(conn.Kind))
 	}
 	return conn, nil
 }

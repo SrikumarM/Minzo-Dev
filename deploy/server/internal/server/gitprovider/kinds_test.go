@@ -4,6 +4,7 @@ package gitprovider
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 )
 
@@ -162,5 +163,17 @@ func TestPullHeadRef(t *testing.T) {
 		if got := PullHeadRef(kind, 7, "refs/heads/feature/login"); got != want {
 			t.Errorf("PullHeadRef(%s) = %q, want %q", kind, got, want)
 		}
+	}
+}
+
+// TestAConnection: a message names a kind as the pickers do, not by the stored value.
+func TestAConnection(t *testing.T) {
+	for kind, want := range map[string]string{GitHub: "a github connection", MSGit: "an " + MSGitLabel + " connection"} {
+		if got := AConnection(kind); got != want {
+			t.Errorf("%s: %q, want %q", kind, got, want)
+		}
+	}
+	if err := CheckAuth(MSGit, Auth{}); err == nil || !strings.Contains(err.Error(), "auth of an "+MSGitLabel+" connection must be") {
+		t.Errorf("CheckAuth: %v", err)
 	}
 }

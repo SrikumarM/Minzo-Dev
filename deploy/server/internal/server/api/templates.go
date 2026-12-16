@@ -708,7 +708,7 @@ func (s *Server) openSyncTarget(c *call, b syncBody) (*syncTarget, error) {
 		return nil, missing(rbac.PipelinesEdit)
 	}
 	if !gitprovider.IsGit(t.conn.Kind) {
-		return nil, badRequest("connection %q is a %s connection, not a git connection", t.conn.Name, t.conn.Kind)
+		return nil, badRequest("connection %q is %s, not a git connection", t.conn.Name, gitprovider.AConnection(t.conn.Kind))
 	}
 	remote, err := gitprovider.RemoteOf(s.opts.Sealer, t.conn, t.repo)
 	if err != nil {
@@ -780,7 +780,7 @@ func (s *Server) templateBranches(c *call) error {
 		return err
 	}
 	if !gitprovider.IsGit(conn.Kind) {
-		return badRequest("connection %q is a %s connection, not a git connection", conn.Name, conn.Kind)
+		return badRequest("connection %q is %s, not a git connection", conn.Name, gitprovider.AConnection(conn.Kind))
 	}
 	remote, err := gitprovider.RemoteOf(s.opts.Sealer, conn, repo)
 	if err != nil {

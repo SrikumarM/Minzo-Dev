@@ -35,6 +35,17 @@ const (
 	GenericGit = "generic-git"
 )
 
+// MSGitLabel is the name people know MSGit by: the pickers, the messages and the Guide show it.
+const MSGitLabel = "Azure Repos"
+
+// AConnection says "a github connection" in a message, with the name people know the kind by.
+func AConnection(kind string) string {
+	if kind == MSGit {
+		return "an " + MSGitLabel + " connection"
+	}
+	return "a " + kind + " connection"
+}
+
 // IsGit reports whether kind is a git connection kind.
 func IsGit(kind string) bool {
 	return kind == GitHub || kind == GitLab || kind == MSGit || kind == GenericGit
@@ -105,7 +116,7 @@ var KindInfos = []KindInfo{
 		"A GitHub or GitHub Enterprise account. Pipelines check out its repositories, start on its pushes and pull requests, and post their result back on each commit."},
 	{GitLab, "GitLab", "Projects on a hosted or self-managed server, read with an access token.",
 		"A GitLab server (gitlab.com or your own). Same uses as GitHub: checkout, triggers on push and merge request, and result status on each commit."},
-	{MSGit, "Azure Repos", "Repositories of an organization, read with a personal access token.",
+	{MSGit, MSGitLabel, "Repositories of an organization, read with a personal access token.",
 		"Azure Repos. The URL is the organization and a repository is named project/repo. Same uses as the two above: checkout, triggers on push and pull request, and result status on each commit."},
 	{GenericGit, "Generic git", "Any git server reachable over https, with a token, a user name and password, or nothing.",
 		"A git server with no host API, such as a self-hosted plain git service or a bare SSH remote. Checkout and triggers by polling or webhook only. It cannot list your repositories, start a run from a pull request, or report a result back, because there is no API to ask or tell. Choose one of the three above when your host is one of them."},
@@ -177,7 +188,7 @@ func CheckAuth(kind string, a Auth) error {
 		return fmt.Errorf("unknown connection kind %q", kind)
 	}
 	if !ok {
-		return fmt.Errorf("auth of a %s connection must be %s", kind, authShapes[kind])
+		return fmt.Errorf("auth of %s must be %s", AConnection(kind), authShapes[kind])
 	}
 	return nil
 }

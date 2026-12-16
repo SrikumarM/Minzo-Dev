@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"minzo.dev/minzo/docs"
+	"minzo.dev/minzo/internal/server/gitprovider"
 )
 
 // Block is one block of a page. Type says which fields are set; a field the type does not use, or
@@ -152,7 +153,9 @@ func parseFile(fsys fs.FS, file string, files map[string]string) ([]Block, error
 	if err != nil {
 		return nil, err
 	}
-	blocks, err := parse(file, string(src), files)
+	// The docs are brand-neutral (docs/TRADEMARKS.md), but a reader picks this kind by its label.
+	kind := "`" + gitprovider.MSGit + "`"
+	blocks, err := parse(file, strings.ReplaceAll(string(src), kind, gitprovider.MSGitLabel+" ("+kind+")"), files)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}

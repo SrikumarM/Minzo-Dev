@@ -12,8 +12,11 @@ test('no kind label from kinds.go is written into the web UI', () => {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const kinds = read('../../../internal/server/gitprovider/kinds.go');
   const body = kinds.slice(kinds.indexOf('var KindInfos'));
-  // Each entry is {<kind>, "<label>", "<description>", …}: the label is its second string.
-  const labels = [...body.matchAll(/^\t\{[^,]+, "([^"]+)"/gm)].map((m) => m[1]);
+  // Each entry is {<kind>, "<label>", "<description>", …}: the label is its second string, or
+  // the name of a constant of the same file that holds it.
+  const constant = (name) => kinds.match(new RegExp(`^const ${name} = "([^"]+)"`, 'm'))?.[1];
+  const labels = [...body.matchAll(/^\t\{[^,]+, (?:"([^"]+)"|(\w+))/gm)].map((m) => m[1] ?? constant(m[2]));
+  assert.ok(labels.every(Boolean), 'a label is a constant this test cannot find');
   assert.ok(labels.length >= 10, `found ${labels.length} labels in kinds.go`);
 
   const screen = read('../screens/Connections.jsx');

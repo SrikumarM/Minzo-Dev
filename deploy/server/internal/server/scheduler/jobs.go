@@ -165,7 +165,7 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 				case gitprovider.IsGit(c.Kind) && (c.ReportStatus || c.TriggerMode == "poll" || c.TriggerMode == "both"):
 					msg = fmt.Sprintf("connection '%s' polls its host or reports status, so a step cannot use it", name)
 				case !gitprovider.InputTakes(kind, c.Kind):
-					msg = fmt.Sprintf("connection '%s' is a %s connection, not %s", name, c.Kind, kind)
+					msg = fmt.Sprintf("connection '%s' is %s, not %s", name, gitprovider.AConnection(c.Kind), kind)
 				default:
 					continue
 				}

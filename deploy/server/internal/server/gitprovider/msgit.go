@@ -15,7 +15,7 @@ import (
 func msgitSplit(path string) (project, repo string, err error) {
 	project, repo, ok := strings.Cut(strings.Trim(path, "/"), "/")
 	if !ok || project == "" || repo == "" || strings.Contains(repo, "/") {
-		return "", "", fmt.Errorf("an ms-git-repos repository path is project/repository, not %q (the organization belongs in the connection URL, such as https://dev.azure.com/<organization>)", path)
+		return "", "", fmt.Errorf("an "+MSGitLabel+" repository path is project/repository, not %q (the organization belongs in the connection URL, such as https://dev.azure.com/<organization>)", path)
 	}
 	return project, repo, nil
 }
@@ -61,7 +61,7 @@ func parseMSGit(body []byte) (Delivery, error) {
 		} `json:"resource"`
 	}
 	if err := json.Unmarshal(body, &e); err != nil {
-		return Delivery{}, fmt.Errorf("ms-git-repos payload: %w", err)
+		return Delivery{}, fmt.Errorf(MSGitLabel+" payload: %w", err)
 	}
 	d := Delivery{ID: e.ID}
 	repo := e.Resource.Repository.Project.Name + "/" + e.Resource.Repository.Name
@@ -104,7 +104,7 @@ func listMSGit(ctx context.Context, hc *http.Client, base *url.URL, path string,
 			Value []msgitPull `json:"value"`
 		}
 		if err := json.Unmarshal(body, &page); err != nil {
-			return PullList{}, fmt.Errorf("ms-git-repos pull requests of %s: %w", path, err)
+			return PullList{}, fmt.Errorf(MSGitLabel+" pull requests of %s: %w", path, err)
 		}
 		for _, p := range page.Value {
 			// Offset paging repeats an entry when the list changes between pages.

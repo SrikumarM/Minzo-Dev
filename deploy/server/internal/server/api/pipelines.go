@@ -292,7 +292,7 @@ func (s *Server) createPipeline(c *call) error {
 		return err
 	}
 	if !gitprovider.IsGit(conn.Kind) {
-		return unprocessable(nil, "connection %q is a %s connection, not a git one", conn.Name, conn.Kind)
+		return unprocessable(nil, "connection %q is %s, not a git one", conn.Name, gitprovider.AConnection(conn.Kind))
 	}
 	auth, err := gitprovider.OpenAuth(s.opts.Sealer, conn)
 	if err != nil {
