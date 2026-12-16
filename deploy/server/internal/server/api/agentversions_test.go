@@ -209,6 +209,9 @@ func TestDownloadServesTheUploadedVersion(t *testing.T) {
 		if loc := w.Header().Get("Location"); loc != "" {
 			t.Errorf("%s was answered with a redirect to %s; every agent refuses one", name, loc)
 		}
+		if cd := w.Header().Get("Content-Disposition"); cd != `attachment; filename="minzo-client"` {
+			t.Errorf("%s: Content-Disposition %q, want it saved as minzo-client", name, cd)
+		}
 	}
 	sum := sha256.Sum256([]byte(elf + " old"))
 	w := serveDownload(e, "minzo-client-linux-amd64-1.4.0.sha256")
@@ -218,6 +221,19 @@ func TestDownloadServesTheUploadedVersion(t *testing.T) {
 	// A version that was never uploaded is a 404, not the newest one under a wrong name.
 	if w := serveDownload(e, "minzo-client-linux-amd64-1.9.9"); w.Code != http.StatusNotFound {
 		t.Errorf("an unknown version answered %d, want 404", w.Code)
+	}
+}
+
+func TestSavedName(t *testing.T) {
+	for _, c := range []struct{ file, name, want string }{
+		{"minzo-client-windows-amd64.exe", "minzo-client-windows-amd64-1.0.5.exe", "minzo-client.exe"},
+		{"minzo-client-linux-amd64", "minzo-client-linux-amd64", "minzo-client"},
+		{"minzo-client-linux-amd64.tar.gz", "minzo-client-linux-amd64-1.0.5.tar.gz", "minzo-client-linux-amd64-1.0.5.tar.gz"},
+		{"install-agent.ps1", "install-agent.ps1", "install-agent.ps1"},
+	} {
+		if got := savedName(c.file, c.name); got != c.want {
+			t.Errorf("savedName(%q, %q) = %q, want %q", c.file, c.name, got, c.want)
+		}
 	}
 }
 

@@ -338,6 +338,19 @@ func (s *Server) Downloads() http.Handler {
 	})
 }
 
+// savedName is the name a browser saves the download of file under, asked for as name. An agent
+// binary is saved as the command its own help and the docs write, minzo-client, without the platform
+// and the version the address needs; a package and a script keep the name they were asked for.
+func savedName(file, name string) string {
+	switch file {
+	case "minzo-client-linux-amd64":
+		return "minzo-client"
+	case "minzo-client-windows-amd64.exe":
+		return "minzo-client.exe"
+	}
+	return name
+}
+
 // serveUploadedFile streams one uploaded file out of the bucket.
 func (s *Server) serveUploadedFile(w http.ResponseWriter, r *http.Request, name string, checksum bool, f store.AgentVersionFile) {
 	if checksum {
@@ -356,7 +369,7 @@ func (s *Server) serveUploadedFile(w http.ResponseWriter, r *http.Request, name 
 	defer body.Close()
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+savedName(f.Name, name)+`"`)
 	if _, err := io.Copy(w, body); err != nil {
 		s.log.Warn("an agent file download broke off", "name", f.Name, "version", f.Version, "err", err)
 	}
@@ -392,6 +405,6 @@ func (s *Server) serveAgentDirFile(w http.ResponseWriter, r *http.Request, name 
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+savedName(file, name)+`"`)
 	http.ServeContent(w, r, name, st.ModTime(), f)
 }
