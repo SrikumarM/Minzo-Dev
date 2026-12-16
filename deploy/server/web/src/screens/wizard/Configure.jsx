@@ -7,6 +7,7 @@ import { api } from '../../lib/api.js';
 import { DEFAULT_PATH, checkKey, failure, found, suggest } from '../../lib/wizard.js';
 import { useAction, usePoll } from '../../hooks.js';
 import { Diagnostics } from '../../ui/Diagnostics.jsx';
+import { Dots } from '../../ui/Dots.jsx';
 import { Field } from '../../ui/Field.jsx';
 import { Icon } from '../../ui/Icon.jsx';
 import { Panel } from '../../ui/Panel.jsx';
@@ -147,7 +148,8 @@ function ExistingFile({ project, state, onContinue }) {
         </div>
       )}
       {listing && !result && (
-        <p className="mb-3 text-sm text-ink-2" role="status">
+        <p className="mb-3 flex items-center gap-1.5 text-sm text-ink-2" role="status">
+          <Dots />
           Listing the YAML files on {state.branch}
         </p>
       )}
@@ -156,6 +158,7 @@ function ExistingFile({ project, state, onContinue }) {
       </Field>
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" disabled={!path.trim() || act.busy}>
+          {act.busy && <Dots />}
           {act.busy ? 'Checking' : 'Check'}
         </button>
         <button type="button" className="primary" disabled={!current || !found(current)} onClick={() => onContinue(path.trim())}>

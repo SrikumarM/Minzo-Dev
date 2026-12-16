@@ -20,6 +20,7 @@ import { CodeEditor } from '../ui/CodeEditor.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { Dots, Waiting } from '../ui/Dots.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { FileTree } from '../ui/FileTree.jsx';
@@ -153,6 +154,7 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
           )}
           {mayEdit && (
             <button type="button" disabled={!dirty || !unsaved || drafting.busy} title="Keep your edits here without saving a version" onClick={saveDraft}>
+              {drafting.busy && <Dots />}
               Save draft
             </button>
           )}
@@ -637,9 +639,9 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
         </Field>
       )}
       {branchList === null ? (
-        <Field label="Branch" hint={form.connection && form.repo.trim() ? 'Loading branches…' : 'Choose a connection and repository first.'}>
+        <Field label="Branch" hint={form.connection && form.repo.trim() ? <Waiting>Loading branches</Waiting> : 'Choose a connection and repository first.'}>
           <select disabled aria-label="Branch">
-            <option>{form.connection && form.repo.trim() ? 'Loading branches…' : '—'}</option>
+            <option>{form.connection && form.repo.trim() ? 'Loading branches' : '—'}</option>
           </select>
         </Field>
       ) : (
@@ -701,7 +703,7 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
           label="Folder"
           hint={
             found.state === 'loading'
-              ? 'Loading the folders on this branch...'
+              ? <Waiting>Loading the folders on this branch</Waiting>
               : found.state === 'ready'
                 ? 'No .yml or .yaml files on this branch'
                 : found.state === 'error'

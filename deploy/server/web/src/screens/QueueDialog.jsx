@@ -14,6 +14,7 @@ import { navigate, useAction } from '../hooks.js';
 import { BranchSelect } from '../ui/BranchSelect.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { Waiting } from '../ui/Dots.jsx';
 import { Field, LABEL } from '../ui/Field.jsx';
 
 export function QueueDialog({ project, pipeline, from, onClose }) {
@@ -64,11 +65,11 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
   const editRow = (i, patch) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   return (
-    <Dialog title={`Run ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Queue run" busy={act.busy || load.busy} error={act.error}>
+    <Dialog title={`Run ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Queue run" busy={act.busy} submitDisabled={load.busy} error={act.error}>
       {branches === null ? (
-        <Field label="Branch" hint="Loading branches…">
+        <Field label="Branch" hint={<Waiting>Loading branches</Waiting>}>
           <select disabled aria-label="Branch">
-            <option>Loading branches…</option>
+            <option>Loading branches</option>
           </select>
         </Field>
       ) : (
@@ -77,7 +78,7 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
 
       <h3 className="mt-1 mb-2 text-[14.5px] font-bold">Parameters</h3>
       <Diagnostics error={load.error} />
-      {load.busy && <p className="text-ink-2">Loading parameters</p>}
+      {load.busy && <p className="text-ink-2"><Waiting>Loading parameters</Waiting></p>}
       {params?.list.length === 0 && <p className="text-ink-2">This branch declares no parameters.</p>}
       {params?.list.map((p) => (
         <Param key={`${params.branch}/${p.name}`} p={p} value={values[p.name]} onChange={(v) => set(p.name, v)} />

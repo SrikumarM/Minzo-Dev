@@ -338,6 +338,11 @@
     opacity: 0.45;
     cursor: not-allowed;
   }
+  /* a button that waits for the server (ui/Dots.jsx) is off, but it is not greyed out */
+  button:disabled:has(.dots) {
+    opacity: 1;
+    cursor: progress;
+  }
   input:not([type='checkbox'], [type='radio']),
   select,
   textarea {
@@ -427,8 +432,9 @@
   }
 }
 
-/* The dots of a running lamp chase each other (ui/Icon.jsx); in a large lamp each dot starts a little
-   later than the one before, so they bunch up and spread. */
+/* The two kinds of moving dots. .lamp-spin: the dots of a running lamp chase each other (ui/Icon.jsx);
+   in a large lamp each dot starts a little later than the one before, so they bunch up and spread.
+   .dots: three dots that grow in turn say "wait a moment" (ui/Dots.jsx). */
 @layer components {
   .lamp-spin {
     transform-box: view-box;
@@ -444,6 +450,31 @@
   @keyframes lamp-chase {
     to {
       transform: rotate(360deg);
+    }
+  }
+  .dots circle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: dots-grow 1.1s ease-in-out infinite;
+  }
+  .dots circle:nth-child(1) {
+    animation-delay: -1.1s;
+  }
+  .dots circle:nth-child(2) {
+    animation-delay: -0.94s;
+  }
+  .dots circle:nth-child(3) {
+    animation-delay: -0.78s;
+  }
+  @keyframes dots-grow {
+    0%,
+    100% {
+      transform: scale(0.45);
+      opacity: 0.4;
+    }
+    50% {
+      transform: scale(1);
+      opacity: 1;
     }
   }
 }

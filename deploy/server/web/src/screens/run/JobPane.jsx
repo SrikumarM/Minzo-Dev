@@ -18,6 +18,7 @@ import { usePageState } from '../../hooks.js';
 import { useDispatchLog } from '../../logstream.jsx';
 import { useToast } from '../../ui/Toast.jsx';
 import { Dialog } from '../../ui/Dialog.jsx';
+import { Waiting } from '../../ui/Dots.jsx';
 import { Glyph } from '../../ui/Glyph.jsx';
 import { OverflowMenu } from '../../ui/OverflowMenu.jsx';
 import { Status } from '../../ui/Status.jsx';
@@ -29,6 +30,9 @@ import { settings } from '../../lib/prefs.js';
 // page: past this the cap starts dropping the walk's own first page, so there is nothing to gain
 // from reading further, and a link to a line far down a huge step must not load the whole step.
 const GOAL_PAGES = 10;
+
+// the word beside the search box while the server searches the whole step
+const SEARCHING = 'Searching';
 
 // a button or link drawn on the log pane
 const ON_LOG = 'min-h-8 border-log-dim px-3 text-sm text-log-ink hover:border-log-ink hover:bg-log-ink/10 max-sm:min-h-11';
@@ -295,7 +299,7 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
     empty = skipped ? 'This step did not run' : log.streaming && step.status !== 'completed' ? 'Waiting for output' : 'This step produced no output';
   }
   const digits = String(lines.at(-1)?.lineNo ?? 0).length;
-  const count = !query ? '' : matches.length ? `${idx + 1} of ${matches.length}${more ? '+' : ''}` : remote?.error ? 'Search failed' : onServer && remote?.q !== query ? 'Searching' : 'No matches';
+  const count = !query ? '' : matches.length ? `${idx + 1} of ${matches.length}${more ? '+' : ''}` : remote?.error ? 'Search failed' : onServer && remote?.q !== query ? SEARCHING : 'No matches';
 
   return (
     <div ref={pane} className="flex min-h-0 flex-1 flex-col">
@@ -345,7 +349,7 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
             }}
           />
           <span className="min-w-20 text-sm text-log-dim tabular-nums" role="status">
-            {count}
+            {count === SEARCHING ? <Waiting>{count}</Waiting> : count}
           </span>
           <button type="button" className={`${ICON} max-sm:w-11`} aria-label="Previous match" disabled={!matches.length} onClick={() => go(idx - 1)}>
             <ChevronUp size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -395,7 +399,7 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
             )}
           </>
         }
-        empty={empty ?? (loading ? 'Loading' : null)}
+        empty={empty ?? (loading ? <Waiting>Loading</Waiting> : null)}
         more={log.paged && Boolean(entry.cursor)}
         busy={entry.busy}
         error={entry.error}

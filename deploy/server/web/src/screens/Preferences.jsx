@@ -17,6 +17,7 @@ import { RULE, Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { normalize, use as applyPrefs } from '../lib/prefs.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Dots, Waiting } from '../ui/Dots.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
 import { H2 } from '../ui/Panel.jsx';
 import { useToast } from '../ui/Toast.jsx';
@@ -219,6 +220,7 @@ function PreferencesForm({ session, data }) {
           <Diagnostics error={act.error} />
           <div className="flex items-center gap-3">
             <button type="submit" className="primary" disabled={act.busy || !dirty}>
+              {act.busy && <Dots />}
               Save preferences
             </button>
             <button type="button" disabled={act.busy || !dirty} onClick={() => setF(saved)}>
@@ -293,7 +295,7 @@ export function PersonalNotifications() {
                         {line.detail && <span className="font-mono text-xs break-words text-ink-2">{line.detail}</span>}
                         {t && (
                           <span role="status" className={`text-sm ${t.busy ? 'text-ink-2' : t.ok ? 'text-ok' : 'text-bad'}`}>
-                            {t.busy ? 'Sending a test message...' : t.text}
+                            {t.busy ? <Waiting>Sending a test message</Waiting> : t.text}
                           </span>
                         )}
                       </span>

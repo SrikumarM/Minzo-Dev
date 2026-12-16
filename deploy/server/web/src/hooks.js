@@ -181,11 +181,12 @@ export function useDismiss(open, close, refs) {
 }
 
 // useAction runs one call at a time for a form or button: run(fn) resolves to {value} on success
-// and to null on failure, with the error kept for the Diagnostics slot.
+// and to null on failure, with the error kept for the Diagnostics slot. Where several buttons share
+// one action, run(fn, name) makes busy that name, so only the pressed one shows its Dots.
 export function useAction() {
   const [state, setState] = useState({ busy: false, error: null });
-  const run = async (fn) => {
-    setState({ busy: true, error: null });
+  const run = async (fn, name = true) => {
+    setState({ busy: name, error: null });
     try {
       const value = await fn();
       setState({ busy: false, error: null });

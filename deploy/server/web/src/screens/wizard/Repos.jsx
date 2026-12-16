@@ -9,6 +9,7 @@ import { api } from '../../lib/api.js';
 import { failure, filterRepos, groupRepos, listMode } from '../../lib/wizard.js';
 import { useAction } from '../../hooks.js';
 import { Diagnostics } from '../../ui/Diagnostics.jsx';
+import { Dots } from '../../ui/Dots.jsx';
 import { Empty } from '../../ui/Empty.jsx';
 import { Field } from '../../ui/Field.jsx';
 import { Glyph } from '../../ui/Glyph.jsx';
@@ -224,6 +225,7 @@ function Typed({ project, conn, state, error, onPick }) {
         />
       </Field>
       <button type="submit" disabled={!path || act.busy}>
+        {act.busy && <Dots />}
         {act.busy ? 'Checking' : 'Check'}
       </button>
       <Diagnostics error={act.error && failure(act.error)} />

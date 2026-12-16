@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Field } from '../ui/Field.jsx';
 import { accountIssue, claimBody, EMAIL_HINT, setupError, setupOver, tokenReady, USERNAME_HINT } from '../lib/setup.js';
 import { Page } from './Login.jsx';
@@ -69,6 +70,7 @@ export default function Signup({ onCreated }) {
           </Field>
           <Diagnostics error={setupError(act.error)} />
           <button type="submit" className="primary" disabled={act.busy}>
+            {act.busy && <Dots />}
             Continue
           </button>
         </form>
@@ -97,6 +99,7 @@ export default function Signup({ onCreated }) {
         </Field>
         <Diagnostics error={issue ?? setupError(act.error)} />
         <button type="submit" className="primary" disabled={act.busy}>
+          {act.busy && <Dots />}
           Create administrator and sign in
         </button>
       </form>

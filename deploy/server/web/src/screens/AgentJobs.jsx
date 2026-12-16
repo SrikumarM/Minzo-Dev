@@ -11,6 +11,7 @@ import { api } from '../lib/api.js';
 import { jobHref, jobName, startOf, waitedText } from '../lib/agentJobs.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -65,6 +66,7 @@ export function JobsTable({ path, pool = false }) {
           <div className="my-3.5 flex flex-wrap items-center gap-3">
             {next && (
               <button type="button" onClick={loadMore} disabled={more.busy}>
+                {more.busy && <Dots />}
                 Load more
               </button>
             )}

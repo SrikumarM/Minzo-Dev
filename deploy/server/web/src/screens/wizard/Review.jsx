@@ -10,6 +10,7 @@ import { DEFAULT_PATH, checkKey, defaultName, downloadName, editKey, failure, fo
 import { navigate, useAction, usePoll } from '../../hooks.js';
 import { CopyButton } from '../../ui/Copy.jsx';
 import { Diagnostics } from '../../ui/Diagnostics.jsx';
+import { Dots } from '../../ui/Dots.jsx';
 import { Field } from '../../ui/Field.jsx';
 import { FolderPicker } from '../../ui/FolderPicker.jsx';
 import { Icon } from '../../ui/Icon.jsx';
@@ -60,7 +61,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
   const reset = () => edit(null);
 
   const current = fresh(check, checkKeyNow);
-  const status = checking.busy ? { tone: 'idle', text: 'Checking the branch head.' } : statusLine({ template: state.template, repo: state.repo, branch: state.branch, path: path.trim(), check: current });
+  const status = checking.busy ? { tone: 'idle', text: 'Checking the branch head' } : statusLine({ template: state.template, repo: state.repo, branch: state.branch, path: path.trim(), check: current });
   const runnable = saveAndRunAllowed(check, checkKeyNow, mayQueue);
   const bad = nameError(name);
 
@@ -72,6 +73,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
   const save = async (andRun) => {
     const res = await saving.run(() =>
       api(`${base}/pipelines`, { method: 'POST', body: { name: name.trim(), connection: state.connection, repo: state.repo, defaultBranch: state.branch, yamlPath: path.trim(), folder } }),
+      andRun ? 'run' : 'save',
     );
     if (!res) return;
     const to = projectPath(project, `/pipelines/${res.value.id}`);
@@ -98,6 +100,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
             {editing ? 'Done editing' : 'Edit'}
           </button>
           <button type="button" disabled={yamlCall.busy} onClick={checkYaml}>
+            {yamlCall.busy && <Dots />}
             Check YAML
           </button>
           {edited !== null && (
@@ -146,7 +149,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
 
         <p className={`mb-2 flex items-start gap-2 ${status.tone === 'ok' ? 'text-ok' : status.tone === 'bad' ? 'text-bad' : 'text-ink-2'}`} role="status">
           <span className="mt-0.5">
-            <Icon name={TONE_LAMP[status.tone]} />
+            {checking.busy ? <Dots /> : <Icon name={TONE_LAMP[status.tone]} />}
           </span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{status.text}</span>
         </p>
@@ -159,10 +162,12 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
         <div className="mt-6 flex flex-wrap gap-2 max-sm:flex-col">
           {mayQueue && (
             <button type="button" className={runnable ? 'primary' : undefined} disabled={!runnable || !!bad || saving.busy} aria-describedby="run-hint" onClick={() => save(true)}>
+              {saving.busy === 'run' && <Dots />}
               Save and run
             </button>
           )}
           <button type="submit" className={mayQueue && runnable ? undefined : 'primary'} disabled={!!bad || saving.busy}>
+            {saving.busy === 'save' && <Dots />}
             Save
           </button>
         </div>

@@ -16,6 +16,7 @@ import { QrCode } from '../ui/QrCode.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Preferences, PersonalNotifications } from './Preferences.jsx';
@@ -53,6 +54,7 @@ export function PasswordForm({ submitLabel, onDone }) {
       </Field>
       <Diagnostics error={mismatch ? 'The new passwords do not match. Type the same password twice.' : act.error} />
       <button type="submit" className="primary" disabled={act.busy}>
+        {act.busy && <Dots />}
         {submitLabel}
       </button>
     </form>
@@ -280,6 +282,7 @@ export function EnrolTwoStep({ onDone }) {
       </Field>
       <Diagnostics error={act.error} />
       <button type="button" className="primary" disabled={act.busy || !code.trim()} onClick={submit}>
+        {act.busy && <Dots />}
         Turn on
       </button>
     </div>

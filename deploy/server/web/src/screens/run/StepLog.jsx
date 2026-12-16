@@ -13,6 +13,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ChevronRight } from 'lucide-react';
 import { clock, splitHits } from '../../lib/logs.js';
+import { Dots } from '../../ui/Dots.jsx';
 
 // each kind's look; an error or warning line is barred and tinted (a line that only reads as one,
 // lib/logs.js lineKind, more lightly), a command is coloured, a section or group line is bold
@@ -154,6 +155,7 @@ export function StepLog({ rows, digits, query, current, mark, showTs, wrap, isOp
       {more && (
         <div className="border-t border-log-dim/30 px-4 py-2.5">
           <button type="button" className="min-h-7 border-log-dim px-2.5 text-sm text-log-ink hover:border-log-ink hover:bg-log-ink/10 max-sm:min-h-11" onClick={onMore} disabled={busy}>
+            {busy && <Dots />}
             Load more lines
           </button>
         </div>

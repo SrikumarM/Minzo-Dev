@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { BRAND } from '../app.jsx';
@@ -114,7 +115,7 @@ export default function Login({ onSignedIn }) {
     else onSignedIn(res.value.user);
   };
   const start = async (p) => {
-    const res = await sso.run(() => api(`/api/auth/oidc/${p.id}/start`, { method: 'POST', body: { next: query.get('next') ?? '' } }));
+    const res = await sso.run(() => api(`/api/auth/oidc/${p.id}/start`, { method: 'POST', body: { next: query.get('next') ?? '' } }), p.id);
     if (res) location.assign(res.value.url);
   };
   return (
@@ -132,6 +133,7 @@ export default function Login({ onSignedIn }) {
         <div className="mb-5 flex flex-col gap-2">
           {providers.map((p) => (
             <button key={p.id} type="button" className="w-full" disabled={sso.busy} onClick={() => start(p)}>
+              {sso.busy === p.id && <Dots />}
               {p.label}
             </button>
           ))}
@@ -149,6 +151,7 @@ export default function Login({ onSignedIn }) {
         </Field>
         <Diagnostics error={act.error && (act.error.code === 'sso_required' ? act.error.message : (LOGIN_ERRORS[act.error.status] ?? act.error))} />
         <button type="submit" className="primary" disabled={act.busy}>
+          {act.busy && <Dots />}
           Sign in
         </button>
       </form>
@@ -193,6 +196,7 @@ function CodeStep({ token, onSignedIn, onRestart }) {
         ) : (
           <span className="flex flex-wrap gap-2">
             <button type="submit" className="primary" disabled={act.busy}>
+              {act.busy && <Dots />}
               {pair ? 'Resync and sign in' : 'Verify code'}
             </button>
             {pair && (

@@ -11,6 +11,7 @@ import { useAction, usePoll } from '../hooks.js';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
@@ -104,6 +105,7 @@ function Settings({ id, env, onSaved }) {
         )}
         <Diagnostics error={act.error} />
         <button type="submit" className="primary" disabled={act.busy || invalid}>
+          {act.busy && <Dots />}
           Save settings
         </button>
       </form>
@@ -170,6 +172,7 @@ function Board({ label, pages }) {
         <span className="text-sm text-ink-2 tabular-nums">{rows.length === 1 ? '1 deployment' : `${rows.length} deployments`}</span>
         {next && (
           <button type="button" onClick={loadMore} disabled={act.busy}>
+            {act.busy && <Dots />}
             Load more
           </button>
         )}

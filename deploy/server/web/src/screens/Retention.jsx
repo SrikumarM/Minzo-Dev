@@ -12,6 +12,7 @@ import { bytes } from '../lib/run.js';
 import { projectPath } from '../lib/router.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Field } from '../ui/Field.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -123,6 +124,7 @@ function LogRetentionForm({ days, canEdit, onSaved }) {
       <Diagnostics error={save.error} />
       {canEdit && (
         <button type="submit" className="primary" disabled={save.busy || Boolean(error)}>
+          {save.busy && <Dots />}
           Save log retention
         </button>
       )}
@@ -169,6 +171,7 @@ function ArtifactRetentionForm({ days, keepRuns, canEdit, onSaved }) {
       <Diagnostics error={save.error} />
       {canEdit && (
         <button type="submit" className="primary" disabled={save.busy || Boolean(error)}>
+          {save.busy && <Dots />}
           Save artifact retention
         </button>
       )}
@@ -217,9 +220,9 @@ function PolicyForm({ base, d, canEdit, clearable, prodReleases, intro, reload }
   // what applies if the form were saved: its own fields over what the level inherits
   const applied = Object.fromEntries(FIELDS.map((f) => [f.key, parsed.body?.[f.key] ?? d.inherited[f.key]]));
 
-  const submit = async (e, b = body()) => {
+  const submit = async (e, b = body(), name = 'save') => {
     e.preventDefault();
-    if (!b || !(await save.run(() => api(base, { method: 'PUT', body: b })))) return;
+    if (!b || !(await save.run(() => api(base, { method: 'PUT', body: b }), name))) return;
     toast(clearable && Object.values(b).every((v) => v === null) ? 'Override removed' : 'Retention policy saved');
     reload();
   };
@@ -265,14 +268,17 @@ function PolicyForm({ base, d, canEdit, clearable, prodReleases, intro, reload }
       <div className="flex flex-wrap gap-2">
         {canEdit && (
           <button type="submit" className="primary" disabled={save.busy || Boolean(error)}>
+            {save.busy === 'save' && <Dots />}
             Save policy
           </button>
         )}
         <button type="button" disabled={dry.busy || Boolean(parsed.error)} onClick={run}>
+          {dry.busy && <Dots />}
           Preview deletions
         </button>
         {canEdit && clearable && Object.values(d.policy).some((v) => v != null) && (
-          <button type="button" className="text" disabled={save.busy} onClick={(e) => submit(e, {})}>
+          <button type="button" className="text" disabled={save.busy} onClick={(e) => submit(e, {}, 'clear')}>
+            {save.busy === 'clear' && <Dots />}
             Remove override
           </button>
         )}

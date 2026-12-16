@@ -14,6 +14,7 @@ import { api } from '../../lib/api.js';
 import { myPin, retentionText, sortLeases } from '../../lib/run.js';
 import { useAction, usePoll, useSession } from '../../hooks.js';
 import { Dialog } from '../../ui/Dialog.jsx';
+import { Dots } from '../../ui/Dots.jsx';
 import { Field } from '../../ui/Field.jsx';
 import { Time } from '../../ui/Time.jsx';
 import { useToast } from '../../ui/Toast.jsx';
@@ -46,15 +47,15 @@ export function LeasesDialog({ runId, title, onClose, onChange }) {
   const { run, leases } = data.data ?? {};
   const canRetain = run && run.status === 'completed' && session.can('runs.retain', run.project) && !myPin(leases, session.me.id);
 
-  const done = async (call, text) => {
-    if (!(await act.run(call))) return;
+  const done = async (call, text, name) => {
+    if (!(await act.run(call, name))) return;
     toast(text);
     setNote('');
     data.reload();
     onChange?.();
   };
-  const retain = () => done(() => api(`/api/runs/${runId}/leases`, { method: 'POST', body: note.trim() ? { note: note.trim() } : {} }), 'Run retained');
-  const release = (l) => done(() => api(`/api/runs/${runId}/leases/${l.id}`, { method: 'DELETE' }), 'Pin released');
+  const retain = () => done(() => api(`/api/runs/${runId}/leases`, { method: 'POST', body: note.trim() ? { note: note.trim() } : {} }), 'Run retained', 'retain');
+  const release = (l) => done(() => api(`/api/runs/${runId}/leases/${l.id}`, { method: 'DELETE' }), 'Pin released', l.id);
 
   let body;
   if (data.error) body = <p role="alert" className="text-bad">{data.error.message}</p>;
@@ -88,6 +89,7 @@ export function LeasesDialog({ runId, title, onClose, onChange }) {
                 </div>
                 {l.releasable && (
                   <button type="button" onClick={() => release(l)} disabled={act.busy} aria-label={`Release the pin of ${l.createdBy}`}>
+                    {act.busy === l.id && <Dots />}
                     Release
                   </button>
                 )}
@@ -107,6 +109,7 @@ export function LeasesDialog({ runId, title, onClose, onChange }) {
               />
             </Field>
             <button type="button" className="primary" onClick={retain} disabled={act.busy}>
+              {act.busy === 'retain' && <Dots />}
               Retain
             </button>
           </div>

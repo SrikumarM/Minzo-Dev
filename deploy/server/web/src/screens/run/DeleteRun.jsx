@@ -8,7 +8,7 @@ import { usePoll } from '../../hooks.js';
 import { api } from '../../lib/api.js';
 import { runDeletionBlocker, runDeletionItems } from '../../lib/pipelines.js';
 import { bytes } from '../../lib/run.js';
-import { DangerDelete } from '../../ui/DangerDelete.jsx';
+import { CheckingDelete, DangerDelete } from '../../ui/DangerDelete.jsx';
 import { Dialog } from '../../ui/Dialog.jsx';
 import { useToast } from '../../ui/Toast.jsx';
 
@@ -16,7 +16,7 @@ export function DeleteRun({ run, onClose }) {
   const path = `/api/runs/${run.id}`;
   const preview = usePoll(() => api(`${path}/delete-preview`), undefined, [path]);
   const toast = useToast();
-  if (preview.loading) return null;
+  if (preview.loading) return <CheckingDelete title={`Delete run #${run.number}`} label="Delete run" onClose={onClose} />;
   if (!preview.data) {
     return (
       <Dialog size="sm" title={`Delete run #${run.number}`} onClose={() => onClose(false)} error={preview.error}>

@@ -20,6 +20,7 @@ import { everyPage } from '../lib/dashboard.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Field } from '../ui/Field.jsx';
 import { FilterBar, FilterButton } from '../ui/FilterBar.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
@@ -258,6 +259,7 @@ export default function Audit({ session, query: params }) {
   ];
   const verifyButton = session.can('audit.verify') && (
     <button type="button" className="primary" disabled={verify.busy} onClick={runVerify}>
+      {verify.busy && <Dots />}
       {verify.busy ? 'Verifying' : 'Verify'}
     </button>
   );
@@ -327,7 +329,7 @@ export default function Audit({ session, query: params }) {
               </select>
             </label>
             <button type="button" disabled={save.busy || !data} onClick={exportCsv}>
-              <Glyph name="export" />
+              {save.busy ? <Dots /> : <Glyph name="export" />}
               {save.busy ? `Exporting ${n(exported ?? 0)} events` : 'Export CSV'}
             </button>
           </>

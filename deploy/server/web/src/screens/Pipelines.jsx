@@ -19,10 +19,11 @@ import { navigate, useAction, usePoll, useSession } from '../hooks.js';
 import { Avatar } from '../ui/Avatar.jsx';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
-import { DangerDelete } from '../ui/DangerDelete.jsx';
+import { CheckingDelete, DangerDelete } from '../ui/DangerDelete.jsx';
 import { BranchSelect } from '../ui/BranchSelect.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { FolderPicker } from '../ui/FolderPicker.jsx';
@@ -624,6 +625,7 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
             <div className="my-3.5 flex flex-wrap items-center gap-3">
               {next && (
                 <button type="button" onClick={loadMore} disabled={more.busy}>
+                  {more.busy && <Dots />}
                   Load more
                 </button>
               )}
@@ -791,7 +793,7 @@ export function DeletePipeline({ project, pipeline, onClose }) {
     if (ok) toast(`Pipeline ${pipeline.name} deleted`);
     onClose(ok);
   };
-  if (preview.loading) return null;
+  if (preview.loading) return <CheckingDelete title={`Delete pipeline ${pipeline.name}?`} label="Delete pipeline" onClose={onClose} />;
   const d = preview.data;
   if (!d) {
     return (

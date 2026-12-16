@@ -8,7 +8,7 @@ import { api } from '../lib/api.js';
 import { useAction, usePoll, useSession } from '../hooks.js';
 import { Confirm } from '../ui/Confirm.jsx';
 import { CopyButton } from '../ui/Copy.jsx';
-import { DangerDelete } from '../ui/DangerDelete.jsx';
+import { CheckingDelete, DangerDelete } from '../ui/DangerDelete.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Icon } from '../ui/Icon.jsx';
@@ -182,7 +182,7 @@ function DeletePool({ pool, onClose }) {
   const session = useSession();
   const path = `/api/pools/${pool.id}`;
   const preview = usePoll(() => api(`${path}/delete-preview`), undefined, [path]);
-  if (preview.loading) return null;
+  if (preview.loading) return <CheckingDelete title={`Delete pool ${pool.name}?`} label="Delete pool" onClose={onClose} />;
   const u = preview.data;
   if (!u) {
     return (

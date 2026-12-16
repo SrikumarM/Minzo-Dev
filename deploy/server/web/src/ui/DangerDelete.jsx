@@ -11,7 +11,21 @@ import { useState } from 'react';
 import { useAction } from '../hooks.js';
 import { api } from '../lib/api.js';
 import { Dialog } from './Dialog.jsx';
+import { Waiting } from './Dots.jsx';
 import { Field } from './Field.jsx';
+
+// CheckingDelete: the popup at once on Delete, while the server works out what the delete would
+// remove. Its red button is off; the real confirmation then takes its place (Dialog's checking).
+// Props: title, label (submit), onClose.
+export function CheckingDelete({ title, label, onClose }) {
+  return (
+    <Dialog size="sm" title={title} onClose={() => onClose(false)} onSubmit={() => {}} submitLabel={label} submitDisabled checking danger>
+      <p role="status">
+        <Waiting>Checking what will be removed</Waiting>
+      </p>
+    </Dialog>
+  );
+}
 
 export function DangerDelete({ title, name, items, blocker, path, label, onClose }) {
   const [typed, setTyped] = useState('');

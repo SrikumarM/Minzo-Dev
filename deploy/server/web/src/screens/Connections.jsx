@@ -11,6 +11,7 @@ import { CopyButton } from '../ui/Copy.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
@@ -373,7 +374,8 @@ function ConnectionForm({ conn, project, kinds, onClose }) {
       {canTest && (
         <div className="mb-3.5 flex flex-wrap items-center gap-3" role="status">
           <button type="button" disabled={test.busy || act.busy} onClick={runTest}>
-            {test.busy ? 'Testing...' : 'Test connection'}
+            {test.busy && <Dots />}
+            {test.busy ? 'Testing' : 'Test connection'}
           </button>
           {tested && <span className="text-sm text-ok">Connected. The host accepted the URL and credentials.</span>}
           {test.error && <span className="text-sm text-bad">{test.error.message}</span>}

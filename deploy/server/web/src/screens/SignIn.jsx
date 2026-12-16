@@ -22,6 +22,7 @@ import { Confirm } from '../ui/Confirm.jsx';
 import { CopyButton } from '../ui/Copy.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
 import { LinkTabs } from '../ui/Tabs.jsx';
@@ -222,6 +223,7 @@ function PolicyGroupForm({ group, d, manage, reload }) {
       <Diagnostics error={act.error} />
       {manage && (
         <button type="submit" className="primary mt-1" disabled={act.busy || Boolean(parsed.error)}>
+          {act.busy && <Dots />}
           Save {group.title.toLowerCase()}
         </button>
       )}
@@ -250,6 +252,7 @@ function RequireToggle({ field, value, label, hint, manage, reload }) {
       <Diagnostics error={act.error} />
       {manage && (
         <button type="submit" className="primary" disabled={act.busy || on === value}>
+          {act.busy && <Dots />}
           Save
         </button>
       )}

@@ -11,6 +11,7 @@ import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { Waiting } from '../ui/Dots.jsx';
 import { CHECK, Field, LABEL } from '../ui/Field.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -114,7 +115,7 @@ export default function Notifications({ project, session }) {
                           {line.waiting && <span className={SUB}>{line.waiting}</span>}
                           {t && (
                             <span role="status" className={`text-sm ${t.busy ? 'text-ink-2' : t.ok ? 'text-ok' : 'text-bad'}`}>
-                              {t.busy ? 'Sending a test message...' : t.text}
+                              {t.busy ? <Waiting>Sending a test message</Waiting> : t.text}
                             </span>
                           )}
                         </span>

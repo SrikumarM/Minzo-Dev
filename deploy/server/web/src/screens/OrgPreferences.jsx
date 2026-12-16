@@ -14,6 +14,7 @@ import { use as applyPrefs } from '../lib/prefs.js';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
@@ -191,6 +192,7 @@ function Appearance({ d, manage, reload }) {
       <Diagnostics error={act.error} />
       {manage && (
         <button type="submit" className="primary" disabled={act.busy}>
+          {act.busy && <Dots />}
           Save defaults
         </button>
       )}
@@ -279,6 +281,7 @@ function EmailForm({ d, manage, reload }) {
       <Diagnostics error={act.error} />
       {manage && (
         <button type="submit" className="primary" disabled={act.busy}>
+          {act.busy && <Dots />}
           Save email settings
         </button>
       )}
@@ -291,6 +294,7 @@ function EmailForm({ d, manage, reload }) {
               <input type="email" value={to} placeholder="you@example.internal" disabled={test.busy} onChange={(e) => setTo(e.target.value)} />
             </Field>
             <button type="button" disabled={test.busy || !to} onClick={sendTest}>
+              {test.busy && <Dots />}
               Send test
             </button>
           </div>
@@ -333,6 +337,7 @@ function McpForm({ d, manage, reload }) {
       <Diagnostics error={act.error} />
       {manage && (
         <button type="submit" className="primary mt-4" disabled={act.busy || enabled === d.enabled}>
+          {act.busy && <Dots />}
           Save
         </button>
       )}

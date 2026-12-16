@@ -10,7 +10,7 @@ import { NAME_HINT } from '../lib/names.js';
 import { projectDeletionBlocker, projectDeletionItems } from '../lib/pipelines.js';
 import { bytes } from '../lib/run.js';
 import { useAction, usePoll, useSession } from '../hooks.js';
-import { DangerDelete } from '../ui/DangerDelete.jsx';
+import { CheckingDelete, DangerDelete } from '../ui/DangerDelete.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
@@ -103,7 +103,7 @@ function DeleteProject({ project, onClose }) {
   const session = useSession();
   const path = `/api/projects/${project.id}`;
   const preview = usePoll(() => api(`${path}/delete-preview`), undefined, [path]);
-  if (preview.loading) return null;
+  if (preview.loading) return <CheckingDelete title={`Delete project ${project.name} and everything in it`} label="Delete project" onClose={onClose} />;
   const u = preview.data;
   if (!u) {
     return (

@@ -10,18 +10,21 @@
 // Escape (not while busy, so an answer such as a new token's value is not lost), and returns focus to
 // the control that opened it. A list open inside it takes the first Escape (Select.jsx, useDismiss).
 // Props: title, size ('sm', 'md' default or 'lg'), onClose, onSubmit (leave out for a dialog with
-// only Close), submitLabel, busy (disables submit while its call runs), submitDisabled (disables
+// only Close), submitLabel, busy (its call runs: submit is off and shows Dots), submitDisabled (disables
 // submit alone, while the form cannot be sent yet), error (shown beside the
 // buttons), danger (red submit), children (the fields). plain wraps the body in a div, not a form, for
 // a container whose children carry their own forms (My account): a nested form tag is dropped by the
-// parser, so its controls and submit would wrongly bind to the outer form.
+// parser, so its controls and submit would wrongly bind to the outer form. checking marks a dialog that
+// another one replaces once the server has answered (DangerDelete.jsx CheckingDelete).
 import { useEffect, useId, useRef, useState } from 'react';
 import { Diagnostics } from './Diagnostics.jsx';
+import { Dots } from './Dots.jsx';
 import { Glyph } from './Glyph.jsx';
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
 
-const FRAME = 'm-auto max-h-none max-w-none overflow-hidden bg-panel p-0 text-ink shadow-float transition-[opacity,translate] duration-[160ms] ease-out starting:translate-y-1 starting:opacity-0';
+const FRAME = 'm-auto max-h-none max-w-none overflow-hidden bg-panel p-0 text-ink shadow-float';
+const FADE = 'transition-[opacity,translate] duration-[160ms] ease-out starting:translate-y-1 starting:opacity-0';
 // A form dialog (md, lg, full) carries a corner grip: drag it to resize. A confirmation (sm) is a
 // fixed card, so a warning or error popup never changes size. Resizing is off below 640px, where a
 // form fills the screen. The dialog still auto-sizes to its content until the grip is used.
@@ -37,10 +40,12 @@ const SIZES = {
 // grip wrote on the element, which is still there when the dialog goes back to its normal size.
 const MAX = 'sm:h-[calc(calc(100dvh/var(--zoom))-48px)]! sm:w-[calc(calc(100vw/var(--zoom))-48px)]! resize-none!';
 
-export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, submitDisabled = false, error, danger = false, size = 'md', plain = false, children }) {
+export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, submitDisabled = false, error, danger = false, size = 'md', plain = false, checking = false, children }) {
   const ref = useRef(null);
   const closeButton = useRef(null);
   const [max, setMax] = useState(size === 'full');
+  // This one takes the place of a checking dialog, still on screen as this renders: no second fade.
+  const [swap] = useState(() => Boolean(document.querySelector('dialog[data-checking]')));
   const id = useId();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -92,6 +97,7 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
       {onSubmit && (
         <div className="flex flex-wrap gap-2 border-t border-rule px-[22px] py-4">
           <button type="submit" className={danger ? 'danger' : 'primary'} disabled={busy || submitDisabled}>
+            {busy && <Dots />}
             {submitLabel}
           </button>
           <button type="button" onClick={onClose} disabled={busy}>
@@ -105,7 +111,8 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
   return (
     <dialog
       ref={ref}
-      className={`${FRAME} ${SIZES[size]} ${max ? MAX : ''}`}
+      data-checking={checking || undefined}
+      className={`${FRAME} ${swap ? '' : FADE} ${SIZES[size]} ${max ? MAX : ''}`}
       aria-labelledby={id}
       onKeyDown={trap}
       onCancel={(e) => {

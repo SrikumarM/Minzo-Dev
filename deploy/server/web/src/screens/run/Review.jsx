@@ -16,6 +16,7 @@ import { projectPath } from '../../lib/router.js';
 import { approvalReason } from '../../lib/status.js';
 import { usePoll, useSession } from '../../hooks.js';
 import { Dialog } from '../../ui/Dialog.jsx';
+import { Dots } from '../../ui/Dots.jsx';
 import { Field } from '../../ui/Field.jsx';
 import { Icon } from '../../ui/Icon.jsx';
 import { Time } from '../../ui/Time.jsx';
@@ -79,7 +80,7 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
   const words = approvalWords(a);
   const decide = async (decision) => {
     onStart();
-    setBusy(true);
+    setBusy(decision);
     try {
       await api(`/api/approvals/${a.id}/${decision}`, { method: 'POST', body: { comment } });
       toast(`${decision === 'approve' ? words.approved : 'Rejected'} ${a.buildNumber} for ${where(a)}`);
@@ -109,9 +110,11 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <button type="button" className="danger" onClick={() => decide('reject')} disabled={busy}>
+              {busy === 'reject' && <Dots />}
               Reject
             </button>
             <button type="button" className="primary" onClick={() => decide('approve')} disabled={busy}>
+              {busy === 'approve' && <Dots />}
               {words.approve}
             </button>
           </div>

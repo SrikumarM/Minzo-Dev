@@ -19,6 +19,7 @@ import { useAction, usePoll } from '../hooks.js';
 import { CodeEditor } from '../ui/CodeEditor.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { Dots } from '../ui/Dots.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
@@ -195,6 +196,7 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
             </button>
           )}
           <button type="button" disabled={validate.busy || !file.data} onClick={runCheck}>
+            {validate.busy && <Dots />}
             Validate
           </button>
           {mayEdit && (dirty || draft) && (
@@ -204,6 +206,7 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
           )}
           {mayEdit && (
             <button type="button" disabled={!unsaved || !file.data || drafting.busy} title="Keep your edits here without committing them" onClick={saveDraft}>
+              {drafting.busy && <Dots />}
               Save draft
             </button>
           )}
