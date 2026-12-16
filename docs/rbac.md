@@ -218,7 +218,7 @@ Environments belong to a project, so their routes are judged in the environment'
 - Every request passes the same gates, in this order:
   1. authentication: no valid session or token gives `401 unauthorized`. The user read also returns the role version, and a replica whose cached roles are older reloads them before judging the request
   2. the CSRF header, for a mutation authenticated by the session cookie ([CSRF header](#csrf-header))
-  3. the one-time password: in a session that started with it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required` until the user replaces it. A session from single sign-on is not asked: it never used that password
+  3. the one-time password: until the user replaces it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required`. Single sign-on removes the one-time password, so its sessions are never asked
   4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating or deleting a user, resetting a password, setting up, resetting or turning off two-step sign-in (your own or another user's), editing or rotating a registration token, uploading or deleting an agent version and choosing the default one, and logout. A stolen token therefore cannot mint a lasting credential
   5. `rbac.Require`: a missing permission gives `403 forbidden` naming it. A grant at Own scope passes this gate; the handler applies ownership
 
@@ -403,7 +403,7 @@ Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-pref
 - Hashed with **argon2id**: 19 MiB of memory, 2 passes, 1 thread, a 16-byte salt and a 32-byte key, stored as a PHC string. The server computes at most 4 hashes at once.
 - A password is 12 to 256 characters by default, with no other composition rules. The sign-in policy can change the shortest and longest length and require distinct characters, an uppercase letter, a lowercase letter, a digit or a symbol ([security.md](security.md#sign-in-policy)).
 - Login: `POST /api/auth/login` with username and password. An unknown username and a wrong password give the same `401 unauthorized` in comparable time. A disabled user gets the same answer.
-- An admin never sets a password. Creating a user and resetting a password return a one-time password, shown once. A user who signs in with it must replace it before doing anything else ([Enforcement](#enforcement)); one who signs in with single sign-on does not need it.
+- An admin never sets a password. Creating a user and resetting a password return a one-time password, shown once. A user who signs in with it must replace it before doing anything else ([Enforcement](#enforcement)). It stops working after 72 hours by default (`oneTimePasswordHours` in the [sign-in policy](security.md#sign-in-policy)), and at the user's first single sign-on, which does not need it: the account then has no local password until an admin resets it. An expired one gets `403 one_time_password_expired`, and an admin resets it again.
 - A user changes their own password with `POST /api/me/password`, sending the current one. This ends all of their other sessions and revokes all of their API tokens, so a token that may have leaked with the old password stops working; the session they changed it from stays signed in.
 - An admin password reset ends the user's sessions and deletes their API tokens.
 
@@ -476,7 +476,7 @@ minzo-server bootstrap-admin --username admin
 # prints a one-time password
 ```
 
-Log in with the one-time password and choose your own.
+Log in with the one-time password and choose your own. It works for 72 hours by default; after that, run the command again with `--force`.
 
 The command refuses while any enabled global Admin exists. When every admin is locked out or has forgotten their password, run it on the host with `--force`: it makes the named user an enabled global Admin with a new one-time password, keeps their project roles, and ends their sessions and API tokens. The `auth.bootstrap_admin` row records `"forced": true`.
 
@@ -533,7 +533,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 | Area | Events |
 |---|---|
-| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password`, `disabled`, `locked` or `sso_required` for a password sign-in), `auth.mfa_failed`, `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.setup_admin`, `auth.password_change`, `user.preferences_update`, `auth.settings_update` (with the keys that changed), `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete` (both provider kinds) |
+| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password`, `disabled`, `locked`, `sso_required` or `otp_expired` for a password sign-in), `auth.mfa_failed`, `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.setup_admin`, `auth.password_change`, `user.preferences_update`, `auth.settings_update` (with the keys that changed), `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete` (both provider kinds) |
 | Two-step sign-in and identities | `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_self_reset`, `user.mfa_resync`, `user.mfa_reset`, `user.identity_link` |
 | Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.delete`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants), `role.delete` |
 | API tokens | `apitoken.create`, `apitoken.revoke` |

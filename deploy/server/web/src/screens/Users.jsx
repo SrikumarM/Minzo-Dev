@@ -13,7 +13,9 @@
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { rolesBody, rolesForm } from '../lib/admin.js';
+import { serverNow } from '../lib/clock.js';
 import { everyPage } from '../lib/dashboard.js';
+import { absolute } from '../lib/time.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -37,9 +39,25 @@ import { MyAccount, ResyncTwoStep } from './Account.jsx';
 
 function State({ user }) {
   if (user.disabled) return <Chip lamp="disabled">Disabled</Chip>;
-  if (user.mustChangePassword) return <Chip lamp="waiting">Must change password</Chip>;
-  return <Chip lamp="succeeded">Active</Chip>;
+  // An expired one-time password opens nothing, so there is nothing left for the user to change.
+  const until = user.oneTimePasswordExpiresAt;
+  const expired = until && Date.parse(until) <= serverNow();
+  const due = user.mustChangePassword && !expired;
+  return (
+    <>
+      <Chip lamp={due ? 'waiting' : 'succeeded'}>{due ? 'Must change password' : 'Active'}</Chip>
+      {until && (
+        <span className="mt-0.5 block text-[12.5px] text-ink-2">
+          One-time password {expired ? 'expired' : 'expires'} <Time iso={until} />
+        </span>
+      )}
+    </>
+  );
 }
+
+// handOver tells the admin what to do with a one-time password and how long it works.
+const handOver = (name, until) =>
+  `Hand this one-time password to ${name}. It is shown only once: closing this dialog discards it. It works until ${absolute(until)}, and ${name} chooses a new password at the first sign-in with it. Someone who uses single sign-on does not need it.`;
 
 const USERS_HEADER = 'Accounts and the roles they hold.';
 
@@ -244,7 +262,7 @@ function UserDialog({ user, roles, session, onClose }) {
     return (
       <ShownOnce
         title="User created"
-        message={`Hand this one-time password to ${created.user.username}. It is shown only once: closing this dialog discards it. They choose a new password at their first sign-in.`}
+        message={handOver(created.user.username, created.user.oneTimePasswordExpiresAt)}
         label={`One-time password for ${created.user.username}`}
         value={created.oneTimePassword}
         onClose={() => onClose(`User ${created.user.username} created`)}
@@ -316,22 +334,22 @@ function UserDialog({ user, roles, session, onClose }) {
 }
 
 function ResetPassword({ user, onClose }) {
-  const [otp, setOtp] = useState(null);
+  const [reset, setReset] = useState(null);
   const act = useAction();
-  if (otp) {
+  if (reset) {
     return (
       <ShownOnce
         title="Password reset"
-        message={`Hand this one-time password to ${user.username}. It is shown only once: closing this dialog discards it.`}
+        message={handOver(user.username, reset.oneTimePasswordExpiresAt)}
         label={`One-time password for ${user.username}`}
-        value={otp}
+        value={reset.oneTimePassword}
         onClose={() => onClose(`Password of ${user.username} reset`)}
       />
     );
   }
   const submit = async () => {
     const res = await act.run(() => api(`/api/users/${user.id}/password-reset`, { method: 'POST' }));
-    if (res) setOtp(res.value.oneTimePassword);
+    if (res) setReset(res.value);
   };
   return (
     <Dialog size="sm" title={`Reset the password of ${user.username}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel="Reset password" busy={act.busy} error={act.error} danger>

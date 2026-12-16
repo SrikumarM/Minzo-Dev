@@ -483,7 +483,7 @@ switcher's **All projects** and the first tab are one page.
 - **Form:** username and password. The first admin is created at `/signup` (**First-run setup** below), or with `minzo-server bootstrap-admin` ([README](../README.md#quick-start)).
 - **Set up this server.** On load the screen calls `GET /api/setup` once. On `200` - an install with no administrator yet - a panel above the form offers **Create the first administrator**, linking to `/signup`. On the `404` every set-up install answers, nothing changes.
 - **Submit:** `POST /api/auth/login`, then `GET /api/me`, `GET /api/permissions`, `GET /api/roles` and the projects, then the return URL or the last project's Dashboard.
-- **One-time password.** When the login answer has `mustChangePassword: true` (a new account, a reset or `bootstrap-admin`), the SPA shows a **Choose a password** form before anything else: current password, new password twice, `POST /api/me/password`. Every other call answers `403 password_change_required` until then.
+- **One-time password.** When the login answer has `mustChangePassword: true` (a new account, a reset or `bootstrap-admin`), the SPA shows a **Choose a password** form before anything else: current password, new password twice, `POST /api/me/password`. Every other call answers `403 password_change_required` until then. A one-time password that is too old is refused at sign-in with the server's message, which says to ask an administrator for a new one.
 
 | Response | Message |
 |---|---|
@@ -988,12 +988,12 @@ Route `/user-management/users`. Permission: `users.view`; under Own scope only t
 
 The screen has no tabs (ADR 0057). Two-step sign-in and single sign-on are tabs of Organization > Organization preferences ([section 25](#25-sign-in-and-two-step-sign-in)); the tab addresses of ADR 0052, `/admin/users/mfa` and `/admin/users/sso`, redirect there.
 
-- **Table:** user (username, display name and email), roles ("`<role>`, global" or "`<role>` in `<project>`"), two-step sign-in (On, Off, or a dash), state (Active, Must change password or Disabled). A search box filters by username, display name or email.
+- **Table:** user (username, display name and email), roles ("`<role>`, global" or "`<role>` in `<project>`"), two-step sign-in (On, Off, or a dash), state (Active, Must change password or Disabled). Under the state, a one-time password shows when it expires; once it has, the state is Active again and the line says when it expired. A search box filters by username, display name or email.
 - **Row actions.** Icon buttons in the row: **Edit**, **Disable** or **Enable**, and **Delete**. A three-dots menu (`ui/OverflowMenu.jsx`) holds the rest, each item named for the user it acts on: Reset the password, Resync two-step sign-in, API tokens and Reset two-step sign-in (the two-step items only when the user has a second factor enrolled, on the admin `mfa-resync` and `mfa-reset` routes the MFA tab also uses). On your own row the admin actions the server refuses on self (the password, token and two-step routes) are gone, and a **My account** icon opens the **My account** popup, which is where you manage your own account; a global Admin additionally gets **Disable my account** and **Delete my account**. Both sign you out at once. Two admins get a warning that says why instead: the installation's first administrator, whose account only another admin can disable or delete (`409 own_account`), and the only enabled global Admin (`409 last_admin`), so the installation never loses its last administrator. Each action shows only with its catalogue permission.
 
 | Action | Permission | Calls |
 |---|---|---|
-| **New user** (dialog): username, display name, email, roles | `users.create`, from a signed-in session | `POST /api/users`. The one-time password is shown once, to hand to the user. |
+| **New user** (dialog): username, display name, email, roles | `users.create`, from a signed-in session | `POST /api/users`. The one-time password is shown once, to hand to the user, with the time until which it works. |
 | **Edit** (dialog): display name, email, and roles: a global role select and project rows (a project select and a role select), at most one global role and one per project | `users.edit`, plus cover of every role assigned or removed | `PATCH /api/users/{id}` |
 | **Reset password** | `users.resetpassword` | `POST /api/users/{id}/password-reset` shows a new one-time password and signs the user out everywhere |
 | **API tokens**: list and revoke | `users.tokens` | `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` |
@@ -1401,7 +1401,7 @@ Added 2026-11-06 (ADR 0048, set-up guide [sso.md](sso.md)).
 
 **Security tab** (Policy on the fallback route). Three panels, each saved on its own (`security.manage`). Each number's hint names its unit and the range the server accepts, and a value outside it is refused in the form and again by `PUT /api/auth/settings`.
 
-- **Password policy:** the shortest (12 to 128 characters) and longest (16 to 256) password allowed, the fewest distinct characters (1 to 64; 1 turns the check off), and four checkboxes that require an uppercase letter, a lowercase letter, a digit and a symbol.
+- **Password policy:** the shortest (12 to 128 characters) and longest (16 to 256) password allowed, the fewest distinct characters (1 to 64; 1 turns the check off), how long a one-time password works (1 to 720 hours), and four checkboxes that require an uppercase letter, a lowercase letter, a digit and a symbol.
 - **Session policy:** sign out after no use for (5 to 10080 minutes), sign out after sign-in however active (1 to 720 hours), lock an account after failed sign-ins (0 to 100; 0 turns the lockout off), keep it locked for (1 to 10080 minutes), and the three sign-in attempts a minute: from one address (1 to 100), for one user from one address (1 to 100) and for one user from anywhere (1 to 1000).
 - **API policy:** a new token expires after (1 to 365 days) and the longest token lifetime (1 to 365 days).
 

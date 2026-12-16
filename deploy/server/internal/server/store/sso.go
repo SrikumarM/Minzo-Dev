@@ -29,6 +29,7 @@ type AuthSettings struct {
 	PasswordMinLength     int `json:"passwordMinLength"`
 	PasswordMaxLength     int `json:"passwordMaxLength"`
 	PasswordMinUnique     int `json:"passwordMinUnique"`
+	OneTimePasswordHours  int `json:"oneTimePasswordHours"`
 	SessionIdleMinutes    int `json:"sessionIdleMinutes"`
 	SessionAbsoluteHours  int `json:"sessionAbsoluteHours"`
 	LockoutThreshold      int `json:"lockoutThreshold"`
@@ -58,7 +59,7 @@ var authBools = []struct {
 // before ADR 0057, so an upgrade changes nothing. TestAuthDefaultsMatchMigration checks it against
 // the column defaults.
 var AuthDefaults = AuthSettings{
-	PasswordMinLength: 12, PasswordMaxLength: 256, PasswordMinUnique: 1,
+	PasswordMinLength: 12, PasswordMaxLength: 256, PasswordMinUnique: 1, OneTimePasswordHours: 72,
 	SessionIdleMinutes: 720, SessionAbsoluteHours: 168,
 	LockoutThreshold: 0, LockoutMinutes: 15,
 	TokenDefaultDays: 90, TokenMaxDays: 365,
@@ -87,6 +88,7 @@ var AuthRanges = []AuthRange{
 	{"passwordMinLength", "password_min_length", 12, 128, func(s *AuthSettings) *int { return &s.PasswordMinLength }},
 	{"passwordMaxLength", "password_max_length", 16, 256, func(s *AuthSettings) *int { return &s.PasswordMaxLength }},
 	{"passwordMinUnique", "password_min_unique", 1, 64, func(s *AuthSettings) *int { return &s.PasswordMinUnique }},
+	{"oneTimePasswordHours", "one_time_password_hours", 1, 720, func(s *AuthSettings) *int { return &s.OneTimePasswordHours }},
 	{"sessionIdleMinutes", "session_idle_minutes", 5, 10080, func(s *AuthSettings) *int { return &s.SessionIdleMinutes }},
 	{"sessionAbsoluteHours", "session_absolute_hours", 1, 720, func(s *AuthSettings) *int { return &s.SessionAbsoluteHours }},
 	{"lockoutThreshold", "lockout_threshold", 0, 100, func(s *AuthSettings) *int { return &s.LockoutThreshold }},

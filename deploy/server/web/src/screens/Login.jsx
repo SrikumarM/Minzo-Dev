@@ -149,7 +149,7 @@ export default function Login({ onSignedIn }) {
         <Field label="Password">
           <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
-        <Diagnostics error={act.error && (act.error.code === 'sso_required' ? act.error.message : (LOGIN_ERRORS[act.error.status] ?? act.error))} />
+        <Diagnostics error={act.error && (['sso_required', 'one_time_password_expired'].includes(act.error.code) ? act.error.message : (LOGIN_ERRORS[act.error.status] ?? act.error))} />
         <button type="submit" className="primary" disabled={act.busy}>
           {act.busy && <Dots />}
           Sign in

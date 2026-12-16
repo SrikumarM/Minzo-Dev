@@ -21,10 +21,12 @@ type User struct {
 	DisplayName        string
 	PasswordHash       string
 	MustChangePassword bool
-	Disabled           bool
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	Roles              []Assignment
+	// OTPExpiresAt is when a one-time password stops working; nil for any other password.
+	OTPExpiresAt *time.Time
+	Disabled     bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Roles        []Assignment
 	// RBACVersion is the rbac_state version read with the user; a newer one than the cached role
 	// matrix makes the matrix reload (plan R25).
 	RBACVersion int64
@@ -47,7 +49,7 @@ type Assignment struct {
 // userCols selects a users row aliased u, with its role assignments as JSON and the rbac_state
 // version.
 const userCols = `u.id, u.username, u.email, u.display_name, u.password_hash, u.must_change_password,
-	u.disabled, u.created_at, u.updated_at,
+	u.otp_expires_at, u.disabled, u.created_at, u.updated_at,
 	coalesce((SELECT json_agg(json_build_object('role', ur.role_id, 'project', coalesce(p.name, ''))
 		ORDER BY p.name NULLS FIRST, ur.role_id)
 		FROM user_roles ur LEFT JOIN projects p ON p.id = ur.project_id
@@ -59,16 +61,27 @@ const userCols = `u.id, u.username, u.email, u.display_name, u.password_hash, u.
 func scanUser(row pgx.Row, extra ...any) (User, error) {
 	var u User
 	err := row.Scan(append([]any{&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.PasswordHash,
-		&u.MustChangePassword, &u.Disabled, &u.CreatedAt, &u.UpdatedAt, &u.Roles, &u.RBACVersion, &u.MFAEnabled, &u.RequireMFA, &u.Initial}, extra...)...)
+		&u.MustChangePassword, &u.OTPExpiresAt, &u.Disabled, &u.CreatedAt, &u.UpdatedAt, &u.Roles, &u.RBACVersion, &u.MFAEnabled, &u.RequireMFA, &u.Initial}, extra...)...)
 	return u, err
+}
+
+// OTPExpired reports whether the user's password is a one-time password that no longer works.
+func (u User) OTPExpired() bool {
+	return u.MustChangePassword && u.OTPExpiresAt != nil && !u.OTPExpiresAt.After(time.Now())
+}
+
+// otpExpirySQL is the otp_expires_at of a password being stored: set when the boolean parameter
+// mustChange makes it a one-time password, by the sign-in policy of that moment.
+func otpExpirySQL(mustChange string) string {
+	return "CASE WHEN " + mustChange + " THEN now() + (SELECT one_time_password_hours FROM auth_settings) * interval '1 hour' END"
 }
 
 // CreateUser inserts a user, the first one ever as the initial account; a username taken in any letter
 // case returns ErrConflict.
 func CreateUser(ctx context.Context, db DB, username, email, displayName, hash string, mustChange bool) (User, error) {
 	var id int64
-	err := db.QueryRow(ctx, `INSERT INTO users (username, email, display_name, password_hash, must_change_password, initial)
-		VALUES ($1, $2, $3, $4, $5, NOT EXISTS (SELECT 1 FROM users)) RETURNING id`, username, email, displayName, hash, mustChange).Scan(&id)
+	err := db.QueryRow(ctx, `INSERT INTO users (username, email, display_name, password_hash, must_change_password, otp_expires_at, initial)
+		VALUES ($1, $2, $3, $4, $5, `+otpExpirySQL("$5")+`, NOT EXISTS (SELECT 1 FROM users)) RETURNING id`, username, email, displayName, hash, mustChange).Scan(&id)
 	if err != nil {
 		return User{}, conflict(err)
 	}
@@ -164,7 +177,8 @@ func SetPassword(ctx context.Context, tx pgx.Tx, id int64, hash string, mustChan
 	// self-change after a lockout expires starts clean.
 	_, err := tx.Exec(ctx, `WITH s AS (DELETE FROM sessions WHERE user_id = $1 AND $3),
 		t AS (DELETE FROM api_tokens WHERE user_id = $1)
-		UPDATE users SET password_hash = $2, must_change_password = $3, failed_logins = 0, locked_until = NULL, updated_at = now() WHERE id = $1`,
+		UPDATE users SET password_hash = $2, must_change_password = $3, otp_expires_at = `+otpExpirySQL("$3")+`,
+			failed_logins = 0, locked_until = NULL, updated_at = now() WHERE id = $1`,
 		id, hash, mustChange)
 	return err
 }

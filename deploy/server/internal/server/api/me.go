@@ -21,22 +21,13 @@ func (s *Server) me(c *call) error {
 	}
 	var e effective
 	e.Global, e.Projects = c.p.Effective()
-	u := toUser(c.p.User)
-	u.MustChangePassword = passwordDue(c.caller)
 	writeJSON(c.w, http.StatusOK, struct {
 		userJSON
 		Effective effective `json:"effective"`
 		// MFAEnrolmentRequired: every route but enrolment answers 403 until a second factor is set up.
 		MFAEnrolmentRequired bool `json:"mfaEnrolmentRequired"`
-	}{u, e, mfaDue(c.caller)})
+	}{toUser(c.p.User), e, mfaDue(c.caller)})
 	return nil
-}
-
-// passwordDue reports whether the caller must replace a one-time password before anything else:
-// only a session that started with that password. A person who came through single sign-on never
-// used it, and an API token outlives no reset (SetPassword), so it was made by such a person.
-func passwordDue(c auth.Caller) bool {
-	return c.User.MustChangePassword && c.Via == auth.ViaSession && c.User.SessionVia != "oidc"
 }
 
 // changePassword replaces the caller's password after checking the current one, ends the

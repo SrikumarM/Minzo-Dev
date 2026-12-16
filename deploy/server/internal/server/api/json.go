@@ -178,8 +178,10 @@ type userJSON struct {
 	Email              string `json:"email"`
 	Disabled           bool   `json:"disabled"`
 	MustChangePassword bool   `json:"mustChangePassword"`
-	MFAEnabled         bool   `json:"mfaEnabled"`
-	Initial            bool   `json:"initial"`
+	// OTPExpiresAt is when the one-time password stops working, while MustChangePassword is true.
+	OTPExpiresAt *string `json:"oneTimePasswordExpiresAt,omitempty"`
+	MFAEnabled   bool    `json:"mfaEnabled"`
+	Initial      bool    `json:"initial"`
 	// MFAEnrolledAt and RecoveryCodesLeft come with the user list only (Users > Two-step tab).
 	MFAEnrolledAt     *string    `json:"mfaEnrolledAt,omitempty"`
 	RecoveryCodesLeft *int       `json:"recoveryCodesLeft,omitempty"`
@@ -189,7 +191,7 @@ type userJSON struct {
 
 func toUser(u store.User) userJSON {
 	return userJSON{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Email: u.Email,
-		Disabled: u.Disabled, MustChangePassword: u.MustChangePassword, MFAEnabled: u.MFAEnabled, Initial: u.Initial, Roles: toRoles(u.Roles), CreatedAt: ts(u.CreatedAt)}
+		Disabled: u.Disabled, MustChangePassword: u.MustChangePassword, OTPExpiresAt: optTS(u.OTPExpiresAt), MFAEnabled: u.MFAEnabled, Initial: u.Initial, Roles: toRoles(u.Roles), CreatedAt: ts(u.CreatedAt)}
 }
 
 func toRoles(as []store.Assignment) []roleJSON {

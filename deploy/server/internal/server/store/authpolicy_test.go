@@ -105,6 +105,11 @@ func TestAuthSettingsCheckConstraints(t *testing.T) {
 			st.SessionAbsoluteHours = 0
 			return st
 		}()},
+		{"a one-time password that never expires", func() store.AuthSettings {
+			st := store.AuthDefaults
+			st.OneTimePasswordHours = 0
+			return st
+		}()},
 		{"a login limit a brute force would not notice", func() store.AuthSettings {
 			st := store.AuthDefaults
 			st.LoginLimitAddress = 100000

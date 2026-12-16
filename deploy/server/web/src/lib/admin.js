@@ -119,6 +119,7 @@ export const PASSWORD_FIELDS = [
   { key: 'passwordMinLength', label: 'Shortest password allowed', unit: 'characters', min: 12, max: 128 },
   { key: 'passwordMaxLength', label: 'Longest password allowed', unit: 'characters', min: 16, max: 256 },
   { key: 'passwordMinUnique', label: 'Fewest distinct characters', unit: 'characters, 1 turns the check off', min: 1, max: 64 },
+  { key: 'oneTimePasswordHours', label: 'A one-time password works for', unit: 'hours, then an administrator resets it again', min: 1, max: 720 },
   { key: 'passwordRequireUpper', label: 'Require an uppercase letter', bool: true },
   { key: 'passwordRequireLower', label: 'Require a lowercase letter', bool: true },
   { key: 'passwordRequireDigit', label: 'Require a digit', bool: true },

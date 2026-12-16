@@ -228,36 +228,44 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 }
 
-// TestSSONeedsNoOneTimePassword: a user an admin created by hand, linked by email, works at once
-// after single sign-on, while the unused one-time password still has to be replaced by whoever signs
-// in with it.
-func TestSSONeedsNoOneTimePassword(t *testing.T) {
+// TestSSORemovesOneTimePassword: a user an admin created by hand, linked by email, works at once after
+// single sign-on. The one-time password is gone with that: it opens nothing, and a session that began
+// with it ends instead of going on without a chosen password. A password the user chose stays.
+func TestSSORemovesOneTimePassword(t *testing.T) {
 	e := newSSOEnv(t)
 	if _, err := e.pool.Exec(ctx, "UPDATE oidc_providers SET link_by_email = true, auto_create = false WHERE id = $1", e.id); err != nil {
 		t.Fatal(err)
 	}
-	otp := e.do(req{method: "POST", path: "/api/users", cookie: e.session(e.admin), csrf: true, body: map[string]any{
+	admin := e.session(e.admin)
+	otp := e.do(req{method: "POST", path: "/api/users", cookie: admin, csrf: true, body: map[string]any{
 		"username": "ben", "email": "ben@corp.example", "roles": []map[string]any{{"role": "developer", "project": "web"}}}}).
 		want(http.StatusCreated).json()["oneTimePassword"].(string)
+	r, local := e.login("ben", otp, "192.0.2.9")
+	r.want(http.StatusOK)
 
 	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "Ben@corp.example", "email_verified": true})
 	_, sso := e.signIn("/", nil)
 	me := e.do(req{method: "GET", path: "/api/me", cookie: sso}).want(http.StatusOK).json()
-	if me["username"] != "ben" || me["mustChangePassword"] != false {
+	if me["username"] != "ben" || me["mustChangePassword"] != false || me["oneTimePasswordExpiresAt"] != nil {
 		t.Fatalf("me after single sign-on: %v", me)
 	}
 	e.do(req{method: "GET", path: "/api/projects", cookie: sso}).want(http.StatusOK)
-	ben, _ := store.UserByName(ctx, e.pool, "ben")
-	e.do(req{method: "GET", path: "/api/projects", bearer: e.token(ben)}).want(http.StatusOK)
+	e.do(req{method: "GET", path: "/api/me", cookie: local}).want(http.StatusUnauthorized)
+	r, _ = e.login("ben", otp, "192.0.2.9")
+	r.want(http.StatusUnauthorized)
 
-	r, local := e.login("ben", otp, "192.0.2.9")
+	// After a reset the user signs in locally, chooses a password and keeps it through single sign-on.
+	ben, _ := store.UserByName(ctx, e.pool, "ben")
+	otp = e.do(req{method: "POST", path: "/api/users/" + itoa(ben.ID) + "/password-reset", cookie: admin, csrf: true}).
+		want(http.StatusOK).json()["oneTimePassword"].(string)
+	r, local = e.login("ben", otp, "192.0.2.10")
 	r.want(http.StatusOK)
-	if me := e.do(req{method: "GET", path: "/api/me", cookie: local}).want(http.StatusOK).json(); me["mustChangePassword"] != true {
-		t.Fatal("the one-time password no longer has to be replaced")
-	}
-	if code := e.do(req{method: "GET", path: "/api/projects", cookie: local}).want(http.StatusForbidden).code(); code != "password_change_required" {
-		t.Fatal(code)
-	}
+	e.do(req{method: "POST", path: "/api/me/password", cookie: local, csrf: true,
+		body: map[string]string{"currentPassword": otp, "newPassword": "a new long password"}}).want(http.StatusNoContent)
+	e.signIn("/", nil)
+	e.do(req{method: "GET", path: "/api/me", cookie: local}).want(http.StatusOK)
+	r, _ = e.login("ben", "a new long password", "192.0.2.10")
+	r.want(http.StatusOK)
 }
 
 func TestSafeNext(t *testing.T) {

@@ -96,13 +96,18 @@ func (s *Server) login(c *call) error {
 	if err != nil {
 		return err
 	}
-	if required {
+	// Only someone who typed the right password gets one of these two answers.
+	if required || u.OTPExpired() {
+		reason, refused := "sso_required", errSSORequired
+		if !required {
+			reason, refused = "otp_expired", errOTPExpired
+		}
 		ev := store.Event{ActorID: u.ID, Action: "auth.login_failed", TargetType: "user", TargetID: strconv.FormatInt(u.ID, 10),
-			Data: map[string]any{"reason": "sso_required", "address": addr}}
+			Data: map[string]any{"reason": reason, "address": addr}}
 		if err := store.Audit(c.ctx(), s.pool, ev); err != nil {
 			return err
 		}
-		return errSSORequired
+		return refused
 	}
 	// A confirmed second factor: no session yet, only a short-lived token for the code step.
 	if u.MFAEnabled {

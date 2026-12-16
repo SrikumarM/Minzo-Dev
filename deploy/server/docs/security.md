@@ -253,7 +253,7 @@ live in this server. They are off by default ([configuration.md](configuration.m
 | Job token | `mzj_` + 43 characters | Server, at claim | `X-Job-Token` on job-scoped agent calls; `Authorization: Bearer` on the git proxy (since M6) | SHA-256 (`dispatches.job_token_hash`) | While the dispatch runs: at most `timeout_at` plus the cancel grace | Cleared on complete, and when the server fails or requeues the dispatch |
 | Session | `__Host-mz_session` cookie, 32 random bytes | Server, at login | SPA calls | SHA-256 (`sessions.id_hash`) | `sessionIdleMinutes` idle (12 h default); `sessionAbsoluteHours` at most (7 days default). An open, visible web UI tab keeps it in use | Logout; expiry; the user is disabled, their password is reset, or they change it in another session |
 | API token | `mzt_` + 43 characters | User, from a signed-in session | `Authorization: Bearer` on `/api/*` | SHA-256 (`api_tokens.token_hash`) | `tokenDefaultDays` (90) by default, at most `tokenMaxDays` (365) | Delete the token; the user is disabled or their password is reset |
-| One-time password | random text | Server, at user creation, password reset or `bootstrap-admin` | First sign-in with it only: every other call of that session is refused until it is replaced. Single sign-on does not need it | argon2id, like any password | Until replaced | A new reset |
+| One-time password | random text | Server, at user creation, password reset or `bootstrap-admin` | First sign-in with it only: every other call is refused until it is replaced | argon2id, like any password | `oneTimePasswordHours` (72) at most | Replacing it; the user's first single sign-on, which leaves the account without a local password; a new reset |
 | Setup token | `mzt_` + 43 characters | Server, at start, only while no enabled global Admin exists | `POST /api/setup/verify` and `POST /api/setup` only, to create the first administrator | SHA-256 (`setup_token.token_hash`) | 24 hours, single use | The first claim; `minzo-server setup-token --rotate`; any other route to an administrator, which makes every setup route `404` |
 | Presigned URL | URL | Server, at presign, to the agent running the dispatch under its job token | One PUT or GET of one object; a PUT URL also signs the size | Not stored; the agent masks it in the job's logs | 15 min | Expiry |
 | Webhook secret | per connection | Admin | Verify webhook deliveries | AES-GCM (`connections.webhook_secret_enc`) | Until changed | Change it, or remove it with `webhookSecret: null` |
@@ -410,7 +410,8 @@ switches of the same row sit on other tabs: Require SSO needs `auth.manage` (Sin
 require MFA needs `mfa.manage` (MFA tab).
 
 Each one carries the range it may move in, refused by the route with `400` and again by the table's
-`CHECK` constraints: `passwordMinLength` 12 to 128, `sessionIdleMinutes` 5 to 10080,
+`CHECK` constraints: `passwordMinLength` 12 to 128, `oneTimePasswordHours` 1 to 720 (30 days),
+`sessionIdleMinutes` 5 to 10080,
 `sessionAbsoluteHours` 1 to 720 (30 days), `tokenDefaultDays` and `tokenMaxDays` 1 to 365,
 `loginLimitAddress` and `loginLimitUserAddress` 1 to 100, `loginLimitUser` 1 to 1000. These cannot
 be set to "never" and cannot be widened without limit, because a setting with no ceiling would be

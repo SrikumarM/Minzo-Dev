@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/auth"
@@ -188,6 +189,53 @@ func TestOneTimePassword(t *testing.T) {
 	e.do(req{method: "GET", path: "/api/users", cookie: c}).want(http.StatusOK)
 	if len(e.audits("auth.password_change")) != 1 {
 		t.Error("no auth.password_change row")
+	}
+}
+
+// TestOneTimePasswordExpires: the sign-in policy says how long a one-time password works. After that
+// only someone who types it right is told so, and a reset gives a new one.
+func TestOneTimePasswordExpires(t *testing.T) {
+	e := newEnv(t)
+	admin := e.session(e.user("admin", global("admin")))
+	e.putPolicy(admin, map[string]any{"oneTimePasswordHours": 2}).want(http.StatusOK)
+	created := e.do(req{method: "POST", path: "/api/users", cookie: admin, csrf: true, body: map[string]any{"username": "dev.tan"}}).
+		want(http.StatusCreated).json()
+	user, otp := created["user"].(map[string]any), created["oneTimePassword"].(string)
+	until, err := time.Parse(time.RFC3339, user["oneTimePasswordExpiresAt"].(string))
+	if left := time.Until(until); err != nil || left < 119*time.Minute || left > 121*time.Minute {
+		t.Fatalf("expires in %v, %v; want 2 hours", left, err)
+	}
+	u, _ := store.UserByName(ctx, e.pool, "dev.tan")
+	r, early := e.login("dev.tan", otp, "192.0.2.1")
+	r.want(http.StatusOK)
+
+	e.pool.Exec(ctx, "UPDATE users SET otp_expires_at = now() - interval '1 minute' WHERE id = $1", u.ID)
+	r, _ = e.login("dev.tan", otp, "192.0.2.2")
+	if code := r.want(http.StatusForbidden).code(); code != "one_time_password_expired" {
+		t.Fatal(code)
+	}
+	r, _ = e.login("dev.tan", "a wrong password", "192.0.2.2")
+	if code := r.want(http.StatusUnauthorized).code(); code != "unauthorized" {
+		t.Fatal(code)
+	}
+	if es := e.audits("auth.login_failed"); len(es) != 2 || es[0].Data["reason"] != "otp_expired" && es[1].Data["reason"] != "otp_expired" {
+		t.Fatalf("audit rows %+v", es)
+	}
+	// A session from before the expiry still has to choose a password.
+	if code := e.do(req{method: "GET", path: "/api/projects", cookie: early}).want(http.StatusForbidden).code(); code != "password_change_required" {
+		t.Fatal(code)
+	}
+
+	again := e.do(req{method: "POST", path: "/api/users/" + itoa(u.ID) + "/password-reset", cookie: admin, csrf: true}).want(http.StatusOK).json()
+	if s, _ := again["oneTimePasswordExpiresAt"].(string); s == "" {
+		t.Fatalf("reset answer %v", again)
+	}
+	r, c := e.login("dev.tan", again["oneTimePassword"].(string), "192.0.2.3")
+	r.want(http.StatusOK)
+	e.do(req{method: "POST", path: "/api/me/password", cookie: c, csrf: true,
+		body: map[string]string{"currentPassword": again["oneTimePassword"].(string), "newPassword": "a new long password"}}).want(http.StatusNoContent)
+	if me := e.do(req{method: "GET", path: "/api/me", cookie: c}).want(http.StatusOK).json(); me["oneTimePasswordExpiresAt"] != nil {
+		t.Fatalf("a chosen password expires: %v", me)
 	}
 }
 

@@ -115,7 +115,7 @@ test('a renewal sets the expiry to now plus the days', () => {
 
 test('each policy group form refuses a number outside its range before the server has to', () => {
   const settings = {
-    passwordMinLength: 12, passwordMaxLength: 256, passwordMinUnique: 1,
+    passwordMinLength: 12, passwordMaxLength: 256, passwordMinUnique: 1, oneTimePasswordHours: 72,
     passwordRequireUpper: true, passwordRequireLower: false, passwordRequireDigit: true, passwordRequireSymbol: false,
     sessionIdleMinutes: 720, sessionAbsoluteHours: 168, lockoutThreshold: 0, lockoutMinutes: 15,
     loginLimitAddress: 5, loginLimitUserAddress: 5, loginLimitUser: 50,

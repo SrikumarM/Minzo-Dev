@@ -85,6 +85,7 @@ Every error has the same body:
 | 403 | `escalation` | The change would give away permissions the caller does not hold at the same or a wider scope: a role's grants, a role assignment, a password reset, a disable or an enable. The message names the missing permissions ([/api/roles](#apiroles), [/api/users](#apiusers)) |
 | 403 | `self_assignment` | A caller without a global Admin assignment changes their own role assignments |
 | 403 | `approver_role` | A caller without a global Admin assignment creates a user with, or assigns, a role that an approval check's `approverRoles` names, or resets the password of or disables a user who holds one, without holding that role in the same project or globally ([/api/users](#apiusers)) |
+| 403 | `one_time_password_expired` | A password sign-in with a one-time password that is too old ([POST /api/auth/login](#post-apiauthlogin)) |
 | 403 | `password_change_required` | The user must replace their one-time password first. Only `GET /api/me`, `POST /api/me/password` and logout work until then |
 | 403 | `mfa_enrolment_required` | A second factor is required and the user has none yet ([GET /api/me](#get-apime)). An API token of such a user is refused the same way |
 | 403 | `sso_required` | A password sign-in of a user who must use single sign-on ([POST /api/auth/login](#post-apiauthlogin)) |
@@ -241,7 +242,7 @@ The cookie has no expiry date, so the browser drops it when it closes. When `mus
 
 When the user has a second factor (ADR 0048), a right password answers `200` with `{"mfaRequired": true, "mfaToken": "…"}` and no cookie; the client sends the token and a code to `POST /api/auth/mfa` within five minutes.
 
-Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password or disabled user, all with the same body), `403 forbidden` (no `X-Requested-With`), `403 sso_required` (right password, but "require single sign-on" is on, a provider is enabled and the user is not a global Admin), `429 rate_limited`.
+Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password or disabled user, all with the same body), `403 forbidden` (no `X-Requested-With`), `403 sso_required` (right password, but "require single sign-on" is on, a provider is enabled and the user is not a global Admin), `403 one_time_password_expired` (right password, but it is a one-time password older than `oneTimePasswordHours`; an administrator resets it), `429 rate_limited`.
 
 ### POST /api/auth/logout
 
@@ -249,7 +250,7 @@ Permission: a signed-in session; an API token gets `403`. Deletes the session an
 
 ### GET /api/me
 
-Permission: a signed-in caller, session or token. Works while a one-time password is pending; `mustChangePassword` is `true` only in a session that started with that password, not after single sign-on.
+Permission: a signed-in caller, session or token. Works while a one-time password is pending; then `mustChangePassword` is `true` and `oneTimePasswordExpiresAt` says until when that password works (absent otherwise).
 
 ```json
 {
@@ -2947,10 +2948,10 @@ HTTP/1.1 201 Created
 
 - A username is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, unique in any letter case (`409 conflict` otherwise). A display name is at most 100 characters, an email at most 254.
 - `roles` holds at most one global role (`"project": null`) and at most one role per project. An unknown role or project is `400`.
-- The one-time password is shown once. The user must replace it at first sign-in.
+- The one-time password is shown once. The user must replace it at the first sign-in with it. It works for `oneTimePasswordHours` ([PUT /api/auth/settings](#put-apiauthsettings)); while it waits, the user has `mustChangePassword` `true` and `oneTimePasswordExpiresAt`, which lies in the past once it has expired. The user's first single sign-on removes it: it stops working, `mustChangePassword` turns `false`, and any session that began with it ends. The account then has no local password until an administrator resets it.
 - In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Since M14b, `PATCH` changes the profile and the role assignments only: a body with `disabled` is `400 bad_request`, as an unknown field. Use the disable and enable routes.
 - Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back. Disabling or enabling a user who already is so answers `200` and writes no audit row.
-- A password reset returns `{"oneTimePassword": "…"}`, ends the user's sessions and deletes their API tokens.
+- A password reset returns `{"oneTimePassword": "…", "oneTimePasswordExpiresAt": "…"}`, ends the user's sessions and deletes their API tokens.
 - A delete frees the username for reuse (ADR 0052). Its roles, sessions, API tokens, sign-in identities, second factor, stars and personal notification channels are deleted first. A user that nothing in the history names is then removed outright. A user that runs, approvals, leases or audit entries name cannot be removed without orphaning that history, so the row is kept as a tombstone instead: marked deleted and disabled, its email and password cleared, and its username suffixed with `#<id>` so the plain name is free. Either way a new account can take the name. A deleted user is `404` on every `/api/users/{id}` route and leaves the list; to keep an account but stop sign-in, disable it instead (reversible). A `confirm` that is not the username exactly is `400 confirm_mismatch`; only a global Admin can delete their own account, while another enabled one remains; anyone else is `409 own_account`.
 - `initial` is `true` on the installation's first account, the one the first-run setup or `bootstrap-admin` made. It cannot disable or delete itself (`409 own_account`); another global Admin can.
 - Audited as `user.create`, `user.update` (the changed profile fields), `role.assign` and `role.revoke` (one row per assignment added or removed), `user.disable`, `user.enable`, `user.delete` (the username and roles) and `user.password_reset`.
@@ -3481,6 +3482,7 @@ Permission: any of `auth.view`, `security.view` or `mfa.view`. The row backs thr
 {
   "requireSso": false, "requireMfa": false,
   "passwordMinLength": 12, "passwordMaxLength": 256, "passwordMinUnique": 1,
+  "oneTimePasswordHours": 72,
   "passwordRequireUpper": false, "passwordRequireLower": false,
   "passwordRequireDigit": false, "passwordRequireSymbol": false,
   "sessionIdleMinutes": 720, "sessionAbsoluteHours": 168,
@@ -3501,6 +3503,7 @@ Each number has a range it must be inside, and `400 bad_request` names the first
 | `passwordMinLength` | int | 12 | 12 to 128 | Shortest password `POST /api/me/password` accepts; never above `passwordMaxLength` |
 | `passwordMaxLength` | int | 256 | 16 to 256 | Longest password accepted (argon2id, so the length is not a cost limit) |
 | `passwordMinUnique` | int | 1 | 1 to 64 | Fewest distinct characters a password must use |
+| `oneTimePasswordHours` | int | 72 | 1 to 720 | How long a new one-time password works; one already made keeps its time |
 | `passwordRequireUpper` | bool | `false` | — | Require an uppercase letter |
 | `passwordRequireLower` | bool | `false` | — | Require a lowercase letter |
 | `passwordRequireDigit` | bool | `false` | — | Require a digit |

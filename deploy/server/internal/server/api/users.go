@@ -359,12 +359,15 @@ func (s *Server) resetPassword(c *call) error {
 		if err := store.SetPassword(c.ctx(), tx, u.ID, hash, true); err != nil {
 			return err
 		}
+		if u, err = store.UserByID(c.ctx(), tx, u.ID); err != nil {
+			return err
+		}
 		return c.audit(tx, "user.password_reset", "user", strconv.FormatInt(u.ID, 10), nil)
 	})
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, map[string]any{"oneTimePassword": otp})
+	writeJSON(c.w, http.StatusOK, map[string]any{"oneTimePassword": otp, "oneTimePasswordExpiresAt": optTS(u.OTPExpiresAt)})
 	return nil
 }
 
