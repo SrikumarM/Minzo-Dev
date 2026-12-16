@@ -16,7 +16,7 @@ import { PageHeader } from './ui/PageHeader.jsx';
 import { PageLine } from './ui/PageLine.jsx';
 import { Popover } from './ui/Popover.jsx';
 import { ProjectSwitch } from './ui/ProjectSwitch.jsx';
-import { ListSkeleton } from './ui/Skeleton.jsx';
+import { useSplash } from './ui/splash.js';
 import { Tip } from './ui/Tip.jsx';
 import { Toasts } from './ui/Toast.jsx';
 import { UploadCard } from './ui/UploadCard.jsx';
@@ -190,6 +190,16 @@ export default function App() {
   useEffect(() => {
     if (away) navigate(away, { replace: true });
   }, [away]);
+  // The first-run setup screen is the one page that needs no session, and must show before /api/me
+  // has even answered: on a fresh install it answers 401 (ADR 0062).
+  const signup = !session && route.name === 'signup';
+  const loading = !bootError && !signup && session === undefined;
+  useSplash(loading, !!away);
+  // enter opens the app after a sign-in step: the splash shows until the projects are loaded.
+  const enter = () => {
+    setSession(undefined);
+    return load();
+  };
 
   if (bootError) {
     return (
@@ -201,20 +211,13 @@ export default function App() {
       </main>
     );
   }
-  // The first-run setup screen is the one page that needs no session, and must show before /api/me
-  // has even answered: on a fresh install it answers 401 (ADR 0062).
-  if (!session && route.name === 'signup') return <Signup onCreated={load} />;
-  if (session === undefined || away)
-    return (
-      <main className="mx-auto max-w-[720px] px-4 py-16">
-        <ListSkeleton rows={4} />
-      </main>
-    );
+  if (signup) return <Signup onCreated={load} />;
+  if (loading || away) return null;
   if (session === null) {
-    return <Login onSignedIn={(user) => (user.mustChangePassword ? setSession({ me: user, roles: [], projects: [], catalogue: [] }) : load())} />;
+    return <Login onSignedIn={(user) => (user.mustChangePassword ? setSession({ me: user, roles: [], projects: [], catalogue: [] }) : enter())} />;
   }
-  if (session.me.mustChangePassword) return <ChoosePassword onDone={load} />;
-  if (session.me.mfaEnrolmentRequired) return <SetUpTwoStep onDone={load} />;
+  if (session.me.mustChangePassword) return <ChoosePassword onDone={enter} />;
+  if (session.me.mfaEnrolmentRequired) return <SetUpTwoStep onDone={enter} />;
 
   const value = {
     ...session,

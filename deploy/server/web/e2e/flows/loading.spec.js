@@ -2,9 +2,9 @@
 //
 // ADR 0046: a page that is loading shows a skeleton shaped like its content (header, tabs, stage
 // cards, log area on the run page) with a shimmer, still under reduced motion, then the content.
-// Dots in a pressed button, a delete popup that opens before its preview is there, and the line at
-// the top while a page loads.
-import { test, expect, as, seed } from '../setup.mjs';
+// Dots in a pressed button, a delete popup that opens before its preview is there, the line at the top
+// while a page loads, and the opening page with the application's name.
+import { test, expect, as, login, seed } from '../setup.mjs';
 
 test.use({ storageState: as('admin'), allowCalls: ['409 /api/pools'] });
 
@@ -127,4 +127,52 @@ test('the line at the top runs while a page loads its first data, and a refresh 
   await again;
   await page.waitForTimeout(300);
   await expect(line).toHaveCount(0);
+});
+
+test('the opening page shows the name before the script runs, and leaves when the session is loaded', async ({ page }) => {
+  const script = await hold(page, '**/assets/*.js');
+  const me = await hold(page, '**/api/me');
+  await page.goto('/p/web', { waitUntil: 'commit' });
+  const splash = page.locator('#splash');
+  const { appName } = await (await page.request.get('/api/org/identity', { headers: { 'X-Requested-With': 'minzo' } })).json();
+  await expect(splash.locator('.splash-name')).toHaveText(appName);
+  await expect(splash.locator('.splash-name i')).toHaveCount(appName.replace(/\s/g, '').length);
+  await expect(splash.locator('.dots')).toBeVisible();
+  const letter = splash.locator('.splash-name i').last();
+  expect(await letter.evaluate((e) => getComputedStyle(e).animationName)).toBe('splash-letter');
+  const box = await splash.boundingBox();
+  expect([box.x, box.y, box.width, box.height]).toEqual([0, 0, ...Object.values(page.viewportSize())]);
+  script();
+  await page.waitForRequest('**/api/me');
+  await expect(splash).toBeVisible(); // the same element goes on while the session loads
+  me();
+  await expect(page.getByRole('heading', { level: 1, name: 'web' })).toBeVisible();
+  await expect(splash).toHaveCount(0);
+
+  // a redirect inside the app, here the name's link to the landing page, does not bring it back
+  await page.evaluate(() => {
+    window.splashes = 0;
+    new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => n.id === 'splash' && window.splashes++))).observe(document.body, { childList: true });
+  });
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Environments' }).click();
+  await expect(page).toHaveURL(/\/environments$/);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: appName, exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/web$/);
+  expect(await page.evaluate(() => window.splashes)).toBe(0);
+});
+
+test('after a right password the opening page shows until the projects are loaded', async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  await expect(page.locator('#splash')).toHaveCount(0);
+  const release = await hold(page, /\/api\/projects(\?|$)/);
+  await login(page, 'viewer');
+  await expect(page.locator('#splash .splash-name')).not.toBeEmpty();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toHaveCount(0);
+  release();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await expect(page.locator('#splash')).toHaveCount(0);
+  await context.close();
 });

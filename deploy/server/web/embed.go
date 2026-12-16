@@ -10,12 +10,15 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"fmt"
 	"html"
 	"io/fs"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 //go:embed all:dist
@@ -49,18 +52,52 @@ func Handler(identity Identity) http.Handler {
 var (
 	titleTag = regexp.MustCompile(`<title>[^<]*</title>`)
 	iconTag  = regexp.MustCompile(`<link rel="icon"[^>]*>`)
+	nameTag  = regexp.MustCompile(`<p class="splash-name"[^>]*></p>`)
 )
 
-// branded is index with the identity's name as its title and its logo, when it has one, as the
-// tab icon. Both are HTML-escaped, so a name cannot add markup.
+// branded is index with the identity's name as its title and on the opening page, and its logo, when
+// it has one, as the tab icon. Both are HTML-escaped, so a name cannot add markup.
 func branded(index []byte, name, logoURL string) []byte {
 	if name != "" {
 		index = titleTag.ReplaceAllLiteral(index, []byte("<title>"+html.EscapeString(name)+"</title>"))
+		index = nameTag.ReplaceAllLiteral(index, []byte(splashName(name)))
 	}
 	if logoURL != "" {
 		index = iconTag.ReplaceAllLiteral(index, []byte(`<link rel="icon" href="`+html.EscapeString(logoURL)+`">`))
 	}
 	return index
+}
+
+// splashName is name as the opening page draws it (web/src/app.css .splash-name): one element for
+// each letter, in one of ten steps, so every name takes the same time to appear. Scripts that join or
+// stack their letters, and names with combining marks, appear word by word.
+func splashName(name string) string {
+	words := strings.Fields(name)
+	letters := utf8.RuneCountInString(strings.Join(words, ""))
+	class := "splash-name"
+	if letters+len(words)-1 > 18 {
+		class += " long"
+	}
+	split := ""
+	if strings.ContainsFunc(name, func(r rune) bool {
+		return !unicode.In(r, unicode.Common, unicode.Latin, unicode.Greek, unicode.Cyrillic, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+	}) {
+		split = " "
+	}
+	var b strings.Builder
+	i := 0
+	for n, w := range words {
+		if n > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString("<span>")
+		for _, part := range strings.Split(w, split) {
+			fmt.Fprintf(&b, `<i class="d%d">%s</i>`, i*10/max(10, letters), html.EscapeString(part))
+			i++
+		}
+		b.WriteString("</span>")
+	}
+	return `<p class="` + class + `" aria-hidden="true">` + b.String() + `</p>`
 }
 
 func handler(fsys fs.FS, identity Identity) http.Handler {

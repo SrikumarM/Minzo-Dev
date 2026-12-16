@@ -78,6 +78,28 @@ func TestBuilt(t *testing.T) {
 	}
 }
 
+// The opening page has the name letter by letter in ten steps at most, escaped; a script whose letters
+// join appears word by word.
+func TestSplashName(t *testing.T) {
+	empty := `<p class="splash-name" aria-hidden="true"></p>`
+	arabic := "\u0645\u0637\u0627\u0631"
+	for name, want := range map[string]string{
+		"A <b":        `<p class="splash-name" aria-hidden="true"><span><i class="d0">A</i></span> <span><i class="d1">&lt;</i><i class="d2">b</i></span></p>`,
+		arabic + " X": `<p class="splash-name" aria-hidden="true"><span><i class="d0">` + arabic + `</i></span> <span><i class="d1">X</i></span></p>`,
+	} {
+		if got := string(branded([]byte(empty), name, "")); got != want {
+			t.Errorf("splash of %q = %q, want %q", name, got, want)
+		}
+	}
+	long := splashName("International Build Platform")
+	if !strings.Contains(long, `class="splash-name long"`) || !strings.Contains(long, "d9") || strings.Contains(long, "d10") {
+		t.Errorf("long name: %q, want the long class and ten steps", long)
+	}
+	if got := string(branded([]byte(empty), "", "")); got != empty {
+		t.Errorf("no name: %q, want the page as built", got)
+	}
+}
+
 // The tab shows the active branding's name and logo from the first byte, escaped; a failed lookup
 // serves the page as built.
 func TestBrandedIndex(t *testing.T) {

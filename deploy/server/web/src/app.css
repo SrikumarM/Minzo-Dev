@@ -524,6 +524,76 @@
   }
 }
 
+/* The opening page (index.html #splash, filled by web/embed.go): the letters of the name come in over
+   0.8 s in ten steps, .d0 to .d9, however long the name is. Its zoom undoes the Text size preference,
+   which the script applies while the page already shows, so the name does not change size. */
+@layer components {
+  #splash {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 18px;
+    padding: 16px;
+    background: var(--paper);
+    text-align: center;
+    zoom: calc(1 / var(--zoom));
+  }
+  .splash-name {
+    font-size: 34px;
+    line-height: 1.1;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  .splash-name.long {
+    font-size: 21px;
+  }
+  .splash-name span,
+  .splash-name i {
+    display: inline-block;
+    font-style: normal;
+  }
+  .splash-name i {
+    animation: splash-letter 0.3s ease-out backwards;
+  }
+  #splash .d1 {
+    animation-delay: 0.055s;
+  }
+  #splash .d2 {
+    animation-delay: 0.11s;
+  }
+  #splash .d3 {
+    animation-delay: 0.165s;
+  }
+  #splash .d4 {
+    animation-delay: 0.22s;
+  }
+  #splash .d5 {
+    animation-delay: 0.275s;
+  }
+  #splash .d6 {
+    animation-delay: 0.33s;
+  }
+  #splash .d7 {
+    animation-delay: 0.385s;
+  }
+  #splash .d8 {
+    animation-delay: 0.44s;
+  }
+  #splash .d9 {
+    animation-delay: 0.495s;
+  }
+  @keyframes splash-letter {
+    from {
+      opacity: 0;
+      translate: 0 0.35em;
+    }
+  }
+}
+
 /* The loading screen's blocks (ui/Skeleton.jsx, ADR 0046): the rule colour at two strengths, so the
    block reads on the canvas and on a panel in both themes. The shimmer is one sweep of the lighter
    band; the reduced-motion rules above set animation to none, which leaves the block still. */
