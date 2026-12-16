@@ -570,7 +570,7 @@ A star belongs to the user and follows the pipeline into any folder. It is a per
 
 Route `/p/{project}/pipelines/{id}`.
 
-- **Header:** a back arrow to Pipelines, the name (with a **Disabled** chip while the pipeline is disabled), "Folder `<path>`" or "No folder", and the facts: connection, repository and default branch, YAML path, and the status check name `minzo/<statusName>` ([git-hosts.md](git-hosts.md#51-what-is-reported)).
+- **Header:** a back arrow to Pipelines, the name (with a **Disabled** chip while the pipeline is disabled), and "Folder `<path>`" or "No folder". The **!** button beside the name opens the facts: repository, default branch, connection, YAML path, and the status check name `minzo/<statusName>` ([git-hosts.md](git-hosts.md#51-what-is-reported)).
 - **Data:** the pipeline comes from the project's pipeline list, because there is no single-pipeline `GET` (TD-84). Each tab polls every 15 s.
 
 | Action | Permission | Calls |

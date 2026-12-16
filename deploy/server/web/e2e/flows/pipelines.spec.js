@@ -428,6 +428,19 @@ test('the row menu cancels a running run, and a finished run has no Cancel', asy
   await expect(page.getByRole('menuitem')).toHaveText(['Retain', 'View retention leases', 'Delete', 'Open']);
 });
 
+test('the pipeline page: the "!" beside the name opens the repository and the connection', async ({ page }) => {
+  await page.goto(`/p/web/pipelines/${seed().pipelines['deploy-ok']}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'deploy-ok' })).toBeVisible();
+  await expect(page.getByText('YAML path')).toBeHidden();
+  await page.getByRole('button', { name: 'Repository and connection' }).click();
+  const details = page.getByRole('dialog', { name: 'Repository and connection' });
+  for (const t of ['Repository', 'Default branch', 'Connection', 'YAML path', 'Status check']) await expect(details.getByText(t, { exact: true })).toBeVisible();
+  await expect(details).toContainText('minzo/');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  for (const t of ['Graph', 'Analytics']) await expect(page.getByRole('button', { name: t, exact: true })).toHaveCount(0);
+});
+
 test('the pipeline page: the menu stars the pipeline and the filter button shows the bar without a repository picker', async ({ page }) => {
   await page.goto(`/p/web/pipelines/${seed().pipelines['deploy-ok']}`);
   const more = page.getByRole('button', { name: 'More actions for pipeline deploy-ok' });

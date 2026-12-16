@@ -7,7 +7,7 @@
 // pipeline shows a Disabled badge and its Run pipeline button is disabled.
 // Everything polls every 15 s (R74).
 // Props: see the route table in app.jsx.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { runTitle } from '../lib/pipelines.js';
 import { named, shortBranch } from '../lib/run.js';
@@ -19,6 +19,7 @@ import { Glyph } from '../ui/Glyph.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { H1 } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
+import { Popover } from '../ui/Popover.jsx';
 import { RunRef } from '../ui/RunRef.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -96,32 +97,18 @@ export default function Pipeline({ project, id, session }) {
           <Glyph name="back" size={20} />
         </a>
         <div className="min-w-0 flex-[1_1_320px]">
-          <h1 className={`${H1} break-words`}>
-            {p?.name ?? 'Pipeline'}
-            {p && !p.enabled && (
-              <span className="ml-3 align-middle">
-                <Chip lamp="disabled">Disabled</Chip>
-              </span>
-            )}
-          </h1>
-          {p && (
-            <p className="mt-1.5 flex flex-wrap gap-x-[22px] gap-y-1.5 text-sm text-ink-2">
-              <span>{p.folder ? `Folder ${p.folder}` : 'No folder'}</span>
-              <span className="min-w-0 break-all font-mono text-ink">{p.repo}</span>
-              <span>
-                Default branch <b className="font-semibold text-ink">{p.defaultBranch}</b>
-              </span>
-              <span>
-                Connection <b className="font-semibold text-ink">{p.connection}</b>
-              </span>
-              <span className="min-w-0 break-all">
-                YAML path <b className="font-mono font-semibold text-ink">{p.yamlPath}</b>
-              </span>
-              <span>
-                Status check <b className="font-semibold text-ink">minzo/{p.statusName}</b>
-              </span>
-            </p>
-          )}
+          <div className="flex items-center gap-1.5">
+            <h1 className={`${H1} break-words`}>
+              {p?.name ?? 'Pipeline'}
+              {p && !p.enabled && (
+                <span className="ml-3 align-middle">
+                  <Chip lamp="disabled">Disabled</Chip>
+                </span>
+              )}
+            </h1>
+            {p && <Source pipeline={p} />}
+          </div>
+          {p && <p className="mt-1.5 text-sm text-ink-2">{p.folder ? `Folder ${p.folder}` : 'No folder'}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </header>
@@ -169,6 +156,37 @@ export default function Pipeline({ project, id, session }) {
           }}
         />
       )}
+    </>
+  );
+}
+
+// Source: the "!" beside the name. It opens where the pipeline's YAML comes from: the repository, its
+// connection and what the runs report to the git host.
+function Source({ pipeline: p }) {
+  const btn = useRef(null);
+  const [open, setOpen] = useState(false);
+  const rows = [
+    ['Repository', p.repo],
+    ['Default branch', p.defaultBranch],
+    ['Connection', p.connection],
+    ['YAML path', p.yamlPath],
+    ['Status check', `minzo/${p.statusName}`],
+  ];
+  return (
+    <>
+      <button ref={btn} type="button" className="icon shrink-0 text-ink-2" aria-label="Repository and connection" title="Repository and connection" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Glyph name="alert" size={18} />
+      </button>
+      <Popover open={open} anchor={btn} onClose={() => setOpen(false)} limit={320} role="dialog" aria-label="Repository and connection" className="max-w-md px-4 py-3">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 text-sm font-normal tracking-normal">
+          {rows.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-ink-2">{label}</dt>
+              <dd className="font-semibold [overflow-wrap:anywhere]">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </Popover>
     </>
   );
 }
