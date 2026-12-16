@@ -2,7 +2,7 @@
 
 > Status: implemented in milestone M14 (ADR 0021) and redesigned in M14b, which added the Tokens, Roles, Projects and Guide screens (and a Robots screen, folded back into Tokens in M1, ADR 0056), the pipeline and environment tabs and approvals on the run page (ADR 0022). M14d changed the shell and the overlays after review feedback: names that ignore case, Pools and Agents as two tabs, token renewal, one overlay layer with a centred dialog, a Projects category and an icon rail in the sidebar, pipeline folders that can be created on their own, and no Tasks screen (ADR 0025). M14e rebuilt the Pipelines screens and the run page after a reference flow, added stage reruns, retention leases, the detailed job log, the New pipeline page, and a project switcher in place of the sidebar's Projects category (ADR 0026). The API additions still deferred are listed in [section 16](#16-api-additions-this-ui-needs) with their tech-debt ids, and each screen says what it does without them.
 
-The web UI is the React SPA that `minzo-server` serves. This document lists every screen: what it is for, what it shows, which actions it offers, the permission each action needs, and the REST call behind it. It starts with the **Dashboard**, the home screen that shows in one view what is failing, what waits for the user's review, what is deployed where, and whether the agents can take work. [Section 19](#19-visual-design) is the visual design.
+The web UI is the React SPA that `minzo-server` serves. This document lists every screen: what it is for, what it shows, which actions it offers, the permission each action needs, and the REST call behind it. It starts with the **Dashboard**, the home screen that shows in one view what is failing, what waits for the user's review and what is deployed where; the all-projects Overview also shows whether the agents can take work. [Section 19](#19-visual-design) is the visual design.
 
 Related: [api/rest.md](api/rest.md), [rbac.md](rbac.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [artifacts-and-redeploy.md](artifacts-and-redeploy.md), [agents.md](agents.md), [git-hosts.md](git-hosts.md), [flowcharts-detailed.md](flowcharts-detailed.md#14a-web-ui-route-map) (route map, screens and API calls, wizard).
 
@@ -277,9 +277,9 @@ deployed it and when, how many deployment targets it has, and `production` when 
 
 ### The tab strip
 
-The six sections are a tab strip, one open at a time over the full canvas width. The strip is the
+The five sections are a tab strip, one open at a time over the full canvas width. The strip is the
 screen's summary line rather than chrome: a tab whose section needs attention carries a bubble with
-that count, so the state of the five closed sections is still readable without opening them. A tab
+that count, so the state of the four closed sections is still readable without opening them. A tab
 with nothing to flag carries no bubble, and a zero is never drawn.
 
 ```
@@ -299,7 +299,7 @@ with nothing to flag carries no bubble, and a zero is never drawn.
 | +-------------------------++----------------------------------------+                |
 +--------------------------------------------------------------------------------------+
 | [Recent runs] [Pipeline health] [Waiting for your review (1)] [Failing pipelines (2)] |
-|               [What's deployed where] [Agents (1)]                                    |
+|               [What's deployed where]                                                 |
 +--------------------------------------------------------------------------------------+
 | Failing pipelines                                                                     |
 | FAILED orders-api 20261021.4                                                          |
@@ -315,18 +315,22 @@ with nothing to flag carries no bubble, and a zero is never drawn.
 | Waiting for your review | approvals this user can decide | `wait` |
 | Failing pipelines | failing pipelines | `bad` |
 | What's deployed where | none | — |
-| Agents | offline agents, or this project's offline deployment targets without `pools.view` | `warn` |
 
 Colour is never the only signal: the bubble's presence is the signal, its hue only names the kind,
-and the tab's accessible name says it in words ("Agents, 1 offline"). A section whose count could
+and the tab's accessible name says it in words ("Failing pipelines, 2 failing"). A section whose count could
 not be read shows a dim unknown mark rather than a stale or missing number.
 
 The open section is in the address as `?tab=`, replacing rather than pushing, so a reload or a
-pasted link keeps the section and six tab clicks do not fill the back button. The first section is
+pasted link keeps the section and five tab clicks do not fill the back button. The first section is
 the bare `/p/{project}`, which is why Pipeline health was added second rather than first: no saved
 link moves. A bookmark to `/approvals` redirects to `?tab=reviews` (R81).
 
-Reviews, failing pipelines and agents poll whether or not their tab is open, because their counts
+A project's Dashboard has no Agents section (since 2026-12-16; an old `?tab=agents` link opens Recent
+runs). A pool serves every project, so its agents are not about one of them: they are on the
+[all-projects Overview](#all-projects) and on Pools and agents. Whether a deployment target of this
+project is offline is on the environment's Resources tab.
+
+Reviews and failing pipelines poll whether or not their tab is open, because their counts
 feed the strip, and the key figures and the delivery path poll at screen level because they are
 always on screen; recent runs and the deployed grid poll only while open. Pipeline health needs no
 poll of its own: it reads the stats answer the key figures already hold.
@@ -396,12 +400,6 @@ Three panels over the window the toggle names, all three reading the key figures
 - **Empty states:** "No pipeline of this project ran in the last n days.", "No run finished in the
   last n days.", "No run failed in the last n days."
 - **Data:** `GET /api/runs/stats?project={p}&days={7|30}&tz=`, the same call as the key figures.
-
-### Agents
-
-- **Agents by pool:** idle, busy, offline and disabled counts per pool, each pool linking to Pools and agents filtered to it. Shown only to a user with `pools.view`, which is judged globally.
-- **Offline deployment targets.** Every agent that is enabled, offline, and a resource in one of this project's environments, itself or through a pool resource, is listed by name with those environments. A deployment to that environment fails with `target offline: <name>` before batch 1 (unless it sets `offlineTargets: skip`) ([deployment-strategies.md](deployment-strategies.md#2-target-selection)), so the problem must show before a release is attempted.
-- **Data:** counts per pool on `GET /api/pools`. Offline targets come from `GET /api/environments/{id}/resources` for each of the project's environments, filtered to `enabled` and `agentStatus: offline`; for a pool resource with fewer online agents than agents, also from `GET /api/environments/{id}/resources/{resourceId}/agents`. The agent list is not used for this, because environment names repeat across projects.
 
 ### Recent runs
 
@@ -1093,7 +1091,7 @@ The endpoints and fields this UI asked for, and what M14, M14b, M14d and M14e sh
 | A9 | `GET /api/environments/{id}/deployments` | Environment Deployments tab | Shipped in M14b ([shape](api/rest.md#get-apienvironmentsiddeployments)); since the deployment history it also carries the commit, redeploy source, approvers and artifacts (ADR 0038) |
 | A10 | `project` filter, `lastDeployment` and a checks count on `GET /api/environments` | Environments list | `project` and `lastDeployment` shipped in M14b ([shape](api/rest.md#get-apienvironments)); the read-time grouping is TD-95. The checks count left the design: the Approvals and checks tab shows the checks |
 | A11 | `GET /api/projects/{p}/deployments/current`: per pipeline and environment, the live run ([rule](#whats-deployed-where)), the build of each target for VM environments, runs deploying, pending approval or waiting for the lock, and the last failed attempt | What's deployed where | Shipped in M14 with the live run and the mixed line ([shape](api/rest.md#get-apiprojectspdeploymentscurrent)). The other lines: TD-83 |
-| A12 | Idle, busy, offline and disabled counts on `GET /api/pools` | Agents panel; Pools | Shipped in M5 |
+| A12 | Idle, busy, offline and disabled counts on `GET /api/pools` | Overview; Pools | Shipped in M5 |
 | A13 | `pool` and `status` filters on `GET /api/agents` | Agents | Shipped in M5; `registeredBy` in M14b, for a token's detail |
 | | A single-pipeline `GET /api/projects/{p}/pipelines/{id}` | Pipeline page | TD-84: the page reads the list |
 | | `GET /api/tasks` | The Guide (the Tasks screen was removed in M14d) | Shipped in M14 as `{name, versions, builtIn, inputs}` items, with no `id`; `inputs` left in M14b, for the Guide ([shape](api/rest.md#apitasks)). Plugin task items, with `plugin`, `version`, `friendlyName`, `description` and `category`, shipped after v1 with plugin tasks |

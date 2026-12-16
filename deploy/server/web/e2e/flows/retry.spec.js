@@ -23,12 +23,11 @@ test('a failing call shows Retry in its own panel only', async ({ page }) => {
   // failing pipelines of the seed are counted while their own section is closed.
   const strip = page.getByRole('group', { name: 'Dashboard sections' });
   // A tab's name grows by the words of its bubble, while the card it opens keeps the panel's own
-  // name; Agents is anchored, because the pool table inside it is a region named Agents by pool.
+  // name.
   const tabs = {
     reviews: { tab: /^Waiting for your review/, region: /^Waiting for your review/ },
     failing: { tab: /^Failing pipelines/, region: /^Failing pipelines/ },
     deployed: { tab: /^What's deployed where$/, region: /^What's deployed where$/ },
-    agents: { tab: /^Agents/, region: /^Agents$/ },
   };
   for (const { tab } of Object.values(tabs)) await expect(strip.getByRole('button', { name: tab })).toBeVisible();
   await expect(strip.getByRole('button', { name: /^Failing pipelines\s*,\s*\d+ failing$/ })).toBeVisible();

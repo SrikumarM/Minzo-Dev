@@ -56,11 +56,10 @@ test.describe('as admin at 360px', () => {
 test.describe('as viewer, a project Viewer only', () => {
   test.use({ storageState: as('viewer') });
 
-  test('the Dashboard Agents panel shows the offline-targets line and no pool counts', async ({ page }) => {
+  test('the Dashboard has no Agents section, and an old link to it opens Recent runs', async ({ page }) => {
     await page.goto('/p/web?tab=agents');
-    const agents = page.getByRole('region', { name: 'Agents', exact: true });
-    await expect(agents).toContainText('No deployment target of this project is offline.');
-    await expect(page.getByRole('region', { name: 'Agents by pool' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Recent runs' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Dashboard sections' }).getByRole('button', { name: /^Agents/ })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 });

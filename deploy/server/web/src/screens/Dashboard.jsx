@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Dashboard: what is failing, what waits for the user's review, what is deployed where, and
-// whether the agents can take work (docs/web-ui.md section 3, design board 02-project).
+// Dashboard: what is failing, what waits for the user's review and what is deployed where
+// (docs/web-ui.md section 3, design board 02-project). Agents are not here: a pool serves every
+// project, so they are on the all-projects Overview only.
 //
 // Three regions stand above the strip, because they are the screen's answer to "how is this
 // project" and a reader should not have to open a tab to get it: the project's own header with the
@@ -10,20 +11,20 @@
 // Everything on them obeys ADR 0060: one span, named by the toggle, and no sparkline, chart or
 // panel heading quietly covering more days than the value beside it.
 //
-// The six sections below are one strip of tabs over one open section, which gets the whole canvas.
+// The five sections below are one strip of tabs over one open section, which gets the whole canvas.
 // The strip is the screen's summary line, not its chrome: each tab that can be in a state needing
-// a person bubbles that number (approvals waiting, failing pipelines, offline agents), so nothing
-// a closed tab hides goes unnoticed. Those three polls live here, because a tab cannot count what
+// a person bubbles that number (approvals waiting, failing pipelines), so nothing
+// a closed tab hides goes unnoticed. Those two polls live here, because a tab cannot count what
 // nothing polls, and so do the two the always-visible regions read; Recent runs and What's
 // deployed where carry nothing to bubble and poll inside their own section, which is mounted only
 // while it is open, and Pipeline health needs no poll at all because it reads the window answer
 // the key figures already hold. Each region still loads, fails and empties on its own (KTD4): one
 // failed call marks its tab and fills its card, and leaves the strip and the others standing.
 // The open tab is in the address as ?tab=, replaced rather than pushed, so a reload or a shared
-// link keeps it while six tab clicks do not fill the back button. Props: the route table in app.jsx.
+// link keeps it while five tab clicks do not fill the back button. Props: the route table in app.jsx.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { allPages, dashboardTab, dashboardTabs, deliveryPath, expiry, firstErrorText, offlineTargets, seesApprovals } from '../lib/dashboard.js';
+import { allPages, dashboardTab, dashboardTabs, deliveryPath, expiry, firstErrorText, seesApprovals } from '../lib/dashboard.js';
 import { runTitle } from '../lib/pipelines.js';
 import { projectPath } from '../lib/router.js';
 import { shortBranch } from '../lib/run.js';
@@ -55,7 +56,6 @@ export default function Dashboard({ project, query, session }) {
   const pipelinesLink = <a href={projectPath(project, '/pipelines')}>Open pipelines</a>;
   // As the sidebar's count: the reviews tab shows for a user who may view approvals in any project (R85).
   const mayReview = seesApprovals(session.me.effective);
-  const pools = session.can('pools.view');
   // The delivery path needs the environment list, which is its own permission (as the run page's
   // Review panel reads it); without it the card says so rather than filling with a refusal.
   const mayEnvs = session.can('environments.view', project);
@@ -66,40 +66,13 @@ export default function Dashboard({ project, query, session }) {
   // the approvals the user can decide come from the one shared poll (P5), not a poll of our own
   const reviews = useApprovals();
   const failing = usePoll(async () => (await api(`/api/projects/${p}/pipelines?failing=true`)).items, EVERY, [project]);
-  const agents = usePoll(
-    // Pool counts need a global role, because GET /api/pools is global (KTD5); offline targets come
-    // from this project's environments, so every role sees them.
-    async (signal) => {
-      const get = (u) => api(u, { signal });
-      const envs = (await allPages(get, '/api/environments')).filter((e) => e.project === project);
-      const [list, lists] = await Promise.all([
-        pools ? allPages(get, '/api/pools') : [],
-        Promise.all(
-          envs.map(async (e) => {
-            const resources = await allPages(get, `/api/environments/${e.id}/resources`);
-            // A pool resource's agents are read only when some are offline, so a healthy pool costs nothing;
-            // one removed since the resources read lists none until the next poll.
-            for (const r of resources) {
-              if (r.kind === 'pool' && r.onlineAgents < r.agents)
-                r.poolAgents = (await get(`/api/environments/${e.id}/resources/${r.id}/agents`).catch(() => ({ items: [] }))).items;
-            }
-            return { environment: e, resources };
-          }),
-        ),
-      ]);
-      return { pools: list, targets: offlineTargets(lists) };
-    },
-    EVERY,
-    [project, pools],
-  );
   // One call for the window: the five figures and their sparklines, the pipeline health table, the
   // run-time chart and the failure bars all read it, so the toggle moves every one of them at once
   // and none can end up describing a different span (ADR 0060). It polls on its own, so switching
   // the window reloads nothing else and a failure here leaves the rest of the screen standing.
   const stats = usePoll(() => api(`/api/runs/stats?project=${p}&days=${days}&tz=${encodeURIComponent(tz)}`), EVERY, [project, days, tz]);
-  // The delivery path's own read. It repeats the environment list the agents poll also reads, which
-  // is two cheap reads rather than one region's failure taking the other's card down with it. The
-  // pipeline count rides along because the header's line counts the same project with it, and a
+  // The delivery path's own read. The pipeline count rides along because the header's line counts
+  // the same project with it, and a
   // count assembled from two polls could show one of them stale.
   const delivery = usePoll(
     async () => {
@@ -113,7 +86,7 @@ export default function Dashboard({ project, query, session }) {
     EVERY,
     [project, mayEnvs],
   );
-  const tabs = dashboardTabs({ reviews, failing, agents }, { mayReview, pools });
+  const tabs = dashboardTabs({ reviews, failing }, { mayReview });
   const tab = dashboardTab(tabs, query.get('tab'));
   // The first section is the bare address, so the sidebar's Dashboard link and this one are one page.
   const show = (id) => navigate(projectPath(project, id === tabs[0].id ? '' : `?tab=${id}`), { replace: true });
@@ -136,7 +109,6 @@ export default function Dashboard({ project, query, session }) {
       {tab === 'reviews' && <ReviewPanel poll={reviews} className={HEAD} />}
       {tab === 'failing' && <Failing poll={failing} />}
       {tab === 'deployed' && <Deployed p={p} project={project} link={pipelinesLink} />}
-      {tab === 'agents' && <Agents poll={agents} project={project} pools={pools} />}
     </>
   );
 }
@@ -571,60 +543,6 @@ function Deployed({ p, project, link }) {
       emptyAction={link}
     >
       {(d) => <DeployedGrid data={d} />}
-    </Panel>
-  );
-}
-
-function Agents({ poll, project, pools }) {
-  return (
-    <Panel
-      className={HEAD}
-      title="Agents"
-      scroll
-      poll={poll}
-      empty={(d) => d.pools.length === 0 && d.targets.length === 0}
-      emptyText={pools ? 'No agent pool exists, and no deployment target is offline.' : 'No deployment target of this project is offline.'}
-    >
-      {(d) => (
-        <>
-          {d.pools.length > 0 && (
-            <Table label="Agents by pool" head={['Pool', { label: 'Idle', num: true }, { label: 'Busy', num: true }, { label: 'Offline', num: true }, { label: 'Disabled', num: true }]}>
-              {d.pools.map((pool) => (
-                <tr key={pool.id}>
-                  <td>
-                    <a href={`/agents?pool=${encodeURIComponent(pool.name)}`}>{pool.name}</a>
-                  </td>
-                  <td className="num">{pool.agents.idle}</td>
-                  <td className="num">{pool.agents.busy}</td>
-                  <td className="num">{pool.agents.offline}</td>
-                  <td className="num">{pool.agents.disabled}</td>
-                </tr>
-              ))}
-            </Table>
-          )}
-          {d.targets.length === 0 ? (
-            <p className={`${ROW} text-ink-2`}>No deployment target of this project is offline.</p>
-          ) : (
-            <ul>
-              {d.targets.map((t) => (
-                <li key={t.agentId} className={`flex items-center gap-2 font-semibold ${ROW}`}>
-                  <Icon name="offline" />
-                  <span>
-                    Offline target {t.name} (
-                    {t.environments.map((e, i) => (
-                      <span key={e.id}>
-                        {i > 0 && ', '}
-                        <a href={projectPath(project, `/environments/${e.id}`)}>{e.name}</a>
-                      </span>
-                    ))}
-                    )
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
     </Panel>
   );
 }

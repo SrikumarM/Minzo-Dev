@@ -43,24 +43,6 @@ export function expiry(iso, now = Date.now()) {
   return { text: s > 0 ? `Expires in ${span(s)}` : 'Expiring now', soon: s < 3600 };
 }
 
-// offlineTargets lists each enabled offline agent among the environments' resources once, by name,
-// with every environment it is a target of. lists is [{environment, resources}]; a pool resource
-// carries the agents of GET .../resources/{id}/agents as poolAgents, each a target of its own.
-export function offlineTargets(lists) {
-  const byAgent = new Map();
-  for (const { environment, resources } of lists) {
-    const agents = resources.flatMap((r) => (r.kind === 'pool' ? (r.poolAgents ?? []).map((a) => ({ ...a, agentStatus: a.state })) : [r]));
-    for (const r of agents) {
-      if (!r.enabled || r.agentStatus !== 'offline') continue;
-      if (!byAgent.has(r.agentId)) byAgent.set(r.agentId, { agentId: r.agentId, name: r.name, environments: [] });
-      // an agent may be both a resource and in a pool resource of one environment: list it once
-      const envs = byAgent.get(r.agentId).environments;
-      if (!envs.includes(environment)) envs.push(environment);
-    }
-  }
-  return [...byAgent.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
-
 // when reads the time a deployment happened: a deployment job still running has no finishedAt, and
 // a cell of GET .../deployments/current may carry either, so the newer of two live builds is judged
 // on whichever each one has. An unparseable or missing pair sorts oldest, never newest.
@@ -128,8 +110,8 @@ function pathStatus({ waiting, last, build }) {
   return { lamp: 'skipped', label: 'Nothing deployed' };
 }
 
-// The Dashboard's six sections, shown one at a time behind a tab strip (docs/web-ui.md section 3).
-// Three of them can be in a state that needs a person, and their tab carries that number as a
+// The Dashboard's five sections, shown one at a time behind a tab strip (docs/web-ui.md section 3).
+// Two of them can be in a state that needs a person, and their tab carries that number as a
 // bubble, so nothing a closed tab hides goes unnoticed. The other three have nothing to flag: a
 // window of ten recent runs has no total worth reading, and a failed run in it is already counted
 // by Failing pipelines, an environment waiting on a deploy is not in the deployments answer, and
@@ -142,7 +124,6 @@ const SECTIONS = [
   { id: 'reviews', label: 'Waiting for your review' },
   { id: 'failing', label: 'Failing pipelines' },
   { id: 'deployed', label: "What's deployed where" },
-  { id: 'agents', label: 'Agents' },
 ];
 
 // bubble is what a section's tab shows beside its label: nothing while its poll loads or when
@@ -153,23 +134,12 @@ const SECTIONS = [
 const bubble = (tab, { data, error }, count, unit, tone) => (error ? { ...tab, failed: true } : data !== undefined && count > 0 ? { ...tab, count, unit, tone } : tab);
 
 // dashboardTabs is the Dashboard's tab strip: every section in reading order, each {id, label} plus
-// its bubble. polls are the three {data, error} of usePoll that feed one (a tab cannot count what
-// nothing polls, so the Dashboard holds those three itself). mayReview drops the reviews tab for a
-// user who can decide no approval anywhere (R85). pools is true when the caller may read every pool
-// (GET /api/pools is global, KTD5), which decides the agents number: every offline agent, as the
-// Overview's figure counts them, or, without that role, only this project's offline deployment
-// targets. The two are never added: a target is an agent of a pool, so the sum counts it twice.
-export function dashboardTabs({ reviews, failing, agents }, { mayReview, pools }) {
-  const [recent, health, review, failed, deployed, agent] = SECTIONS;
-  const offline = agents.data && (pools ? poolTotals(agents.data.pools).offline : agents.data.targets.length);
-  return [
-    recent,
-    health,
-    mayReview && bubble(review, reviews, reviews.data?.length, 'waiting', 'wait'),
-    bubble(failed, failing, failing.data?.length, 'failing', 'bad'),
-    deployed,
-    bubble(agent, agents, offline, pools ? 'offline' : 'offline targets', 'warn'),
-  ].filter(Boolean);
+// its bubble. polls are the two {data, error} of usePoll that feed one (a tab cannot count what
+// nothing polls, so the Dashboard holds those two itself). mayReview drops the reviews tab for a
+// user who can decide no approval anywhere (R85).
+export function dashboardTabs({ reviews, failing }, { mayReview }) {
+  const [recent, health, review, failed, deployed] = SECTIONS;
+  return [recent, health, mayReview && bubble(review, reviews, reviews.data?.length, 'waiting', 'wait'), bubble(failed, failing, failing.data?.length, 'failing', 'bad'), deployed].filter(Boolean);
 }
 
 // The all-projects Overview's sections (docs/web-ui.md section 3 "All projects"). It carries the

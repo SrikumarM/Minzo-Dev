@@ -32,7 +32,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
    | Staging finished and `Succeeded`. In the example pipelines, staging and production both depend only on the build, so staging can still be running | Stage graph |
    | For a rerun (**Attempt N** in the header), the run is the build you intend to deploy again | Run header |
    | The change window is open and the ticket is approved | Change system |
-   | Every production target agent is online (status `idle` or `busy`). An `offline` one fails the job at once, unless the deployment sets `offlineTargets: skip`: then it is left out and the job ends `SucceededWithIssues` at best | Environments, production, Resources tab; the Dashboard's Agents tab |
+   | Every production target agent is online (status `idle` or `busy`). An `offline` one fails the job at once, unless the deployment sets `offlineTargets: skip`: then it is left out and the job ends `SucceededWithIssues` at best | Environments, production, Resources tab |
    | Another deployment holds the environment lock. After approval this run waits for it | Environments, production, Deployments tab |
 
 3. **Approve.** In the review panel, add a comment with the ticket id and click **Approve**. Or use the API:
