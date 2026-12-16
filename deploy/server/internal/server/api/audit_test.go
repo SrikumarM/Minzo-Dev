@@ -181,6 +181,21 @@ func TestAuditOrigin(t *testing.T) {
 			}
 		}
 	}
+
+	// The list filters by address and by what failed, and says how many of the rows did.
+	for query, want := range map[string][2]float64{"address=203.0.113.9": {4, 2}, "address=203.0.113": {0, 0}, "q=198.51.100": {2, 1},
+		"address=198.51.100.4&only=failed": {1, 1}, "address=203.0.113.9&only=changes": {0, 0}} {
+		got := e.do(req{method: "GET", path: "/api/audit?page=1&" + query, cookie: cookie}).want(http.StatusOK).json()
+		if got["total"] != want[0] || got["failed"] != want[1] {
+			t.Errorf("%s: total %v failed %v, want %v", query, got["total"], got["failed"], want)
+		}
+		for _, it := range got["items"].([]any) {
+			if r := it.(map[string]any); r["failed"] != (r["action"] == "auth.login_failed") {
+				t.Errorf("%s: %v failed = %v", query, r["action"], r["failed"])
+			}
+		}
+	}
+	e.do(req{method: "GET", path: "/api/audit?only=all", cookie: cookie}).want(http.StatusBadRequest)
 }
 
 // TestAuditActorName: the list carries the display name, and the actor filter and the search find it.
@@ -273,6 +288,11 @@ func TestAuditChanges(t *testing.T) {
 		send("PUT", "/api/me/preferences", v{"theme": theme})
 	}
 	check("user.preferences_update", `{"theme":"dark"}`, `{"theme":"light"}`)
+
+	got := e.do(req{method: "GET", path: "/api/audit?page=1&only=changes&action=org.mcp", cookie: cookie}).want(http.StatusOK).json()
+	if got["total"] != 1.0 { // MCP starts on, so only the second save is a change
+		t.Errorf("only=changes: %v", got)
+	}
 
 	var leaked int
 	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE data::text LIKE '%hush-%'").Scan(&leaked); err != nil || leaked != 0 {

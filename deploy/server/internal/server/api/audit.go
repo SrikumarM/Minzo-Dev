@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,16 +24,19 @@ type eventJSON struct {
 	Action     string         `json:"action"`
 	TargetType string         `json:"targetType"`
 	TargetID   string         `json:"targetId"`
+	Failed     bool           `json:"failed"` // it did not work or was refused
 	Data       map[string]any `json:"data"`
 }
 
 // auditPage is the numbered-page body the Audit log uses: a page of items, the total matching rows
-// within the anchor (capped, see store.AuditCountCap), how many newer rows arrived above the anchor
+// within the anchor (capped, see store.AuditCountCap), how many of them failed or were refused (capped
+// too), how many newer rows arrived above the anchor
 // since paging began, and which page this is. The CSV export uses the cursor body (paged) instead.
 type auditPage struct {
 	Items    []eventJSON `json:"items"`
 	Total    int64       `json:"total"`
 	Capped   bool        `json:"capped"`
+	Failed   int64       `json:"failed"`
 	Newer    int64       `json:"newer"`
 	Anchor   int64       `json:"anchor"`
 	Page     int         `json:"page"`
@@ -40,8 +44,8 @@ type auditPage struct {
 }
 
 // audit lists audit rows newest first. Filters: actor (username or display name), action, targetType
-// with targetId, q (free-text search over those columns), since (inclusive) and until (exclusive) as RFC 3339
-// times. At Own scope it lists only the caller's own rows (plan R18). With ?page (numbered pages) or
+// with targetId, address, only (changes or failed), q (free-text search over those columns and the
+// address), since (inclusive) and until (exclusive) as RFC 3339 times. At Own scope it lists only the caller's own rows (plan R18). With ?page (numbered pages) or
 // ?row (open at a row) it returns auditPage, stabilised by ?anchor (the newest id when paging began);
 // otherwise it returns a cursor page for the CSV export.
 func (s *Server) audit(c *call) error {
@@ -51,7 +55,10 @@ func (s *Server) audit(c *call) error {
 	}
 	q := c.r.URL.Query()
 	f := store.AuditFilter{Actor: q.Get("actor"), Action: q.Get("action"), TargetType: q.Get("targetType"),
-		TargetID: q.Get("targetId"), Query: q.Get("q"), Before: before, Limit: limit}
+		TargetID: q.Get("targetId"), Address: q.Get("address"), Only: q.Get("only"), Query: q.Get("q"), Before: before, Limit: limit}
+	if !slices.Contains([]string{"", "changes", "failed"}, f.Only) {
+		return badRequest("only must be changes or failed")
+	}
 	if c.p.Scope(rbac.AuditView, "") == rbac.Own {
 		f.Owner = c.p.User.ID
 	}
@@ -116,6 +123,14 @@ func (s *Server) auditPaged(c *call, f store.AuditFilter, q url.Values) error {
 	if err != nil {
 		return err
 	}
+	var failed int64
+	if f.Only != "changes" { // a change is never one
+		bad := f
+		bad.Only = "failed"
+		if failed, _, err = store.CountAudit(c.ctx(), s.pool, bad); err != nil {
+			return err
+		}
+	}
 	var newer int64
 	if anchor > 0 {
 		above := base
@@ -128,7 +143,7 @@ func (s *Server) auditPaged(c *call, f store.AuditFilter, q url.Values) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, auditPage{Items: auditItems(es), Total: total, Capped: capped,
+	writeJSON(c.w, http.StatusOK, auditPage{Items: auditItems(es), Total: total, Capped: capped, Failed: failed,
 		Newer: newer, Anchor: anchor, Page: pageNum, PageSize: f.Limit})
 	return nil
 }
@@ -138,7 +153,7 @@ func auditItems(es []store.Event) []eventJSON {
 	items := make([]eventJSON, len(es))
 	for i, e := range es {
 		items[i] = eventJSON{ID: e.ID, At: e.At.UTC().Format(time.RFC3339Nano), ActorName: e.ActorName, Action: e.Action,
-			TargetType: e.TargetType, TargetID: e.TargetID, Data: e.Data}
+			TargetType: e.TargetType, TargetID: e.TargetID, Failed: slices.Contains(store.FailedActions, e.Action), Data: e.Data}
 		if e.ActorID != 0 {
 			items[i].Actor = &es[i].Actor
 		}

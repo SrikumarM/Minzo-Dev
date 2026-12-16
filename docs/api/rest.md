@@ -3060,14 +3060,17 @@ Permission: `audit.view`, global role. Newest first. At Own, only the rows whose
 All four text filters match a **case-insensitive substring** (rebrand), served by trigram indexes
 (migration 0054, [../security.md](../security.md#audit-log-integrity)); `%` and `_` in a value match
 literally, and each field filters on its own (`targetId` no longer needs `targetType`). `q` is the
-free-text search: every word must appear in at least one of the columns.
+free-text search: every word must appear in at least one of the columns or the address. `address` and
+`only=changes` have no index, so on a very large log they can be slow.
 
 | Query | Filter |
 |---|---|
 | `actor` | Part of the actor's username or display name |
 | `action` | Part of the event name, for example `role.` or `user.create` |
 | `targetType`, `targetId` | Part of what was acted on |
-| `q` | Each word appears in the actor, action, target type or target id |
+| `q` | Each word appears in the actor, action, target type, target id or address |
+| `address` | Exactly this client address (`data.address`) |
+| `only` | `changes` for the rows with `old` and `new` values, or `failed` for what failed or was refused (`access.denied`, `auth.login_failed`, `auth.mfa_failed`, `auth.rate_limited`, `backup.restore_failed`) |
 | `since`, `until` | RFC 3339 times; `since` is inclusive, `until` exclusive |
 
 The endpoint serves two bodies. The dashboard uses **numbered pages**: `?page=` (from 1), `?limit=`
@@ -3078,15 +3081,16 @@ for the CSV export, which walks the whole filtered history.
 
 ```json
 {"items": [{"id": 88213, "at": "2026-10-20T09:12:44.512Z", "actor": "admin", "actorName": "Ana Admin", "action": "role.assign",
-            "targetType": "user", "targetId": "3",
+            "targetType": "user", "targetId": "3", "failed": false,
             "data": {"role": "release_manager", "project": "platform",
                      "address": "203.0.113.9", "userAgent": "Mozilla/5.0 …"}}],
- "total": 842, "capped": false, "newer": 0, "anchor": 88213, "page": 1, "pageSize": 50}
+ "total": 842, "capped": false, "failed": 12, "newer": 0, "anchor": 88213, "page": 1, "pageSize": 50}
 ```
 
 | Field | Meaning |
 |---|---|
 | `total` | Matching rows at or below the anchor, capped at 10,000; `capped` is `true` when the real total is higher |
+| `failed` | How many of those rows failed or were refused, capped the same way. On an item, whether it is one |
 | `newer` | Matching rows above the anchor — events that arrived since paging began |
 | `anchor` | The id the page is pinned to. The server pins the current head when the caller sends none; echo it back on later pages so rows do not shift as new events arrive |
 | `page`, `pageSize` | The page returned (the server resolves `row` to its page) and its size |

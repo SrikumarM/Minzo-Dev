@@ -108,6 +108,8 @@ func redact(v any) any {
 // Before is the id cursor and the page-stability anchor: only rows with a smaller id are returned.
 // After, when not 0, keeps only rows with a larger id (used to count rows newer than an anchor).
 // Owner, when not 0, keeps only the rows that user owns: a caller with audit.view at Own (plan R18).
+// Address, when not "", keeps the rows that came from exactly that client address. Only keeps one
+// kind of row: "changes" (those with values before and after) or "failed" (FailedActions).
 // Limit and Offset page the result (Offset only with Limit).
 type AuditFilter struct {
 	Actor      string
@@ -120,9 +122,14 @@ type AuditFilter struct {
 	Before     int64
 	After      int64
 	Owner      int64
+	Address    string
+	Only       string
 	Limit      int
 	Offset     int
 }
+
+// FailedActions are the events that record something that did not work or was refused.
+var FailedActions = []string{"access.denied", "auth.login_failed", "auth.mfa_failed", "auth.rate_limited", "backup.restore_failed"}
 
 // auditWhere builds the WHERE conditions and their args from only the filters that are set, so each
 // ILIKE predicate is unconditional and the trigram GIN indexes (migration 0054) can serve it; an
@@ -152,7 +159,7 @@ func auditWhere(f AuditFilter) ([]string, []any) {
 	for _, w := range strings.Fields(f.Query) {
 		args = append(args, likeContains(w))
 		n := len(args)
-		where = append(where, fmt.Sprintf("(u.username ILIKE $%[1]d OR u.display_name ILIKE $%[1]d OR a.action ILIKE $%[1]d OR a.target_type ILIKE $%[1]d OR a.target_id ILIKE $%[1]d)", n))
+		where = append(where, fmt.Sprintf("(u.username ILIKE $%[1]d OR u.display_name ILIKE $%[1]d OR a.action ILIKE $%[1]d OR a.target_type ILIKE $%[1]d OR a.target_id ILIKE $%[1]d OR a.data->>'address' ILIKE $%[1]d)", n))
 	}
 	if !f.Since.IsZero() {
 		add("a.at >= $%d", f.Since)
@@ -165,6 +172,17 @@ func auditWhere(f AuditFilter) ([]string, []any) {
 	}
 	if f.After != 0 {
 		add("a.id > $%d", f.After)
+	}
+	// shortcut: the address and the "changes" rows have no index, so a filter few rows match reads the
+	// whole log; add an index on data->>'address' and a partial one on data ? 'old' when it gets slow.
+	if f.Address != "" {
+		add("a.data->>'address' = $%d", f.Address)
+	}
+	switch f.Only {
+	case "changes":
+		where = append(where, "a.data ?& ARRAY['old', 'new']")
+	case "failed":
+		add("a.action = ANY($%d)", FailedActions)
 	}
 	if f.Owner != 0 {
 		args = append(args, f.Owner)

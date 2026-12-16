@@ -200,7 +200,7 @@ func (s *Server) viewAudit(c *call, r io.Reader, key *ecdh.PrivateKey, source, n
 			return badRequest("the audit backup is damaged: sequence %d: data: %v", rec.Seq, err)
 		}
 		ev := eventJSON{ID: rec.ID, At: rec.At.UTC().Format(time.RFC3339Nano), Action: rec.Action, TargetType: rec.TargetType,
-			TargetID: rec.TargetID, Data: data}
+			TargetID: rec.TargetID, Failed: slices.Contains(store.FailedActions, rec.Action), Data: data}
 		if rec.ActorID != nil {
 			actor := rec.Actor
 			ev.Actor = &actor
