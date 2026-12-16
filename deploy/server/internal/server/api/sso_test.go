@@ -917,3 +917,16 @@ func TestOIDCCallbackFlood(t *testing.T) {
 	}
 	e.do(req{method: "POST", path: "/api/auth/login", csrf: true, body: map[string]string{"username": "nobody", "password": "x"}}).want(http.StatusUnauthorized)
 }
+
+// TestOIDCLongDisplayName: a name longer than the server keeps is cut between letters, so a script of
+// several bytes a letter does not break the first sign-in.
+func TestOIDCLongDisplayName(t *testing.T) {
+	e := newSSOEnv(t)
+	e.idp.SetUser(map[string]any{"sub": "u-1", "email": "mali@corp.example", "email_verified": true, "name": "a" + strings.Repeat("ก", 150)})
+	if res, c := e.signIn("/", nil); c == "" {
+		t.Fatal(res.Header.Get("Location"))
+	}
+	if u, _ := store.UserByName(ctx, e.pool, "mali"); u.DisplayName != "a"+strings.Repeat("ก", 99) {
+		t.Fatalf("display name %q", u.DisplayName)
+	}
+}

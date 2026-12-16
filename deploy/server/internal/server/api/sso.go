@@ -796,8 +796,8 @@ func (s *Server) ssoNewUser(ctx context.Context, tx pgx.Tx, p store.OIDCProvider
 		return store.User{}, &ssoFail{"no_account", "username"}
 	}
 	display := c.String("name")
-	if len(display) > 200 {
-		display = display[:200]
+	if letters := []rune(display); len(letters) > 100 { // as many as checkProfile allows, never cut inside one
+		display = string(letters[:100])
 	}
 	if !verified || checkProfile(display, email) != nil {
 		email = ""
