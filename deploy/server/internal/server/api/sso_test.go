@@ -228,6 +228,38 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 }
 
+// TestSSONeedsNoOneTimePassword: a user an admin created by hand, linked by email, works at once
+// after single sign-on, while the unused one-time password still has to be replaced by whoever signs
+// in with it.
+func TestSSONeedsNoOneTimePassword(t *testing.T) {
+	e := newSSOEnv(t)
+	if _, err := e.pool.Exec(ctx, "UPDATE oidc_providers SET link_by_email = true, auto_create = false WHERE id = $1", e.id); err != nil {
+		t.Fatal(err)
+	}
+	otp := e.do(req{method: "POST", path: "/api/users", cookie: e.session(e.admin), csrf: true, body: map[string]any{
+		"username": "ben", "email": "ben@corp.example", "roles": []map[string]any{{"role": "developer", "project": "web"}}}}).
+		want(http.StatusCreated).json()["oneTimePassword"].(string)
+
+	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "Ben@corp.example", "email_verified": true})
+	_, sso := e.signIn("/", nil)
+	me := e.do(req{method: "GET", path: "/api/me", cookie: sso}).want(http.StatusOK).json()
+	if me["username"] != "ben" || me["mustChangePassword"] != false {
+		t.Fatalf("me after single sign-on: %v", me)
+	}
+	e.do(req{method: "GET", path: "/api/projects", cookie: sso}).want(http.StatusOK)
+	ben, _ := store.UserByName(ctx, e.pool, "ben")
+	e.do(req{method: "GET", path: "/api/projects", bearer: e.token(ben)}).want(http.StatusOK)
+
+	r, local := e.login("ben", otp, "192.0.2.9")
+	r.want(http.StatusOK)
+	if me := e.do(req{method: "GET", path: "/api/me", cookie: local}).want(http.StatusOK).json(); me["mustChangePassword"] != true {
+		t.Fatal("the one-time password no longer has to be replaced")
+	}
+	if code := e.do(req{method: "GET", path: "/api/projects", cookie: local}).want(http.StatusForbidden).code(); code != "password_change_required" {
+		t.Fatal(code)
+	}
+}
+
 func TestSafeNext(t *testing.T) {
 	for in, want := range map[string]string{"/runs?x=1": "/runs?x=1", "/p/web": "/p/web", "/\t/evil.example": "/", "/\t\\evil": "/",
 		`/\evil`: "/", "//evil": "/", "https://x": "/", "": "/", "/a\x7f": "/", "/a\nb": "/"} {

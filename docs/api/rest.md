@@ -249,7 +249,7 @@ Permission: a signed-in session; an API token gets `403`. Deletes the session an
 
 ### GET /api/me
 
-Permission: a signed-in caller, session or token. Works while a one-time password is pending.
+Permission: a signed-in caller, session or token. Works while a one-time password is pending; `mustChangePassword` is `true` only in a session that started with that password, not after single sign-on.
 
 ```json
 {

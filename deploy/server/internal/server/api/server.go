@@ -385,7 +385,7 @@ func (s *Server) gates(c *call) error {
 	if caller.Via == auth.ViaSession && mutation(c.r) && !csrf {
 		return forbidden("csrf", "send the header X-Requested-With: minzo")
 	}
-	if caller.User.MustChangePassword && !c.rt.pending {
+	if passwordDue(caller) && !c.rt.pending {
 		return errPasswordDue
 	}
 	if mfaDue(caller) && !c.rt.pending {

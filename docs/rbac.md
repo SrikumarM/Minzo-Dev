@@ -218,7 +218,7 @@ Environments belong to a project, so their routes are judged in the environment'
 - Every request passes the same gates, in this order:
   1. authentication: no valid session or token gives `401 unauthorized`. The user read also returns the role version, and a replica whose cached roles are older reloads them before judging the request
   2. the CSRF header, for a mutation authenticated by the session cookie ([CSRF header](#csrf-header))
-  3. the one-time password: until the user replaces it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required`
+  3. the one-time password: in a session that started with it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required` until the user replaces it. A session from single sign-on is not asked: it never used that password
   4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating or deleting a user, resetting a password, setting up, resetting or turning off two-step sign-in (your own or another user's), editing or rotating a registration token, uploading or deleting an agent version and choosing the default one, and logout. A stolen token therefore cannot mint a lasting credential
   5. `rbac.Require`: a missing permission gives `403 forbidden` naming it. A grant at Own scope passes this gate; the handler applies ownership
 
@@ -403,7 +403,7 @@ Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-pref
 - Hashed with **argon2id**: 19 MiB of memory, 2 passes, 1 thread, a 16-byte salt and a 32-byte key, stored as a PHC string. The server computes at most 4 hashes at once.
 - A password is 12 to 256 characters by default, with no other composition rules. The sign-in policy can change the shortest and longest length and require distinct characters, an uppercase letter, a lowercase letter, a digit or a symbol ([security.md](security.md#sign-in-policy)).
 - Login: `POST /api/auth/login` with username and password. An unknown username and a wrong password give the same `401 unauthorized` in comparable time. A disabled user gets the same answer.
-- An admin never sets a password. Creating a user and resetting a password return a one-time password, shown once. The user must replace it before doing anything else ([Enforcement](#enforcement)).
+- An admin never sets a password. Creating a user and resetting a password return a one-time password, shown once. A user who signs in with it must replace it before doing anything else ([Enforcement](#enforcement)); one who signs in with single sign-on does not need it.
 - A user changes their own password with `POST /api/me/password`, sending the current one. This ends all of their other sessions and revokes all of their API tokens, so a token that may have leaked with the old password stops working; the session they changed it from stays signed in.
 - An admin password reset ends the user's sessions and deletes their API tokens.
 
