@@ -306,6 +306,16 @@ database afterwards.
    the migration fails, the server exits, and the next start tries again. 0066 sets no such limit: it
    waits until the run tables are free.
 
+### Upgrading to delete approval (migrations 0070 and 0071)
+
+| Migration | What it changes |
+|---|---|
+| `0070_users_initial.sql` | Marks the installation's first account. It can no longer disable or delete itself; another administrator can. |
+| `0071_delete_requests.sql` | Adds the delete requests and their settings (ADR 0069). **From then on the delete of a project, pipeline, environment or pool waits for the approval of one other administrator**, when there is one. Roles that can delete see their own requests, and roles that could add a pool to an environment keep that action under a permission of its own. |
+
+A script that deletes one of these gets `202` instead of `204` while the delete waits. To keep the old
+behaviour, set **Organization > Delete requests > Settings** to Off.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |

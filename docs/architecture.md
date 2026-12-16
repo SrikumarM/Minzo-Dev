@@ -617,3 +617,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | 0066 | A self-contained agent install, so one server can run many agents |
 | 0067 | A pool as an environment resource (`resourceType: pool`) |
 | 0068 | Rules in an environment's `tags` (`!tag`, `none`) |
+| 0069 | A critical delete waits for other people's approval |

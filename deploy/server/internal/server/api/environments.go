@@ -454,8 +454,8 @@ func (s *Server) deleteResource(c *call) error {
 }
 
 // addPoolResource adds a pool to an environment as a resource (ADR 0067). Besides
-// environments.resources.edit on the project it needs pools.create, because the pool is
-// organization-wide: adding it bars its agents from other environments' fork runs in every project.
+// environments.resources.edit on the project it needs environments.pools.add, judged globally,
+// because the pool is organization-wide: adding it bars its agents from other environments' fork runs in every project.
 func (s *Server) addPoolResource(c *call) error {
 	var b struct{ PoolID int64 }
 	if err := decode(c, &b); err != nil {
@@ -468,8 +468,8 @@ func (s *Server) addPoolResource(c *call) error {
 	if err != nil {
 		return err
 	}
-	if !c.p.Can(rbac.PoolsCreate, "") {
-		return missing(rbac.PoolsCreate)
+	if !c.p.Can(rbac.EnvironmentsPoolsAdd, "") {
+		return missing(rbac.EnvironmentsPoolsAdd)
 	}
 	var r store.Resource
 	err = s.tx(c, func(tx pgx.Tx) (err error) {

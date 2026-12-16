@@ -68,6 +68,8 @@ const GROUPS = [
       { screen: 'Organization preferences', also: ['Sign-in', 'Retention defaults'], icon: 'organization', path: '/organization', routes: ['organization', 'sign-in', 'sign-in-two-step', 'sign-in-policy', 'retention-default'] },
       // Projects (list and New project) is reachable with no project at all, which the switcher is not.
       { screen: 'Projects', icon: 'projects', path: '/organization/projects', routes: ['projects'] },
+      // The deletes that wait for other people's approval (ADR 0069).
+      { screen: 'Delete requests', icon: 'deletions', path: '/organization/delete-requests', routes: ['delete-requests'] },
       { screen: 'Audit log', icon: 'audit', path: '/organization/audit', routes: ['audit'] },
     ],
   },

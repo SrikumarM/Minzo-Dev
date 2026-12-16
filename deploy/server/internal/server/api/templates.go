@@ -52,7 +52,7 @@ func (s *Server) templateRoutes() []route {
 		r("POST", "/api/templates", rbac.TemplatesCreate, s.createTemplateLibrary),
 		r("GET", "/api/templates/{id}", rbac.TemplatesView, s.templateLibrary),
 		r("PATCH", "/api/templates/{id}", rbac.TemplatesEdit, s.updateTemplateLibrary),
-		r("DELETE", "/api/templates/{id}", rbac.TemplatesDelete, s.deleteTemplateLibrary),
+		critical("templatelibrary", r("DELETE", "/api/templates/{id}", rbac.TemplatesDelete, s.deleteTemplateLibrary)),
 		r("GET", "/api/templates/{id}/versions", rbac.TemplatesView, s.templateVersions),
 		r("GET", "/api/templates/{id}/versions/{version}", rbac.TemplatesView, s.templateVersion),
 		r("POST", "/api/templates/{id}/versions", rbac.TemplatesEdit, s.saveTemplateVersion),

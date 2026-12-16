@@ -541,7 +541,7 @@ func TestMigrateAttempts(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != version+15 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059, 0061 and 0062 each bump it
+	if after != version+16 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062 and 0071 each bump it
 		t.Errorf("rbac_state version %d, was %d", after, version)
 	}
 }
@@ -647,7 +647,7 @@ func TestMigrateTokensMerge(t *testing.T) {
 	var audits int
 	pool.QueryRow(ctx, `SELECT (SELECT version FROM rbac_state),
 		(SELECT count(*) FROM audit_log WHERE action = 'robot.create' AND target_type = 'robot')`).Scan(&after, &audits)
-	if after != version+8 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059, 0061 and 0062 each bump it
+	if after != version+9 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062 and 0071 each bump it
 		t.Errorf("rbac_state version %d, was %d; %d robot.create rows kept", after, version, audits)
 	}
 }
@@ -675,7 +675,7 @@ func TestMigrateAgentVersionsGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+7 { // 0037, 0041, 0055, 0057, 0059, 0061 and 0062 each bump it
+	if after != before+8 { // 0037, 0041, 0055, 0057, 0059, 0061, 0062 and 0071 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -704,7 +704,7 @@ func TestMigrateEnvironmentsEditGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+6 { // 0041, 0055, 0057, 0059, 0061 and 0062 each bump it
+	if after != before+7 { // 0041, 0055, 0057, 0059, 0061, 0062 and 0071 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -733,7 +733,7 @@ func TestMigrateEnvironmentsDeleteGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+2 { // 0061 and 0062 run after 0060
+	if after != before+3 { // 0061, 0062 and 0071 run after 0060
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -760,7 +760,27 @@ func TestMigrateDropRunsRedeploy(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+1 {
-		t.Errorf("rbac_state version %d, was %d; want one bump", after, before)
+	if after != before+2 {
+		t.Errorf("rbac_state version %d, was %d; want a bump by 0062 and by 0071", after, before)
+	}
+}
+
+// TestMigrateDeleteRequestsGrants covers migration 0071 (ADR 0069): a role that can delete one of the
+// kinds sees its own delete requests, and a role that could add a pool to an environment still can.
+func TestMigrateDeleteRequestsGrants(t *testing.T) {
+	pool, _ := migratedBefore(t, "0071")
+	if _, err := pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('keeper', 'Keeper'), ('editor', 'Editor');
+		INSERT INTO role_grants VALUES ('keeper', 'environments.resources.edit', 'own'), ('keeper', 'pools.create', 'all'),
+			('keeper', 'connections.delete', 'own'), ('editor', 'environments.resources.edit', 'all')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, `SELECT role_id || ' ' || permission || ' ' || scope FROM role_grants
+		WHERE role_id IN ('keeper', 'editor') AND permission IN ('deletions.view', 'deletions.approve', 'environments.pools.add') ORDER BY 1`)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if want := "keeper deletions.view own, keeper environments.pools.add all"; err != nil || strings.Join(got, ", ") != want {
+		t.Errorf("grants %q, %v; want %s", got, err, want)
 	}
 }

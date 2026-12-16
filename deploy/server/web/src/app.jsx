@@ -25,6 +25,7 @@ import Signup from './screens/Signup.jsx';
 import { MyAccount } from './screens/Account.jsx';
 import NotFound from './screens/NotFound.jsx';
 import Dashboard from './screens/Dashboard.jsx';
+import DeleteRequests from './screens/DeleteRequests.jsx';
 import Overview from './screens/Overview.jsx';
 import Pipelines from './screens/Pipelines.jsx';
 import Pipeline from './screens/Pipeline.jsx';
@@ -54,6 +55,7 @@ import Projects, { NewProject } from './screens/Projects.jsx';
 import Audit from './screens/Audit.jsx';
 import Guide from './screens/Guide.jsx';
 import { everyPage, seesApprovals } from './lib/dashboard.js';
+import { decidesDeletes } from './lib/deletions.js';
 import { useIdentity } from './lib/identity.js';
 
 export const WORDMARK = 'Minzo Dev';
@@ -110,6 +112,7 @@ const SCREENS = {
   roles: Roles,
   projects: Projects,
   audit: Audit,
+  'delete-requests': DeleteRequests,
   guide: Guide,
   guidePage: Guide,
   notfound: NotFound,
@@ -269,10 +272,13 @@ const initials = (name) => {
   return (words.length > 1 ? [...words[0]][0] + [...words.at(-1)][0] : [...words[0]].slice(0, 2).join('')).toUpperCase();
 };
 
-function NavLink({ item, rail, route, count }) {
+// counts is what waits for the user, by the label of the item that opens it.
+function NavLink({ item, rail, route, counts }) {
   const current = item.routes.includes(route.name) ? 'page' : undefined;
-  const badge = item.label === 'Dashboard' && count > 0;
-  const waiting = badge ? `, ${count} ${count === 1 ? 'approval' : 'approvals'} waiting for your review` : '';
+  const count = counts[item.label];
+  const badge = count > 0;
+  const noun = item.label === 'Dashboard' ? 'approval' : 'delete request';
+  const waiting = badge ? `, ${count} ${count === 1 ? noun : `${noun}s`} waiting for your review` : '';
   if (rail) {
     return (
       <li>
@@ -308,11 +314,11 @@ function NavLink({ item, rail, route, count }) {
 }
 
 // In the rail a category is a hairline above its icons; its toggle has nothing to fold.
-function NavGroup({ group, rail, first, open, onToggle, route, count }) {
+function NavGroup({ group, rail, first, open, onToggle, route, counts }) {
   const items = (
     <ul id={`nav-${group.id}`} hidden={!rail && !open} aria-label={group.label ?? undefined} className={`flex flex-col ${rail ? 'gap-1' : 'gap-0.5'}`}>
       {group.items.map((item) => (
-        <NavLink key={item.label} item={item} rail={rail} route={route} count={count} />
+        <NavLink key={item.label} item={item} rail={rail} route={route} counts={counts} />
       ))}
     </ul>
   );
@@ -413,6 +419,9 @@ function Shell({ route, session, onSignedOut, children }) {
   const canReview = seesApprovals(me.effective);
   const approvals = usePoll((signal) => (canReview ? everyPage('/api/approvals?decidable=true', signal).then((d) => d.items) : null), canReview ? 15000 : null, [canReview]);
   const toDecide = approvals.data?.length ?? 0;
+  // The Delete requests item counts the same way the deletes the user can decide (ADR 0069).
+  const canDecide = decidesDeletes(me.effective);
+  const deletes = usePoll((signal) => (canDecide ? everyPage('/api/delete-requests?status=pending', signal).then((d) => d.items.filter((r) => r.canApprove).length) : null), canDecide ? 15000 : null, [canDecide]);
 
   const signOut = async () => {
     setSignOutError(null);
@@ -509,7 +518,7 @@ function Shell({ route, session, onSignedOut, children }) {
           className={`nav-scroll flex min-h-0 flex-1 flex-col overflow-y-auto ${rail ? '' : 'gap-4'} ${fade ? 'fade-y' : ''}`}
         >
           {nav.groups.map((g, i) => (
-            <NavGroup key={g.id} group={g} rail={rail} first={i === 0} open={!navState.closed.includes(g.id)} onToggle={(id) => change(toggleGroup(navState, id))} route={route} count={toDecide} />
+            <NavGroup key={g.id} group={g} rail={rail} first={i === 0} open={!navState.closed.includes(g.id)} onToggle={(id) => change(toggleGroup(navState, id))} route={route} counts={{ Dashboard: toDecide, 'Delete requests': deletes.data ?? 0 }} />
           ))}
         </div>
       </nav>

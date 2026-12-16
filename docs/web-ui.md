@@ -58,6 +58,7 @@ A labelled left sidebar holds the product mark and name and the screens in label
 | User management | Roles | `/user-management/roles` | Global |
 | Organization | Organization preferences | `/organization` (tabs Branding, Appearance defaults, Email, MCP, Single sign-on, MFA, Security, Housekeeping) | Global; shown with `branding.view`, `org.view`, `auth.view`, `mfa.view`, `security.view` or `retentiondefaults.view`. The Branding tab holds the selectable brandings, and each branding carries its own application name and logo. Single sign-on and the sign-in policy, once their own Sign-in item, are folded in here as tabs ([section 25](#25-sign-in-and-two-step-sign-in)); the Housekeeping tab is the data retention defaults, once their own item, shown with `retentiondefaults.view`. The fallback routes `/organization/sign-in`, `/organization/sign-in/two-step`, `/organization/sign-in/policy` and `/organization/retention` still open each on its own |
 | Organization | Projects | `/organization/projects` | Global |
+| Organization | Delete requests | `/organization/delete-requests` | Global; shown with `deletions.view`. The sidebar counts the requests that wait for a decision of the user |
 | Organization | Audit log | `/organization/audit` | Global |
 | Backups | Database backups | `/backups/database` (tabs Overview, Jobs, Destinations) | Global; shown with `backups.view` |
 | Backups | Audit log backups | `/backups/audit-log` (tabs Jobs, Destinations) | Global; shown with `backups.view` |
@@ -837,7 +838,7 @@ Route `/p/{project}/environments/{id}`. A back arrow to the list, the environmen
 
 | Action | Permission | Calls |
 |---|---|---|
-| **Add pool** (dialog: one or more pools not yet a resource here; each becomes a resource with its own row and history). The dialog says that fork runs can no longer use these pools' agents, and, when every pool is here already, says that instead of an empty list. | `environments.resources.edit` and `pools.create` | `POST /api/environments/{id}/resources` with `{poolId}`, once per pool. A `409` means the pool is already here, its name is taken or its agents are resources here: the pools before it are added, and it and those after it stay picked. |
+| **Add pool** (dialog: one or more pools not yet a resource here; each becomes a resource with its own row and history). The dialog says that fork runs can no longer use these pools' agents, and, when every pool is here already, says that instead of an empty list. | `environments.resources.edit` and `environments.pools.add` | `POST /api/environments/{id}/resources` with `{poolId}`, once per pool. A `409` means the pool is already here, its name is taken or its agents are resources here: the pools before it are added, and it and those after it stay picked. |
 | **Edit tags** (on an agent's row; they apply to `virtualMachine` targets in this environment) | `environments.resources.edit` | `PATCH /api/environments/{id}/resources/{resourceId}` |
 | **Remove** (overflow). The confirmation says the agent stays in its pool; for a pool row, that the agents stay in the pool and keep their tags. | `environments.resources.edit` | `DELETE /api/environments/{id}/resources/{resourceId}` |
 
@@ -1025,6 +1026,20 @@ Route `/organization/projects`. Permission: `projects.view`. Data: `GET /api/pro
 - **New project** (`projects.create`, dialog: name): `POST /api/projects`. A name cannot change. The name hint says names ignore case, and a name that differs from another only by case is refused (`409`, "names ignore case").
 - **Delete project** (`projects.delete`, in each row's overflow menu): `GET /api/projects/{id}/delete-preview`, then `DELETE /api/projects/{id}?force=true`. The dialog is the danger delete ([ui/DangerDelete.jsx](../deploy/server/web/src/ui/DangerDelete.jsx)) used by pipeline and pool delete, and it always asks for the project's name — there is no plain confirmation even for an empty project. It lists what the delete destroys for good: every pipeline with all its runs, logs, test results, artifacts, caches and deployment history; every environment with its approval checks and locks, naming the deployment targets the attached agents lose (a pool resource marked "(pool)"); every connection with its repositories and sealed credentials; every variable group and secure file with their secrets; every pipeline folder; the project's notification channels with their subscriptions (personal channels, which have no project, are untouched); the role of every user in the project, naming those who hold no other role and so lose all access; the template libraries that stop applying to it and those that lose a git sync reading one of its connections; and the SSO group mappings that name it. The project also leaves the environment targets of every registration token, so a project later created with the same name does not inherit those grants. The audit log keeps the history. Three things disable the button with a warning instead of the name field: an unfinished run, a run of another project that still reads its artifacts, and a run that has just finished. So does a missing permission: a forced delete needs, at All, the permission guarding each kind of child the project holds, project-judged ones in that project ([rbac.md](rbac.md)), and the warning names the ones the caller lacks. After a successful delete the table and the project switcher are both read again, so the project is gone without a manual refresh.
 - **Names.** A project, pool, environment or pipeline folder segment is 1 to 64 characters from `A-Za-z0-9._-`, starting with a letter or digit. It keeps the case typed, and is unique and found without regard to case: `Web` and `web` are one name, and a path, a query, a registration or a plan that spells it either way reaches the same object, which is shown in its stored spelling. A role's id is the exception: it is folded to lower case, and the role's name carries the display case. Every name field's hint says names ignore case.
+
+### Delete requests
+
+Route `/organization/delete-requests` ([screens/DeleteRequests.jsx](../deploy/server/web/src/screens/DeleteRequests.jsx)). Permission: `deletions.view`; under Own scope only the requests the user made. Data: `GET /api/delete-requests` ([api/rest.md](api/rest.md#delete-requests)).
+
+Deleting a project, pipeline, environment or pool is sent here when other people must approve it ([ADR 0069](adr/0069-delete-approval.md)). The delete dialog stays the same; after it, a popup **Sent for approval** takes the place of the "Deleted" message and links to this screen.
+
+| Tab | What it shows |
+|---|---|
+| **Waiting** | One row per request: what is deleted, who asked and when, what goes with it, how many approvals are missing, when it expires, and the decisions so far. **Approve delete** and **Reject** (`deletions.approve`; a rejection needs a comment), or **Withdraw request** on your own. Before the last approval the dialog says that the object is deleted at once |
+| **Closed** | The history: Deleted, Rejected, Withdrawn or Expired |
+| **Settings** | Approvals needed (off, 1, 2 or 3) and the kinds that need them. `deletions.manage` to change. Somebody who is the only approver reads here that their own deletes run at once |
+
+Nobody approves their own request. No message is sent to the approvers; the sidebar count is refreshed every 15 seconds.
 
 ### Organization preferences
 

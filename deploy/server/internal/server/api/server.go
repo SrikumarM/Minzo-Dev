@@ -126,6 +126,9 @@ type route struct {
 	// X-Requested-With header, so they are exempt from the CSRF-header requirement below. Safe: they
 	// are read-only and return only an image.
 	image bool
+	// critical names what a DELETE route deletes, as its audit target type, when the delete can need
+	// the approval of other people (ADR 0069); "": it never does.
+	critical string
 }
 
 // call is one request on its way through the gates.
@@ -136,6 +139,11 @@ type call struct {
 	rt     route
 	caller auth.Caller
 	p      *rbac.Principal // nil on a public route
+	// Set while a critical delete runs inside another call (ADR 0069): the transaction it joins, the
+	// request it carries out, and the trial it is when it will be rolled back.
+	txn     pgx.Tx
+	request int64
+	trial   *trial
 }
 
 func (c *call) ctx() context.Context { return c.r.Context() }
@@ -255,7 +263,7 @@ func (s *Server) table() []route {
 		r("GET", "/api/projects", rbac.Authenticated, s.projects),
 		r("POST", "/api/projects", rbac.ProjectsCreate, s.createProject),
 		r("GET", "/api/projects/{id}/delete-preview", rbac.ProjectsDelete, s.projectDeletePreview),
-		r("DELETE", "/api/projects/{id}", rbac.ProjectsDelete, s.deleteProject),
+		critical("project", r("DELETE", "/api/projects/{id}", rbac.ProjectsDelete, s.deleteProject)),
 		r("GET", "/api/users", rbac.UsersView, s.users),
 		sessionOnly(r("POST", "/api/users", rbac.UsersCreate, s.createUser)),
 		r("GET", "/api/users/{id}", rbac.UsersView, s.user),
@@ -272,7 +280,7 @@ func (s *Server) table() []route {
 		r("GET", "/api/pools", rbac.PoolsView, s.pools),
 		r("POST", "/api/pools", rbac.PoolsCreate, s.createPool),
 		r("GET", "/api/pools/{id}/delete-preview", rbac.PoolsDelete, s.poolDeletePreview),
-		r("DELETE", "/api/pools/{id}", rbac.PoolsDelete, s.deletePool),
+		critical("pool", r("DELETE", "/api/pools/{id}", rbac.PoolsDelete, s.deletePool)),
 		r("GET", "/api/agents", rbac.AgentsView, s.agents),
 		r("GET", "/api/agent-packages", rbac.BinariesView, s.agentPackageList),
 		r("GET", "/api/agent-versions", rbac.BinariesView, s.agentVersions),
@@ -291,28 +299,28 @@ func (s *Server) table() []route {
 		project(r("GET", "/api/environments", rbac.EnvironmentsView, s.environments)),
 		project(r("POST", "/api/environments", rbac.EnvironmentsCreate, s.createEnvironment)),
 		project(r("PATCH", "/api/environments/{id}", rbac.EnvironmentsEdit, s.updateEnvironment)),
-		project(r("DELETE", "/api/environments/{id}", rbac.EnvironmentsDelete, s.deleteEnvironment)),
+		critical("environment", project(r("DELETE", "/api/environments/{id}", rbac.EnvironmentsDelete, s.deleteEnvironment))),
 		project(r("PUT", "/api/projects/{p}/environments/order", rbac.EnvironmentsEdit, s.setEnvironmentOrder)),
 		project(r("GET", "/api/environments/{id}/checks", rbac.EnvironmentsView, s.checks)),
 		project(r("POST", "/api/environments/{id}/checks", rbac.EnvironmentsChecksEdit, s.replaceChecks)),
 		project(r("GET", "/api/environments/{id}/resources", rbac.EnvironmentsView, s.resources)),
 		project(r("PATCH", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.updateResource)),
 		project(r("DELETE", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.deleteResource)),
-		// The handler also checks pools.create (ADR 0067).
+		// The handler also checks environments.pools.add (ADR 0067).
 		project(r("POST", "/api/environments/{id}/resources", rbac.EnvironmentsResourcesEdit, s.addPoolResource)),
 		project(r("GET", "/api/environments/{id}/resources/{resourceId}/agents", rbac.EnvironmentsView, s.poolResourceAgents)),
 		project(r("GET", "/api/connections", rbac.ConnectionsView, s.connections)),
 		project(r("POST", "/api/connections", rbac.ConnectionsCreate, s.createConnection)),
 		project(r("POST", "/api/connections/test", rbac.ConnectionsCreate, s.testConnection)),
 		project(r("PATCH", "/api/connections/{id}", rbac.ConnectionsEdit, s.updateConnection)),
-		project(r("DELETE", "/api/connections/{id}", rbac.ConnectionsDelete, s.deleteConnection)),
+		critical("connection", project(r("DELETE", "/api/connections/{id}", rbac.ConnectionsDelete, s.deleteConnection))),
 		project(r("GET", "/api/variable-groups", rbac.VariableGroupsView, s.variableGroups)),
 		project(r("POST", "/api/variable-groups", rbac.VariableGroupsCreate, s.createVariableGroup)),
 		project(r("PATCH", "/api/variable-groups/{id}", rbac.VariableGroupsEdit, s.updateVariableGroup)),
-		project(r("DELETE", "/api/variable-groups/{id}", rbac.VariableGroupsDelete, s.deleteVariableGroup)),
+		critical("variablegroup", project(r("DELETE", "/api/variable-groups/{id}", rbac.VariableGroupsDelete, s.deleteVariableGroup))),
 		project(r("GET", "/api/secure-files", rbac.SecureFilesView, s.secureFiles)),
 		project(r("POST", "/api/secure-files", rbac.SecureFilesUpload, s.uploadSecureFile)),
-		project(r("DELETE", "/api/secure-files/{id}", rbac.SecureFilesDelete, s.deleteSecureFile)),
+		critical("securefile", project(r("DELETE", "/api/secure-files/{id}", rbac.SecureFilesDelete, s.deleteSecureFile))),
 		project(r("GET", "/api/projects/{p}/pipelines", rbac.PipelinesView, s.pipelines)),
 		project(r("POST", "/api/projects/{p}/pipelines", rbac.PipelinesCreate, s.createPipeline)),
 		project(r("POST", "/api/projects/{p}/pipelines/{id}/runs", rbac.RunsQueue, s.queueRun)),
@@ -342,7 +350,7 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.setupRoutes(), s.roleRoutes(), s.regTokenRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
 		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.draftRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.myNotificationRoutes(), s.retentionRoutes(),
-		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes(), s.orgRoutes(), s.auditExportRoutes())
+		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes(), s.orgRoutes(), s.auditExportRoutes(), s.deleteRequestRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {
@@ -403,6 +411,9 @@ func (s *Server) gates(c *call) error {
 	if !rbac.Require(c.p, c.rt.Route, c.r) {
 		return missing(c.rt.Perm)
 	}
+	if c.rt.critical != "" {
+		return s.holdDelete(c)
+	}
 	return c.rt.h(c)
 }
 
@@ -438,8 +449,12 @@ func writeError(w http.ResponseWriter, e *apiError) {
 	writeJSON(w, e.status, map[string]any{"error": body})
 }
 
-// tx runs fn in one transaction; the handler's audit rows go in it.
+// tx runs fn in one transaction; the handler's audit rows go in it. Inside another call's transaction
+// it is a savepoint.
 func (s *Server) tx(c *call, fn func(pgx.Tx) error) error {
+	if c.txn != nil {
+		return pgx.BeginFunc(c.ctx(), c.txn, fn)
+	}
 	return store.InTx(c.ctx(), s.pool, fn)
 }
 
@@ -463,8 +478,15 @@ func (c *call) project(name *string) (err error) {
 	return err
 }
 
-// audit writes one event by the caller.
+// audit writes one event by the caller. A trial delete only keeps what the event says.
 func (c *call) audit(db store.DB, action, targetType, targetID string, data map[string]any) error {
+	if c.trial != nil {
+		c.trial.data = data
+		return nil
+	}
+	if c.request != 0 {
+		data["deleteRequest"] = c.request
+	}
 	return store.Audit(c.ctx(), db, store.Event{ActorID: c.p.User.ID, Action: action, TargetType: targetType, TargetID: targetID, Data: data})
 }
 

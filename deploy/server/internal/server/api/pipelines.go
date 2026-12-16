@@ -414,7 +414,7 @@ func (s *Server) historyRoutes() []route {
 	return []route{
 		r("PATCH", "/api/projects/{p}/pipelines/{id}", rbac.PipelinesMove, s.movePipeline),
 		r("PATCH", "/api/projects/{p}/pipelines/{id}/settings", rbac.PipelinesEdit, s.editPipeline),
-		r("DELETE", "/api/projects/{p}/pipelines/{id}", rbac.PipelinesDelete, s.deletePipeline),
+		critical("pipeline", r("DELETE", "/api/projects/{p}/pipelines/{id}", rbac.PipelinesDelete, s.deletePipeline)),
 		r("GET", "/api/projects/{p}/pipelines/{id}/delete-preview", rbac.PipelinesDelete, s.pipelineDeletePreview),
 		r("POST", "/api/projects/{p}/pipelines/{id}/disable", rbac.PipelinesEdit, s.setPipelineEnabled(false)),
 		r("POST", "/api/projects/{p}/pipelines/{id}/resume", rbac.PipelinesEdit, s.setPipelineEnabled(true)),

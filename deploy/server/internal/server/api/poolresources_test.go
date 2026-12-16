@@ -14,13 +14,13 @@ import (
 )
 
 // TestPoolResourceRoutes covers ADR 0067's API: adding a pool to an environment needs
-// environments.resources.edit and pools.create, the list says each resource's kind, a pool
+// environments.resources.edit and environments.pools.add, the list says each resource's kind, a pool
 // resource lists its agents with the tags they registered with and takes none itself, and the pool cannot be deleted, forced or
 // not, while it is a resource.
 func TestPoolResourceRoutes(t *testing.T) {
 	e := newEnv(t)
 	admin := e.token(e.user("admin", global("admin")))
-	// Admin of the project only: environments.resources.edit there, but no pools.create.
+	// Admin of the project only: environments.resources.edit there, but no environments.pools.add.
 	projectAdmin := e.token(e.user("admin.p", store.Assignment{Role: "admin", Project: "platform"}))
 	as := func(tok, method, path string, body any) resp {
 		return e.do(req{method: method, path: path, bearer: tok, body: body})
@@ -47,8 +47,8 @@ func TestPoolResourceRoutes(t *testing.T) {
 
 	resources := "/api/environments/" + itoa(prod.ID) + "/resources"
 	add := map[string]any{"poolId": web.ID}
-	if r := as(projectAdmin, "POST", resources, add).want(http.StatusForbidden); !strings.Contains(message(r), "pools.create") {
-		t.Fatalf("without pools.create: %s", r.Body)
+	if r := as(projectAdmin, "POST", resources, add).want(http.StatusForbidden); !strings.Contains(message(r), "environments.pools.add") {
+		t.Fatalf("without environments.pools.add: %s", r.Body)
 	}
 	as(admin, "POST", resources, map[string]any{}).want(http.StatusBadRequest)
 	as(admin, "POST", resources, map[string]any{"poolId": web.ID, "tags": []string{"iis"}}).want(http.StatusBadRequest)

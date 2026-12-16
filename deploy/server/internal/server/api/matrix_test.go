@@ -599,7 +599,7 @@ func matrixRows() []matrixRow {
 		}},
 	}, roleMatrixRows(), regTokenMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows(),
 		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), draftMatrixRows(), changeMatrixRows(), wizardMatrixRows(), templateMatrixRows(), notificationMatrixRows(), retentionMatrixRows(),
-		backupMatrixRows(), ssoMatrixRows(), mcpMatrixRows(), orgMatrixRows())
+		backupMatrixRows(), ssoMatrixRows(), mcpMatrixRows(), orgMatrixRows(), deleteRequestMatrixRows())
 }
 
 // TestRoutePermissions covers plan R16: every route needs one catalogue permission, a signed-in
@@ -627,7 +627,9 @@ func TestCatalogueRoutes(t *testing.T) {
 		// security.view and security.manage judge the sign-in policy inside the Authenticated
 		// /api/auth/settings handlers (shared with auth.* and mfa.*), so they guard no route of their
 		// own, like roles.view (rebrand).
-		rbac.SecurityView, rbac.SecurityManage}
+		rbac.SecurityView, rbac.SecurityManage,
+		// the handler of POST /api/environments/{id}/resources asks for it beside its route's own (ADR 0069)
+		rbac.EnvironmentsPoolsAdd}
 	guarded := map[rbac.Permission]bool{}
 	for _, rt := range (&Server{}).table() {
 		guarded[rt.Perm] = true

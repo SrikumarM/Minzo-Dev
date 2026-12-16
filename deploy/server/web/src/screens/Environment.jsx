@@ -38,7 +38,7 @@ export default function Environment({ project, id, session }) {
   const env = envs.data?.items.find((e) => e.id === id);
   const name = env?.name ?? `Environment ${id}`;
   const canEdit = session.can('environments.edit', project);
-  // Add pool also needs the org's pools.create: it changes how fork runs of every project may use that pool.
+  // Add pool has a permission of its own, held globally: it changes how fork runs of every project may use that pool.
   const editResources = session.can('environments.resources.edit', project);
   const tabs = [
     { id: 'deployments', label: 'Deployments' },
@@ -64,7 +64,7 @@ export default function Environment({ project, id, session }) {
       <Tabs label="Environment views" tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'deployments' && <Deployments key={id} id={id} env={name} />}
       {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} project={project} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
-      {tab === 'resources' && <Resources id={id} env={name} edit={editResources} addPool={editResources && session.can('pools.create')} />}
+      {tab === 'resources' && <Resources id={id} env={name} edit={editResources} addPool={editResources && session.can('environments.pools.add')} />}
       {tab === 'settings' && <Settings key={id} id={id} env={env} onSaved={envs.reload} />}
     </>
   );

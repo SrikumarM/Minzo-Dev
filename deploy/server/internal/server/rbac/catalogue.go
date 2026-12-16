@@ -32,6 +32,7 @@ const (
 	EnvironmentsEdit          Permission = "environments.edit"
 	EnvironmentsChecksEdit    Permission = "environments.checks.edit"
 	EnvironmentsResourcesEdit Permission = "environments.resources.edit"
+	EnvironmentsPoolsAdd      Permission = "environments.pools.add"
 	EnvironmentsDelete        Permission = "environments.delete"
 	TemplatesView             Permission = "templates.view"
 	TemplatesCreate           Permission = "templates.create"
@@ -77,6 +78,9 @@ const (
 	ProjectsView              Permission = "projects.view"
 	ProjectsCreate            Permission = "projects.create"
 	ProjectsDelete            Permission = "projects.delete"
+	DeletionsView             Permission = "deletions.view"
+	DeletionsApprove          Permission = "deletions.approve"
+	DeletionsManage           Permission = "deletions.manage"
 	AuditView                 Permission = "audit.view"
 	AuditVerify               Permission = "audit.verify"
 	TasksView                 Permission = "tasks.view"
@@ -188,6 +192,7 @@ var Catalogue = []Entry{
 	{EnvironmentsEdit, "Environments", "Environments", "Reorder the delivery path, set the production flag, and remove environments with a project", Project, true},
 	{EnvironmentsChecksEdit, "Environments", "Environments", "Edit approvals and checks", Project, true},
 	{EnvironmentsResourcesEdit, "Environments", "Environments", "Edit and remove resources", Project, true},
+	{EnvironmentsPoolsAdd, "Environments", "Environments", "Add a pool to an environment as a deployment target; also needs Edit and remove resources", Global, false},
 	{EnvironmentsDelete, "Environments", "Environments", "Delete an environment, and with force detach its resources", Project, true},
 	{TemplatesView, "Templates", "Templates", "View template libraries and their history", Global, true},
 	{TemplatesCreate, "Templates", "Templates", "Create template libraries", Global, true},
@@ -233,6 +238,9 @@ var Catalogue = []Entry{
 	{ProjectsView, "Projects", "Projects", "View projects", Global, false},
 	{ProjectsCreate, "Projects", "Projects", "Create projects", Global, false},
 	{ProjectsDelete, "Projects", "Projects", "Delete projects, and with force everything inside them", Global, false},
+	{DeletionsView, "Delete requests", "Delete requests", "View delete requests; at Own, the ones the user made", Project, true},
+	{DeletionsApprove, "Delete requests", "Delete requests", "Approve or reject other people's delete requests", Project, false},
+	{DeletionsManage, "Delete requests", "Delete requests", "Choose which deletes need approval, and how many", Global, false},
 	{AuditView, "Audit log", "Audit log", "View the audit log", Global, true},
 	{AuditVerify, "Audit log", "Audit log", "Verify the audit chain", Global, true},
 	{TasksView, "Tasks", "Tasks", "View installed tasks", Global, false},
