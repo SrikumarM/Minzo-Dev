@@ -423,7 +423,7 @@ holder of `security.manage` cannot go below:
 
 A change reaches a replica within 5 seconds, which is the policy cache's TTL.
 
-The limits are counted in the order of the table, and counting stops at the first one passed: the server answers `429 rate_limited` without checking the password, and writes one `auth.rate_limited` row (`data.limit`, `data.address`, and the user as target when the username exists) when a limit is first passed in its minute. A refused attempt therefore never counts against the username, so one address adds at most 5 a minute to a user's count and cannot lock that user out. An IPv6 client is counted by its /64. Password changes count against the two username limits.
+The limits are counted in the order of the table, and counting stops at the first one passed: the server answers `429 rate_limited` without checking the password, and writes one `auth.rate_limited` row (`data.limit`, `data.address`, and the user as target when the username exists) when a limit is first passed in its minute. A refused attempt therefore never counts against the username, so one address adds at most 5 a minute to a user's count and cannot lock that user out. An IPv6 client is counted by its /64. Failed single sign-ons are counted apart, by address only: past the address limit they leave one `auth.rate_limited` row (`data.limit` `sso`) in that minute instead of a row each. Password changes count against the two username limits.
 
 The client address is the TCP peer, or, when the peer is a trusted proxy (`MZ_TRUSTED_PROXIES`, see [configuration.md](configuration.md)), the rightmost `X-Forwarded-For` entry that is not a trusted proxy.
 

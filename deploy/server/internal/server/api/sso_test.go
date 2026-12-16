@@ -898,3 +898,22 @@ func TestOIDCProviderLinkNoEscalation(t *testing.T) {
 	save("PUT", path, mgr, true, false).want(http.StatusOK)
 	save("PUT", path, admin, true, true).want(http.StatusOK)
 }
+
+// TestOIDCCallbackFlood: anyone can call the callback, and repeating it does not fill the audit log or
+// use up the password attempts of the address.
+func TestOIDCCallbackFlood(t *testing.T) {
+	e := newSSOEnv(t)
+	for range 20 {
+		r := e.do(req{method: "GET", path: callbackPath + "?state=x&code=y"}).want(http.StatusSeeOther)
+		if r.Header().Get("Location") != "/login?sso_error=expired" {
+			t.Fatal(r.Header().Get("Location"))
+		}
+	}
+	if n := len(e.audits("auth.login_failed")); n != store.AuthDefaults.LoginLimitAddress {
+		t.Errorf("%d auth.login_failed rows, want %d", n, store.AuthDefaults.LoginLimitAddress)
+	}
+	if es := e.audits("auth.rate_limited"); len(es) != 1 || es[0].Data["limit"] != "sso" {
+		t.Errorf("auth.rate_limited rows %+v", es)
+	}
+	e.do(req{method: "POST", path: "/api/auth/login", csrf: true, body: map[string]string{"username": "nobody", "password": "x"}}).want(http.StatusUnauthorized)
+}

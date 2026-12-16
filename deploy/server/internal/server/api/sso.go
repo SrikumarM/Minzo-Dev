@@ -594,7 +594,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		if u.ID != 0 {
 			ev.TargetType, ev.TargetID = "user", itoa(u.ID)
 		}
-		if aerr := store.Audit(context.WithoutCancel(r.Context()), s.pool, ev); aerr != nil {
+		if aerr := s.auditSSOFailure(context.WithoutCancel(r.Context()), addr, ev); aerr != nil {
 			s.log.Error("audit auth.login_failed", "err", aerr)
 		}
 		http.Redirect(w, r, "/login?sso_error="+f.code, http.StatusSeeOther)
@@ -607,6 +607,25 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	setCookie(w, value)
 	http.Redirect(w, r, l.Next, http.StatusSeeOther)
+}
+
+// auditSSOFailure writes ev, at most as many a minute from one address as the login limit lets password
+// sign-ins fail, then one auth.rate_limited row for the rest: anyone can call the callback, and must not
+// fill the audit log with it. It counts apart from password sign-ins, so a page that makes a browser
+// call the callback cannot use up that person's attempts.
+func (s *Server) auditSSOFailure(ctx context.Context, addr string, ev store.Event) error {
+	st, err := s.policy(ctx)
+	if err != nil {
+		return err
+	}
+	n, err := store.RecordAttempt(ctx, s.pool, "sso:"+limitAddr(addr))
+	if err != nil || n > st.LoginLimitAddress+1 {
+		return err
+	}
+	if n > st.LoginLimitAddress {
+		ev = store.Event{Action: "auth.rate_limited", Data: map[string]any{"limit": "sso", "address": addr}}
+	}
+	return store.Audit(ctx, s.pool, ev)
 }
 
 func (s *Server) oidcFinish(r *http.Request) (l auth.Login, p store.OIDCProvider, u store.User, err error) {
