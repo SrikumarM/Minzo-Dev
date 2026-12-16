@@ -279,6 +279,33 @@ func TestListLimitClamp(t *testing.T) {
 	}
 }
 
+// TestSelfDelete: a global Admin may delete their own account while another remains, the first account
+// never, and another admin may delete the first one.
+func TestSelfDelete(t *testing.T) {
+	e := newEnv(t)
+	first, second, third := e.user("first", global("admin")), e.user("second", global("admin")), e.user("third", global("admin"))
+	del := func(as, u store.User) resp {
+		return e.do(req{method: "DELETE", path: "/api/users/" + itoa(u.ID), cookie: e.session(as), csrf: true, body: map[string]string{"confirm": u.Username}})
+	}
+	if del(first, first).want(http.StatusConflict).code() != "own_account" {
+		t.Fatal("the first account deleted itself")
+	}
+	del(second, first).want(http.StatusNoContent)
+	ck := e.session(second)
+	del(second, second).want(http.StatusNoContent)
+	e.do(req{method: "GET", path: "/api/me", cookie: ck}).want(http.StatusUnauthorized)
+	if a := e.audits("user.delete"); len(a) != 2 || a[1].ActorID != second.ID {
+		t.Fatalf("user.delete rows %+v", a)
+	}
+	if del(third, third).want(http.StatusConflict).code() != "last_admin" {
+		t.Fatal("the last Admin deleted themselves")
+	}
+	list := e.do(req{method: "GET", path: "/api/users", cookie: e.session(third)}).want(http.StatusOK).json()["items"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["initial"] != false {
+		t.Fatalf("users %v", list)
+	}
+}
+
 // TestDeleteUser covers ADR 0052: a delete confirms the username, keeps the row and its history,
 // ends the credentials, writes user.delete, and refuses yourself, a caller without users.disable
 // and the last enabled global Admin.

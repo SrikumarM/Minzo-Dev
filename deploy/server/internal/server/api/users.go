@@ -186,6 +186,15 @@ func lastAdmin(c *call, tx pgx.Tx) error {
 	return err
 }
 
+// ownAccount refuses with 409 own_account when the caller may not disable or delete their own account
+// u: the installation's first account never may, so that losing it always takes a second person.
+func ownAccount(c *call, u store.User, verb string) error {
+	if u.ID == c.p.User.ID && u.Initial {
+		return refusal(http.StatusConflict, "own_account", "the first administrator cannot %s their own account; another administrator can", verb)
+	}
+	return nil
+}
+
 // createUser creates an account with a one-time password, returned once.
 func (s *Server) createUser(c *call) error {
 	var b struct {
@@ -362,7 +371,7 @@ func (s *Server) resetPassword(c *call) error {
 // setDisabled disables or enables a user; disabling ends their sessions and API tokens. Both need
 // every grant the user holds, so a user administrator cannot lock out a more powerful account;
 // disable also needs every approver role the user holds (ADR 0022 Guards); and disabling the
-// last enabled global Admin is refused (plan R28).
+// last enabled global Admin, or yourself as the first account, is refused (plan R28).
 func (s *Server) setDisabled(disabled bool) func(*call) error {
 	action := map[bool]string{true: "user.disable", false: "user.enable"}[disabled]
 	return func(c *call) error {
@@ -381,6 +390,9 @@ func (s *Server) setDisabled(disabled bool) func(*call) error {
 				return err
 			}
 			if disabled {
+				if err := ownAccount(c, u, "disable"); err != nil {
+					return err
+				}
 				if err := approverRole(c, tx, u.Roles); err != nil {
 					return err
 				}
@@ -412,8 +424,8 @@ func (s *Server) setDisabled(disabled bool) func(*call) error {
 
 // deleteUser deletes a user (ADR 0052): the row stays, so the history that names the user stays.
 // The body must confirm the username. It needs the disable guards: every grant the user holds and
-// every approver role. Deleting yourself is refused, and so is deleting the last enabled global
-// Admin (plan R28).
+// every approver role. Only a global Admin may delete themselves, and not as the first account; the
+// last enabled global Admin is never deleted (plan R28).
 func (s *Server) deleteUser(c *call) error {
 	var b struct{ Confirm string }
 	if err := decode(c, &b); err != nil {
@@ -423,7 +435,7 @@ func (s *Server) deleteUser(c *call) error {
 	if err != nil {
 		return err
 	}
-	if u.ID == c.p.User.ID {
+	if u.ID == c.p.User.ID && !slices.Contains(u.Roles, globalAdmin) {
 		return refusal(http.StatusConflict, "own_account", "you cannot delete your own account")
 	}
 	if b.Confirm != u.Username { // a username never changes, so no lock is needed to compare it
@@ -439,18 +451,23 @@ func (s *Server) deleteUser(c *call) error {
 		if err := s.coversRoles(c, u.Roles); err != nil {
 			return err
 		}
+		if err := ownAccount(c, u, "delete"); err != nil {
+			return err
+		}
 		if err := approverRole(c, tx, u.Roles); err != nil {
+			return err
+		}
+		// The audit row comes first: it names its actor, who may be the user this deletes.
+		if err := c.audit(tx, "user.delete", "user", itoa(u.ID), map[string]any{"username": u.Username, "roles": toRoles(u.Roles)}); err != nil {
 			return err
 		}
 		if err := store.DeleteUser(c.ctx(), tx, u.ID); err != nil {
 			return err
 		}
 		if slices.Contains(u.Roles, globalAdmin) {
-			if err := lastAdmin(c, tx); err != nil {
-				return err
-			}
+			return lastAdmin(c, tx)
 		}
-		return c.audit(tx, "user.delete", "user", itoa(u.ID), map[string]any{"username": u.Username, "roles": toRoles(u.Roles)})
+		return nil
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("user")

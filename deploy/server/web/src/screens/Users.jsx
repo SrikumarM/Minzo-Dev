@@ -3,8 +3,9 @@
 // Users (docs/web-ui.md section 14): every account and the roles it holds. Create and edit in a
 // dialog with role and project pickers; edit, reset password, two-step reset and resync, API tokens,
 // disable or enable, and delete live behind a three-dots menu on the row (plan R6, R7, R29). On your
-// own row the menu opens the My account popup; a global Admin may also disable their own account, but
-// only while another enabled global Admin remains, and never delete it (the server enforces both). A
+// own row the menu opens the My account popup; a global Admin may also disable or delete their own
+// account while another enabled global Admin remains, except the installation's first account, which
+// only another Admin can. Where that is refused the icon says why (the server enforces it too). A
 // Two-step column shows each account's enrolment at a glance (rebrand R1); single sign-on is
 // Organization > Single sign-on. Each action shows only with its catalogue permission; the server
 // checks every call. A one-time password lives only in its dialog's state and is gone when the
@@ -52,9 +53,12 @@ export default function Users({ session }) {
   const roleList = roles.data?.items ?? [];
   const roleName = (id) => roleList.find((r) => r.id === id)?.name ?? id;
   const isGlobalAdmin = (u) => u.roles.some((r) => r.role === 'admin' && r.project == null);
-  // How many accounts can still administer the org. A global Admin may disable their own account
-  // only while another enabled one remains; "initial user" is read as the signed-in admin.
-  const enabledGlobalAdmins = (users.data?.items ?? []).filter((u) => !u.disabled && isGlobalAdmin(u)).length;
+  // Why the caller cannot disable or delete their own account u, or null when they can.
+  const blocked = (u, verb) => {
+    if (u.initial) return `${u.username} is the first administrator of this installation, and that account cannot ${verb} itself. Another administrator can do it from this page.`;
+    const others = (users.data?.items ?? []).some((x) => x.id !== u.id && !x.disabled && isGlobalAdmin(x));
+    return others ? null : `You are the only active administrator. Without you nobody could manage users or settings. Give another active user the Admin role first, then ${verb} your account.`;
+  };
   // done closes the open dialog; a text is the toast of a change, which reloads the list.
   const done = (text) => {
     setOpen(null);
@@ -71,20 +75,20 @@ export default function Users({ session }) {
   );
   const mine = (u) => u.id === session.me.id;
   // open sets the dialog for a kind; the menu item names the action on this row.
-  const pick = (kind, user) => () => setOpen({ kind, user });
+  const pick = (kind, user) => () => {
+    const why = mine(user) && (kind === 'disable' || kind === 'delete') && blocked(user, kind);
+    setOpen(why ? { kind: 'blocked', user, verb: kind, why } : { kind, user });
+  };
   // The everyday actions sit as icons in the row; the rest stay behind the row's three-dots menu.
-  // Your own row shows Edit and My account; a global Admin with another enabled admin left also gets
-  // Disable (self-disable signs you out), never Delete. Another user's row shows Edit, Disable or
-  // Enable, and Delete.
+  // Your own row shows Edit and My account, and for a global Admin Disable and Delete, which sign you
+  // out. Another user's row shows Edit, Disable or Enable, and Delete.
   const rowIcons = (u) => {
     const self = mine(u);
     return [
       may('users.edit') && { icon: 'rename', label: `Edit ${u.username}`, kind: 'edit' },
       self && { icon: 'account', label: 'My account', kind: 'account' },
-      self &&
-        may('users.disable') &&
-        isGlobalAdmin(u) &&
-        enabledGlobalAdmins >= 2 && { icon: 'ban', label: 'Disable my account', kind: 'disable', danger: true },
+      self && may('users.disable') && isGlobalAdmin(u) && { icon: 'ban', label: 'Disable my account', kind: 'disable', danger: true },
+      self && may('users.disable') && isGlobalAdmin(u) && { icon: 'trash', label: 'Delete my account', kind: 'delete', danger: true },
       !self &&
         may('users.disable') &&
         (u.disabled
@@ -181,6 +185,11 @@ export default function Users({ session }) {
           onClose={(ok) => done(ok ? `Two-step sign-in of ${open.user.username} reset` : null)}
         />
       )}
+      {open?.kind === 'blocked' && (
+        <Dialog size="sm" title={`You cannot ${open.verb} your own account`} onClose={() => setOpen(null)}>
+          <p className="rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn">{open.why}</p>
+        </Dialog>
+      )}
       {open?.kind === 'tokens' && <UserTokens user={open.user} onClose={() => setOpen(null)} />}
       {open?.kind === 'disable' && (
         <Ask
@@ -202,6 +211,7 @@ export default function Users({ session }) {
           items={[
             `The account ${open.user.username}: it cannot sign in, and it leaves this list. The username is freed for a new account.`,
             'Its roles, sessions, API tokens, single sign-on links, two-step sign-in, stars and personal notifications.',
+            ...(mine(open.user) ? ['This is your own account: you are signed out at once and cannot come back with it.'] : []),
             'Runs, approvals and audit entries that name the user are kept. To keep the account but stop sign-in, disable it instead.',
           ]}
           path={`/api/users/${open.user.id}`}

@@ -3,22 +3,10 @@
 // The administration screens (U10): Users, Roles, Projects, Audit log and My account. A role is
 // cloned, trimmed and assigned, and its holder sees only what it reaches (F1); the server's
 // refusals (AE4, AE5, AE6) show beside the action that caused them.
-import { test, expect, as, pickOption as pick, shot } from '../setup.mjs';
+import { test, expect, as, firstSignIn, pickOption as pick, shot } from '../setup.mjs';
 
-// firstSignIn signs user in with a one-time password, chooses a new password and lands on next.
-async function firstSignIn(page, user, otp, next) {
-  const chosen = 'e2e-chosen-password';
-  await page.context().clearCookies();
-  await page.goto(`/login?next=${encodeURIComponent(next)}`);
-  await page.getByLabel('Username').fill(user);
-  await page.getByLabel('Password').fill(otp);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByLabel(/^Current password/).fill(otp);
-  await page.getByLabel(/^New password/).fill(chosen);
-  await page.getByLabel(/^Repeat new password/).fill(chosen);
-  await page.getByRole('button', { name: 'Save password' }).click();
-  await expect(page).toHaveURL((url) => url.pathname === next);
-}
+// find narrows the Users list, which shows ten a page, to the users matching name.
+const find = (page, name) => page.getByRole('searchbox', { name: 'Search users' }).fill(name);
 
 const toast = (page, text) => page.getByRole('status').filter({ hasText: text });
 
@@ -49,8 +37,8 @@ test.describe('as admin', () => {
     await expect(toast(page, 'Role Contractor created')).toBeVisible();
 
     await page.goto('/user-management/users');
-    await page.getByRole('button', { name: 'More actions for contractor.lim' }).click();
-    await page.getByRole('menuitem', { name: 'Edit contractor.lim' }).click();
+    await find(page, 'contractor.lim');
+    await page.getByRole('button', { name: 'Edit contractor.lim' }).click();
     const edit = page.getByRole('dialog', { name: 'Edit contractor.lim' });
     await edit.getByRole('button', { name: 'Add a project role' }).click();
     await pick(edit, 'Project', 'web');
@@ -72,8 +60,8 @@ test.describe('as admin', () => {
 
   test('AE5: the last Admin cannot set their own global role to Viewer, and nothing changes', async ({ page }) => {
     await page.goto('/user-management/users');
-    await page.getByRole('button', { name: 'More actions for admin' }).click();
-    await page.getByRole('menuitem', { name: 'Edit admin' }).click();
+    await find(page, 'admin');
+    await page.getByRole('button', { name: 'Edit admin', exact: true }).click();
     const edit = page.getByRole('dialog', { name: 'Edit admin' });
     await pick(edit, 'Global role', 'Viewer');
     await edit.getByRole('button', { name: 'Save user' }).click();
@@ -144,26 +132,28 @@ test.describe('as admin', () => {
     });
     await firstSignIn(page, 'lee', otp, '/user-management/users');
 
-    await page.getByRole('button', { name: 'More actions for viewer' }).click();
-    await page.getByRole('menuitem', { name: 'Edit viewer' }).click();
+    await find(page, 'viewer');
+    await page.getByRole('button', { name: 'Edit viewer', exact: true }).click();
     const edit = page.getByRole('dialog', { name: 'Edit viewer' });
     await pick(edit, 'Role in web', 'Release Manager');
     await edit.getByRole('button', { name: 'Save user' }).click();
     await expect(edit.getByRole('alert')).toContainText(/^You do not hold .*approvals\.decide/);
     await expect(edit).toBeVisible();
   });
-  test('deleting a user asks for the username, and the user leaves the list; your own row has no delete', async ({ page }) => {
+  test('deleting a user asks for the username; the first administrator is told why they cannot delete or disable themselves', async ({ page }) => {
     await page.goto('/user-management/users');
+    for (const verb of ['Disable', 'Delete']) {
+      await page.getByRole('button', { name: `${verb} my account` }).click();
+      const warning = page.getByRole('dialog', { name: `You cannot ${verb.toLowerCase()} your own account` });
+      await expect(warning).toContainText('first administrator');
+      await warning.getByRole('button', { name: 'Close' }).click();
+    }
     await page.evaluate(() =>
       fetch('/api/users', { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'leaver.ong' }) }),
     );
     await page.reload();
-    // your own row cannot be deleted: its menu has no Delete item
-    await page.getByRole('button', { name: 'More actions for admin' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Delete admin' })).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'More actions for leaver.ong' }).click();
-    await page.getByRole('menuitem', { name: 'Delete leaver.ong' }).click();
+    await find(page, 'leaver.ong');
+    await page.getByRole('button', { name: 'Delete leaver.ong' }).click();
     const ask = page.getByRole('dialog', { name: 'Delete leaver.ong?' });
     const submit = ask.getByRole('button', { name: 'Delete user' });
     await expect(submit).toBeDisabled();

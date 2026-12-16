@@ -325,17 +325,24 @@ func TestLastAdmin(t *testing.T) {
 }
 
 // TestSelfDisable: a global Admin may disable their own account while another enabled global Admin
-// remains, but the last one cannot (plan R28). The Users screen offers self-disable only when two
-// or more enabled global admins exist; this proves the server guard that backs that gate.
+// remains, but the last one cannot (plan R28), and neither can the installation's first account.
 func TestSelfDisable(t *testing.T) {
 	e := newEnv(t)
+	first := e.user("first", global("admin"))
+	r := e.do(req{method: "POST", path: "/api/users/" + itoa(first.ID) + "/disable", bearer: e.token(first)}).want(http.StatusConflict)
+	if r.code() != "own_account" {
+		t.Fatalf("the first account's self-disable %s", r.Body.String())
+	}
 	admin := e.user("admin", global("admin"))
 	admin2 := e.user("admin2", global("admin"))
 	tok := e.token(admin)
 	tok2 := e.token(admin2)
 
+	// Another admin may disable the first account.
+	e.do(req{method: "POST", path: "/api/users/" + itoa(first.ID) + "/disable", bearer: tok}).want(http.StatusOK)
+
 	// With two enabled admins, admin disables their own account.
-	r := e.do(req{method: "POST", path: "/api/users/" + itoa(admin.ID) + "/disable", bearer: tok}).want(http.StatusOK)
+	r = e.do(req{method: "POST", path: "/api/users/" + itoa(admin.ID) + "/disable", bearer: tok}).want(http.StatusOK)
 	if r.json()["disabled"] != true {
 		t.Fatalf("self-disable %s", r.Body.String())
 	}

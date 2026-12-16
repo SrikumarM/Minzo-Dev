@@ -51,8 +51,9 @@ export const test = base.extend({
   allowRetry: [false, { option: true }],
   allowCalls: [[], { option: true }],
   page: async ({ page, allowRetry, allowCalls }, use) => {
-    // The signed-out shell asks GET /api/me first and expects its 401.
-    const allowed = ['401 /api/me', ...allowCalls];
+    // The signed-out shell asks GET /api/me first and expects its 401, and the sign-in page asks
+    // GET /api/setup, a 404 once the installation has its administrator.
+    const allowed = ['401 /api/me', '404 /api/setup', ...allowCalls];
     const errors = [];
     page.on('console', (m) => {
       if (m.type() !== 'error') return;
@@ -78,6 +79,21 @@ export async function login(page, user) {
   await page.getByLabel('Password').fill(seed().users[user]);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeHidden();
+}
+
+// firstSignIn signs user in with a one-time password, chooses a new password and lands on next.
+export async function firstSignIn(page, user, otp, next) {
+  const chosen = 'e2e-chosen-password';
+  await page.context().clearCookies();
+  await page.goto(`/login?next=${encodeURIComponent(next)}`);
+  await page.getByLabel('Username').fill(user);
+  await page.getByLabel('Password').fill(otp);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByLabel(/^Current password/).fill(otp);
+  await page.getByLabel(/^New password/).fill(chosen);
+  await page.getByLabel(/^Repeat new password/).fill(chosen);
+  await page.getByRole('button', { name: 'Save password' }).click();
+  await expect(page).toHaveURL((url) => url.pathname === next);
 }
 
 // shot saves full-page screenshots at 1280x800 and 360x740 (or the sizes given), each in the light
