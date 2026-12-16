@@ -18,7 +18,7 @@ const events = () => [
     targetType: 'pipeline',
     targetId: '12',
     failed: false,
-    data: { project: 'web', name: 'web-ci', address: '203.0.113.9', forwardedFor: '10.91.1.7, 203.0.113.9', userAgent: 'curl/8.9.1', signedInWith: 'oidc', old: { name: 'build', yamlPath: 'ci.yml', branch: 'main' }, new: { name: 'build-all', yamlPath: 'ci.yml', extra: true } },
+    data: { project: 'web', name: 'web-ci', address: '203.0.113.9', forwardedFor: '10.20.30.7, 203.0.113.9', userAgent: 'curl/8.9.1', signedInWith: 'oidc', old: { name: 'build', yamlPath: 'ci.yml', branch: 'main' }, new: { name: 'build-all', yamlPath: 'ci.yml', extra: true } },
   },
   { id: 501, at: '2026-11-02T08:00:00Z', actor: null, action: 'agent.offline', targetType: 'agent', targetId: '3', failed: false, data: null },
   { id: 500, at: '2026-11-02T07:00:00Z', actor: null, action: 'auth.login_failed', targetType: '', targetId: '', failed: true, data: { reason: 'unknown_user', address: '198.51.100.4' } },
@@ -65,7 +65,7 @@ test('a row says what happened and opens to the account, the changes and where i
   await expect(cells('Branch')).toHaveText(['main', '(removed)']);
   await expect(cells('Extra')).toHaveText(['(not set)', 'yes']);
   await expect(cells('YAML path')).toHaveCount(0); // unchanged
-  await expect(page.getByRole('list', { name: 'Where it came from' }).getByRole('listitem')).toHaveText(['10.91.1.7Reported by the sender', '203.0.113.9Public address', 'Minzo serverReceived the request']);
+  await expect(page.getByRole('list', { name: 'Where it came from' }).getByRole('listitem')).toHaveText(['10.20.30.7Reported by the sender', '203.0.113.9Public address', 'Minzo serverReceived the request']);
   await expect(page.getByRole('definition').filter({ hasText: /^web$/ })).toBeVisible();
 
   // an event without data opens too

@@ -78,13 +78,13 @@ test('two versions of a list of checks compare check by check, without the ids',
 });
 
 test('facts leaves out what has its own place, and route tells the trusted address from the reported', () => {
-  const d = { project: 'web', address: '203.0.113.9', forwardedFor: '10.91.1.7, 203.0.113.9, 10.0.0.2', userAgent: 'x', signedInWith: 'oidc', old: 1, new: 2 };
+  const d = { project: 'web', address: '203.0.113.9', forwardedFor: '10.20.30.7, 203.0.113.9, 10.0.0.2', userAgent: 'x', signedInWith: 'oidc', old: 1, new: 2 };
   assert.deepEqual(facts(ev({ data: d })), [
     { name: 'Project', value: 'web' },
     { name: 'Signed in with', value: 'single sign-on' },
   ]);
   assert.deepEqual(route(ev({ data: d })), [
-    { address: '10.91.1.7', trusted: false, note: 'Reported by the sender' },
+    { address: '10.20.30.7', trusted: false, note: 'Reported by the sender' },
     { address: '203.0.113.9', trusted: true, note: 'Public address' },
     { address: '10.0.0.2', trusted: false, note: 'Proxy' },
   ]);

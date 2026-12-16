@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package product is the agent's product name, read from its own file name: an agent installed as
-// batikair-client names its default config folder, service and service account batikair, and one
+// acme-client names its default config folder, service and service account acme, and one
 // still called minzo-client stays minzo. The install scripts name the file after the server's
 // branding (GET /api/org/identity product); the updater replaces the file in place, so the name, and
 // everything named after it, is fixed for the life of an install.
