@@ -3,7 +3,7 @@
 // Pool resources (ADR 0067): Add pool on an environment's Resources tab makes a pool a resource, its
 // row shows the resource type Pool and the pool's agent counts, the picker then leaves that pool out, the
 // agents dialog shows the tags each agent registered with and edits none, and Remove takes the pool resource away. Without
-// pools.create there is no Add pool. The flow makes its own environment, pool and registered (never
+// environments.pools.add there is no Add pool. The flow makes its own environment, pool and registered (never
 // connected, so offline) agent, and deletes them at the end, so later flows see the seed.
 import { test, expect, as, seed, pickOption, shot } from '../setup.mjs';
 
@@ -135,8 +135,8 @@ test("the agents dialog shows the pool's agent with the tags it registered with,
   await expect(agents).toBeHidden();
 });
 
-test('without pools.create there is no Add pool, while the resource edits stay', async ({ page }) => {
-  await without(page, 'pools.create');
+test('without environments.pools.add there is no Add pool, while the resource edits stay', async ({ page }) => {
+  await without(page, 'environments.pools.add');
   await resources(page);
   await expect(page.getByRole('button', { name: `More actions for ${pool}` })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add pool' })).toHaveCount(0);
