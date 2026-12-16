@@ -287,7 +287,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `/api/variable-groups` | `variablegroups.view`, `variablegroups.create`, `variablegroups.edit`, `variablegroups.delete` |
 | `/api/secure-files` | `securefiles.view`, `securefiles.upload`, `securefiles.delete` |
 | `GET /api/projects/{p}/pipelines…` | `pipelines.view` |
-| `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches`, `/analytics` | `runs.view`; the pipeline must also be visible under `pipelines.view` |
+| `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches` | `runs.view`; the pipeline must also be visible under `pipelines.view` |
 | `POST /api/projects/{p}/pipelines` | `pipelines.create` |
 | `PATCH /api/projects/{p}/pipelines/{id}` (folder) | `pipelines.move` |
 | `PATCH /api/projects/{p}/pipelines/{id}/settings` | `pipelines.edit` |

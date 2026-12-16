@@ -161,14 +161,14 @@ test('the log options hold for every step and, with the view and the step, over 
   await expect(header).toHaveAttribute('aria-expanded', 'false');
 
   const view = (name) => page.getByRole('button', { name, exact: true });
-  for (const name of ['Graph', 'Stages']) {
+  for (const name of ['Jobs', 'Stages']) {
     await view(name).click();
     await page.reload();
     await expect(view(name)).toHaveAttribute('aria-pressed', 'true');
   }
 
   // a fresh visit starts over
-  await view('Graph').click();
+  await view('Jobs').click();
   await page.goto('/overview');
   await page.goto(`/runs/${id}`);
   await expect(view('Stages')).toHaveAttribute('aria-pressed', 'true');

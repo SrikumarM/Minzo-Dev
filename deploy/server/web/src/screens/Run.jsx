@@ -32,7 +32,7 @@ import { PAUSED, pipelinesOf } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
 import { DeleteRun } from './run/DeleteRun.jsx';
 import { Environments } from './run/Environments.jsx';
-import { PipelineGraph } from './run/Graph.jsx';
+// import { PipelineGraph } from './run/Graph.jsx';
 import { Jobs } from './run/Jobs.jsx';
 import { Repositories } from './run/Repositories.jsx';
 import { LeasesDialog, RetentionBanner } from './run/Retention.jsx';
@@ -49,7 +49,7 @@ const TABS = [
 const VIEWS = [
   { id: 'stages', label: 'Stages' },
   { id: 'jobs', label: 'Jobs' },
-  { id: 'graph', label: 'Graph' },
+  // { id: 'graph', label: 'Graph' }, // turned off, with the two commented lines below
 ];
 
 // A new run id starts a fresh page: its own poll, picked log and dialogs.
@@ -228,9 +228,10 @@ function RunPage({ id, session, query }) {
               <Tabs label="Summary view" tabs={VIEWS} value={view} onChange={setView} />
             </div>
             <div className="p-5 max-sm:p-3">
-              {view === 'graph' ? (
+              {/* view === 'graph' ? (
                 run.plan ? <PipelineGraph plan={run.plan} timeline={timeline} onJob={pick} /> : <p className="text-ink-2">This run has no plan, so it has no graph.</p>
-              ) : view === 'stages' ? (
+              ) : */}
+              {view === 'stages' ? (
                 run.plan ? (
                   <StageGraph
                     plan={run.plan}

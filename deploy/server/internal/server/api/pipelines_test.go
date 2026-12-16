@@ -524,10 +524,11 @@ func TestPipelineHistory(t *testing.T) {
 		}
 		return out
 	}
-	analytics := func(bearer string) map[string]any {
-		t.Helper()
-		return e.do(req{method: "GET", path: base + "/analytics", bearer: bearer}).want(http.StatusOK).json()
-	}
+	// The analytics route is turned off; these checks come back with it.
+	// analytics := func(bearer string) map[string]any {
+	// 	t.Helper()
+	// 	return e.do(req{method: "GET", path: base + "/analytics", bearer: bearer}).want(http.StatusOK).json()
+	// }
 	id := func(n int) float64 { return float64(rs[n-1].ID) }
 
 	if got, want := stages(e.admin), []string{fmt.Sprintf("Build %v SucceededWithIssues true", id(80)), "Approve <nil> <nil> false",
@@ -537,10 +538,10 @@ func TestPipelineHistory(t *testing.T) {
 	if got, want := branches(e.admin), []string{fmt.Sprint(main, " ", id(81)), fmt.Sprint(login, " ", id(78))}; !reflect.DeepEqual(got, want) {
 		t.Errorf("branches %q, want %q", got, want)
 	}
-	if got, want := analytics(e.admin), map[string]any{"completed": float64(50), "succeeded": float64(40), "succeededWithIssues": float64(10),
-		"averageDurationSeconds": float64(60), "durationRuns": float64(50)}; !reflect.DeepEqual(got, want) {
-		t.Errorf("analytics %v, want %v", got, want)
-	}
+	// if got, want := analytics(e.admin), map[string]any{"completed": float64(50), "succeeded": float64(40), "succeededWithIssues": float64(10),
+	// 	"averageDurationSeconds": float64(60), "durationRuns": float64(50)}; !reflect.DeepEqual(got, want) {
+	// 	t.Errorf("analytics %v, want %v", got, want)
+	// }
 
 	runs := get(e.admin, "/api/runs?project=platform&pipelineId="+itoa(app.ID)+"&limit=2").Items
 	strip := func(r map[string]any) string {
@@ -570,9 +571,9 @@ func TestPipelineHistory(t *testing.T) {
 	if got, want := branches(tok), []string{fmt.Sprint(login, " ", id(78))}; !reflect.DeepEqual(got, want) {
 		t.Errorf("watcher's branches %q, want %q", got, want)
 	}
-	if got := analytics(tok); got["completed"] != float64(1) || got["succeeded"] != float64(1) {
-		t.Errorf("watcher's analytics %v", got)
-	}
+	// if got := analytics(tok); got["completed"] != float64(1) || got["succeeded"] != float64(1) {
+	// 	t.Errorf("watcher's analytics %v", got)
+	// }
 }
 
 // historyMatrixRows are the matrix rows of historyRoutes; matrixRows appends them (plan KTD3).
@@ -615,6 +616,6 @@ func historyMatrixRows() []matrixRow {
 		}},
 		{"GET", "/api/projects/{p}/pipelines/{id}/stages", "yyyynnyh", read("/stages")},
 		{"GET", "/api/projects/{p}/pipelines/{id}/branches", "yyyynnyh", read("/branches")},
-		{"GET", "/api/projects/{p}/pipelines/{id}/analytics", "yyyynnyh", read("/analytics")},
+		// {"GET", "/api/projects/{p}/pipelines/{id}/analytics", "yyyynnyh", read("/analytics")}, // turned off
 	}
 }

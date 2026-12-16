@@ -7,6 +7,7 @@
 import { test, expect, as, seed, shot } from '../setup.mjs';
 
 test.use({ storageState: as('admin') });
+test.skip(true, 'The Graph views are turned off (screens/Pipeline.jsx, screens/Run.jsx)');
 
 const view = (page, name) => page.getByRole('button', { name, exact: true });
 const graph = (page) => page.getByRole('region', { name: 'Pipeline graph' });

@@ -95,10 +95,6 @@ test('F5: from Recent, the Stages and Branches tabs and the failed stage card re
   await expect(stage.getByRole('link', { name: `${halt.buildNumber} • Seed the web pipelines` })).toBeVisible();
   await shot(page, 'pipeline-stages');
 
-  await tab(page, 'Analytics').click();
-  await expect(page.getByText('Pass rate')).toBeVisible();
-  await expect(page.getByText(/^Of the latest 2 runs completed/)).toBeVisible();
-
   await tab(page, 'Branches').click();
   const main = page.getByRole('region', { name: 'Branches' }).getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'main' }) });
   await main.getByRole('link', { name: `${halt.buildNumber} • Seed the web pipelines` }).click();

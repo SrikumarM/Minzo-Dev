@@ -813,6 +813,8 @@ Permission: `runs.view`; the pipeline must also be visible under `pipelines.view
 
 ### GET /api/projects/{p}/pipelines/{id}/analytics
 
+**Turned off:** the route is commented out in the server (`internal/server/api/pipelines.go`) and answers `404`. This is its shape when it is on.
+
 Permission: `runs.view`; the pipeline must also be visible under `pipelines.view`. Pass counts and average duration over the pipeline's latest 50 completed runs that the caller sees (since M14b).
 
 ```json
@@ -826,7 +828,7 @@ Permission: `runs.view`; the pipeline must also be visible under `pipelines.view
 | `averageDurationSeconds` | Their average time from start to finish, in seconds. `null` when none of them started |
 | `durationRuns` | The runs the average covers: those that started |
 
-The three history routes answer `404 not_found` for a pipeline that is not in project `{p}` or that the caller cannot see.
+The history routes answer `404 not_found` for a pipeline that is not in project `{p}` or that the caller cannot see.
 
 ### POST /api/projects/{p}/pipelines/{id}/runs
 

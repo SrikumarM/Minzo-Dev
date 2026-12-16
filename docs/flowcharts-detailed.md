@@ -1331,7 +1331,7 @@ flowchart LR
     Shell --> Dash["/p/project : Dashboard"]
     Dash --> Pls["/p/project/pipelines : Pipelines<br/>tabs Recent, All, Runs"]
     Pls --> New["/p/project/pipelines/new : wizard"]
-    Pls --> Pl["/p/project/pipelines/id : Pipeline<br/>tabs Runs, Stages, Branches, Analytics"]
+    Pls --> Pl["/p/project/pipelines/id : Pipeline<br/>tabs Runs, Stages, Branches"]
     Pl --> PEd["/p/project/pipelines/id/edit : YAML editor"]
     Dash --> Envs["/p/project/environments : Environments"]
     Envs --> Env["/p/project/environments/id : Environment<br/>tabs Deployments, Approvals and checks,<br/>Resources, Settings"]
@@ -1395,7 +1395,7 @@ flowchart LR
     end
 
     Pls --> A1["GET /api/projects/p/pipelines<br/>GET, POST and PATCH /api/projects/p/folders<br/>PATCH /api/projects/p/pipelines/id (move)<br/>PUT and DELETE .../pipelines/id/favourite<br/>GET /api/runs and GET /api/runs/facets<br/>POST /api/runs/id/leases<br/>DELETE /api/runs/id/leases/leaseId"]
-    Pl --> A2["GET /api/projects/p/pipelines/id/stages<br/>GET .../branches and .../analytics<br/>GET /api/runs?pipelineId=<br/>POST .../pipelines/id/runs<br/>GET .../pipelines/id/parameters and .../ref-branches"]
+    Pl --> A2["GET /api/projects/p/pipelines/id/stages<br/>GET .../branches<br/>GET /api/runs?pipelineId=<br/>POST .../pipelines/id/runs<br/>GET .../pipelines/id/parameters and .../ref-branches"]
     Ped --> A12["GET and PUT .../pipelines/id/yaml<br/>PUT and DELETE .../pipelines/id/draft<br/>POST /api/projects/p/pipeline-checks<br/>GET /api/pipeline-schema and /api/tasks"]
     Run --> A3["GET /api/runs/id/events (EventSource)<br/>GET /api/runs/id (again on each event)<br/>GET /api/runs/id/timeline<br/>GET /api/approvals?runId=<br/>GET /api/runs/id/leases<br/>GET /api/runs/id/change<br/>GET /api/projects/p/deployments/current<br/>POST /api/runs/id/cancel<br/>POST /api/runs/id/stages/name/rerun"]
     Jobs --> A4["GET /api/dispatches/id/logs<br/>(EventSource with stream=1, paged, search with q)"]

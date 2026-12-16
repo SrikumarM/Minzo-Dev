@@ -240,7 +240,7 @@ flowchart TD
     Shell --> Acct["Account menu (top bar): My account, Sign out"]
 
     subgraph Delivery["Delivery"]
-        Pipes["Pipelines: Recent, All (folders), Runs"] --> Pipe["Pipeline: Runs, Stages, Branches, Analytics"]
+        Pipes["Pipelines: Recent, All (folders), Runs"] --> Pipe["Pipeline: Runs, Stages, Branches"]
         Pipe --> Run["Run: Summary (Stages, Jobs, Graph), Tests, Environments"]
         Pipe --> Edit["YAML editor"]
         Run --> Jobs["Jobs view: step list and log"]
