@@ -467,7 +467,7 @@ function Shell({ route, session, onSignedOut, children }) {
       {navOpen && <div className="fixed inset-0 z-40 bg-scrim shell:hidden" onClick={closeNav} />}
       <nav
         id="nav"
-        className={`flex-col overflow-hidden bg-fog shell:sticky shell:top-0 shell:flex shell:h-[calc(100dvh/var(--zoom))] shell:border-r shell:border-rule ${rail ? 'gap-2 px-2 py-3' : 'gap-3 px-3.5 py-4'} ${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[min(300px,calc(86vw/var(--zoom)))] shadow-float' : 'hidden'}`}
+        className={`flex-col overflow-hidden bg-fog shell:sticky shell:top-0 shell:z-30 shell:flex shell:h-[calc(100dvh/var(--zoom))] shell:border-r shell:border-rule ${rail ? 'gap-2 py-3 pr-[7px] pl-2' : 'gap-3 px-3.5 py-4'} ${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[min(300px,calc(86vw/var(--zoom)))] shadow-float' : 'hidden'}`}
         aria-label="Main"
         onClick={(e) => {
           // A link to the page already open changes no route, so the route effect would not close the drawer.
@@ -477,20 +477,12 @@ function Shell({ route, session, onSignedOut, children }) {
           if (e.key === 'Escape' && navOpen) closeNav();
         }}
       >
-        <div className={`flex shrink-0 items-center ${rail ? 'flex-col gap-1' : 'justify-between gap-2'}`}>
+        <div className={`flex shrink-0 items-center ${rail ? 'justify-center' : 'min-h-[30px] justify-between gap-2'}`}>
           {rail ? (
-            // A dedicated, always-visible expand control (rebrand): the panel-right icon, not the mark
-            // that swaps on hover. The rail keeps no home link; its Dashboard icon is the first thing
-            // under this one (lib/nav.js group 'top').
-            <Tip label="Expand sidebar">
-              <button
-                type="button"
-                className="icon size-10 min-h-10 w-10"
-                aria-label="Expand sidebar"
-                onClick={() => change(toggleRail(navState))}
-              >
-                <Glyph name="panel-right" size={22} />
-              </button>
+            <Tip label={appName}>
+              <a className="grid size-10 place-items-center rounded-ctl text-ink no-underline" href="/" aria-label={appName}>
+                <Mark logoUrl={logoUrl} />
+              </a>
             </Tip>
           ) : (
             <a className={`${BRAND} no-underline`} href="/">
@@ -503,12 +495,21 @@ function Shell({ route, session, onSignedOut, children }) {
               <Glyph name="close" />
             </button>
           )}
-          {wide && !rail && (
-            <button type="button" className="icon" aria-label="Collapse sidebar" title="Collapse sidebar" onClick={() => change(toggleRail(navState))}>
-              <Glyph name="panel-left" />
-            </button>
-          )}
         </div>
+        {/* One round button on the sidebar's right line folds it and opens it again. Fixed, because the
+            sidebar clips what it holds; the sidebar is above the top bar so the outer half shows. */}
+        {wide && (
+          <Tip label={rail ? 'Expand sidebar' : 'Collapse sidebar'}>
+            <button
+              type="button"
+              className={`icon fixed top-[18px] size-7 min-h-7 -translate-x-1/2 rounded-full border-edge bg-panel shadow-card hover:bg-tint ${rail ? 'left-14' : 'left-[248px]'}`}
+              aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={() => change(toggleRail(navState))}
+            >
+              <Glyph name={rail ? 'panel-right' : 'panel-left'} />
+            </button>
+          </Tip>
+        )}
         <div
           ref={scroller}
           onScroll={measure}
