@@ -97,7 +97,7 @@ test('an admin adds a provider and a new person signs in with it', async ({ page
     const signedOut = await browser.newContext({ ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
     const other = await signedOut.newPage();
     for (const [name, text] of [
-      ['only.sso', 'Your account has no local password. Use the “Sign in with Corp” button above.'],
+      ['only.sso', 'Your account has no local password. Use single sign-on above.'],
       ['no.such.user', 'Username or password does not match. Check both and try again.'],
     ]) {
       await other.goto('/login');

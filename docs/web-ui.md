@@ -488,7 +488,7 @@ switcher's **All projects** and the first tab are one page.
 | Response | Message |
 |---|---|
 | `401` | "Username or password does not match. Check both and try again." |
-| `401 sso_only` | "Your account has no local password. Use the “Sign in with Corp” button above.", with the provider's label; "a single sign-on button" when there are several; with no provider on, it says to ask an administrator |
+| `401 sso_only` | "Your account has no local password. Use single sign-on above."; with no provider on, it says to ask an administrator |
 | `429` | "Too many attempts. Wait one minute and try again." |
 
 - **Sign out** in the account menu calls `POST /api/auth/logout` and returns to Login.

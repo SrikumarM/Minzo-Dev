@@ -24,11 +24,12 @@ const LOGIN_ERRORS = {
   429: 'Too many attempts. Wait one minute and try again.',
 };
 
-// ssoOnly tells someone without a local password where to sign in, naming the button when there is one.
+// ssoOnly tells someone without a local password where to sign in. It names no
+// provider: there can be several, and the server does not say which one is theirs.
 const ssoOnly = (providers) =>
   providers.length === 0
     ? 'Your account uses single sign-on, which is not set up here now. Ask an administrator.'
-    : `Your account has no local password. Use ${providers.length === 1 ? `the “${providers[0].label}” button` : 'a single sign-on button'} above.`;
+    : 'Your account has no local password. Use single sign-on above.';
 
 // The codes GET /api/auth/oidc/callback puts in ?sso_error, in plain words.
 const SSO_ERRORS = {
