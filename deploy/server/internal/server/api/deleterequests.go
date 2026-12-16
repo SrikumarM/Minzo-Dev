@@ -347,7 +347,8 @@ func (s *Server) deleteApproval(c *call) error {
 	if err != nil {
 		return err
 	}
-	others, err := store.OtherDeleteApprovers(c.ctx(), s.pool, c.p.User.ID, "", false)
+	// With ?project= the count is for an object of that project, where a project role can decide.
+	others, err := store.OtherDeleteApprovers(c.ctx(), s.pool, c.p.User.ID, c.r.URL.Query().Get("project"), false)
 	if err != nil {
 		return err
 	}

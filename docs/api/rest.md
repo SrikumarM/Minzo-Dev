@@ -2578,7 +2578,7 @@ Permission: `deletions.view`.
 {"approvals": 1, "kinds": ["environment", "pipeline", "pool", "project"], "available": ["project", "pipeline", "…"], "otherApprovers": 2}
 ```
 
-`available` lists the kinds that can need approval. `otherApprovers` is how many people beside the caller can approve in their global role. When it is lower than `approvals`, all of them must approve.
+`available` lists the kinds that can need approval. `otherApprovers` is how many people beside the caller can approve in their global role, or with `?project=` for an object of that project. When it is lower than `approvals`, all of them must approve.
 
 ### PUT /api/delete-requests/settings
 

@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { useAction } from '../hooks.js';
 import { api } from '../lib/api.js';
+import { ApprovalNotice } from './ApprovalNotice.jsx';
 import { DeleteRequested, requested } from './DeleteRequested.jsx';
 import { Dialog } from './Dialog.jsx';
 
@@ -20,7 +21,8 @@ export function Confirm({ title, label, path, method = 'DELETE', text, onClose }
   if (request) return <DeleteRequested request={request} onClose={() => onClose(false)} />;
   return (
     <Dialog size="sm" title={title} onClose={() => onClose(false)} onSubmit={submit} submitLabel={label} busy={act.busy} error={act.error} danger>
-      <p>{text}</p>
+      <p className="mb-3">{text}</p>
+      {method === 'DELETE' && <ApprovalNotice path={path} />}
     </Dialog>
   );
 }

@@ -160,7 +160,8 @@ function Decide({ r, verb, onClose }) {
   );
 }
 
-function Settings({ manage }) {
+// Settings is also the Delete approval tab of Organization preferences.
+export function Settings({ manage }) {
   const poll = usePoll(() => api('/api/delete-requests/settings'), null);
   return <Panel poll={poll}>{(d) => <SettingsForm key={JSON.stringify(d)} d={d} manage={manage} reload={poll.reload} />}</Panel>;
 }
@@ -190,7 +191,7 @@ function SettingsForm({ d, manage, reload }) {
         must; when nobody else can, the delete runs at once.
       </p>
       {d.otherApprovers === 0 && (
-        <p className="mb-4 rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn">You are the only person who can approve deletes, so your own deletes run at once. Give another user a role with the permission above.</p>
+        <p className="mb-4 rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn">You are the only person who can approve deletes, so your own deletes run at once. Add a second administrator, or give another user a role with the permission above.</p>
       )}
       <Field label="Approvals needed">
         <select value={approvals} onChange={(e) => setApprovals(e.target.value)} disabled={!manage || act.busy}>

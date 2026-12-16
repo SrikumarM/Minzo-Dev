@@ -56,7 +56,7 @@ A labelled left sidebar holds the product mark and name and the screens in label
 | Project settings | Retention | `/p/{project}/retention` | Project |
 | User management | Users | `/user-management/users` | Global |
 | User management | Roles | `/user-management/roles` | Global |
-| Organization | Organization preferences | `/organization` (tabs Branding, Appearance defaults, Email, MCP, Single sign-on, MFA, Security, Housekeeping) | Global; shown with `branding.view`, `org.view`, `auth.view`, `mfa.view`, `security.view` or `retentiondefaults.view`. The Branding tab holds the selectable brandings, and each branding carries its own application name and logo. Single sign-on and the sign-in policy, once their own Sign-in item, are folded in here as tabs ([section 25](#25-sign-in-and-two-step-sign-in)); the Housekeeping tab is the data retention defaults, once their own item, shown with `retentiondefaults.view`. The fallback routes `/organization/sign-in`, `/organization/sign-in/two-step`, `/organization/sign-in/policy` and `/organization/retention` still open each on its own |
+| Organization | Organization preferences | `/organization` (tabs Branding, Appearance defaults, Email, MCP, Single sign-on, MFA, Security, Delete approval, Housekeeping) | Global; shown with `branding.view`, `org.view`, `auth.view`, `mfa.view`, `security.view` or `retentiondefaults.view`. The Branding tab holds the selectable brandings, and each branding carries its own application name and logo. Single sign-on and the sign-in policy, once their own Sign-in item, are folded in here as tabs ([section 25](#25-sign-in-and-two-step-sign-in)); the Housekeeping tab is the data retention defaults, once their own item, shown with `retentiondefaults.view`. The fallback routes `/organization/sign-in`, `/organization/sign-in/two-step`, `/organization/sign-in/policy` and `/organization/retention` still open each on its own |
 | Organization | Projects | `/organization/projects` | Global |
 | Organization | Delete requests | `/organization/delete-requests` | Global; shown with `deletions.view`. The sidebar counts the requests that wait for a decision of the user |
 | Organization | Audit log | `/organization/audit` | Global |
@@ -1031,7 +1031,7 @@ Route `/organization/projects`. Permission: `projects.view`. Data: `GET /api/pro
 
 Route `/organization/delete-requests` ([screens/DeleteRequests.jsx](../deploy/server/web/src/screens/DeleteRequests.jsx)). Permission: `deletions.view`; under Own scope only the requests the user made. Data: `GET /api/delete-requests` ([api/rest.md](api/rest.md#delete-requests)).
 
-Deleting a project, pipeline, environment or pool is sent here when other people must approve it ([ADR 0069](adr/0069-delete-approval.md)). The delete dialog stays the same; after it, a popup **Sent for approval** takes the place of the "Deleted" message and links to this screen.
+Deleting a project, pipeline, environment or pool is sent here when other people must approve it ([ADR 0069](adr/0069-delete-approval.md)). The delete dialog says before the click that other people must approve, or, when nobody else can, that the object **is deleted at once** ([ui/ApprovalNotice.jsx](../deploy/server/web/src/ui/ApprovalNotice.jsx)). After it, a popup **Sent for approval** takes the place of the "Deleted" message and links to this screen.
 
 | Tab | What it shows |
 |---|---|
@@ -1052,6 +1052,7 @@ Route `/organization`. One screen of tabs; a tab shows only when the user holds 
 | **Email** | `org.view`, `org.settings.manage` | The mail server for notification emails: SMTP host (empty turns email off), port, encryption (STARTTLS, TLS or None), from address, username and a password that is never shown again. **Save email settings** applies at once. **Send test** sends one message with the saved settings. `/api/org/smtp`, `/api/org/smtp/test` |
 | **MCP** | `org.view`, `org.settings.manage` | One switch, "Serve the MCP endpoint". Off, `POST /api/mcp` answers `404`. `/api/org/mcp` |
 | **Single sign-on**, **MFA**, **Security** | `auth.view`, `mfa.view`, `security.view`; `auth.manage`, `mfa.manage`, `security.manage` | [Section 25](#25-sign-in-and-two-step-sign-in) |
+| **Delete approval** | `deletions.manage` | How many approvals a delete needs and which kinds, the same form as the Settings tab of [Delete requests](#delete-requests) |
 | **Housekeeping** | `retentiondefaults.view`, `retentiondefaults.edit` | The global retention policy ([section 23](#23-retention)) |
 
 ## 15. Audit log

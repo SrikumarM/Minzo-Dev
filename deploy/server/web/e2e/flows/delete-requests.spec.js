@@ -14,11 +14,14 @@ const call = (page, method, path, body) =>
     [method, path, body],
   );
 
-async function askDelete(page, name) {
+// askDelete deletes project name; says is what the popup says about approval before the click.
+async function askDelete(page, name, says) {
   await page.goto('/organization/projects');
   await page.getByRole('button', { name: `More actions for project ${name}` }).click();
   await page.getByRole('menuitem', { name: 'Delete project' }).click();
   const ask = page.getByRole('dialog', { name: `Delete project ${name} and everything in it` });
+  await expect(ask).toContainText(says);
+  if (name === 'kept') await shot(page, `delete-notice-${says.split(' ')[0].toLowerCase()}`);
   await ask.getByLabel(`Type ${name} to confirm`).fill(name);
   await ask.getByRole('button', { name: 'Delete project' }).click();
 }
@@ -32,7 +35,7 @@ test('a project delete waits for the other administrator, whose approval deletes
   const other = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     // asked for, not deleted
-    await askDelete(page, 'gone-soon');
+    await askDelete(page, 'gone-soon', 'another person must approve it first');
     const sent = page.getByRole('dialog', { name: 'Sent for approval' });
     await expect(sent).toContainText('gone-soon is not deleted yet. Another person must approve it first');
     await shot(page, 'delete-requested');
@@ -42,7 +45,7 @@ test('a project delete waits for the other administrator, whose approval deletes
     await expect(page.getByRole('button', { name: 'Approve delete' })).toHaveCount(0);
     await page.goto('/organization/projects');
     await expect(page.getByRole('link', { name: 'gone-soon' })).toBeVisible();
-    await askDelete(page, 'kept');
+    await askDelete(page, 'kept', 'Nothing is deleted yet when you continue');
     await expect(sent).toBeVisible();
 
     // the other one rejects one with a reason and approves the other
@@ -78,14 +81,14 @@ test('a project delete waits for the other administrator, whose approval deletes
     await call(page, 'DELETE', `/api/users/${second.user?.id ?? second.id}?force=true`, { confirm: 'second.admin' });
   }
 
-  // alone again, so the delete runs at once
-  await askDelete(page, 'kept');
+  // alone again, so the popup warns that the delete runs at once
+  await askDelete(page, 'kept', 'This is deleted at once.');
   await expect(page.getByRole('status').filter({ hasText: 'Project kept deleted' })).toBeVisible();
 });
 
 test('Settings choose which deletes need approval and how many', async ({ page }) => {
-  await page.goto('/organization/delete-requests');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.goto('/organization');
+  await page.getByRole('button', { name: 'Delete approval' }).click();
   await expect(page.getByText('You are the only person who can approve deletes')).toBeVisible();
   const count = page.getByLabel('Approvals needed');
   await expect(count).toHaveValue('1');
@@ -94,7 +97,7 @@ test('Settings choose which deletes need approval and how many', async ({ page }
   await page.getByRole('checkbox', { name: 'Connections' }).check();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Delete approval saved' })).toBeVisible();
-  await page.reload();
+  await page.goto('/organization/delete-requests');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(count).toHaveValue('2');
   await expect(page.getByRole('checkbox', { name: 'Connections' })).toBeChecked();

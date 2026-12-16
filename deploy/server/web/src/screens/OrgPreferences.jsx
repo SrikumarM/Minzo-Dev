@@ -23,6 +23,7 @@ import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import { Settings as DeleteApproval } from './DeleteRequests.jsx';
 import { RetentionDefault } from './Retention.jsx';
 import SignIn, { SignInPolicy, SignInTwoStep } from './SignIn.jsx';
 
@@ -66,11 +67,13 @@ export default function OrgPreferences({ session }) {
   const canSecurity = session.can('security.view');
   const canMfa = session.can('mfa.view');
   const canRetention = session.can('retentiondefaults.view');
+  const canDeletions = session.can('deletions.manage');
   const manage = session.can('org.settings.manage');
   const brandingManage = session.can('branding.manage');
   // Every tab is its own permission now (rebrand), so a role can hold any one apart: Branding on
   // branding.view, Appearance on org.view (the only one that reads the settings row), Single sign-on
-  // on auth.view, MFA on mfa.view, Security on security.view, Housekeeping on retentiondefaults.view.
+  // on auth.view, MFA on mfa.view, Security on security.view, Delete approval on deletions.manage,
+  // Housekeeping on retentiondefaults.view.
   const tabs = [
     canBranding && { id: 'branding', label: 'Branding' },
     canOrg && { id: 'appearance', label: 'Appearance defaults' },
@@ -79,6 +82,7 @@ export default function OrgPreferences({ session }) {
     canAuth && { id: 'sso', label: 'Single sign-on' },
     canMfa && { id: 'twostep', label: 'MFA' },
     canSecurity && { id: 'security', label: 'Security' },
+    canDeletions && { id: 'deletions', label: 'Delete approval' },
     canRetention && { id: 'housekeeping', label: 'Housekeeping' },
   ].filter(Boolean);
   const [tab, setTab] = useState(tabs[0]?.id);
@@ -96,6 +100,7 @@ export default function OrgPreferences({ session }) {
       {tab === 'sso' && <SignIn session={session} embedded />}
       {tab === 'twostep' && <SignInTwoStep session={session} embedded />}
       {tab === 'security' && <SignInPolicy session={session} embedded />}
+      {tab === 'deletions' && <DeleteApproval manage />}
       {tab === 'housekeeping' && <RetentionDefault session={session} embedded />}
     </>
   );

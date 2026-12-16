@@ -11,6 +11,7 @@
 import { useState } from 'react';
 import { useAction } from '../hooks.js';
 import { api } from '../lib/api.js';
+import { ApprovalNotice } from './ApprovalNotice.jsx';
 import { DeleteRequested, requested } from './DeleteRequested.jsx';
 import { Dialog } from './Dialog.jsx';
 import { Waiting } from './Dots.jsx';
@@ -58,6 +59,7 @@ export function DangerDelete({ title, name, items, blocker, path, label, onClose
         ))}
       </ul>
       <p className="font-semibold text-bad">This cannot be undone.</p>
+      {!blocker && <ApprovalNotice path={path} />}
       {blocker ? (
         <p role="alert" className="rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn">
           {blocker}

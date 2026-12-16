@@ -60,3 +60,20 @@ export function requestStatus(status) {
 
 // decidesDeletes is true when the user may approve deletes anywhere, globally or in one project.
 export const decidesDeletes = (effective) => [effective.global, ...Object.values(effective.projects)].some((g) => g['deletions.approve']);
+
+// The DELETE calls that can need approval; the kinds are the server's (deleteKinds).
+const PATHS = [
+  [/^\/api\/projects\/[^/]+$/, 'project'],
+  [/^\/api\/projects\/[^/]+\/pipelines\/[^/]+$/, 'pipeline'],
+  [/^\/api\/environments\/[^/]+$/, 'environment'],
+  [/^\/api\/pools\/[^/]+$/, 'pool'],
+  [/^\/api\/connections\/[^/]+$/, 'connection'],
+  [/^\/api\/variable-groups\/[^/]+$/, 'variablegroup'],
+  [/^\/api\/secure-files\/[^/]+$/, 'securefile'],
+  [/^\/api\/templates\/[^/]+$/, 'templatelibrary'],
+];
+export const kindOfPath = (path) => PATHS.find(([re]) => re.test(path))?.[1];
+
+// approvalOf says how many other people must approve a delete of kind under the settings d: 0 when
+// approval is on but nobody else can give it, null when the kind needs none.
+export const approvalOf = (d, kind) => (d.approvals > 0 && d.kinds.includes(kind) ? Math.min(d.approvals, d.otherApprovers) : null);
