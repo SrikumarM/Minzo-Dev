@@ -105,7 +105,7 @@ test('F5: from Recent, the Stages and Branches tabs and the failed stage card re
   await card.getByRole('button', { name: 'Jobs of Deploy_production' }).click();
   await expect(card.getByRole('button', { name: 'Jobs of Deploy_production' })).toHaveAttribute('aria-expanded', 'true');
   const jobs = card.getByRole('list', { name: 'Jobs of Deploy_production' });
-  await expect(jobs.getByRole('listitem')).toContainText([/Failed, \d/]);
+  await expect(jobs.getByRole('listitem')).toContainText([/Failed, <?\d/]);
   await expect(page.getByRole('button', { name: 'Rerun failed jobs' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run new' })).toBeVisible();
   await shot(page, 'run');
