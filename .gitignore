@@ -22,7 +22,7 @@
 *.syso
 /tools/migrate/minzo-migrate*
 /tools/migrate/ci-migrate*
-
+*.tar.gz
 # Browser-tooling leftovers: console logs and page dumps, never worth keeping.
 /.playwright-mcp/
 
