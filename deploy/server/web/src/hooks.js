@@ -4,6 +4,7 @@
 // session context, polling (ADR 0021 "Polling elsewhere"), dismissing what is open (useDismiss) and
 // the busy/error state of an action.
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { loading } from './lib/pending.js';
 import { match } from './lib/router.js';
 
 const MOVED = 'ci:navigate';
@@ -75,6 +76,7 @@ export function usePoll(fn, ms, deps = []) {
     let busy = false;
     let timer = null;
     const controller = new AbortController();
+    const answered = sameQuery ? null : loading(); // a new query holds the line at the top until its first answer
     setState((s) => (sameQuery ? { data: s.data, error: s.error, loading: true } : { data: undefined, error: null, loading: true }));
     const run = async () => {
       busy = true;
@@ -87,6 +89,7 @@ export function usePoll(fn, ms, deps = []) {
         if (live) setState((s) => ({ data: s.data, error, loading: false }));
       } finally {
         busy = false;
+        answered?.();
       }
       if (live && ms && !document.hidden) timer = setTimeout(() => ((timer = null), document.hidden || run()), ms);
     };
@@ -95,6 +98,7 @@ export function usePoll(fn, ms, deps = []) {
     run();
     return () => {
       live = false;
+      answered?.();
       controller.abort();
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', shown);

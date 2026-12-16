@@ -479,6 +479,51 @@
   }
 }
 
+/* The line at the top of the window while a page loads (ui/PageLine.jsx): it runs fast at first and
+   slows before the end, which it reaches when the page has its data. The yellow dot keeps its colour
+   under every branding. */
+@layer components {
+  .page-line {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 70;
+    height: 3px;
+    pointer-events: none;
+  }
+  .page-line i {
+    display: block;
+    position: relative;
+    width: 92%;
+    height: 100%;
+    border-radius: 0 3px 3px 0;
+    background: var(--live);
+    transition: width 12s cubic-bezier(0.05, 0.7, 0.2, 1);
+  }
+  @starting-style {
+    .page-line i {
+      width: 0;
+    }
+  }
+  .page-line i::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    right: -4px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: light-dark(#e09a00, #ffc233);
+  }
+  .page-line[data-done] {
+    opacity: 0;
+    transition: opacity 0.25s ease-out 0.15s;
+  }
+  .page-line[data-done] i {
+    width: 100%;
+    transition: width 0.15s ease-out;
+  }
+}
+
 /* The loading screen's blocks (ui/Skeleton.jsx, ADR 0046): the rule colour at two strengths, so the
    block reads on the canvas and on a panel in both themes. The shimmer is one sweep of the lighter
    band; the reduced-motion rules above set animation to none, which leaves the block still. */

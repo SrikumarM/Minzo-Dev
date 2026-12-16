@@ -2,7 +2,8 @@
 //
 // ADR 0046: a page that is loading shows a skeleton shaped like its content (header, tabs, stage
 // cards, log area on the run page) with a shimmer, still under reduced motion, then the content.
-// Dots in a pressed button, a delete popup that opens before its preview is there.
+// Dots in a pressed button, a delete popup that opens before its preview is there, and the line at
+// the top while a page loads.
 import { test, expect, as, seed } from '../setup.mjs';
 
 test.use({ storageState: as('admin'), allowCalls: ['409 /api/pools'] });
@@ -104,4 +105,26 @@ test('a delete popup opens at once and becomes the confirmation', async ({ page 
   await expect(dialog).toHaveCount(1);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test('the line at the top runs while a page loads its first data, and a refresh does not start it', async ({ page }) => {
+  await page.goto('/p/web');
+  await expect(page.getByRole('heading', { level: 1, name: 'web' })).toBeVisible();
+  const line = page.locator('.page-line');
+  await expect(line).toHaveCount(0);
+  const release = await hold(page, /\/api\/connections(\?|$)/);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Connections', exact: true }).click();
+  await expect(page).toHaveURL(/\/connections$/);
+  await expect(line).toHaveCount(1);
+  const width = () => line.locator('i').evaluate((e) => e.getBoundingClientRect().width / innerWidth);
+  await expect.poll(width).toBeGreaterThan(0.3);
+  expect(await width()).toBeLessThan(0.95); // it does not reach the end before the data does
+  release();
+  await expect(line).toHaveCount(0);
+  // the page reads its list again when the tab is shown, as every poll does: no new line
+  const again = page.waitForResponse(/\/api\/connections(\?|$)/);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await again;
+  await page.waitForTimeout(300);
+  await expect(line).toHaveCount(0);
 });

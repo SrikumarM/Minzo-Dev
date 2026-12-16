@@ -13,6 +13,7 @@ import { Diagnostics } from './ui/Diagnostics.jsx';
 import { Empty } from './ui/Empty.jsx';
 import { Glyph } from './ui/Glyph.jsx';
 import { PageHeader } from './ui/PageHeader.jsx';
+import { PageLine } from './ui/PageLine.jsx';
 import { Popover } from './ui/Popover.jsx';
 import { ProjectSwitch } from './ui/ProjectSwitch.jsx';
 import { ListSkeleton } from './ui/Skeleton.jsx';
@@ -437,6 +438,7 @@ function Shell({ route, session, onSignedOut, children }) {
 
   return (
     <ApprovalsContext.Provider value={approvals}>
+    <PageLine path={route.path} />
     <div className={`min-h-[calc(100dvh/var(--zoom))] shell:grid ${rail ? 'shell:grid-cols-[56px_minmax(0,1fr)]' : 'shell:grid-cols-[248px_minmax(0,1fr)]'}`}>
       {/* the phone's top bar: board 04's height, rule and canvas background, at the page's own gutter */}
       <header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b border-rule bg-paper px-4 shell:hidden">
