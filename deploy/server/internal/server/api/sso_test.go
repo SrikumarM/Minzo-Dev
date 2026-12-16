@@ -866,3 +866,26 @@ func TestOAuth2NamespaceFollowsSubjectField(t *testing.T) {
 	e.id = int64(e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: body}).want(http.StatusCreated).json()["id"].(float64))
 	who("a second provider")
 }
+
+// TestOIDCProviderLinkNoEscalation: a provider that links by email opens the account of whoever it says
+// owns the address, so an auth.manage holder who is less than an Admin cannot turn that on.
+func TestOIDCProviderLinkNoEscalation(t *testing.T) {
+	e := newSSOEnv(t)
+	e.role("authmgr", map[string]string{"auth.manage": "all", "auth.view": "all"})
+	mgr, admin := e.session(e.user("mgr", global("authmgr"))), e.session(e.admin)
+	save := func(method, path, cookie string, enabled, link bool) resp {
+		return e.do(req{method: method, path: path, cookie: cookie, csrf: true, body: map[string]any{"name": "Mine", "issuer": "https://mine.example",
+			"clientId": "c", "clientSecret": "s", "enabled": enabled, "linkByEmail": link}})
+	}
+	if r := save("POST", "/api/auth/providers", mgr, true, true).want(http.StatusForbidden); r.code() != "escalation" {
+		t.Fatal(r.Body.String())
+	}
+	id := int64(save("POST", "/api/auth/providers", mgr, false, true).want(http.StatusCreated).json()["id"].(float64))
+	path := "/api/auth/providers/" + itoa(id)
+	save("PUT", path, mgr, true, true).want(http.StatusForbidden)
+	if p, _ := store.GetOIDCProvider(ctx, e.pool, id); p.Enabled {
+		t.Fatal("a refused change was kept")
+	}
+	save("PUT", path, mgr, true, false).want(http.StatusOK)
+	save("PUT", path, admin, true, true).want(http.StatusOK)
+}

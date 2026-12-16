@@ -307,6 +307,12 @@ func (s *Server) saveOIDCProvider(c *call) error {
 	if err := s.coversRoles(c, mapped); err != nil {
 		return err
 	}
+	// Linking by email lets the provider say who owns an account, an Admin's too (ssoNewUser), so a
+	// caller who could not give the Admin role could take one by adding a provider of their own.
+	if p.Enabled && p.LinkByEmail && s.coversRoles(c, []store.Assignment{globalAdmin}) != nil {
+		return refusal(http.StatusForbidden, "escalation", "a provider that links to existing users by email can open every account, "+
+			"so only someone who holds every permission of the Admin role can save one while it is enabled")
+	}
 	var old store.OIDCProvider
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		if id != 0 {

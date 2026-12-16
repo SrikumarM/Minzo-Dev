@@ -3466,7 +3466,7 @@ Permission: `auth.view`. `{"items": [...], "redirectUri": "https://ci.example.co
 
 ### POST /api/auth/providers
 
-Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` and `updatedAt`. `kind` is `"oidc"` (the default when absent) or `"oauth2"`; `scopes` must be space-separated; `groupRoles` need a `groupClaim`, an existing role and, for `project`, an existing project; `allowedDomains` are domain names. `400 bad_request` otherwise, `409 conflict` for a taken name. A role in `groupRoles` follows the guards of a role assignment: `403 escalation` or `403 approver_role` ([/api/users](#apiusers)). Answers `201` with the provider.
+Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` and `updatedAt`. `kind` is `"oidc"` (the default when absent) or `"oauth2"`; `scopes` must be space-separated; `groupRoles` need a `groupClaim`, an existing role and, for `project`, an existing project; `allowedDomains` are domain names. `400 bad_request` otherwise, `409 conflict` for a taken name. A role in `groupRoles` follows the guards of a role assignment: `403 escalation` or `403 approver_role` ([/api/users](#apiusers)). `enabled` together with `linkByEmail` is `403 escalation` unless the caller holds every permission of the Admin role, because such a provider can open every account. Answers `201` with the provider.
 
 For `"oidc"`: `issuer` must be https without user info, query or fragment, and `scopes` must include `openid` (default `openid profile email`). The `authUrl`, `tokenUrl`, `userinfoUrl` and `trustEmail` of the body are ignored and stored empty.
 
