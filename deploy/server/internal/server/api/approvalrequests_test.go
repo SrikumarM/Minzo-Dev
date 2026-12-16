@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"minzo.dev/minzo/internal/server/store"
 )
@@ -239,6 +240,9 @@ func TestApprovalKinds(t *testing.T) {
 		if project, _ := m["project"].(string); (project == "") != (rt.Judged == 0) {
 			t.Errorf("%s: project %q, judged %v", name, project, rt.Judged)
 		}
+		if slices.Contains([]string{"user.password", "user.signin", "regtoken.save"}, m["kind"].(string)) {
+			time.Sleep(1100 * time.Millisecond) // an expiry counted from now differs at the approval
+		}
 		if r := call(bob, "POST", "/api/approval-requests/"+itoa(int64(m["id"].(float64)))+"/approve", map[string]string{}); r.Code != http.StatusOK || r.json()["status"] != "done" {
 			t.Errorf("%s: approve %d %s", name, r.Code, r.Body)
 			continue
@@ -343,6 +347,19 @@ func TestUserApproval(t *testing.T) {
 	as(ann, "PUT", "/api/approval-requests/settings", set).want(http.StatusOK)
 	request(as(ann, "PUT", "/api/approval-requests/settings", map[string]any{"approvals": 0, "kinds": []string{}}), "approval.settings", "")
 	request(as(ann, "PATCH", path, map[string]any{"email": "new@example.test"}), "user.signin", "cho")
+
+	// housekeeping forgets what is sealed in a request that expired, and a secret nobody read
+	if _, err := e.pool.Exec(ctx, `UPDATE approval_requests SET expires_at = now() - interval '1 second' WHERE status = 'pending';
+		UPDATE approval_requests SET result = 'x', closed_at = now() - interval '8 days' WHERE status = 'done'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteExpired(ctx, e.pool, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM approval_requests WHERE status = 'pending' OR body IS NOT NULL OR result IS NOT NULL").Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d requests keep something sealed, %v", left, err)
+	}
 }
 
 // noApproval makes every change run at once, for a test with a second administrator.

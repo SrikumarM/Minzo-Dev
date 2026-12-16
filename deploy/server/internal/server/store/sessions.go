@@ -60,8 +60,11 @@ func DeleteSessions(ctx context.Context, db DB, userID int64, except []byte) err
 // DeleteExpired removes sessions past their lifetime or idle for longer than idle, login-attempt
 // rows older than an hour, webhook delivery ids older than the 10-minute replay window (R16),
 // processed trigger events older than 30 days and git status outbox rows delivered more than 30
-// days ago. The server runs it every few minutes.
+// days ago. It also closes expired approval requests. The server runs it every few minutes.
 func DeleteExpired(ctx context.Context, db DB, idle time.Duration) error {
+	if err := expireApprovalRequests(ctx, db); err != nil {
+		return err
+	}
 	_, err := db.Exec(ctx, `WITH a AS (DELETE FROM login_attempts WHERE window_start < now() - interval '1 hour'),
 		d AS (DELETE FROM webhook_deliveries WHERE received_at < now() - interval '10 minutes'),
 		e AS (DELETE FROM trigger_events WHERE processed_at < now() - interval '30 days'),

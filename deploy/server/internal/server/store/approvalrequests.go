@@ -91,11 +91,18 @@ func scanRequest(row pgx.Row) (d ApprovalRequest, err error) {
 	return d, json.Unmarshal(decisions, &d.Decisions)
 }
 
+// expireApprovalRequests closes the requests past expires_at and forgets what is sealed in them, and
+// the one-time secrets nobody read for 7 days.
+func expireApprovalRequests(ctx context.Context, db DB) error {
+	_, err := db.Exec(ctx, `WITH r AS (UPDATE approval_requests SET result = NULL WHERE result IS NOT NULL AND closed_at <= now() - interval '7 days')
+		UPDATE approval_requests SET status = 'expired', closed_at = expires_at, body = NULL WHERE status = 'pending' AND expires_at <= now()`)
+	return err
+}
+
 // CreateApprovalRequest inserts a pending request and returns its id. ErrConflict: the same change
 // waits already; the transaction is then aborted.
 func CreateApprovalRequest(ctx context.Context, tx pgx.Tx, d ApprovalRequest) (id int64, err error) {
-	if _, err := tx.Exec(ctx, `UPDATE approval_requests SET status = 'expired', closed_at = expires_at, body = NULL
-		WHERE status = 'pending' AND expires_at <= now()`); err != nil {
+	if err := expireApprovalRequests(ctx, tx); err != nil {
 		return 0, err
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO approval_requests (kind, name, project, method, path, body, events, min_approvals, requested_by_user_id)
@@ -137,12 +144,8 @@ func DecideApprovalRequest(ctx context.Context, tx pgx.Tx, id, user int64, decis
 }
 
 // CloseApprovalRequest ends request id, which the caller has locked, with status, and drops its body.
-// result is the sealed one-time secret the change answered, nil for none. The secrets nobody read for
-// 7 days go with it.
+// result is the sealed one-time secret the change answered, nil for none.
 func CloseApprovalRequest(ctx context.Context, tx pgx.Tx, id int64, status string, result []byte) error {
-	if _, err := tx.Exec(ctx, "UPDATE approval_requests SET result = NULL WHERE result IS NOT NULL AND closed_at <= now() - interval '7 days'"); err != nil {
-		return err
-	}
 	return affected(tx.Exec(ctx, "UPDATE approval_requests SET status = $2, closed_at = now(), body = NULL, result = $3 WHERE id = $1 AND status = 'pending'",
 		id, status, result))
 }
