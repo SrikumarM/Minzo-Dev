@@ -364,3 +364,34 @@ func ListMFAStatus(ctx context.Context, db DB, ids []int64) (map[int64]MFAStatus
 	}
 	return out, rows.Err()
 }
+
+// LoginStatus is what the user list says about a user's sign-ins: the last one (At nil before the
+// first), how it was made ("password" or "oidc"), and whether a session is in use now.
+type LoginStatus struct {
+	At     *time.Time
+	Via    *string
+	Online bool
+}
+
+// ListLoginStatus returns the sign-in status of the users in ids. Online is a session used within
+// five minutes: an open, visible web UI tab uses its session all the time, and SessionUser records
+// a use at most once a minute.
+func ListLoginStatus(ctx context.Context, db DB, ids []int64) (map[int64]LoginStatus, error) {
+	rows, err := db.Query(ctx, `SELECT u.id, u.last_login_at, u.last_login_via, EXISTS (SELECT 1 FROM sessions s
+		WHERE s.user_id = u.id AND s.expires_at > now() AND s.last_seen_at > now() - interval '5 minutes')
+		FROM users u WHERE u.id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]LoginStatus{}
+	for rows.Next() {
+		var id int64
+		var l LoginStatus
+		if err := rows.Scan(&id, &l.At, &l.Via, &l.Online); err != nil {
+			return nil, err
+		}
+		out[id] = l
+	}
+	return out, rows.Err()
+}

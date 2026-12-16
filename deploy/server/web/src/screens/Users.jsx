@@ -6,10 +6,11 @@
 // own row the menu opens the My account popup; a global Admin may also disable or delete their own
 // account while another enabled global Admin remains, except the installation's first account, which
 // only another Admin can. Where that is refused the icon says why (the server enforces it too). A
-// Two-step column shows each account's enrolment at a glance (rebrand R1); single sign-on is
-// Organization > Single sign-on. Each action shows only with its catalogue permission; the server
-// checks every call. A one-time password lives only in its dialog's state and is gone when the
-// dialog closes.
+// Two-step column shows each account's enrolment at a glance (rebrand R1). Who is online and the last
+// login come only to a caller who may edit users or reset passwords, and only then have columns.
+// Single sign-on is Organization > Single sign-on. Each action shows only with its catalogue
+// permission; the server checks every call. A one-time password lives only in its dialog's state and
+// is gone when the dialog closes.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { rolesBody, rolesForm } from '../lib/admin.js';
@@ -55,6 +56,19 @@ function State({ user }) {
   );
 }
 
+// LastLogin: when and how the user last signed in.
+function LastLogin({ user }) {
+  if (!user.lastLoginAt) return <span className="text-ink-2">Never</span>;
+  return (
+    <>
+      <span className="block whitespace-nowrap">
+        <Time iso={user.lastLoginAt} days />
+      </span>
+      <span className="block text-[12.5px] whitespace-nowrap text-ink-2">{user.lastLoginVia === 'oidc' ? 'Single sign-on' : 'Local password'}</span>
+    </>
+  );
+}
+
 // handOver tells the admin what to do with a one-time password and how long it works.
 const handOver = (name, until) =>
   `Hand this one-time password to ${name}. It is shown only once: closing this dialog discards it. It works until ${absolute(until)}, and ${name} chooses a new password at the first sign-in with it. Someone who uses single sign-on does not need it.`;
@@ -91,6 +105,7 @@ export default function Users({ session }) {
       New user
     </button>
   );
+  const activity = may('users.edit') || may('users.resetpassword');
   const mine = (u) => u.id === session.me.id;
   // open sets the dialog for a kind; the menu item names the action on this row.
   const pick = (kind, user) => () => {
@@ -136,7 +151,7 @@ export default function Users({ session }) {
         {(d) => (
           <Pager items={shown(d)} pkey="users">
             {(rows) => (
-          <Table label="Users" head={['User', 'Roles', 'Two-step', 'State', '']}>
+          <Table label="Users" head={['User', 'Roles', 'Two-step', 'State', ...(activity ? ['Presence', 'Last login'] : []), '']}>
             {rows.map((u) => {
               return (
                 <tr key={u.id}>
@@ -166,6 +181,16 @@ export default function Users({ session }) {
                   <td>
                     <State user={u} />
                   </td>
+                  {activity && (
+                    <>
+                      <td>
+                        <Chip lamp={u.online ? 'succeeded' : 'disabled'}>{u.online ? 'Online' : 'Offline'}</Chip>
+                      </td>
+                      <td>
+                        <LastLogin user={u} />
+                      </td>
+                    </>
+                  )}
                   <td className="w-px text-right">
                     <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
                       {rowIcons(u).map((a) => (

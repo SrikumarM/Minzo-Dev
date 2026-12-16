@@ -403,3 +403,47 @@ func TestUserListMFA(t *testing.T) {
 		}
 	}
 }
+
+// TestUserListLogins: an administrator of accounts sees when, how and whether each user is signed in;
+// a caller with users.view alone sees none of it.
+func TestUserListLogins(t *testing.T) {
+	e := newSSOEnv(t)
+	viewer := e.user("viewer", global("viewer"))
+	e.user("never")
+	r, local := e.login("viewer", password("viewer"), "192.0.2.1")
+	r.want(http.StatusOK)
+	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "ben@corp.example", "email_verified": true, "preferred_username": "ben"})
+	if _, c := e.signIn("/", nil); c == "" {
+		t.Fatal("single sign-on failed")
+	}
+	list := func(cookie string) map[string]map[string]any {
+		t.Helper()
+		out := map[string]map[string]any{}
+		for _, it := range e.do(req{method: "GET", path: "/api/users", cookie: cookie}).want(http.StatusOK).json()["items"].([]any) {
+			u := it.(map[string]any)
+			out[u["username"].(string)] = u
+		}
+		return out
+	}
+	admin := e.session(e.admin)
+	us := list(admin)
+	for name, via := range map[string]any{"viewer": "password", "ben": "oidc", "never": nil} {
+		u := us[name]
+		if u == nil || u["lastLoginVia"] != via || u["online"] != (via != nil) || (u["lastLoginAt"] != nil) != (via != nil) {
+			t.Errorf("%s: %v", name, u)
+		}
+	}
+	for name, u := range list(local) {
+		for _, k := range []string{"lastLoginAt", "lastLoginVia", "online"} {
+			if _, ok := u[k]; ok {
+				t.Errorf("a viewer reads %s of %s", k, name)
+			}
+		}
+	}
+
+	// Offline after five quiet minutes; the last login stays.
+	e.pool.Exec(ctx, "UPDATE sessions SET last_seen_at = now() - interval '6 minutes' WHERE user_id = $1", viewer.ID)
+	if u := list(admin)["viewer"]; u["online"] != false || u["lastLoginAt"] == nil {
+		t.Errorf("a quiet user: %v", u)
+	}
+}

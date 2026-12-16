@@ -784,3 +784,47 @@ func TestMigrateDeleteRequestsGrants(t *testing.T) {
 		t.Errorf("grants %q, %v; want %s", got, err, want)
 	}
 }
+
+// TestMigrateUserLogins covers 0072 and 0073: a waiting one-time password gets an expiry, unless its
+// user is already in through single sign-on, who loses it; and the last login comes from the audit log.
+func TestMigrateUserLogins(t *testing.T) {
+	pool, _ := migratedBefore(t, "0072")
+	user := func(name string, mustChange bool) int64 {
+		return insertID(t, pool, "INSERT INTO users (username, password_hash, must_change_password) VALUES ($1, 'h', $2) RETURNING id", name, mustChange)
+	}
+	waiting, sso, chosen := user("waiting", true), user("sso", true), user("chosen", false)
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"INSERT INTO sessions (id_hash, user_id, expires_at, via) VALUES ('a', $1, now() + interval '1 day', 'oidc'), ('b', $1, now() + interval '1 day', 'password')", []any{sso}},
+		{"INSERT INTO sessions (id_hash, user_id, expires_at, via) VALUES ('c', $1, now() + interval '1 day', 'oidc'), ('d', $1, now() + interval '1 day', 'password')", []any{chosen}},
+		{`INSERT INTO audit_log (at, actor_user_id, action, data) VALUES ('2026-12-01', $1, 'auth.login', '{}'),
+			('2026-12-02', $1, 'auth.login', '{"via": "oidc"}'), ('2026-12-03', $1, 'auth.logout', '{}'), ('2026-12-04', $2, 'auth.setup_admin', '{}')`, []any{sso, chosen}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	migrateBefore(t, pool, "0074")
+
+	for _, c := range []struct {
+		id   int64
+		want string
+	}{
+		{waiting, "hash=h must=true expires=true sessions=0 login=- via=-"},
+		{sso, "hash= must=false expires=false sessions=1 login=2026-12-02 via=oidc"},
+		{chosen, "hash=h must=false expires=false sessions=2 login=2026-12-04 via=password"},
+	} {
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT format('hash=%s must=%s expires=%s sessions=%s login=%s via=%s', password_hash, must_change_password::text,
+			(otp_expires_at > now() + interval '71 hours') IS TRUE, (SELECT count(*) FROM sessions WHERE user_id = u.id),
+			coalesce(to_char(last_login_at, 'YYYY-MM-DD'), '-'), coalesce(last_login_via, '-')) FROM users u WHERE id = $1`, c.id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		got = strings.NewReplacer("expires=t ", "expires=true ", "expires=f ", "expires=false ").Replace(got)
+		if got != c.want {
+			t.Errorf("user %d:\n got %s\nwant %s", c.id, got, c.want)
+		}
+	}
+}

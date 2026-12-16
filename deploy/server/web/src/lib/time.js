@@ -60,19 +60,35 @@ function dateTime(t, timeZone, full) {
   return `${day}${settings.dateFormat === 'iso' ? ' ' : ', '}${new Intl.DateTimeFormat('en-GB', { ...time, timeZone: tz }).format(t)}`;
 }
 
+// dateOf formats the day of t in the chosen date style.
+function dateOf(t, timeZone) {
+  const [locale, date] = DATE[settings.dateFormat] ?? DATE.medium;
+  return new Intl.DateTimeFormat(locale, { ...date, timeZone: zone(timeZone) }).format(t);
+}
+
 // relative reads "12 min ago" or "in 6 h" under 7 days, and a date beyond.
 export function relative(iso, now = Date.now(), timeZone = settings.timeZone) {
   const t = Date.parse(iso);
   const s = Math.round((now - t) / 1000);
   const a = Math.abs(s);
-  if (a >= 7 * DAY) {
-    const [locale, date] = DATE[settings.dateFormat] ?? DATE.medium;
-    return new Intl.DateTimeFormat(locale, { ...date, timeZone: zone(timeZone) }).format(t);
-  }
+  if (a >= 7 * DAY) return dateOf(t, timeZone);
   if (a < MIN) return s >= 0 ? 'just now' : 'in under a minute';
   const d = Math.floor(a / DAY);
   const unit = a < HOUR ? `${Math.floor(a / MIN)} min` : a < DAY ? `${Math.floor(a / HOUR)} h` : `${d} ${d === 1 ? 'day' : 'days'}`;
   return s >= 0 ? `${unit} ago` : `in ${unit}`;
+}
+
+// dayOf reads "Today, 14:05", "Yesterday, 17:31" or "5 days ago" under 7 days, counted in calendar
+// days of the user's zone, and a date beyond.
+export function dayOf(iso, now = serverNow(), timeZone = settings.timeZone) {
+  const t = Date.parse(iso);
+  const tz = zone(timeZone);
+  const dayNumber = (x) => Date.parse(new Intl.DateTimeFormat('en-CA', { ...DATE.iso[1], timeZone: tz }).format(x)) / (DAY * 1000);
+  const days = dayNumber(now) - dayNumber(t);
+  if (days >= 7) return dateOf(t, timeZone);
+  if (days > 1) return `${days} days ago`;
+  const clock = new Intl.DateTimeFormat('en-GB', { hour: settings.timeFormat === '12h' ? 'numeric' : '2-digit', minute: '2-digit', ...clockOpts(), timeZone: tz }).format(t);
+  return `${days === 1 ? 'Yesterday' : 'Today'}, ${clock}`;
 }
 
 // absolute is the full time with its zone, for the hover title; stamp is the same without the

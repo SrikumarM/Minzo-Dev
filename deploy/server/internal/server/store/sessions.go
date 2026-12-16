@@ -32,9 +32,10 @@ func CreateSSOSession(ctx context.Context, tx pgx.Tx, userID int64, hash []byte)
 
 // createSession reads the absolute lifetime from the sign-in policy in the same statement
 // (ADR 0057), so every replica stamps the current value on a new session with no cache to go
-// stale and no extra round trip.
+// stale and no extra round trip. It also records the sign-in on the user.
 func createSession(ctx context.Context, db DB, userID int64, hash []byte, via string) error {
-	_, err := db.Exec(ctx, `INSERT INTO sessions (id_hash, user_id, expires_at, via)
+	_, err := db.Exec(ctx, `WITH u AS (UPDATE users SET last_login_at = now(), last_login_via = $3 WHERE id = $2)
+		INSERT INTO sessions (id_hash, user_id, expires_at, via)
 		VALUES ($1, $2, now() + (SELECT session_absolute_hours FROM auth_settings) * interval '1 hour', $3)`, hash, userID, via)
 	return err
 }

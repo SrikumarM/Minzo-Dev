@@ -183,10 +183,14 @@ type userJSON struct {
 	MFAEnabled   bool    `json:"mfaEnabled"`
 	Initial      bool    `json:"initial"`
 	// MFAEnrolledAt and RecoveryCodesLeft come with the user list only (Users > Two-step tab).
-	MFAEnrolledAt     *string    `json:"mfaEnrolledAt,omitempty"`
-	RecoveryCodesLeft *int       `json:"recoveryCodesLeft,omitempty"`
-	Roles             []roleJSON `json:"roles"`
-	CreatedAt         string     `json:"createdAt"`
+	MFAEnrolledAt     *string `json:"mfaEnrolledAt,omitempty"`
+	RecoveryCodesLeft *int    `json:"recoveryCodesLeft,omitempty"`
+	// The sign-in status comes with the user list only, to a caller who administers accounts.
+	LastLoginAt  *string    `json:"lastLoginAt,omitempty"`
+	LastLoginVia *string    `json:"lastLoginVia,omitempty"`
+	Online       *bool      `json:"online,omitempty"`
+	Roles        []roleJSON `json:"roles"`
+	CreatedAt    string     `json:"createdAt"`
 }
 
 func toUser(u store.User) userJSON {

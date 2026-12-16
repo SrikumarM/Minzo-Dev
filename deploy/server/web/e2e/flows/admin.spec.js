@@ -21,7 +21,10 @@ test.describe('as admin', () => {
     await create.getByRole('button', { name: 'Create user' }).click();
     const once = page.getByRole('dialog', { name: 'User created' });
     const otp = await once.getByLabel('One-time password for contractor.lim').inputValue();
+    await expect(once).toContainText(/It works until \d/);
     await once.getByRole('button', { name: 'Close' }).click();
+    await find(page, 'contractor.lim');
+    await expect(page.getByRole('row', { name: /contractor\.lim/ })).toContainText(/Must change password\s*One-time password expires in 2 days\s*Offline\s*Never/);
 
     await page.goto('/user-management/roles');
     await page.getByRole('button', { name: 'Clone Own' }).click();

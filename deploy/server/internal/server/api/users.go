@@ -28,15 +28,19 @@ func (s *Server) users(c *call) error {
 	// Whether an account has a second factor, and how many recovery codes it has left, is told only
 	// to a caller who administers accounts (users.edit or users.resetpassword). users.view alone is
 	// held by every ordinary role, and that map of who lacks a second factor is target selection for
-	// an attacker, handed over with no administrative permission (F5).
-	mayReadMFA := c.p.Can(rbac.UsersEdit, "") || c.p.Can(rbac.UsersResetPassword, "")
-	mfa := map[int64]store.MFAStatus{}
-	if mayReadMFA {
+	// an attacker, handed over with no administrative permission (F5). When someone last signed in, how,
+	// and whether they are here now is the same kind of map, so it follows the same rule.
+	administers := c.p.Can(rbac.UsersEdit, "") || c.p.Can(rbac.UsersResetPassword, "")
+	mfa, logins := map[int64]store.MFAStatus{}, map[int64]store.LoginStatus{}
+	if administers {
 		ids := make([]int64, len(us))
 		for i, u := range us {
 			ids[i] = u.ID
 		}
 		if mfa, err = store.ListMFAStatus(c.ctx(), s.pool, ids); err != nil {
+			return err
+		}
+		if logins, err = store.ListLoginStatus(c.ctx(), s.pool, ids); err != nil {
 			return err
 		}
 	}
@@ -47,11 +51,14 @@ func (s *Server) users(c *call) error {
 		if m, ok := mfa[u.ID]; ok {
 			left := m.RecoveryLeft
 			items[i].MFAEnrolledAt, items[i].RecoveryCodesLeft = optTS(m.EnrolledAt), &left
-		} else if mayReadMFA {
+		} else if administers {
 			// A caller who may read two-step sees an unenrolled user as "Off", not blank; one who
 			// may not sees both fields omitted, so the column stays empty and never leaks who lacks a
 			// second factor (F5).
 			items[i].RecoveryCodesLeft = &zero
+		}
+		if l, ok := logins[u.ID]; ok {
+			items[i].LastLoginAt, items[i].LastLoginVia, items[i].Online = optTS(l.At), l.Via, &l.Online
 		}
 	}
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(u userJSON) int64 { return u.ID }))

@@ -2926,7 +2926,7 @@ Users have no project, so these permissions are judged on the caller's global ro
 
 | Route | Permission | Does |
 |---|---|---|
-| `GET /api/users` | `users.view` | Lists users that are not deleted, in id order; at Own, only the caller. Paginated. For a caller who also holds `users.edit` or `users.resetpassword`, each user has `recoveryCodesLeft` (`0` without two-step sign-in) and, with it on, `mfaEnrolledAt` (list only) |
+| `GET /api/users` | `users.view` | Lists users that are not deleted, in id order; at Own, only the caller. Paginated. For a caller who also holds `users.edit` or `users.resetpassword`, each user has `recoveryCodesLeft` (`0` without two-step sign-in) and, with it on, `mfaEnrolledAt`; `online` (a session used in the last five minutes); and, after the first sign-in, `lastLoginAt` and `lastLoginVia` (`password` or `oidc`, the latter for every single sign-on). These five are in the list only |
 | `GET /api/users/{id}` | `users.view` | One user, shaped like [GET /api/me](#get-apime) without `effective` |
 | `POST /api/users` | `users.create`, signed-in session only | Creates a user |
 | `PATCH /api/users/{id}` | `users.edit` | Changes `displayName`, `email` and `roles` |

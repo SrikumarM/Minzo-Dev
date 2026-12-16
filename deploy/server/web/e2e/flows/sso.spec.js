@@ -74,7 +74,9 @@ test('an admin adds a provider and a new person signs in with it', async ({ page
 
     await page.goto('/user-management/users');
     await page.getByRole('searchbox', { name: 'Search users' }).fill('sso.user'); // the list shows 10 users a page
-    await expect(page.getByText('sso.user', { exact: true })).toBeVisible();
+    const user = page.getByRole('row', { name: /sso\.user/ });
+    await expect(user).toContainText(/Online\s*Today, \d\d:\d\d\s*Single sign-on/);
+    await shot(page, 'users-last-login');
   } finally {
     // the other flows expect a sign-in page without provider buttons
     const list = await (await page.request.get('/api/auth/providers', { headers: { 'X-Requested-With': 'minzo' } })).json();
