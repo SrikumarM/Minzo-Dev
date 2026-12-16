@@ -9,9 +9,10 @@
 // Table, a Dialog for the form, Confirm for the delete -- plus the drop zone, which is the only
 // new shape on the screen and is backed by a real file input so it is not the only way in.
 import { useRef, useState } from 'react';
-import { api, ApiError } from '../lib/api.js';
+import { api } from '../lib/api.js';
 import { namesHelp, parseName, uploadError } from '../lib/agentVersions.js';
 import { hasBinaries, installCommands, kind, platform, sizeText } from '../lib/downloads.js';
+import { startUploads } from '../lib/uploads.js';
 import { usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -27,6 +28,7 @@ import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { Tip } from '../ui/Tip.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import { useFinished } from '../ui/UploadCard.jsx';
 
 const CODE = 'mb-3 overflow-x-auto rounded-ctl bg-tint px-3.5 py-[11px] font-mono text-sm whitespace-pre';
 const HEADER = 'Agent packages this server offers. Install one on a machine to run jobs on it.';
@@ -140,6 +142,7 @@ export function QuickInstall() {
 export function AgentVersions({ session }) {
   const list = usePoll(() => api('/api/agent-versions'), 15000);
   const packages = usePoll(() => api('/api/agent-packages'), 60000); // only to gate the Quick install tab
+  useFinished('agent', list.reload);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [failed, setFailed] = useState(null);
@@ -224,14 +227,7 @@ export function AgentVersions({ session }) {
         )}
       </Panel>
       {v4Note(list.data?.items)}
-      {uploading && (
-        <UploadVersion
-          onClose={(done) => {
-            setUploading(false);
-            if (done) list.reload();
-          }}
-        />
-      )}
+      {uploading && <UploadVersion onClose={() => setUploading(false)} />}
       {deleting && (
         <Confirm
           title={`Delete ${deleting.file.name}?`}
@@ -262,65 +258,41 @@ function v4Note(items) {
   );
 }
 
-// uploadAgentFile posts one file to POST /api/agent-versions/{name}, which api() does not send:
-// the body is the file itself, not JSON.
-async function uploadAgentFile(file) {
-  let res;
-  try {
-    res = await fetch('/api/agent-versions/' + encodeURIComponent(file.name), {
-      method: 'POST',
-      headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/octet-stream' },
-      body: file,
-    });
-  } catch {
-    throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
-  }
-  const data = await res.json().catch(() => null);
-  if (res.ok) return data;
-  const m = data?.error?.message ?? `the server answered HTTP ${res.status}`;
-  throw new ApiError(res.status, data?.error?.code ?? '', m.charAt(0).toUpperCase() + m.slice(1) + '.');
-}
-
 // UploadVersion takes the files of one version, by drop or by the file input. Names are parsed
-// here, so a name the server would refuse never leaves the page.
+// here, so a name the server would refuse never leaves the page. Upload hands them to the card in the
+// corner (lib/uploads.js) and closes the dialog.
 function UploadVersion({ onClose }) {
   const [files, setFiles] = useState([]);
   const [over, setOver] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState(null); // [{name, error}]
   const input = useRef(null);
 
   const take = (list) => {
-    const picked = [...list];
-    setResults(null);
-    setFiles(picked.map((f) => ({ file: f, error: uploadError(f), parsed: parseName(f.name) })));
+    setFiles([...list].map((f) => ({ file: f, error: uploadError(f), parsed: parseName(f.name) })));
   };
   const ok = files.filter((f) => !f.error);
-  const submit = async () => {
-    setBusy(true);
-    const out = [];
-    for (const f of ok) {
-      try {
-        await uploadAgentFile(f.file);
-        out.push({ name: f.file.name, error: null });
-      } catch (e) {
-        out.push({ name: f.file.name, error: e.message });
-      }
-    }
-    setBusy(false);
-    setResults(out);
-    if (out.every((r) => !r.error)) onClose(true);
+  const submit = () => {
+    startUploads(
+      ok.map(({ file, parsed }) => ({
+        kind: 'agent',
+        name: file.name,
+        size: file.size,
+        version: parsed.version,
+        url: '/api/agent-versions/' + encodeURIComponent(file.name),
+        type: 'application/octet-stream',
+        file,
+      })),
+    );
+    onClose();
   };
   const versions = [...new Set(ok.map((f) => f.parsed.version))];
 
   return (
     <Dialog
       title="Upload agent version"
-      onClose={() => onClose(results?.some((r) => !r.error) ?? false)}
+      onClose={onClose}
       onSubmit={submit}
       submitLabel={ok.length > 1 ? `Upload ${ok.length} files` : 'Upload'}
       submitDisabled={ok.length === 0}
-      busy={busy}
     >
       <div
         onDragOver={(e) => {
@@ -360,23 +332,20 @@ function UploadVersion({ onClose }) {
 
       {files.length > 0 && (
         <Table label="Chosen files" head={['File', 'Version', { label: 'Size', num: true }, 'Status']}>
-          {files.map((f) => {
-            const done = results?.find((r) => r.name === f.file.name);
-            return (
-              <tr key={f.file.name}>
-                <td className="[overflow-wrap:anywhere]">{f.file.name}</td>
-                <td>{f.parsed?.version ?? '-'}</td>
-                <td className="num whitespace-nowrap">{sizeText(f.file.size)}</td>
-                <td className="text-sm">{f.error ?? done?.error ?? (done ? 'Uploaded' : 'Ready')}</td>
-              </tr>
-            );
-          })}
+          {files.map((f) => (
+            <tr key={f.file.name}>
+              <td className="[overflow-wrap:anywhere]">{f.file.name}</td>
+              <td>{f.parsed?.version ?? '-'}</td>
+              <td className="num whitespace-nowrap">{sizeText(f.file.size)}</td>
+              <td className="text-sm">{f.error ?? 'Ready'}</td>
+            </tr>
+          ))}
         </Table>
       )}
       {versions.length > 1 && (
         <p className="mt-3 text-sm text-ink-2">These files name {versions.length} different versions ({versions.join(', ')}); each is uploaded to its own.</p>
       )}
-      <Diagnostics error={files.find((f) => f.error)?.error ?? results?.find((r) => r.error)?.error} />
+      <Diagnostics error={files.find((f) => f.error)?.error} />
     </Dialog>
   );
 }

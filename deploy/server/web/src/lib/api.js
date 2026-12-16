@@ -33,7 +33,7 @@ export class ApiError extends Error {
 }
 
 // sentence turns a server message ("missing permission x") into UI copy ("Missing permission x.").
-const sentence = (m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? '' : '.');
+export const sentence = (m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? '' : '.');
 
 export async function api(path, { method = 'GET', body, signal } = {}) {
   const headers = { 'X-Requested-With': 'minzo' };

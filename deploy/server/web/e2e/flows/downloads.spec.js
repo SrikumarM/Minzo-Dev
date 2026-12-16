@@ -4,9 +4,9 @@
 // packages the server holds and shows the install commands with the server's address. The harness
 // has no agents folder, so the real list is empty; the table is checked on a stubbed listing, and
 // the server's own listing and allowlist are covered by the Go tests.
-import { test, expect, as } from '../setup.mjs';
+import { test, expect, as, login } from '../setup.mjs';
 
-test.use({ storageState: as('admin') });
+test.use({ storageState: as('admin'), allowCalls: ['422 /api/agent-versions/'] });
 
 const SHA = 'a'.repeat(64);
 const LISTING = {
@@ -77,6 +77,10 @@ test('the Versions tab uploads an agent file, lists it and deletes it', async ({
   await expect(dialog.getByRole('row', { name: /minzo-client-linux-amd64-9\.9\.0/ })).toContainText('9.9.0');
   await dialog.getByRole('button', { name: 'Upload' }).click();
 
+  // The dialog closes at once and the card in the corner follows the file.
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Uploads' }).getByRole('status')).toHaveText('Version 9.9.0 uploaded');
+
   const row = page.getByRole('row', { name: /9\.9\.0/ });
   await expect(row).toContainText('minzo-client-linux-amd64');
   await expect(row).toContainText('0 running');
@@ -92,4 +96,61 @@ test('the Versions tab uploads an agent file, lists it and deletes it', async ({
   await row.getByRole('button', { name: 'Delete minzo-client-linux-amd64 of version 9.9.0' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete file' }).click();
   await expect(page.getByText('No agent version has been uploaded.')).toBeVisible();
+});
+
+test('the upload card goes on over a page change, one file after another, and keeps a refused file until Close', async ({ page }) => {
+  const answers = [];
+  await page.route('**/api/agent-versions/*', (route) => new Promise((done) => answers.push((r) => done(route.fulfill(r)))));
+  await page.goto('/agents/binaries/versions');
+  await page.getByRole('button', { name: 'Upload version' }).click();
+  const dialog = page.getByRole('dialog');
+  const elf = Buffer.concat([Buffer.from([0x7f]), Buffer.from('ELF'), Buffer.alloc(4096)]);
+  const file = (suffix) => ({ name: 'minzo-client-linux-amd64-9.9.1' + suffix, mimeType: 'application/octet-stream', buffer: elf });
+  await dialog.locator('input[type=file]').setInputFiles([file(''), file('.tar.gz')]);
+  await dialog.getByRole('button', { name: 'Upload 2 files' }).click();
+
+  const card = page.getByRole('region', { name: 'Uploads' });
+  await expect(card.getByRole('status')).toHaveText('Uploading version 9.9.1');
+  const rows = card.getByRole('listitem');
+  await expect(rows.nth(1)).toContainText('Waiting');
+  await expect(card.getByRole('button', { name: 'Close uploads' })).toHaveCount(0);
+  await expect.poll(() => answers.length).toBe(1);
+
+  // Another page: the card stays, and the second file starts when the first has its answer.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Pipelines', exact: true }).click();
+  await expect(page).toHaveURL(/\/pipelines$/);
+  await expect(card).toBeVisible();
+  answers[0]({ status: 422, json: { error: { code: 'invalid', message: 'the file is not a Linux program' } } });
+  await expect(rows.nth(0)).toContainText('Refused');
+  await expect(rows.nth(0).getByRole('alert')).toHaveText('The file is not a Linux program.');
+  await expect.poll(() => answers.length).toBe(2);
+  answers[1]({ status: 201, json: {} });
+  await expect(card.getByRole('status')).toHaveText('1 of 2 files uploaded');
+  await expect(rows.nth(1)).toContainText('Uploaded');
+  await card.getByRole('button', { name: 'Close uploads' }).click();
+  await expect(card).toHaveCount(0);
+});
+
+test('signing out breaks an upload off', async ({ browser }) => {
+  // its own session, since signing out ends it
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  await page.goto('/login');
+  await login(page, 'admin');
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await page.route('**/api/agent-versions/*', () => {}); // never answered
+  await page.goto('/agents/binaries/versions');
+  await page.getByRole('button', { name: 'Upload version' }).click();
+  await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'minzo-client-linux-amd64-9.9.2', mimeType: 'application/octet-stream', buffer: Buffer.concat([Buffer.from([0x7f]), Buffer.from('ELF')]) });
+  await page.getByRole('dialog').getByRole('button', { name: 'Upload' }).click();
+  await expect(page.getByRole('region', { name: 'Uploads' })).toBeVisible();
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().includes('/api/agent-versions/'));
+  await page.getByRole('button', { name: /^Account menu/ }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await failed;
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+  await login(page, 'admin');
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Uploads' })).toHaveCount(0);
+  await context.close();
 });

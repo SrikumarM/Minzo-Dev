@@ -14,9 +14,10 @@
 // Import button for tasks.import (ADR 0029).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronRight } from 'lucide-react';
-import { ApiError, api } from '../lib/api.js';
+import { api } from '../lib/api.js';
 import { byCategory, filterTasks, hits, neighbours, outline, plain } from '../lib/guide.js';
-import { navigate, useAction, usePoll } from '../hooks.js';
+import { startUploads } from '../lib/uploads.js';
+import { navigate, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { CopyButton } from '../ui/Copy.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -28,7 +29,7 @@ import { H2, Panel } from '../ui/Panel.jsx';
 import { ROW, RULE, Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
-import { useToast } from '../ui/Toast.jsx';
+import { useFinished } from '../ui/UploadCard.jsx';
 
 // The plugin task table stacks below 640px: the name on its own row, then the rest beside it.
 const STACK = [
@@ -191,16 +192,9 @@ function GuideHome({ session }) {
 function PluginTasks({ mayImport }) {
   const list = usePoll(() => api('/api/tasks'));
   const [importing, setImporting] = useState(false);
-  const toast = useToast();
+  useFinished('task', list.reload);
   const plugins = (list.data?.items ?? []).filter((t) => t.plugin);
   if (!plugins.length && !mayImport) return null;
-  const done = (task) => {
-    setImporting(false);
-    if (task) {
-      toast(`${task.name} ${task.version} imported`);
-      list.reload();
-    }
-  };
   return (
     <section className="mb-[34px]" aria-labelledby="guide-plugins">
       <div className="mb-2.5 flex items-center justify-between gap-3">
@@ -237,34 +231,20 @@ function PluginTasks({ mayImport }) {
           </Table>
         </div>
       )}
-      {importing && <ImportTask onClose={done} />}
+      {importing && <ImportTask onClose={() => setImporting(false)} />}
     </section>
   );
 }
 
-// importTask posts a bundle zip to POST /api/tasks/import, which api() does not send.
-async function importTask(file) {
-  let res;
-  try {
-    res = await fetch('/api/tasks/import', { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/zip' }, body: file });
-  } catch {
-    throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
-  }
-  const data = await res.json().catch(() => null);
-  if (res.ok) return data;
-  const m = data?.error?.message ?? `the server answered HTTP ${res.status}`;
-  throw new ApiError(res.status, data?.error?.code ?? '', m.charAt(0).toUpperCase() + m.slice(1) + '.');
-}
-
+// ImportTask hands the bundle zip to the upload card in the corner (lib/uploads.js) and closes.
 function ImportTask({ onClose }) {
   const [file, setFile] = useState(null);
-  const act = useAction();
-  const submit = async () => {
-    const r = await act.run(() => importTask(file));
-    if (r) onClose(r.value);
+  const submit = () => {
+    startUploads([{ kind: 'task', name: file.name, size: file.size, url: '/api/tasks/import', type: 'application/zip', file }]);
+    onClose();
   };
   return (
-    <Dialog title="Import task" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Import task" busy={act.busy} error={act.error}>
+    <Dialog title="Import task" onClose={onClose} onSubmit={submit} submitLabel="Import task">
       <Field label="Bundle" hint="A zip with task.yaml at its root, at most 100 MiB. A version imported once cannot be imported again.">
         <input type="file" accept=".zip,application/zip" required onChange={(e) => setFile(e.target.files[0] ?? null)} />
       </Field>

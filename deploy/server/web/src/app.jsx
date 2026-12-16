@@ -7,6 +7,7 @@ import { NAV_KEY, can, parse, scopeOf, sidebar, stateValue, stored, toggleGroup,
 import { canonicalProject, landing, redirect } from './lib/router.js';
 import { use as applyPrefs } from './lib/prefs.js';
 import { read, write } from './lib/storage.js';
+import { clearUploads } from './lib/uploads.js';
 import { ApprovalsContext, SessionContext, navigate, usePoll, useRoute } from './hooks.js';
 import { Diagnostics } from './ui/Diagnostics.jsx';
 import { Empty } from './ui/Empty.jsx';
@@ -17,6 +18,7 @@ import { ProjectSwitch } from './ui/ProjectSwitch.jsx';
 import { ListSkeleton } from './ui/Skeleton.jsx';
 import { Tip } from './ui/Tip.jsx';
 import { Toasts } from './ui/Toast.jsx';
+import { UploadCard } from './ui/UploadCard.jsx';
 import Login, { ChoosePassword, SetUpTwoStep } from './screens/Login.jsx';
 import Signup from './screens/Signup.jsx';
 import { MyAccount } from './screens/Account.jsx';
@@ -164,6 +166,11 @@ export default function App() {
     return () => document.removeEventListener('click', follow);
   }, []);
 
+  // uploads end with the session that started them
+  useEffect(() => {
+    if (session === null) clearUploads();
+  }, [session]);
+
   const signedIn = session && !session.me.mustChangePassword && !session.me.mfaEnrolmentRequired;
   // Where a fresh session or a moved path goes: sign-in lands on next or the last project, and
   // /approvals opens the Dashboard (R81).
@@ -217,7 +224,7 @@ export default function App() {
   const Screen = route.name === 'home' ? NoProjects : SCREENS[route.name];
   return (
     <SessionContext.Provider value={value}>
-      <Toasts>
+      <Toasts corner={<UploadCard />}>
         <Shell route={route} session={value} onSignedOut={() => setSession(null)}>
           <Screen project={route.params.project} id={route.params.id} page={route.params.page} query={route.query} session={value} />
         </Shell>
