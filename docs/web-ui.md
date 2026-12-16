@@ -857,7 +857,7 @@ Two pages share one strip of two links above them and one sidebar item, **Pools 
 **Agents** (`/agents`). Data: `GET /api/agents`, filtered by `pool` and `status`. Under Own scope only the agents registered by a registration token the user created.
 
 - **Toolbar:** search by name, hostname or IP address, a pool select, and status tabs (All, Idle, Busy, Offline, Disabled).
-- **Table:** name with hostname, IP address (`Agent.IPAddress`, when the agent reports it), OS and architecture under it, status, pool, agent version, an **Update** column (a chip, Available, Pending, Updating, Rolling back, Updated or Failed, or "Current"; and with `agents.update` an **Update** button on an agent with a newer build available, which asks at once, like the overflow item, without a dialog), last heartbeat (relative), environments with tags; one reached through a pool resource reads "via pool `<name>`" after its tags.
+- **Table:** name with hostname, IP address (`Agent.IPAddress`, when the agent reports it), OS and architecture under it, status, pool, agent version, an **Update** column (a chip, Available, Pending, Updating, Rolling back or Failed, or "Current"; a finished update shows Current until a newer version is there; and with `agents.update` an **Update** button on an agent with a newer build available, which asks at once, like the overflow item, without a dialog), last heartbeat (relative), environments with tags; one reached through a pool resource reads "via pool `<name>`" after its tags.
 - **Status** is one of:
   - **Idle:** online, no current dispatch.
   - **Busy:** online with `currentDispatchId`.

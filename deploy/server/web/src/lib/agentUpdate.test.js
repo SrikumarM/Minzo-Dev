@@ -5,7 +5,9 @@ import { updateChip } from './agentUpdate.js';
 
 test('updateChip', () => {
   assert.deepEqual(updateChip({ updateStatus: 'failed' }), { lamp: 'failed', label: 'Failed' });
-  assert.deepEqual(updateChip({ updateStatus: 'done', updateAvailable: true }), { lamp: 'succeeded', label: 'Updated' });
+  // An update that finished long ago says nothing about the version offered now.
+  assert.deepEqual(updateChip({ updateStatus: 'done', updateAvailable: true }), { lamp: 'waiting', label: 'Available' });
+  assert.deepEqual(updateChip({ updateStatus: 'done', updateAvailable: false }), { lamp: null, label: 'Current' });
   assert.equal(updateChip({ updateStatus: 'pending' }).label, 'Pending');
   assert.equal(updateChip({ updateStatus: 'updating' }).lamp, 'running');
   assert.deepEqual(updateChip({ updateAvailable: true }), { lamp: 'waiting', label: 'Available' });
@@ -15,6 +17,6 @@ test('updateChip', () => {
   assert.equal(updateChip({ updateStatus: 'updating', version: '1.5.0', updateVersion: '1.4.0' }).label, 'Rolling back');
   assert.equal(updateChip({ updateStatus: 'updating', version: '1.5.0', updateVersion: '1.4.0' }).lamp, 'running');
   assert.equal(updateChip({ updateStatus: 'pending', version: '1.4.0', updateVersion: '1.5.0' }).label, 'Pending');
-  // A finished update keeps its own word, whichever direction it went.
+  // A failed update keeps its own word, whichever direction it went.
   assert.equal(updateChip({ updateStatus: 'failed', version: '1.5.0', updateVersion: '1.4.0' }).label, 'Failed');
 });
