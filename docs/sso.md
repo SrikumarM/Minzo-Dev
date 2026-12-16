@@ -162,8 +162,9 @@ one.
 holds one role per scope, so in each scope the first mapping in the list whose group the token
 names wins. The mappings apply at every sign-in: a role a mapping gave is changed or removed when
 the groups change, and a role an admin gave by hand is never touched. A token without the group
-claim changes nothing. The last enabled global Admin is never removed. Group changes take effect at
-the next sign-in, not during a session.
+claim changes nothing. Deleting a mapping, also the last one, takes its role back at each person's next
+sign-in. The last enabled global Admin is never removed. Group changes take effect at the next
+sign-in, not during a session.
 
 Deleting a provider keeps its users; the roles its mappings gave become ordinary roles. Adding a
 provider with the same issuer again finds the same users.

@@ -807,16 +807,14 @@ func usernameFrom(v string) string {
 }
 
 // syncGroups applies the provider's group mappings when the token carries the group claim; a
-// token without it changes nothing (Google sends none; Entra ID drops it past 200 groups).
+// token without it changes nothing (Google sends none; Entra ID drops it past 200 groups). A provider
+// with no mapping left takes back every role its mappings gave, whatever the token carries.
 // shortcut: mappings apply at sign-in only, and an overage pointer (_claim_names) is not followed;
 // sync on a schedule through the provider's API when group changes must apply mid-session or users
 // in many groups need mappings (TD-278)
 func (s *Server) syncGroups(ctx context.Context, tx pgx.Tx, p store.OIDCProvider, c auth.Claims, userID int64) error {
-	if p.GroupClaim == "" || len(p.GroupRoles) == 0 {
-		return nil
-	}
 	groups, ok := c.Strings(p.GroupClaim)
-	if !ok {
+	if !ok && len(p.GroupRoles) > 0 {
 		return nil
 	}
 	var want []store.Assignment

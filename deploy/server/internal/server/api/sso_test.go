@@ -216,6 +216,15 @@ func TestOIDCSignIn(t *testing.T) {
 		t.Fatalf("roles changed without a group claim: %+v", u2.Roles)
 	}
 
+	// Deleting the last mapping takes back what the mappings gave, also from a token without the claim;
+	// the hand-made role stays.
+	e.do(req{method: "PUT", path: "/api/auth/providers/" + itoa(e.id), cookie: e.session(e.admin), csrf: true, body: map[string]any{
+		"name": "Corp", "issuer": e.idp.URL, "clientId": "minzo", "enabled": true, "allowPrivate": true, "autoCreate": true}}).want(http.StatusOK)
+	e.signIn("/", nil)
+	if u2, _ := store.UserByID(ctx, e.pool, u.ID); len(u2.Roles) != 1 || u2.Roles[0] != (store.Assignment{Role: "viewer", Project: "other"}) {
+		t.Fatalf("roles after the last mapping went: %+v", u2.Roles)
+	}
+
 	// An SSO session is not asked for the local second factor, even when it is required.
 	store.SetAuthSettings(ctx, e.pool, requireMFA(true))
 	_, c := e.signIn("/", nil)
