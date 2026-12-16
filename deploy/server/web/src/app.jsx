@@ -462,7 +462,7 @@ function Shell({ route, session, onSignedOut, children }) {
           <Mark logoUrl={logoUrl} />
           {appName}
         </span>
-        <RightControls className="ml-auto" name={name} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
+        <RightControls className="ml-auto" inert={navOpen || undefined} name={name} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
       </header>
       {navOpen && <div className="fixed inset-0 z-40 bg-scrim shell:hidden" onClick={closeNav} />}
       <nav
@@ -555,11 +555,11 @@ function Shell({ route, session, onSignedOut, children }) {
 // RightControls is the top-right of every top bar (rebrand): the Guide, as a book icon that opens the
 // guide in a new tab, and the account menu, a round button of the user's initials that opens My account
 // or signs out. It keeps its own open state and anchor, so a bar can render its own instance.
-function RightControls({ name, onAccount, onSignOut, signOutError, className = '' }) {
+function RightControls({ name, onAccount, onSignOut, signOutError, className = '', inert }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   return (
-    <div className={`flex items-center gap-3 ${className}`}>
+    <div inert={inert} className={`flex items-center gap-3 ${className}`}>
       <Tip label="Guide">
         <a
           href="/guide"
