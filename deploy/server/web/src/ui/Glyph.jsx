@@ -85,7 +85,7 @@ const GLYPHS = {
   roles: ShieldCheck,
   projects: Layers,
   audit: ScrollText,
-  deletions: ClipboardCheck,
+  requests: ClipboardCheck,
   guide: BookOpen,
   moon: Moon,
   sun: Sun,

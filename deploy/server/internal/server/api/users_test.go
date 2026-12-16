@@ -324,6 +324,7 @@ func TestListLimitClamp(t *testing.T) {
 // never, and another admin may delete the first one.
 func TestSelfDelete(t *testing.T) {
 	e := newEnv(t)
+	e.noApproval()
 	first, second, third := e.user("first", global("admin")), e.user("second", global("admin")), e.user("third", global("admin"))
 	del := func(as, u store.User) resp {
 		return e.do(req{method: "DELETE", path: "/api/users/" + itoa(u.ID), cookie: e.session(as), csrf: true, body: map[string]string{"confirm": u.Username}})

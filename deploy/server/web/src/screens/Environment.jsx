@@ -383,10 +383,17 @@ function AddPool({ env, resources, onAdded, onClose }) {
   const submit = async () => {
     const added = [];
     const res = await act.run(async () => {
+      let held; // one that waits for approval does not stop the rest
       for (const poolId of picked) {
-        await api(`/api/environments/${env}/resources`, { method: 'POST', body: { poolId } });
-        added.push(poolId);
+        try {
+          await api(`/api/environments/${env}/resources`, { method: 'POST', body: { poolId } });
+          added.push(poolId);
+        } catch (e) {
+          if (!e.request) throw e;
+          held = e;
+        }
       }
+      if (held) throw held;
     });
     if (added.length) onAdded(added.map((id) => choices.find((c) => c.value === id)?.label ?? id));
     if (res) onClose();

@@ -1353,7 +1353,7 @@ flowchart LR
     Shell --> Ro["/user-management/roles : Roles"]
     Shell --> Org["/organization : Organization preferences"]
     Shell --> Pr["/organization/projects : Projects"]
-    Shell --> Dr["/organization/delete-requests : Delete requests"]
+    Shell --> Dr["/organization/approval-requests : Approval requests"]
     Shell --> Au["/organization/audit : Audit log"]
     Shell --> Bk["/backups/database and /backups/audit-log"]
 
@@ -1363,7 +1363,7 @@ flowchart LR
         N2["Agents: Templates, Pools and agents, Tokens, Agent binaries"]
         N3["Project settings: Connections, Library, Notifications, Retention"]
         N4["User management: Users, Roles"]
-        N6["Organization: Organization preferences, Projects, Delete requests, Audit log"]
+        N6["Organization: Organization preferences, Projects, Approval requests, Audit log"]
         N7["Backups: Database backups, Audit log backups"]
         N5["top bar, not the sidebar: Guide, account menu<br/>(My account, Sign out)"]
     end

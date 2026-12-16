@@ -53,6 +53,12 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (res.ok) {
     maintenance(false);
+    // The server did not make the change: other people must approve it first (ADR 0071).
+    if (res.status === 202 && data?.approvalRequest) {
+      const err = new ApiError(202, 'approval_needed', 'Sent for approval. It happens once another person approves it under Approval requests.');
+      err.request = data.approvalRequest;
+      throw err;
+    }
     return data;
   }
   const e = data?.error ?? {};

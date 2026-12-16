@@ -119,9 +119,9 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `projects.view` | Projects | View projects | Global |  | All | All | All |  | All | All |
 | `projects.create` | Projects | Create projects | Global |  | All |  |  |  |  |  |
 | `projects.delete` | Projects | Delete projects, and with force everything inside them | Global |  | All |  |  |  |  |  |
-| `deletions.view` | Delete requests | View delete requests; at Own, the ones the user made | Project | yes | All | Own |  | Own |  | Own |
-| `deletions.approve` | Delete requests | Approve or reject other people's delete requests | Project |  | All |  |  |  |  |  |
-| `deletions.manage` | Delete requests | Choose which deletes need approval, and how many | Global |  | All |  |  |  |  |  |
+| `requests.view` | Approval requests | View approval requests; at Own, the ones the user made | Project | yes | All | Own |  | Own |  | Own |
+| `requests.approve` | Approval requests | Approve or reject other people's requests | Project |  | All |  |  |  |  |  |
+| `requests.manage` | Approval requests | Choose which changes need approval, and how many | Global |  | All |  |  |  |  |  |
 | `audit.view` | Audit log | View the audit log | Global | yes | All | All | All |  | All | All |
 | `audit.verify` | Audit log | Verify the audit chain | Global | yes | All | All | All |  | All | All |
 | `tasks.view` | Tasks | View installed tasks | Global |  | All | All | All | All | All | All |
@@ -247,10 +247,10 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `/api/roles` (writes) | `roles.create`, `roles.edit`, `roles.delete` |
 | `POST /api/projects` | `projects.create` |
 | `DELETE /api/projects/{id}`, `GET /api/projects/{id}/delete-preview` | `projects.delete`; a forced delete also needs, at All, the permission of every kind of child the project holds — `pipelines.delete`, `runs.delete`, `connections.delete`, `environments.edit`, `environments.resources.edit`, `variablegroups.delete`, `securefiles.delete`, `pipelines.folders.delete` and `notifications.edit` **in that project**, and `users.edit` and `templates.edit` globally |
-| `GET /api/delete-requests`, `GET /api/delete-requests/settings` | `deletions.view`; at Own only the caller's own requests are listed |
-| `POST /api/delete-requests/{id}/approve`, `POST /api/delete-requests/{id}/reject` | `deletions.approve` in the project of the object; in the global role for a project, a pool or a template library; never on the caller's own request |
-| `POST /api/delete-requests/{id}/cancel` | `deletions.view`, only the caller's own request |
-| `PUT /api/delete-requests/settings` | `deletions.manage` |
+| `GET /api/approval-requests`, `GET /api/approval-requests/settings` | `requests.view`; at Own only the caller's own requests are listed |
+| `POST /api/approval-requests/{id}/approve`, `POST /api/approval-requests/{id}/reject` | `requests.approve` in the project of the object; in the global role for an object of the whole installation, such as a user, a role, a project or a pool; never on the caller's own request |
+| `POST /api/approval-requests/{id}/cancel`, `POST /api/approval-requests/{id}/secret` | `requests.view`, only the caller's own request; the second from a signed-in session |
+| `PUT /api/approval-requests/settings` | `requests.manage` |
 | `GET /api/users`, `GET /api/users/{id}` | `users.view` |
 | `POST /api/users` | `users.create` |
 | `PATCH /api/users/{id}` (profile and assignments) | `users.edit` |
@@ -363,7 +363,7 @@ Admin needs no rows: it holds every catalogue permission.
 
 `environments.edit` came later than this table (migration 0041) and is granted to every role that holds `environments.create`, at the same scope, so a role that once held `environments.manage` can reorder a delivery path and set the production flag as well. Of the built-in roles only Admin is affected.
 
-Delete approval (ADR 0069, migration 0071) adds four permissions on 2026-12-16. `deletions.view` goes at Own to every role that can delete a project, pipeline, environment, pool, connection, variable group, secure file or template library. `environments.pools.add` goes to every role that holds `environments.resources.edit` and `pools.create`, the two that adding a pool needed before. `deletions.approve` and `deletions.manage` go to no role, so only Admin holds them at first. Approving a delete needs no permission to delete the object: the delete is made as the person who asked for it, with their permissions at that moment.
+Approval of critical changes (ADR 0069 and 0071, migrations 0071 and 0076) adds four permissions on 2026-12-16. `requests.view` goes at Own to every role that can make a change that can need approval. `environments.pools.add` goes to every role that holds `environments.resources.edit` and `pools.create`, the two that adding a pool needed before. `requests.approve` and `requests.manage` go to no role, so only Admin holds them at first. Approving a change needs no permission to make it: the change is made as the person who asked for it, with their permissions at that moment.
 
 Per-environment release retention (ADR 0061) adds **no permission**: an environment's keep-releases count reuses `environments.edit`, and the production `keepProdReleases` default reuses `retention.edit` (project) and `retentiondefaults.edit` (global).
 
@@ -567,7 +567,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Templates | `template.create`, `template.update`, `template.delete`, `template.version.create`, `template.tag.set`, `template.tag.delete`, `template.push`, `template.pull` |
 | Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts). Rows written before 2026-12-09 also carry `run.redeploy` |
 | Approvals | `approval.approve`, `approval.reject`, `approval.expire` (system) |
-| Delete requests | `deletion.request`, `deletion.approve`, `deletion.reject`, `deletion.cancel` (kind, name, project), `deletion.settings_update`. The delete itself is audited as always, such as `project.delete`, with the person who asked as its actor and the id of the request as `deleteRequest` |
+| Approval requests | `request.create`, `request.approve`, `request.reject`, `request.cancel`, `request.secret` (kind, name, project), `request.settings_update`. The change itself is audited as always, such as `project.delete` or `role.assign`, with the person who asked as its actor and the id of the request as `approvalRequest` |
 | Denials | `access.denied` (any mutation refused with `403` or `409`, with the route, method, reason and missing permission) |
 
 `auth.login_failed` for an unknown user records the client address but not the submitted username, because people sometimes type their password into that field.

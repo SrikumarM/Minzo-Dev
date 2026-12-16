@@ -14,7 +14,7 @@ import (
 
 // renewRoutes declares the route that renews a registration token (ADR 0025); table appends it.
 func (s *Server) renewRoutes() []route {
-	return []route{{Route: rbac.Route{Method: "POST", Pattern: "/api/regtokens/{id}/renew", Perm: rbac.RegTokensRenew}, h: s.renewRegToken}}
+	return []route{critical("regtoken.save", route{Route: rbac.Route{Method: "POST", Pattern: "/api/regtokens/{id}/renew", Perm: rbac.RegTokensRenew}, h: s.renewRegToken})}
 }
 
 // renewRegToken sets the expiry of a token that is not revoked to now plus days, keeping its value

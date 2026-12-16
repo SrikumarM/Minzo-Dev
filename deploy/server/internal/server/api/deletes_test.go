@@ -745,8 +745,7 @@ func TestProjectDelete(t *testing.T) {
 	e.do(req{method: "DELETE", path: base + "?force=true", body: map[string]string{"confirm": "platform"},
 		bearer: lowered}).want(http.StatusForbidden)
 
-	// v.wong is a second admin, so the delete would wait for approval (TestDeleteApproval).
-	exec("UPDATE org_settings SET delete_approvals = 0")
+	e.noApproval() // v.wong is a second admin, so the delete would wait (TestDeleteApproval)
 	e.call("DELETE", base+"?force=true", map[string]string{"confirm": "platform"}).want(http.StatusNoContent)
 	wantNoRows(t, runRows(e, []int64{r1, active.ID}, []int64{d1}))
 	for table, sql := range map[string]string{

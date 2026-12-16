@@ -22,7 +22,7 @@ func (s *Server) folderRoutes() []route {
 		r("GET", rbac.PipelinesView, s.folders),
 		r("POST", rbac.PipelinesFoldersCreate, s.createFolder),
 		r("PATCH", rbac.PipelinesMove, s.renameFolder),
-		r("DELETE", rbac.PipelinesFoldersDelete, s.deleteFolder),
+		critical("folder.delete", r("DELETE", rbac.PipelinesFoldersDelete, s.deleteFolder)),
 	}
 }
 

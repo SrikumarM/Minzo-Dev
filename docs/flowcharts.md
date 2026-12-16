@@ -271,7 +271,7 @@ flowchart TD
     subgraph Org["Organization"]
         Prefs["Organization preferences: branding, email, MCP, single sign-on, MFA, security, housekeeping"]
         Projects["Projects"]
-        Deletions["Delete requests: approve, reject, settings"]
+        Requests["Approval requests: approve, reject, settings"]
         Audit["Audit log with chain check"]
     end
 

@@ -30,14 +30,14 @@ func (s *Server) backupRoutes() []route {
 	const dest, job = "/api/backups/destinations", "/api/backups/jobs"
 	return []route{
 		r("GET", dest, rbac.BackupsView, s.backupDestinations),
-		r("POST", dest, rbac.BackupsManage, s.saveBackupDestination),
-		r("PUT", dest+"/{id}", rbac.BackupsManage, s.saveBackupDestination),
-		r("DELETE", dest+"/{id}", rbac.BackupsManage, s.deleteBackupDestination),
+		critical("backup.save", r("POST", dest, rbac.BackupsManage, s.saveBackupDestination)),
+		critical("backup.save", r("PUT", dest+"/{id}", rbac.BackupsManage, s.saveBackupDestination)),
+		critical("backup.delete", r("DELETE", dest+"/{id}", rbac.BackupsManage, s.deleteBackupDestination)),
 		r("POST", dest+"/{id}/test", rbac.BackupsManage, s.testBackupDestination),
 		r("GET", job, rbac.BackupsView, s.backupJobs),
-		r("POST", job, rbac.BackupsManage, s.saveBackupJob),
-		r("PUT", job+"/{id}", rbac.BackupsManage, s.saveBackupJob),
-		r("DELETE", job+"/{id}", rbac.BackupsManage, s.deleteBackupJob),
+		critical("backup.save", r("POST", job, rbac.BackupsManage, s.saveBackupJob)),
+		critical("backup.save", r("PUT", job+"/{id}", rbac.BackupsManage, s.saveBackupJob)),
+		critical("backup.delete", r("DELETE", job+"/{id}", rbac.BackupsManage, s.deleteBackupJob)),
 		r("POST", job+"/{id}/run", rbac.BackupsManage, s.runBackupJob),
 		r("GET", job+"/{id}/runs", rbac.BackupsView, s.backupRuns),
 		r("POST", "/api/backups/runs/{id}/restore", rbac.BackupsRestore, s.restoreBackup),
@@ -168,7 +168,7 @@ func (s *Server) storeBackupDestination(c *call, d store.BackupDestination) erro
 	case err != nil:
 		return err
 	}
-	saved, err := store.GetBackupDestination(c.ctx(), s.pool, d.ID)
+	saved, err := store.GetBackupDestination(c.ctx(), c.db(), d.ID)
 	if err != nil {
 		return err
 	}
@@ -363,7 +363,7 @@ func (s *Server) saveBackupJob(c *call) error {
 	case err != nil:
 		return err
 	}
-	saved, err := store.GetBackupJob(c.ctx(), s.pool, j.ID)
+	saved, err := store.GetBackupJob(c.ctx(), c.db(), j.ID)
 	if err != nil {
 		return err
 	}

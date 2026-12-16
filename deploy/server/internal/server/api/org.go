@@ -35,14 +35,14 @@ func (s *Server) orgRoutes() []route {
 		r("GET", "/api/org/identity", rbac.Public, s.orgIdentity),
 		img(r("GET", "/api/org/logo", rbac.Public, s.orgLogo)),
 		r("GET", "/api/org/settings", rbac.OrgView, s.orgSettings),
-		r("PUT", "/api/org/settings", rbac.OrgSettingsManage, s.setOrgSettings),
+		critical("org.settings", r("PUT", "/api/org/settings", rbac.OrgSettingsManage, s.setOrgSettings)),
 		// Outgoing email (SMTP) settings, moved off the environment into the database (migration 0060).
 		r("GET", "/api/org/smtp", rbac.OrgView, s.orgSMTP),
-		r("PUT", "/api/org/smtp", rbac.OrgSettingsManage, s.setOrgSMTP),
+		critical("org.settings", r("PUT", "/api/org/smtp", rbac.OrgSettingsManage, s.setOrgSMTP)),
 		r("POST", "/api/org/smtp/test", rbac.OrgSettingsManage, s.testOrgSMTP),
 		// The MCP endpoint switch, moved off MZ_MCP_ENABLED into the database (migration 0063).
 		r("GET", "/api/org/mcp", rbac.OrgView, s.orgMCP),
-		r("PUT", "/api/org/mcp", rbac.OrgSettingsManage, s.setOrgMCP),
+		critical("org.settings", r("PUT", "/api/org/mcp", rbac.OrgSettingsManage, s.setOrgMCP)),
 		r("POST", "/api/org/logo", rbac.OrgSettingsManage, s.uploadOrgLogo),
 		r("DELETE", "/api/org/logo", rbac.OrgSettingsManage, s.deleteOrgLogo),
 		// Applying a branding and setting the organization default are branding actions, not

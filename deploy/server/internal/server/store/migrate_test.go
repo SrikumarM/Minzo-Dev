@@ -541,7 +541,7 @@ func TestMigrateAttempts(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != version+16 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062 and 0071 each bump it
+	if after != version+17 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071 and 0076 each bump it
 		t.Errorf("rbac_state version %d, was %d", after, version)
 	}
 }
@@ -639,7 +639,7 @@ func TestMigrateTokensMerge(t *testing.T) {
 		WHERE role_id IN ('botsonly', 'mixed') ORDER BY role_id, permission`)
 	got, err = pgx.CollectRows(rows, pgx.RowTo[string])
 	want := "botsonly regtokens.create all, botsonly regtokens.renew own, botsonly regtokens.revoke own, " +
-		"botsonly regtokens.rotate all, botsonly regtokens.view own, mixed regtokens.view own"
+		"botsonly regtokens.rotate all, botsonly regtokens.view own, botsonly requests.view own, mixed regtokens.view own"
 	if err != nil || strings.Join(got, ", ") != want {
 		t.Errorf("grants\n got %q, %v\nwant %q", got, err, want)
 	}
@@ -647,7 +647,7 @@ func TestMigrateTokensMerge(t *testing.T) {
 	var audits int
 	pool.QueryRow(ctx, `SELECT (SELECT version FROM rbac_state),
 		(SELECT count(*) FROM audit_log WHERE action = 'robot.create' AND target_type = 'robot')`).Scan(&after, &audits)
-	if after != version+9 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062 and 0071 each bump it
+	if after != version+10 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071 and 0076 each bump it
 		t.Errorf("rbac_state version %d, was %d; %d robot.create rows kept", after, version, audits)
 	}
 }
@@ -675,7 +675,7 @@ func TestMigrateAgentVersionsGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+8 { // 0037, 0041, 0055, 0057, 0059, 0061, 0062 and 0071 each bump it
+	if after != before+9 { // 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071 and 0076 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -704,7 +704,7 @@ func TestMigrateEnvironmentsEditGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+7 { // 0041, 0055, 0057, 0059, 0061, 0062 and 0071 each bump it
+	if after != before+8 { // 0041, 0055, 0057, 0059, 0061, 0062, 0071 and 0076 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -733,7 +733,7 @@ func TestMigrateEnvironmentsDeleteGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+3 { // 0061, 0062 and 0071 run after 0060
+	if after != before+4 { // 0061, 0062, 0071 and 0076 run after 0060
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -760,8 +760,8 @@ func TestMigrateDropRunsRedeploy(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+2 {
-		t.Errorf("rbac_state version %d, was %d; want a bump by 0062 and by 0071", after, before)
+	if after != before+3 {
+		t.Errorf("rbac_state version %d, was %d; want a bump by 0062, 0071 and 0076", after, before)
 	}
 }
 
@@ -778,10 +778,45 @@ func TestMigrateDeleteRequestsGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ := pool.Query(ctx, `SELECT role_id || ' ' || permission || ' ' || scope FROM role_grants
-		WHERE role_id IN ('keeper', 'editor') AND permission IN ('deletions.view', 'deletions.approve', 'environments.pools.add') ORDER BY 1`)
+		WHERE role_id IN ('keeper', 'editor') AND permission IN ('requests.view', 'requests.approve', 'environments.pools.add') ORDER BY 1`)
 	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if want := "keeper deletions.view own, keeper environments.pools.add all"; err != nil || strings.Join(got, ", ") != want {
+	if want := "editor requests.view own, keeper environments.pools.add all, keeper requests.view own"; err != nil || strings.Join(got, ", ") != want {
 		t.Errorf("grants %q, %v; want %s", got, err, want)
+	}
+}
+
+// TestMigrateApprovalRequests covers migration 0076 (ADR 0071): the delete requests stay as history, one
+// that waits must be asked for again, and the chosen kinds stay chosen beside the new ones.
+func TestMigrateApprovalRequests(t *testing.T) {
+	pool, _ := migratedBefore(t, "0076")
+	if _, err := pool.Exec(ctx, `INSERT INTO users (username, password_hash) VALUES ('ann', 'h');
+		INSERT INTO delete_requests (kind, target_id, name, project, force, body, details, min_approvals, status, requested_by_user_id)
+			SELECT 'pool', 7, s, '', false, '', '{"agents": 2}', 1, s, id FROM users, unnest(ARRAY['pending', 'deleted']) s WHERE username = 'ann';
+		UPDATE org_settings SET delete_approvals = 2, delete_approval_kinds = '{pool}';
+		INSERT INTO roles (id, name) VALUES ('boss', 'Boss'), ('hr', 'HR');
+		INSERT INTO role_grants VALUES ('boss', 'deletions.approve', 'all'), ('boss', 'deletions.view', 'all'), ('boss', 'users.edit', 'all'), ('hr', 'users.create', 'all')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	list := func(sql string) string {
+		rows, _ := pool.Query(ctx, sql)
+		got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(got, ", ")
+	}
+	for sql, want := range map[string]string{
+		"SELECT name || ' ' || status || ' ' || kind || ' ' || (events->0->'data'->>'agents') FROM approval_requests ORDER BY id":                          "pending canceled pool.delete 2, deleted done pool.delete 2",
+		"SELECT approvals_needed || ' ' || k FROM org_settings, unnest(approval_kinds) k":                                                                  "2 pool.delete, 2 user.create, 2 user.delete, 2 user.roles",
+		"SELECT role_id || ' ' || permission || ' ' || scope FROM role_grants WHERE permission LIKE 'requests.%' AND role_id IN ('boss', 'hr') ORDER BY 1": "boss requests.approve all, boss requests.view all, hr requests.view own",
+		"SELECT permission FROM role_grants WHERE permission LIKE 'deletions.%'":                                                                           "",
+	} {
+		if got := list(sql); got != want {
+			t.Errorf("%s:\n got %s\nwant %s", sql, got, want)
+		}
 	}
 }
 

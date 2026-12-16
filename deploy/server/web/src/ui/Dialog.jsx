@@ -15,11 +15,13 @@
 // buttons), danger (red submit), tools (icon buttons before Maximize), children (the fields). plain wraps the body in a div, not a form, for
 // a container whose children carry their own forms (My account): a nested form tag is dropped by the
 // parser, so its controls and submit would wrongly bind to the outer form. checking marks a dialog that
-// another one replaces once the server has answered (DangerDelete.jsx CheckingDelete).
+// another one replaces once the server has answered (DangerDelete.jsx CheckingDelete). An error that
+// says the change was sent for approval takes the place of the fields and the buttons.
 import { useEffect, useId, useRef, useState } from 'react';
 import { Diagnostics } from './Diagnostics.jsx';
 import { Dots } from './Dots.jsx';
 import { Glyph } from './Glyph.jsx';
+import { SentForApproval } from './SentForApproval.jsx';
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
 
@@ -49,6 +51,10 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
   const id = useId();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const request = error?.request;
+  useEffect(() => {
+    if (request) closeButton.current.focus(); // the button that was pressed is gone
+  }, [request]);
 
   useEffect(() => {
     const opener = document.activeElement;
@@ -79,7 +85,7 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
     <>
       <header className="flex items-center justify-between gap-3 border-b border-rule px-[22px] pt-5 pb-3">
         <h2 id={id} className="text-xl font-extrabold font-stretch-[112%]">
-          {title}
+          {request ? 'Sent for approval' : title}
         </h2>
         <div className="-mr-2 flex shrink-0 items-center">
           {tools}
@@ -92,10 +98,16 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
         </div>
       </header>
       <div data-body className="min-h-0 flex-1 overflow-y-auto px-[22px] py-3 [&>p]:mb-3 [&>p]:max-w-[64ch]">
-        {children}
-        <Diagnostics error={error} />
+        {request ? (
+          <SentForApproval request={request} />
+        ) : (
+          <>
+            {children}
+            <Diagnostics error={error} />
+          </>
+        )}
       </div>
-      {onSubmit && (
+      {onSubmit && !request && (
         <div className="flex flex-wrap gap-2 border-t border-rule px-[22px] py-4">
           <button type="submit" className={danger ? 'danger' : 'primary'} disabled={busy || submitDisabled}>
             {busy && <Dots />}

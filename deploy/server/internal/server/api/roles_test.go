@@ -184,6 +184,7 @@ func TestSelfAssignment(t *testing.T) {
 	patch(map[string]any{"displayName": "Lee", "roles": []map[string]any{{"role": "useradmin", "project": nil}}}).want(http.StatusOK)
 
 	// An Admin changes their own assignments.
+	e.noApproval()
 	admin := e.user("admin", global("admin"))
 	e.user("admin2", global("admin"))
 	e.do(req{method: "PATCH", path: "/api/users/" + itoa(admin.ID), bearer: e.token(admin),
@@ -281,6 +282,7 @@ func TestLastAdmin(t *testing.T) {
 	}
 
 	// Two admins demoting each other at once leave one.
+	e.noApproval()
 	admin2 := e.user("admin2", global("admin"))
 	tok2 := e.token(admin2)
 	codes := make([]int, 2)

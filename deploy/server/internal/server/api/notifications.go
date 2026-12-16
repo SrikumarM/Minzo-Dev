@@ -27,14 +27,14 @@ func (s *Server) notificationRoutes() []route {
 	const base = "/api/projects/{p}/notifications/"
 	return []route{
 		r("GET", base+"channels", rbac.NotificationsView, s.notificationChannels),
-		r("POST", base+"channels", rbac.NotificationsEdit, s.createNotificationChannel),
-		r("PATCH", base+"channels/{id}", rbac.NotificationsEdit, s.updateNotificationChannel),
-		r("DELETE", base+"channels/{id}", rbac.NotificationsEdit, s.deleteNotificationChannel),
+		critical("notification.save", r("POST", base+"channels", rbac.NotificationsEdit, s.createNotificationChannel)),
+		critical("notification.save", r("PATCH", base+"channels/{id}", rbac.NotificationsEdit, s.updateNotificationChannel)),
+		critical("notification.delete", r("DELETE", base+"channels/{id}", rbac.NotificationsEdit, s.deleteNotificationChannel)),
 		r("POST", base+"channels/{id}/test", rbac.NotificationsEdit, s.testNotificationChannel),
 		r("GET", base+"subscriptions", rbac.NotificationsView, s.notificationSubscriptions),
-		r("POST", base+"subscriptions", rbac.NotificationsEdit, s.createNotificationSubscription),
-		r("PATCH", base+"subscriptions/{id}", rbac.NotificationsEdit, s.updateNotificationSubscription),
-		r("DELETE", base+"subscriptions/{id}", rbac.NotificationsEdit, s.deleteNotificationSubscription),
+		critical("notification.save", r("POST", base+"subscriptions", rbac.NotificationsEdit, s.createNotificationSubscription)),
+		critical("notification.save", r("PATCH", base+"subscriptions/{id}", rbac.NotificationsEdit, s.updateNotificationSubscription)),
+		critical("notification.delete", r("DELETE", base+"subscriptions/{id}", rbac.NotificationsEdit, s.deleteNotificationSubscription)),
 	}
 }
 

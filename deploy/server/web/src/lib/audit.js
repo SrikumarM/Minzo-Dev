@@ -5,6 +5,8 @@
 // the quick date ranges and the CSV export. The server applies the field filters and the free-text
 // search (store.CountAudit).
 
+import { titleOf } from './requests.js';
+
 // pageList is the page numbers a numbered pager shows: the first and last page, the current page and
 // its neighbours, with '…' standing in for a run that is left out. One page returns []; small counts
 // return every page.
@@ -231,11 +233,6 @@ const SAY = {
   'backup.restore': 'Restored a backup.',
   'backup.restore_failed': 'Failed to restore a backup.',
   'backup.restore_start': 'Started to restore a backup.',
-  'deletion.approve': 'Approved the delete of',
-  'deletion.cancel': 'Withdrew the request to delete',
-  'deletion.reject': 'Rejected the delete of',
-  'deletion.request': 'Asked to delete',
-  'deletion.settings_update': 'Changed the delete approval rules.',
   'environment.checks.update': 'Changed the approval rules of',
   'environment.reorder': 'Changed the order of the environments in',
   'environment.rollback': 'Rolled back',
@@ -250,6 +247,12 @@ const SAY = {
   'org.settings_update': 'Changed the organization settings.',
   'org.smtp_update': 'Changed the email settings.',
   'pipeline.yaml.commit': 'Committed the YAML of pipeline',
+  'request.approve': 'Approved:',
+  'request.cancel': 'Withdrew the request:',
+  'request.create': 'Asked for approval:',
+  'request.reject': 'Rejected:',
+  'request.secret': 'Read the one-time secret of:',
+  'request.settings_update': 'Changed the approval settings.',
   'retention.pass': 'Deleted what retention no longer keeps.',
   'retention.update': 'Changed the retention of',
   'run.redeploy': 'Redeployed run',
@@ -284,6 +287,7 @@ export function sentence(e, userName = () => '') {
   if (!text) return { text: e.action, target: [e.targetType, e.targetId].join(' ').trim() };
   if (text.endsWith('.')) return { text: text.slice(0, -1) + (d.reason ? `: ${String(d.reason).replaceAll('_', ' ')}` : ''), target: '' };
   if (e.targetType === 'user') return { text, target: user() };
+  if (e.targetType === 'approvalrequest') return { text, target: titleOf({ kind: d.kind ?? 'request', name: d.name }) };
   if (e.targetType === 'run') return { text, target: d.pipeline && d.number ? `${d.pipeline} #${d.number}` : e.targetId };
   if (e.action.startsWith('approval.')) return { text, target: d.environment || d.job || d.stage || e.targetId };
   return { text, target: String(d.name || (e.action === 'environment.checks.update' && d.environment) || d.path || d.project || e.targetId) };

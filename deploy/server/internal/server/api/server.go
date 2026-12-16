@@ -129,9 +129,9 @@ type route struct {
 	// X-Requested-With header, so they are exempt from the CSRF-header requirement below. Safe: they
 	// are read-only and return only an image.
 	image bool
-	// critical names what a DELETE route deletes, as its audit target type, when the delete can need
-	// the approval of other people (ADR 0069); "": it never does.
-	critical string
+	// critical names the kinds of change the route makes when they can need the approval of other
+	// people, such as user.delete (ADR 0071); empty: it never does.
+	critical []string
 }
 
 // call is one request on its way through the gates.
@@ -142,11 +142,12 @@ type call struct {
 	rt     route
 	caller auth.Caller
 	p      *rbac.Principal // nil on a public route
-	// Set while a critical delete runs inside another call (ADR 0069): the transaction it joins, the
-	// request it carries out, and the trial it is when it will be rolled back.
+	// Set while a critical change runs inside another call (ADR 0071): the transaction it joins, the
+	// request it carries out, whether it is a trial that will be rolled back, and the events it wrote.
 	txn     pgx.Tx
 	request int64
-	trial   *trial
+	trial   bool
+	events  *[]store.RequestEvent
 }
 
 func (c *call) ctx() context.Context { return c.r.Context() }
@@ -279,68 +280,68 @@ func (s *Server) table() []route {
 		r("GET", "/api/permissions", rbac.Authenticated, s.permissions),
 		r("GET", "/api/roles", rbac.Authenticated, s.roles),
 		r("GET", "/api/projects", rbac.Authenticated, s.projects),
-		r("POST", "/api/projects", rbac.ProjectsCreate, s.createProject),
+		critical("project.create", r("POST", "/api/projects", rbac.ProjectsCreate, s.createProject)),
 		r("GET", "/api/projects/{id}/delete-preview", rbac.ProjectsDelete, s.projectDeletePreview),
-		critical("project", r("DELETE", "/api/projects/{id}", rbac.ProjectsDelete, s.deleteProject)),
+		critical("project.delete", r("DELETE", "/api/projects/{id}", rbac.ProjectsDelete, s.deleteProject)),
 		r("GET", "/api/users", rbac.UsersView, s.users),
-		sessionOnly(r("POST", "/api/users", rbac.UsersCreate, s.createUser)),
+		critical("user.create", critical("user.roles", sessionOnly(r("POST", "/api/users", rbac.UsersCreate, s.createUser)))),
 		r("GET", "/api/users/{id}", rbac.UsersView, s.user),
-		r("PATCH", "/api/users/{id}", rbac.UsersEdit, s.updateUser),
-		sessionOnly(r("DELETE", "/api/users/{id}", rbac.UsersDisable, s.deleteUser)),
-		sessionOnly(r("POST", "/api/users/{id}/password-reset", rbac.UsersResetPassword, s.resetPassword)),
+		critical("user.roles", critical("user.signin", r("PATCH", "/api/users/{id}", rbac.UsersEdit, s.updateUser))),
+		critical("user.delete", sessionOnly(r("DELETE", "/api/users/{id}", rbac.UsersDisable, s.deleteUser))),
+		critical("user.password", sessionOnly(r("POST", "/api/users/{id}/password-reset", rbac.UsersResetPassword, s.resetPassword))),
 		r("GET", "/api/users/{id}/tokens", rbac.UsersTokens, s.userTokens),
 		r("DELETE", "/api/users/{id}/tokens/{tokenId}", rbac.UsersTokens, s.revokeUserToken),
 		r("GET", "/api/audit", rbac.AuditView, s.audit),
 		r("GET", "/api/regtokens", rbac.RegTokensView, s.regTokens),
-		r("POST", "/api/regtokens", rbac.RegTokensCreate, s.createRegToken),
-		r("POST", "/api/regtokens/{id}/revoke", rbac.RegTokensRevoke, s.revokeRegToken),
-		r("DELETE", "/api/regtokens/{id}", rbac.RegTokensRevoke, s.deleteRegToken),
+		critical("regtoken.save", r("POST", "/api/regtokens", rbac.RegTokensCreate, s.createRegToken)),
+		critical("regtoken.delete", r("POST", "/api/regtokens/{id}/revoke", rbac.RegTokensRevoke, s.revokeRegToken)),
+		critical("regtoken.delete", r("DELETE", "/api/regtokens/{id}", rbac.RegTokensRevoke, s.deleteRegToken)),
 		r("GET", "/api/pools", rbac.PoolsView, s.pools),
-		r("POST", "/api/pools", rbac.PoolsCreate, s.createPool),
+		critical("pool.create", r("POST", "/api/pools", rbac.PoolsCreate, s.createPool)),
 		r("GET", "/api/pools/{id}/delete-preview", rbac.PoolsDelete, s.poolDeletePreview),
-		critical("pool", r("DELETE", "/api/pools/{id}", rbac.PoolsDelete, s.deletePool)),
+		critical("pool.delete", r("DELETE", "/api/pools/{id}", rbac.PoolsDelete, s.deletePool)),
 		r("GET", "/api/agents", rbac.AgentsView, s.agents),
 		r("GET", "/api/agent-packages", rbac.BinariesView, s.agentPackageList),
 		r("GET", "/api/agent-versions", rbac.BinariesView, s.agentVersions),
 		sessionOnly(r("POST", "/api/agent-versions/{name}", rbac.BinariesManage, s.uploadAgentVersion)),
-		sessionOnly(r("DELETE", "/api/agent-versions/{version}", rbac.BinariesManage, s.deleteAgentVersion)),
-		sessionOnly(r("PUT", "/api/agent-versions/default", rbac.BinariesManage, s.setDefaultAgentVersion)),
-		sessionOnly(r("DELETE", "/api/agent-versions/{version}/{name}", rbac.BinariesManage, s.deleteAgentVersionFile)),
+		critical("agentversion.delete", sessionOnly(r("DELETE", "/api/agent-versions/{version}", rbac.BinariesManage, s.deleteAgentVersion))),
+		critical("agentversion.default", sessionOnly(r("PUT", "/api/agent-versions/default", rbac.BinariesManage, s.setDefaultAgentVersion))),
+		critical("agentversion.delete", sessionOnly(r("DELETE", "/api/agent-versions/{version}/{name}", rbac.BinariesManage, s.deleteAgentVersionFile))),
 		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
 		r("POST", "/api/tasks/import", rbac.TasksImport, s.importTask),
-		r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent),
+		critical("agent.save", r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent)),
 		r("GET", "/api/agents/{id}/jobs", rbac.AgentsView, s.agentJobs),
 		r("GET", "/api/pools/{id}/jobs", rbac.AgentsView, s.poolJobs),
 		r("POST", "/api/agents/{id}/update", rbac.AgentsUpdate, s.requestAgentUpdate),
 		r("POST", "/api/pools/{id}/agents/update", rbac.AgentsUpdate, s.requestPoolUpdate),
-		r("DELETE", "/api/agents/{id}", rbac.AgentsDelete, s.deleteAgent),
+		critical("agent.delete", r("DELETE", "/api/agents/{id}", rbac.AgentsDelete, s.deleteAgent)),
 		project(r("GET", "/api/environments", rbac.EnvironmentsView, s.environments)),
-		project(r("POST", "/api/environments", rbac.EnvironmentsCreate, s.createEnvironment)),
-		project(r("PATCH", "/api/environments/{id}", rbac.EnvironmentsEdit, s.updateEnvironment)),
-		critical("environment", project(r("DELETE", "/api/environments/{id}", rbac.EnvironmentsDelete, s.deleteEnvironment))),
+		critical("environment.save", project(r("POST", "/api/environments", rbac.EnvironmentsCreate, s.createEnvironment))),
+		critical("environment.save", project(r("PATCH", "/api/environments/{id}", rbac.EnvironmentsEdit, s.updateEnvironment))),
+		critical("environment.delete", project(r("DELETE", "/api/environments/{id}", rbac.EnvironmentsDelete, s.deleteEnvironment))),
 		project(r("PUT", "/api/projects/{p}/environments/order", rbac.EnvironmentsEdit, s.setEnvironmentOrder)),
 		project(r("GET", "/api/environments/{id}/checks", rbac.EnvironmentsView, s.checks)),
-		project(r("POST", "/api/environments/{id}/checks", rbac.EnvironmentsChecksEdit, s.replaceChecks)),
+		critical("environment.checks", project(r("POST", "/api/environments/{id}/checks", rbac.EnvironmentsChecksEdit, s.replaceChecks))),
 		project(r("GET", "/api/environments/{id}/resources", rbac.EnvironmentsView, s.resources)),
-		project(r("PATCH", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.updateResource)),
-		project(r("DELETE", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.deleteResource)),
+		critical("environment.targets", project(r("PATCH", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.updateResource))),
+		critical("environment.targets", project(r("DELETE", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.deleteResource))),
 		// The handler also checks environments.pools.add (ADR 0067).
-		project(r("POST", "/api/environments/{id}/resources", rbac.EnvironmentsResourcesEdit, s.addPoolResource)),
+		critical("environment.targets", project(r("POST", "/api/environments/{id}/resources", rbac.EnvironmentsResourcesEdit, s.addPoolResource))),
 		project(r("GET", "/api/environments/{id}/resources/{resourceId}/agents", rbac.EnvironmentsView, s.poolResourceAgents)),
 		project(r("GET", "/api/connections", rbac.ConnectionsView, s.connections)),
-		project(r("POST", "/api/connections", rbac.ConnectionsCreate, s.createConnection)),
+		critical("connection.save", project(r("POST", "/api/connections", rbac.ConnectionsCreate, s.createConnection))),
 		project(r("POST", "/api/connections/test", rbac.ConnectionsCreate, s.testConnection)),
-		project(r("PATCH", "/api/connections/{id}", rbac.ConnectionsEdit, s.updateConnection)),
-		critical("connection", project(r("DELETE", "/api/connections/{id}", rbac.ConnectionsDelete, s.deleteConnection))),
+		critical("connection.save", project(r("PATCH", "/api/connections/{id}", rbac.ConnectionsEdit, s.updateConnection))),
+		critical("connection.delete", project(r("DELETE", "/api/connections/{id}", rbac.ConnectionsDelete, s.deleteConnection))),
 		project(r("GET", "/api/variable-groups", rbac.VariableGroupsView, s.variableGroups)),
-		project(r("POST", "/api/variable-groups", rbac.VariableGroupsCreate, s.createVariableGroup)),
-		project(r("PATCH", "/api/variable-groups/{id}", rbac.VariableGroupsEdit, s.updateVariableGroup)),
-		critical("variablegroup", project(r("DELETE", "/api/variable-groups/{id}", rbac.VariableGroupsDelete, s.deleteVariableGroup))),
+		critical("variablegroup.save", project(r("POST", "/api/variable-groups", rbac.VariableGroupsCreate, s.createVariableGroup))),
+		critical("variablegroup.save", project(r("PATCH", "/api/variable-groups/{id}", rbac.VariableGroupsEdit, s.updateVariableGroup))),
+		critical("variablegroup.delete", project(r("DELETE", "/api/variable-groups/{id}", rbac.VariableGroupsDelete, s.deleteVariableGroup))),
 		project(r("GET", "/api/secure-files", rbac.SecureFilesView, s.secureFiles)),
 		project(r("POST", "/api/secure-files", rbac.SecureFilesUpload, s.uploadSecureFile)),
-		critical("securefile", project(r("DELETE", "/api/secure-files/{id}", rbac.SecureFilesDelete, s.deleteSecureFile))),
+		critical("securefile.delete", project(r("DELETE", "/api/secure-files/{id}", rbac.SecureFilesDelete, s.deleteSecureFile))),
 		project(r("GET", "/api/projects/{p}/pipelines", rbac.PipelinesView, s.pipelines)),
-		project(r("POST", "/api/projects/{p}/pipelines", rbac.PipelinesCreate, s.createPipeline)),
+		critical("pipeline.save", project(r("POST", "/api/projects/{p}/pipelines", rbac.PipelinesCreate, s.createPipeline))),
 		project(r("POST", "/api/projects/{p}/pipelines/{id}/runs", rbac.RunsQueue, s.queueRun)),
 		// runs.queue, not runs.view: the answer fetches from the git host (ADR 0021).
 		project(r("GET", "/api/projects/{p}/pipelines/{id}/parameters", rbac.RunsQueue, s.pipelineParameters)),
@@ -350,7 +351,7 @@ func (s *Server) table() []route {
 		project(r("GET", "/api/runs", rbac.RunsView, s.listRuns)),
 		project(r("GET", "/api/runs/stats", rbac.RunsView, s.runStats)),
 		project(r("GET", "/api/runs/{id}", rbac.RunsView, s.run)),
-		project(r("DELETE", "/api/runs/{id}", rbac.RunsDelete, s.deleteRun)),
+		critical("run.delete", project(r("DELETE", "/api/runs/{id}", rbac.RunsDelete, s.deleteRun))),
 		project(r("GET", "/api/runs/{id}/delete-preview", rbac.RunsDelete, s.runDeletePreview)),
 		project(r("GET", "/api/runs/{id}/timeline", rbac.RunsView, s.timeline)),
 		project(r("GET", "/api/runs/{id}/events", rbac.RunsView, s.runEvents)),
@@ -368,7 +369,7 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.setupRoutes(), s.roleRoutes(), s.regTokenRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
 		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.draftRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.myNotificationRoutes(), s.retentionRoutes(),
-		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes(), s.orgRoutes(), s.auditExportRoutes(), s.deleteRequestRoutes())
+		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes(), s.orgRoutes(), s.auditExportRoutes(), s.approvalRequestRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {
@@ -429,8 +430,8 @@ func (s *Server) gates(c *call) error {
 	if !rbac.Require(c.p, c.rt.Route, c.r) {
 		return missing(c.rt.Perm)
 	}
-	if c.rt.critical != "" {
-		return s.holdDelete(c)
+	if len(c.rt.critical) > 0 {
+		return s.holdChange(c)
 	}
 	return c.rt.h(c)
 }
@@ -477,9 +478,24 @@ func (s *Server) tx(c *call, fn func(pgx.Tx) error) error {
 	return store.InTx(c.ctx(), s.pool, fn)
 }
 
+// db reads what the call has just written: the transaction it runs in, else the pool.
+func (c *call) db() store.DB {
+	if c.txn != nil {
+		return c.txn
+	}
+	return c.s.pool
+}
+
 // hold locks the caller's user row until tx ends and refuses with 401 when a reset, disable or
 // password change committed since authentication has ended the caller's credential.
 func (c *call) hold(tx pgx.Tx) error {
+	if c.request != 0 { // an approved change: the one who asked may have signed out since
+		u, err := store.LockUser(c.ctx(), tx, c.p.User.ID)
+		if err == nil && u.Disabled {
+			return errUnauthorized
+		}
+		return err
+	}
 	live, err := store.HoldCredential(c.ctx(), tx, c.p.User.ID, c.caller.SessionHash, c.caller.TokenID)
 	if err == nil && !live {
 		return errUnauthorized
@@ -497,17 +513,27 @@ func (c *call) project(name *string) (err error) {
 	return err
 }
 
-// audit writes one event by the caller. A trial delete only keeps what the event says.
+// audit writes one event by the caller. A trial only keeps what the event says.
 func (c *call) audit(db store.DB, action, targetType, targetID string, data map[string]any) error {
-	if c.trial != nil {
-		c.trial.data = data
-		return nil
-	}
 	if data == nil {
 		data = map[string]any{}
 	}
+	if c.events != nil {
+		e := store.RequestEvent{Action: action, TargetType: targetType, TargetID: targetID}
+		b, err := json.Marshal(data) // as it reads back from the database
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(b, &e.Data); err != nil {
+			return err
+		}
+		*c.events = append(*c.events, e)
+	}
+	if c.trial {
+		return nil
+	}
 	if c.request != 0 {
-		data["deleteRequest"] = c.request
+		data["approvalRequest"] = c.request
 	}
 	c.signIn(data)
 	return store.Audit(c.ctx(), db, store.Event{ActorID: c.p.User.ID, Action: action, TargetType: targetType, TargetID: targetID, Data: data})

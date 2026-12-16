@@ -38,7 +38,7 @@ const ROUTES = {
   'sign-in-two-step': '/organization/sign-in/two-step',
   'sign-in-policy': '/organization/sign-in/policy',
   audit: '/organization/audit',
-  'delete-requests': '/organization/delete-requests',
+  'approval-requests': '/organization/approval-requests',
   roles: '/user-management/roles',
   projects: '/organization/projects',
   'retention-default': '/organization/retention',

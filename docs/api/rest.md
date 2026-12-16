@@ -27,7 +27,7 @@ Field names in the response examples follow the data model. The examples show th
 - [Approvals](#approvals)
 - [Environments](#environments)
 - [Agents and pools](#agents-and-pools)
-- [Delete requests](#delete-requests)
+- [Approval requests](#approval-requests)
 - [Admin](#admin)
 - [Audit log](#audit-log)
 - [Guide](#guide)
@@ -108,8 +108,8 @@ Every error has the same body:
 | 409 | `pool_in_use`, `active_dispatches` | A pool delete while agents, tokens or jobs use the pool, or while it is a resource of an environment ([DELETE /api/pools/{id}](#delete-apipoolsid)) |
 | 409 | `environment_in_use`, `active_deployment`, `environment_locked`, `approval_history` | An environment delete that a resource, a deployment, its lock or an approval record blocks ([DELETE /api/environments/{id}](#delete-apienvironmentsid)) |
 | 409 | `project_in_use` | A project delete, without force, while anything at all is inside the project ([DELETE /api/projects/{id}](#delete-apiprojectsid)) |
-| 409 | `delete_requested` | A delete of an object whose delete already waits for approval ([Delete requests](#delete-requests)) |
-| 409 | `requester_gone`, `requester_permission` | The last approval of a delete whose requester is disabled, deleted or no longer allowed to delete the object ([Delete requests](#delete-requests)) |
+| 409 | `already_requested` | A change like one that already waits for approval ([Approval requests](#approval-requests)) |
+| 409 | `requester_gone`, `requester_permission`, `request_outdated` | The last approval of a change whose requester is disabled, deleted or no longer allowed to make it, or that would no longer do what the request says ([Approval requests](#approval-requests)) |
 | 409 | `downstream_active`, `run_finishing` | A run, pipeline or project force delete while a run elsewhere still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid), [DELETE /api/projects/{id}](#delete-apiprojectsid)) |
 | 409 | `pipeline_disabled` | A queue on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
 | 409 | `not_restorable`, `master_key_mismatch`, `not_viewable` | A backup that cannot be restored, or an audit log backup that cannot be loaded ([Backups](#backups)) |
@@ -412,7 +412,7 @@ A name is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, startin
 
 ### DELETE /api/projects/{id}
 
-**Delete approval:** when the delete of this kind needs approval, the answer is `202` with a [delete request](#delete-requests) and nothing is deleted yet.
+**Approval:** when this kind of delete needs approval, the answer is `202` with an [approval request](#approval-requests) and nothing is deleted yet.
 
 Permission: `projects.delete`, global role (since 2026-12-04). Keyed by the project's id, not its name. Deletes a project that holds nothing. A project that holds anything — pipelines, runs, environments, connections, variable groups, secure files, pipeline folders, notification channels, users with a role in it, template libraries applied to it or SSO group mappings naming it — is `409 project_in_use`; the message lists each.
 
@@ -573,7 +573,7 @@ Errors: `400 bad_request` (a field that breaks its rule), `403 forbidden` (no `p
 
 ### DELETE /api/projects/{p}/pipelines/{id}
 
-**Delete approval:** when the delete of this kind needs approval, the answer is `202` with a [delete request](#delete-requests) and nothing is deleted yet.
+**Approval:** when this kind of delete needs approval, the answer is `202` with an [approval request](#approval-requests) and nothing is deleted yet.
 
 Permission: `pipelines.delete`. Without `?force=true`, deletes a pipeline that has no runs, with its rules, schedules, counters, cache entries and trigger events; the cache entries' objects are queued for deletion. A pipeline with runs is `409 conflict`, and the message gives the number of runs and says that `force=true` deletes them too.
 
@@ -675,7 +675,7 @@ Permission: `templates.edit`. Body `{"description": "…", "allProjects": false,
 
 ### DELETE /api/templates/{id}
 
-**Delete approval:** when the delete of this kind needs approval, the answer is `202` with a [delete request](#delete-requests) and nothing is deleted yet.
+**Approval:** when this kind of delete needs approval, the answer is `202` with an [approval request](#approval-requests) and nothing is deleted yet.
 
 Permission: `templates.delete`. Deletes the library with every version and tag. Pipelines that use it fail to compile from then on, with a diagnostic that names the missing library; a rerun reuses its run's stored Plan and is not affected. Response `204 No Content`. Audited as `template.delete`.
 
@@ -1961,7 +1961,7 @@ Response `200 OK` with the environment as [GET /api/environments](#get-apienviro
 
 ### DELETE /api/environments/{id}
 
-**Delete approval:** when the delete of this kind needs approval, the answer is `202` with a [delete request](#delete-requests) and nothing is deleted yet.
+**Approval:** when this kind of delete needs approval, the answer is `202` with an [approval request](#approval-requests) and nothing is deleted yet.
 
 Permission: `environments.delete` in the environment's project (since 2026-12-08); at Own, only on an environment the caller created (else `403 own_scope`). Removes the environment.
 
@@ -2259,7 +2259,7 @@ A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9
 
 ### DELETE /api/pools/{id}
 
-**Delete approval:** when the delete of this kind needs approval, the answer is `202` with a [delete request](#delete-requests) and nothing is deleted yet.
+**Approval:** when this kind of delete needs approval, the answer is `202` with an [approval request](#approval-requests) and nothing is deleted yet.
 
 Permission: `pools.delete`, global role (since 2026-10-30). Deletes a pool that nothing uses. A pool with agents, one that a live registration token (not revoked, not expired) names in its pools, or one with queued or running jobs is `409 pool_in_use`; the message lists each use.
 
@@ -2513,30 +2513,70 @@ newest, and agents already on it or newer are skipped. With one, **every agent n
 running something newer, which is how a whole pool is rolled back. A version with no binary for
 any published platform is `404 not_found`.
 
-## Delete requests
+## Approval requests
 
-Some deletes wait until other people approve them ([ADR 0069](../adr/0069-delete-approval.md)). They are made with the same `DELETE` routes as always:
+Some changes wait until other people approve them ([ADR 0071](../adr/0071-approval-of-critical-changes.md)). They are made with the same routes as always. These are the kinds of change that can need approval:
 
-| Kind | Route | Needs approval from the start |
+| Kind | Routes | Needs approval from the start |
 |---|---|---|
-| `project` | [`DELETE /api/projects/{id}`](#delete-apiprojectsid) | yes |
-| `pipeline` | [`DELETE /api/projects/{p}/pipelines/{id}`](#delete-apiprojectsppipelinesid) | yes |
-| `environment` | [`DELETE /api/environments/{id}`](#delete-apienvironmentsid) | yes |
-| `pool` | [`DELETE /api/pools/{id}`](#delete-apipoolsid) | yes |
-| `connection` | `DELETE /api/connections/{id}` | no |
-| `variablegroup` | `DELETE /api/variable-groups/{id}` | no |
-| `securefile` | `DELETE /api/secure-files/{id}` | no |
-| `templatelibrary` | [`DELETE /api/templates/{id}`](#delete-apitemplatesid) | no |
+| `user.create` | `POST /api/users` | yes |
+| `user.roles` | `PATCH /api/users/{id}` that changes `roles`, `POST /api/users` with a role | yes |
+| `user.delete` | `DELETE /api/users/{id}` | yes |
+| `user.signin` | `PATCH /api/users/{id}` that changes `email`, `localLogin` or `ssoLogin` | no |
+| `user.password` | `POST /api/users/{id}/password-reset` | no |
+| `user.mfa` | `POST /api/users/{id}/mfa-reset` | no |
+| `user.disable` | `POST /api/users/{id}/disable` | no |
+| `user.enable` | `POST /api/users/{id}/enable` | no |
+| `role.save` | `POST /api/roles`, `PATCH /api/roles/{id}` | no |
+| `role.delete` | `DELETE /api/roles/{id}` | no |
+| `signin.provider` | `POST /api/auth/providers`, `PUT` and `DELETE /api/auth/providers/{id}` | no |
+| `signin.settings` | `PUT /api/auth/settings` | no |
+| `approval.settings` | `PUT /api/approval-requests/settings` | no |
+| `project.delete` | `DELETE /api/projects/{id}` | yes |
+| `pipeline.delete` | `DELETE /api/projects/{p}/pipelines/{id}` | yes |
+| `environment.delete` | `DELETE /api/environments/{id}` | yes |
+| `pool.delete` | `DELETE /api/pools/{id}` | yes |
+| `folder.delete` | `DELETE /api/projects/{p}/folders` | no |
+| `run.delete` | `DELETE /api/runs/{id}` | no |
+| `agent.delete` | `DELETE /api/agents/{id}` | no |
+| `agentversion.delete` | `DELETE /api/agent-versions/{version}`, `DELETE /api/agent-versions/{version}/{name}` | no |
+| `regtoken.delete` | `POST /api/regtokens/{id}/revoke`, `DELETE /api/regtokens/{id}` | no |
+| `connection.delete` | `DELETE /api/connections/{id}` | no |
+| `variablegroup.delete` | `DELETE /api/variable-groups/{id}` | no |
+| `securefile.delete` | `DELETE /api/secure-files/{id}` | no |
+| `templatelibrary.delete` | `DELETE /api/templates/{id}` | no |
+| `notification.delete` | `DELETE` of a notification channel or subscription of a project | no |
+| `backup.delete` | `DELETE` of a backup destination or job | no |
+| `project.create` | `POST /api/projects` | no |
+| `pipeline.save` | `POST /api/projects/{p}/pipelines`, `PATCH /api/projects/{p}/pipelines/{id}/settings` | no |
+| `pipeline.disable` | `POST /api/projects/{p}/pipelines/{id}/disable` and `/resume` | no |
+| `environment.save` | `POST /api/environments`, `PATCH /api/environments/{id}` | no |
+| `environment.checks` | `POST /api/environments/{id}/checks` | no |
+| `environment.targets` | `POST /api/environments/{id}/resources`, `PATCH` and `DELETE` of one resource | no |
+| `connection.save` | `POST /api/connections`, `PATCH /api/connections/{id}` | no |
+| `variablegroup.save` | `POST /api/variable-groups`, `PATCH /api/variable-groups/{id}` | no |
+| `template.save` | `POST /api/templates`, `PATCH /api/templates/{id}`, `PUT` and `DELETE` of a tag | no |
+| `pool.create` | `POST /api/pools` | no |
+| `agent.save` | `PATCH /api/agents/{id}` | no |
+| `agentversion.default` | `PUT /api/agent-versions/default` | no |
+| `regtoken.save` | `POST /api/regtokens`, `PUT /api/regtokens/{id}`, `POST /api/regtokens/{id}/renew` and `/rotate` | no |
+| `notification.save` | `POST` and `PATCH` of a notification channel or subscription of a project | no |
+| `backup.save` | `POST` and `PUT` of a backup destination or job | no |
+| `retention.save` | `PUT /api/retention/default`, `/logs`, `/artifacts`, and of a project or pipeline | no |
+| `org.settings` | `PUT /api/org/settings`, `/api/org/smtp`, `/api/org/mcp` | no |
 
-When the delete needs approval, the route answers `202 Accepted` with the request, and nothing is deleted:
+When the change needs approval, the route answers `202 Accepted` with the request, and nothing is changed:
 
 ```json
 {
-  "deleteRequest": {
+  "approvalRequest": {
     "id": 12,
-    "kind": "project",
-    "name": "platform",
-    "details": {"name": "platform", "force": true, "pipelines": 3, "runs": 120, "artifactBytes": 48234496},
+    "kind": "user.roles",
+    "name": "bob",
+    "events": [
+      {"action": "role.revoke", "targetType": "user", "targetId": "7", "data": {"role": "viewer", "project": null}},
+      {"action": "role.assign", "targetType": "user", "targetId": "7", "data": {"role": "developer", "project": null}}
+    ],
     "status": "pending",
     "requestedBy": "dana",
     "requestedAt": "2026-12-16T09:12:00Z",
@@ -2546,51 +2586,60 @@ When the delete needs approval, the route answers `202 Accepted` with the reques
     "decisions": [],
     "canApprove": false,
     "cannotApproveReason": "requester",
-    "canCancel": true
+    "canCancel": true,
+    "hasSecret": false
   }
 }
 ```
 
-- The server tries the delete first and rolls it back. So a delete that is refused today, such as one of a project with an unfinished run, gets the same error as without approval and no request is made. `details` is what the audit row of the delete would hold.
-- The delete still runs at once, with `204`, when approval is off, when the kind is not chosen, or when nobody but the caller can approve it.
-- One request can wait per object; a second delete is `409 delete_requested`. Audited as `deletion.request`.
-- `project` is the project of the object, absent for a project, a pool or a template library.
-- `status` is `pending`, `deleted`, `rejected`, `canceled` or `expired` (7 days after it was made).
+- The server tries the change first and rolls it back. So a change that is refused today gets the same error as without approval, and no request is made. `events` are the audit rows the change would write: what the approvers decide by. A secret is never in them.
+- The change still runs at once, with its usual answer, when approval is off, when the kind is not chosen, when the call changes nothing of that kind (such as only a user's display name), or when nobody but the caller can approve it.
+- One request can wait per object and route; a second one is `409 already_requested`. Audited as `request.create`.
+- `project` is the project of the object, absent for an object of the whole installation.
+- The body of the call is kept encrypted until the request is closed, and no route returns it.
+- `status` is `pending`, `done`, `rejected`, `canceled` or `expired` (7 days after it was made).
 - `cannotApproveReason` is `not_pending`, `requester` (the caller asked for it), `no_permission` or `already_decided`.
+- `hasSecret` is true when the approved change made a one-time password or a token that the caller can still read.
 
-### GET /api/delete-requests
+Not covered: restoring a backup, uploads (secure files, agent programs, logos, task imports), branding, what is written to a git host, new versions of a template library, and the users and roles that single sign-on adds by itself.
 
-Permission: `deletions.view`. At Own, only the requests the caller made. `?status=pending` or `?status=closed` filters; without it both are listed. Newest first, with [paging](#pagination).
+### GET /api/approval-requests
 
-### POST /api/delete-requests/{id}/approve
+Permission: `requests.view`. At Own, only the requests the caller made. `?status=pending` or `?status=closed` filters; without it both are listed. Newest first, with [paging](#pagination).
 
-Permission: `deletions.approve` in the project of the object; global role for a project, a pool or a template library. Never on the caller's own request, whatever their role (`409 conflict`). Body: `{"comment": "…"}`, the comment may be empty.
+### POST /api/approval-requests/{id}/approve
 
-The last approval deletes the object, in the same transaction and with the permissions of the person who asked. `200 OK` with the request, `status` `deleted`. When the delete cannot run now, the approval is not kept, the request goes on waiting and the answer is `409` with the reason: the code of the delete itself (such as `active_runs`), `requester_gone` or `requester_permission`.
+Permission: `requests.approve` in the project of the object; global role for an object of the whole installation, such as a user, a role, a project or a pool. Never on the caller's own request, whatever their role (`409 conflict`). Body: `{"comment": "…"}`, the comment may be empty.
 
-Audited as `deletion.approve`, and the delete as always (such as `project.delete`) with the person who asked as its actor.
+The last approval makes the change, in the same transaction and with the permissions of the person who asked. `200 OK` with the request, `status` `done`. When the change cannot be made now, the approval is not kept, the request goes on waiting and the answer is `409` with the reason: the code of the change itself (such as `active_runs`), `requester_gone`, `requester_permission`, or `request_outdated` when it would no longer do what the request says. A delete is not refused as outdated: it takes what is there.
 
-### POST /api/delete-requests/{id}/reject
+Audited as `request.approve`, and the change as always (such as `project.delete`) with the person who asked as its actor.
 
-Permission and rules as for approve. A comment is required (`400 bad_request`). One rejection closes the request. Audited as `deletion.reject`.
+### POST /api/approval-requests/{id}/reject
 
-### POST /api/delete-requests/{id}/cancel
+Permission and rules as for approve. A comment is required (`400 bad_request`). One rejection closes the request. Audited as `request.reject`.
 
-Permission: `deletions.view`, and only the person who asked (`403 requester` for anybody else). No body. Audited as `deletion.cancel`.
+### POST /api/approval-requests/{id}/cancel
 
-### GET /api/delete-requests/settings
+Permission: `requests.view`, and only the person who asked (`403 requester` for anybody else). No body. Audited as `request.cancel`.
 
-Permission: `deletions.view`.
+### POST /api/approval-requests/{id}/secret
+
+Permission: `requests.view`, from a signed-in session, and only the person who asked; `404` for anybody else. `200 OK` with the answer of the approved change, such as the new user with its `oneTimePassword`, or a registration token with its `token`. It can be read once, within 7 days of the approval; then it is `404`. Audited as `request.secret`.
+
+### GET /api/approval-requests/settings
+
+Permission: `requests.view`.
 
 ```json
-{"approvals": 1, "kinds": ["environment", "pipeline", "pool", "project"], "available": ["project", "pipeline", "…"], "otherApprovers": 2}
+{"approvals": 1, "kinds": ["pool.delete", "project.delete", "user.create"], "available": {"pool.delete": ["DELETE /api/pools/{id}"], "…": ["…"]}, "otherApprovers": 2}
 ```
 
-`available` lists the kinds that can need approval. `otherApprovers` is how many people beside the caller can approve in their global role, or with `?project=` for an object of that project. When it is lower than `approvals`, all of them must approve.
+`available` maps each kind that can need approval to its routes. `otherApprovers` is how many people beside the caller can approve in their global role, or with `?project=` for an object of that project. When it is lower than `approvals`, all of them must approve.
 
-### PUT /api/delete-requests/settings
+### PUT /api/approval-requests/settings
 
-Permission: `deletions.manage`, global role. Body: `{"approvals": 2, "kinds": ["project", "pool"]}`. `approvals` is 0 (off) to 3. Requests that wait already keep the count they were made with. Answers as the `GET`. Audited as `deletion.settings_update`.
+Permission: `requests.manage`, global role. Body: `{"approvals": 2, "kinds": ["project.delete", "user.create"]}`. `approvals` is 0 (off) to 3. Requests that wait already keep the count they were made with. Answers as the `GET`. Audited as `request.settings_update`.
 
 ## Admin
 
@@ -2928,6 +2977,8 @@ Returns `201` with the task as [GET /api/tasks](#get-apitasks) lists it:
 The server holds the whole body in memory while it checks it (TD-217). The import is audited as `task.import`, with the task id, name, version, sha256 and size.
 
 ### /api/users
+
+**Approval:** adding a user, deleting one and changing roles need the approval of another administrator from the start. The answer is then `202` with an [approval request](#approval-requests), and a one-time password is read from that request once it is approved.
 
 Users have no project, so these permissions are judged on the caller's global role. A user's own account is theirs: at Own, a caller reaches only their own account, and any other user is `404 not_found`.
 

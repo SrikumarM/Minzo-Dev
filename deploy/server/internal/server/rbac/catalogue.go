@@ -78,9 +78,9 @@ const (
 	ProjectsView              Permission = "projects.view"
 	ProjectsCreate            Permission = "projects.create"
 	ProjectsDelete            Permission = "projects.delete"
-	DeletionsView             Permission = "deletions.view"
-	DeletionsApprove          Permission = "deletions.approve"
-	DeletionsManage           Permission = "deletions.manage"
+	RequestsView              Permission = "requests.view"
+	RequestsApprove           Permission = "requests.approve"
+	RequestsManage            Permission = "requests.manage"
 	AuditView                 Permission = "audit.view"
 	AuditVerify               Permission = "audit.verify"
 	TasksView                 Permission = "tasks.view"
@@ -238,9 +238,9 @@ var Catalogue = []Entry{
 	{ProjectsView, "Projects", "Projects", "View projects", Global, false},
 	{ProjectsCreate, "Projects", "Projects", "Create projects", Global, false},
 	{ProjectsDelete, "Projects", "Projects", "Delete projects, and with force everything inside them", Global, false},
-	{DeletionsView, "Delete requests", "Delete requests", "View delete requests; at Own, the ones the user made", Project, true},
-	{DeletionsApprove, "Delete requests", "Delete requests", "Approve or reject other people's delete requests", Project, false},
-	{DeletionsManage, "Delete requests", "Delete requests", "Choose which deletes need approval, and how many", Global, false},
+	{RequestsView, "Approval requests", "Approval requests", "View approval requests; at Own, the ones the user made", Project, true},
+	{RequestsApprove, "Approval requests", "Approval requests", "Approve or reject other people's approval requests", Project, false},
+	{RequestsManage, "Approval requests", "Approval requests", "Choose which changes need approval, and how many", Global, false},
 	{AuditView, "Audit log", "Audit log", "View the audit log", Global, true},
 	{AuditVerify, "Audit log", "Audit log", "Verify the audit chain", Global, true},
 	{TasksView, "Tasks", "Tasks", "View installed tasks", Global, false},

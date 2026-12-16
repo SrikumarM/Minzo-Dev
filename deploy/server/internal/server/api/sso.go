@@ -52,16 +52,16 @@ func (s *Server) ssoRoutes() []route {
 		r("POST", "/api/auth/oidc/{id}/start", rbac.Public, s.oidcStart),
 		r("POST", "/api/auth/mfa", rbac.Public, s.mfaLogin),
 		r("GET", prov, rbac.AuthView, s.oidcProviders),
-		r("POST", prov, rbac.AuthManage, s.saveOIDCProvider),
-		r("PUT", prov+"/{id}", rbac.AuthManage, s.saveOIDCProvider),
-		r("DELETE", prov+"/{id}", rbac.AuthManage, s.deleteOIDCProvider),
+		critical("signin.provider", r("POST", prov, rbac.AuthManage, s.saveOIDCProvider)),
+		critical("signin.provider", r("PUT", prov+"/{id}", rbac.AuthManage, s.saveOIDCProvider)),
+		critical("signin.provider", r("DELETE", prov+"/{id}", rbac.AuthManage, s.deleteOIDCProvider)),
 		r("POST", prov+"/{id}/test", rbac.AuthManage, s.testOIDCProvider),
 		// The sign-in settings row backs three tabs with three permissions (SSO, Security, MFA), so
 		// the route cannot name one: it is Authenticated and each handler judges per field, as GET
 		// /api/roles does for roles.view (rebrand). GET admits any of the three views; PUT needs a
 		// manage to write at all, then each changed key its own manage.
 		r("GET", "/api/auth/settings", rbac.Authenticated, s.authSettings),
-		r("PUT", "/api/auth/settings", rbac.Authenticated, s.setAuthSettings),
+		critical("signin.settings", r("PUT", "/api/auth/settings", rbac.Authenticated, s.setAuthSettings)),
 		r("GET", "/api/mfa/users", rbac.MfaView, s.mfaUsers),
 		pending(r("GET", "/api/me/mfa", rbac.Authenticated, s.myMFA)),
 		pending(sessionOnly(r("POST", "/api/me/mfa", rbac.Authenticated, s.startMFA))),
@@ -70,7 +70,7 @@ func (s *Server) ssoRoutes() []route {
 		sessionOnly(r("POST", "/api/me/mfa/resync", rbac.Authenticated, s.resyncMyMFA)),
 		sessionOnly(r("POST", "/api/me/mfa/reset", rbac.Authenticated, s.resetMyMFA)),
 		sessionOnly(r("POST", "/api/users/{id}/mfa-resync", rbac.MfaManage, s.adminResyncMFA)),
-		sessionOnly(r("POST", "/api/users/{id}/mfa-reset", rbac.MfaManage, s.resetMFA)),
+		critical("user.mfa", sessionOnly(r("POST", "/api/users/{id}/mfa-reset", rbac.MfaManage, s.resetMFA))),
 	}
 }
 
@@ -338,11 +338,14 @@ func (s *Server) saveOIDCProvider(c *call) error {
 		data := map[string]any{"kind": p.Kind, "name": p.Name, "issuer": p.Issuer,
 			"clientId": p.ClientID, "enabled": p.Enabled, "secretChanged": b.ClientSecret != "", "autoCreate": p.AutoCreate,
 			"linkByEmail": p.LinkByEmail, "allowPrivate": p.AllowPrivate, "groupRoles": len(p.GroupRoles)}
-		if id != 0 {
-			now, err := store.GetOIDCProvider(c.ctx(), tx, id)
-			if err != nil {
-				return err
-			}
+		now, err := store.GetOIDCProvider(c.ctx(), tx, p.ID)
+		if err != nil {
+			return err
+		}
+		if id == 0 {
+			now.ID, now.Updated = 0, old.Updated
+			changed(data, map[string]any{}, now)
+		} else {
 			now.Updated = old.Updated
 			changed(data, old, now)
 		}
@@ -359,7 +362,7 @@ func (s *Server) saveOIDCProvider(c *call) error {
 	}
 	s.oidc.Forget(old.Issuer)
 	s.oidc.Forget(p.Issuer)
-	p, err = store.GetOIDCProvider(c.ctx(), s.pool, p.ID)
+	p, err = store.GetOIDCProvider(c.ctx(), c.db(), p.ID)
 	if err != nil {
 		return err
 	}

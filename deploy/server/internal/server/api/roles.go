@@ -27,11 +27,11 @@ func (s *Server) roleRoutes() []route {
 		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm}, h: h}
 	}
 	return []route{
-		r("POST", "/api/roles", rbac.RolesCreate, s.createRole),
-		r("PATCH", "/api/roles/{id}", rbac.RolesEdit, s.updateRole),
-		r("DELETE", "/api/roles/{id}", rbac.RolesDelete, s.deleteRole),
-		r("POST", "/api/users/{id}/disable", rbac.UsersDisable, s.setDisabled(true)),
-		r("POST", "/api/users/{id}/enable", rbac.UsersDisable, s.setDisabled(false)),
+		critical("role.save", r("POST", "/api/roles", rbac.RolesCreate, s.createRole)),
+		critical("role.save", r("PATCH", "/api/roles/{id}", rbac.RolesEdit, s.updateRole)),
+		critical("role.delete", r("DELETE", "/api/roles/{id}", rbac.RolesDelete, s.deleteRole)),
+		critical("user.disable", r("POST", "/api/users/{id}/disable", rbac.UsersDisable, s.setDisabled(true))),
+		critical("user.enable", r("POST", "/api/users/{id}/enable", rbac.UsersDisable, s.setDisabled(false))),
 	}
 }
 

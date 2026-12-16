@@ -27,7 +27,7 @@ const SCREENS = [
   ['Roles', '/user-management/roles'],
   ['Organization preferences', '/organization'],
   ['Projects', '/organization/projects'],
-  ['Delete requests', '/organization/delete-requests'],
+  ['Approval requests', '/organization/approval-requests'],
   ['Audit log', '/organization/audit'],
   ['Database backups', '/backups/database'],
   ['Audit log backups', '/backups/audit-log'],

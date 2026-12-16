@@ -26,7 +26,7 @@ import Signup from './screens/Signup.jsx';
 import { MyAccount } from './screens/Account.jsx';
 import NotFound from './screens/NotFound.jsx';
 import Dashboard from './screens/Dashboard.jsx';
-import DeleteRequests from './screens/DeleteRequests.jsx';
+import ApprovalRequests from './screens/ApprovalRequests.jsx';
 import Overview from './screens/Overview.jsx';
 import Pipelines from './screens/Pipelines.jsx';
 import Pipeline from './screens/Pipeline.jsx';
@@ -56,7 +56,7 @@ import Projects, { NewProject } from './screens/Projects.jsx';
 import Audit from './screens/Audit.jsx';
 import Guide from './screens/Guide.jsx';
 import { everyPage, seesApprovals } from './lib/dashboard.js';
-import { decidesDeletes } from './lib/deletions.js';
+import { decides } from './lib/requests.js';
 import { useIdentity } from './lib/identity.js';
 
 export const WORDMARK = 'Minzo Dev';
@@ -113,7 +113,7 @@ const SCREENS = {
   roles: Roles,
   projects: Projects,
   audit: Audit,
-  'delete-requests': DeleteRequests,
+  'approval-requests': ApprovalRequests,
   guide: Guide,
   guidePage: Guide,
   notfound: NotFound,
@@ -420,9 +420,9 @@ function Shell({ route, session, onSignedOut, children }) {
   const canReview = seesApprovals(me.effective);
   const approvals = usePoll((signal) => (canReview ? everyPage('/api/approvals?decidable=true', signal).then((d) => d.items) : null), canReview ? 15000 : null, [canReview]);
   const toDecide = approvals.data?.length ?? 0;
-  // The Delete requests item counts the same way the deletes the user can decide (ADR 0069).
-  const canDecide = decidesDeletes(me.effective);
-  const deletes = usePoll((signal) => (canDecide ? everyPage('/api/delete-requests?status=pending', signal).then((d) => d.items.filter((r) => r.canApprove).length) : null), canDecide ? 15000 : null, [canDecide]);
+  // The Approval requests item counts the same way the changes the user can decide (ADR 0071).
+  const canDecide = decides(me.effective);
+  const requests = usePoll((signal) => (canDecide ? everyPage('/api/approval-requests?status=pending', signal).then((d) => d.items.filter((r) => r.canApprove).length) : null), canDecide ? 15000 : null, [canDecide]);
 
   const signOut = async () => {
     setSignOutError(null);
@@ -520,7 +520,7 @@ function Shell({ route, session, onSignedOut, children }) {
           className={`nav-scroll flex min-h-0 flex-1 flex-col overflow-y-auto ${rail ? '' : 'gap-4'} ${fade ? 'fade-y' : ''}`}
         >
           {nav.groups.map((g, i) => (
-            <NavGroup key={g.id} group={g} rail={rail} first={i === 0} open={!navState.closed.includes(g.id)} onToggle={(id) => change(toggleGroup(navState, id))} route={route} counts={{ Dashboard: toDecide, 'Delete requests': deletes.data ?? 0 }} />
+            <NavGroup key={g.id} group={g} rail={rail} first={i === 0} open={!navState.closed.includes(g.id)} onToggle={(id) => change(toggleGroup(navState, id))} route={route} counts={{ Dashboard: toDecide, 'Approval requests': requests.data ?? 0 }} />
           ))}
         </div>
       </nav>

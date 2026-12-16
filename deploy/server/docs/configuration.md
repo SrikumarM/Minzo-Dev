@@ -314,7 +314,7 @@ database afterwards.
 | `0071_delete_requests.sql` | Adds the delete requests and their settings (ADR 0069). **From then on the delete of a project, pipeline, environment or pool waits for the approval of one other administrator**, when there is one. Roles that can delete see their own requests, and roles that could add a pool to an environment keep that action under a permission of its own. |
 
 A script that deletes one of these gets `202` instead of `204` while the delete waits. To keep the old
-behaviour, set **Organization > Delete requests > Settings** to Off.
+behaviour, set **Organization > Approval requests > Settings** to Off.
 
 ### Upgrading to sign-in options per user (migrations 0072 to 0075)
 
@@ -330,6 +330,20 @@ behaviour, set **Organization > Delete requests > Settings** to Off.
    linked to a provider yet has Local alone: turn SSO on for those who should use both.
 3. A script that sends `requireSso` to `PUT /api/auth/settings` gets `400`: send `localLogin` and
    `ssoLogin` per user instead ([api/rest.md](api/rest.md#apiusers)).
+
+### Upgrading to approval of critical changes (migration 0076)
+
+| Migration | What it changes |
+|---|---|
+| `0076_approval_requests.sql` | Turns the delete requests into approval requests for 45 kinds of change (ADR 0071). **From then on adding a user, deleting a user and changing roles wait for the approval of one other administrator**, when there is one and approval is not off. The deletes you chose stay chosen. A delete request that waits during the upgrade is withdrawn: ask again. The permissions `deletions.*` are now `requests.*`; roles keep them. |
+
+1. Back up the database first. There is no rollback script.
+2. Afterwards open **Organization > Approval requests > Settings** and tick what else needs approval.
+   Tick **Change these approval settings** too, or one administrator can still turn approval off alone.
+3. Have at least three administrators. With two, deleting one of them waits for that one's own approval.
+4. A script that adds or deletes users, or changes roles, gets `202` while the change waits. The calls
+   `/api/delete-requests` are now `/api/approval-requests`, and the kinds have new names
+   ([api/rest.md](api/rest.md#approval-requests)).
 
 ### Environment variables
 

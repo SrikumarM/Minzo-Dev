@@ -60,8 +60,8 @@ test.describe('as admin', () => {
 
     await firstSignIn(page, 'contractor.lim', otp, '/guide');
     // My account and Guide left the sidebar for the top-right bar (rebrand), so the nav links are only
-    // the brand and the screens the role reaches: it can delete its own pipelines, so also their delete requests.
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Minzo Dev', 'Dashboard', 'Pipelines', 'Delete requests']); // Templates is global (ADR 0031)
+    // the brand and the screens the role reaches: it can delete its own pipelines, so also their approval requests.
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Minzo Dev', 'Dashboard', 'Pipelines', 'Approval requests']); // Templates is global (ADR 0031)
   });
 
   test('AE5: the last Admin cannot set their own global role to Viewer, and nothing changes', async ({ page }) => {

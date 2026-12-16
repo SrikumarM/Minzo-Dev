@@ -266,7 +266,7 @@ func (s *Server) createConnection(c *call) error {
 	if err != nil {
 		return err
 	}
-	data["name"], data["kind"], data["url"] = conn.Name, conn.Kind, conn.URL
+	data["project"], data["name"], data["kind"], data["url"] = conn.Project, conn.Name, conn.Kind, conn.URL
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		conn, err = store.CreateConnection(c.ctx(), tx, conn)
 		switch {
@@ -379,7 +379,7 @@ func (s *Server) updateConnection(c *call) error {
 		if data, err = s.apply(&conn, b); err != nil {
 			return err
 		}
-		data["name"] = conn.Name
+		data["project"], data["name"] = conn.Project, conn.Name
 		err = store.UpdateConnection(c.ctx(), tx, conn)
 		if errors.Is(err, store.ErrConflict) {
 			return conflictErr("the name %q is taken in project %q, or two pipelines would post the same statusName to one repository",

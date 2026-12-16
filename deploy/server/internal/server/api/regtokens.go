@@ -25,8 +25,8 @@ func (s *Server) regTokenRoutes() []route {
 		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, SessionOnly: true}, h: h}
 	}
 	return []route{
-		sessionOnly("PUT", "/api/regtokens/{id}", rbac.RegTokensCreate, s.editRegToken),
-		sessionOnly("POST", "/api/regtokens/{id}/rotate", rbac.RegTokensRotate, s.rotateRegToken),
+		critical("regtoken.save", sessionOnly("PUT", "/api/regtokens/{id}", rbac.RegTokensCreate, s.editRegToken)),
+		critical("regtoken.save", sessionOnly("POST", "/api/regtokens/{id}/rotate", rbac.RegTokensRotate, s.rotateRegToken)),
 	}
 }
 

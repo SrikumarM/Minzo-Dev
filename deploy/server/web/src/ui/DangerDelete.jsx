@@ -5,14 +5,13 @@
 // says it cannot be undone. With name, its red button is enabled only once the name is typed
 // exactly, and it sends DELETE path?force=true with {confirm: name}; without, it sends DELETE path.
 // A blocker (such as unfinished runs) shows instead of the field and keeps the button disabled.
-// Closes with onClose(true) when the object is deleted; a delete that other people must approve first
-// shows DeleteRequested instead, which closes with onClose(false).
+// Closes with onClose(true) when the object is deleted, and with onClose(false) on Cancel or after a
+// delete that other people must approve first (Dialog shows that).
 // Props: title, name (optional), items (the sentences of what is destroyed), blocker, path, label (submit), onClose.
 import { useState } from 'react';
 import { useAction } from '../hooks.js';
 import { api } from '../lib/api.js';
 import { ApprovalNotice } from './ApprovalNotice.jsx';
-import { DeleteRequested, requested } from './DeleteRequested.jsx';
 import { Dialog } from './Dialog.jsx';
 import { Waiting } from './Dots.jsx';
 import { Field } from './Field.jsx';
@@ -32,15 +31,11 @@ export function CheckingDelete({ title, label, onClose }) {
 
 export function DangerDelete({ title, name, items, blocker, path, label, onClose }) {
   const [typed, setTyped] = useState('');
-  const [request, setRequest] = useState(null);
   const act = useAction();
   const submit = async () => {
     const call = () => (name ? api(`${path}?force=true`, { method: 'DELETE', body: { confirm: typed } }) : api(path, { method: 'DELETE' }));
-    const done = await act.run(call);
-    if (requested(done)) setRequest(requested(done));
-    else if (done) onClose(true);
+    if (await act.run(call)) onClose(true);
   };
-  if (request) return <DeleteRequested request={request} onClose={() => onClose(false)} />;
   return (
     <Dialog
       title={title}
