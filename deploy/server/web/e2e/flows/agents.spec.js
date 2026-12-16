@@ -216,6 +216,27 @@ test('the Agents filters keep focus while the list reloads', async ({ page }) =>
   await expect(pool).toBeFocused();
 });
 
+// Servers made from one image share a host name, so the address is what tells their agents apart.
+test('an agent shows the IP address it reports, and the search finds it', async ({ page }) => {
+  const { items } = await (await page.request.get('/api/agents?pool=spare')).json();
+  const real = items.find((a) => a.name === 'spare-01');
+  const ip = real.capabilities['Agent.IPAddress'];
+  expect(ip).toMatch(/^\d+\.\d+\.\d+\.\d+$/); // the running agent detected it
+  const twin = { ...real, id: -1, name: 'spare-twin', capabilities: { ...real.capabilities, 'Agent.IPAddress': '203.0.113.7' } };
+  const old = { ...real, id: -2, name: 'spare-old', capabilities: {} }; // an agent from before the address
+  await page.route(/\/api\/agents\?/, (route) => route.fulfill({ json: { items: [real, twin, old], nextCursor: null } }));
+  await page.goto('/agents');
+  const row = (name) => page.getByRole('row').filter({ hasText: name });
+  await expect(row('spare-01')).toContainText(`${real.hostname}, ${ip}, `);
+  await expect(row('spare-twin')).toContainText(`${real.hostname}, 203.0.113.7, `);
+  await expect(row('spare-old')).toContainText(`${real.hostname}, ${real.os}`);
+  await shot(page, 'agents-ip');
+  await page.getByRole('searchbox', { name: 'Search agents' }).fill('203.0.113.7');
+  await expect(row('spare-01')).toHaveCount(0);
+  await row('spare-twin').getByRole('button', { name: 'spare-twin', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'spare-twin' })).toContainText(`${real.hostname}, 203.0.113.7`);
+});
+
 test('spare-01 shows Offline after it stops', async ({ page }) => {
   const spare = seed().agents.find((a) => a.name === 'spare-01');
   await page.goto('/agents');

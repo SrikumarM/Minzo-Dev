@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -42,6 +43,24 @@ func Arch() string {
 	return strings.ToUpper(runtime.GOARCH)
 }
 
+// ipAddress is the machine's own IPv4 address: the one it uses on its default route, which tells
+// apart servers that share a host name and passes over the bridges Docker and Hyper-V add. Dialing
+// UDP only looks the route up, it sends nothing; 192.0.2.1 is reserved for documentation. A machine
+// with no default route gives its first address, and one with no IPv4 gives "".
+func ipAddress() string {
+	if c, err := net.Dial("udp4", "192.0.2.1:9"); err == nil {
+		defer c.Close()
+		return c.LocalAddr().(*net.UDPAddr).IP.String()
+	}
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && n.IP.IsGlobalUnicast() {
+			return n.IP.String()
+		}
+	}
+	return ""
+}
+
 // Capabilities detects the system capabilities of agent name and lays user over them; a user
 // value replaces a detected one whose name differs only in case.
 func Capabilities(name string, user map[string]string) map[string]string {
@@ -53,6 +72,9 @@ func Capabilities(name string, user map[string]string) map[string]string {
 		"Agent.Version":                  version.Version,
 		protocol.CapabilityComputerName:  host,
 		protocol.CapabilityFileArtifacts: "true",
+	}
+	if ip := ipAddress(); ip != "" {
+		caps["Agent.IPAddress"] = ip
 	}
 	for _, t := range tools {
 		if p, err := exec.LookPath(t); err == nil {

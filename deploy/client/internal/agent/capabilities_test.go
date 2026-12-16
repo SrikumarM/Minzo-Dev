@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,6 +24,21 @@ func TestCapabilities(t *testing.T) {
 	caps := Capabilities("web-01", map[string]string{"Docker": "no", "region": "eu"})
 	if caps["git"] != filepath.Join(dir, "git") || caps["bash"] != filepath.Join(dir, "bash") || caps["Agent.Name"] != "web-01" || caps["Agent.OS"] != "Linux" || caps["region"] != "eu" {
 		t.Fatalf("capabilities %v", caps)
+	}
+	// A machine with no network reports no address; any other reports one of its own.
+	if ip, ok := caps["Agent.IPAddress"]; ok {
+		addrs, err := net.InterfaceAddrs()
+		if err != nil {
+			t.Fatal(err)
+		}
+		own := false
+		for _, a := range addrs {
+			n, isNet := a.(*net.IPNet)
+			own = own || isNet && n.IP.String() == ip && !n.IP.IsLoopback()
+		}
+		if !own {
+			t.Fatalf("Agent.IPAddress %q is not an address of this machine: %v", ip, addrs)
+		}
 	}
 	if runtime.GOARCH == "amd64" && caps["Agent.OSArchitecture"] != "X64" {
 		t.Fatalf("architecture %q", caps["Agent.OSArchitecture"])

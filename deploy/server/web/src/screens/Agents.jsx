@@ -34,6 +34,9 @@ import { AgentTabs, STATUSES } from './Pools.jsx';
 const STATUS_TABS = [{ id: '', label: 'All' }, ...STATUSES.map((s) => ({ id: s, label: s[0].toUpperCase() + s.slice(1) }))];
 const SUB = 'text-[12.5px] text-ink-2';
 
+// ipOf is the address an agent reports; one older than that reports none.
+const ipOf = (a) => a.capabilities?.['Agent.IPAddress'] ?? '';
+
 export default function Agents({ session, query: address }) {
   // the pool filter lists the pools only for a caller who may read them
   const pools = usePoll(() => (session.can('pools.view') ? everyPage('/api/pools') : null), 15000);
@@ -83,7 +86,7 @@ export default function Agents({ session, query: address }) {
       remove && { label: 'Delete agent', danger: true, onSelect: () => setDeleting(a) },
     ].filter(Boolean);
   const term = search.trim().toLowerCase();
-  const rows = (agents.data?.items ?? []).filter((a) => `${a.name} ${a.hostname}`.toLowerCase().includes(term));
+  const rows = (agents.data?.items ?? []).filter((a) => `${a.name} ${a.hostname} ${ipOf(a)}`.toLowerCase().includes(term));
   const poolOptions = [{ value: '', label: 'All pools' }, ...(pools.data?.items ?? []).map((p) => ({ value: p.name, label: p.name }))];
   const filtered = Boolean(filter.pool || filter.status || term);
   return (
@@ -118,7 +121,7 @@ export default function Agents({ session, query: address }) {
                       <button type="button" className="text no-underline hover:underline" onClick={() => setOpen(a.id)}>
                         {a.name}
                       </button>
-                      <div className={SUB}>{[a.hostname, `${a.os} ${a.arch}`].filter(Boolean).join(', ')}</div>
+                      <div className={SUB}>{[a.hostname, ipOf(a), `${a.os} ${a.arch}`].filter(Boolean).join(', ')}</div>
                     </td>
                     <td>
                       <Status status={a.status} />
@@ -225,7 +228,7 @@ function AgentDetail({ agent, edit, canUpdate, onUpdate, onSaved, onClose }) {
         <span>
           Pool <b className="font-semibold text-ink">{agent.pool}</b>
         </span>
-        <span>{agent.hostname || 'no hostname'}</span>
+        <span>{[agent.hostname || 'no hostname', ipOf(agent)].filter(Boolean).join(', ')}</span>
         <span>
           Registered <Time iso={agent.registeredAt} />
         </span>
