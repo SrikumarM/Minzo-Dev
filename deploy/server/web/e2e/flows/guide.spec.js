@@ -86,10 +86,11 @@ test('AE14: a task not in this build is left out, and /tasks opens the Guide, wh
   await expect(h1(page, 'FileCopy@1')).toBeVisible();
 });
 
-test('AE15 and R54: a link out of the Guide is plain text, and markup in a page is text', async ({ page }) => {
+test('AE15 and R54: a task page has no Migrating section, whose link leads out of the Guide, and markup in a page is text', async ({ page }) => {
   await page.goto('/guide/FileCopy');
-  await expect(page.getByText('See task-map.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'task-map' })).toHaveCount(0);
+  await expect(h1(page, 'FileCopy@1')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Migrating' })).toHaveCount(0);
+  await expect(page.getByText('task-map')).toHaveCount(0);
   await expect(page.locator('a[href*="migration"]')).toHaveCount(0);
 
   await page.goto('/guide/ConfigTransform');

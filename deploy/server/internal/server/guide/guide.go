@@ -127,6 +127,11 @@ func load(fsys fs.FS) (*Index, error) {
 		if len(blocks) == 0 || blocks[0].Type != "heading" || blocks[0].Level != 1 {
 			return nil, fmt.Errorf("%s: a Guide page starts with a level-1 heading", f)
 		}
+		// "Migrating" ends every task page with a link to docs the Guide does not carry, which would be
+		// plain text that leads nowhere.
+		if n := len(blocks); n > 2 && blocks[n-2].Type == "heading" && plain(blocks[n-2].Inlines) == "Migrating" {
+			blocks = blocks[:n-2]
+		}
 		ix.Pages[files[f]] = &Page{ID: files[f], Title: plain(blocks[0].Inlines), Blocks: blocks[1:]}
 	}
 	for _, r := range references {

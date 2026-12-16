@@ -77,10 +77,13 @@ func TestLoad(t *testing.T) {
 		walk(id, p.Blocks)
 	}
 
-	// AE15: FileCopy.md ends "See [task-map](../migration/task-map.md)."
-	fc := ix.Pages["FileCopy"].Blocks
-	if got := toJSON(t, fc[len(fc)-1]); got != `{"type":"paragraph","inlines":[{"type":"text","text":"See task-map."}]}` {
-		t.Errorf("FileCopy's last block = %s", got)
+	// Every task page ends with "Migrating", a link to docs outside the Guide, which the Guide leaves out.
+	for id, p := range ix.Pages {
+		for _, b := range p.Blocks {
+			if b.Type == "heading" && plain(b.Inlines) == "Migrating" {
+				t.Errorf("%s has a Migrating section", id)
+			}
+		}
 	}
 }
 
