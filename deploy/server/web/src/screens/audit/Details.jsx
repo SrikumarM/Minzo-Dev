@@ -5,7 +5,7 @@
 // as a field/value table, and the raw JSON with a copy button. Props: event (an audit row), id (the
 // element id the row's button names in aria-controls).
 import { absolute } from '../../lib/time.js';
-import { auditDetails, shown } from '../../lib/audit.js';
+import { auditDetails, shown, who } from '../../lib/audit.js';
 import { CopyButton } from '../../ui/Copy.jsx';
 import { Table } from '../../ui/Table.jsx';
 
@@ -30,7 +30,7 @@ export function Details({ event: e, id }) {
           <span className={`block ${CODE} text-ink-2`}>{e.at}</span>
         </dd>
         <dt className="text-ink-2">Actor</dt>
-        <dd>{e.actor ?? 'system'}</dd>
+        <dd>{who(e)}</dd>
         <dt className="text-ink-2">Action</dt>
         <dd className={CODE}>{e.action}</dd>
         <dt className="text-ink-2">Target</dt>

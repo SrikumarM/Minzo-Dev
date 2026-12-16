@@ -3051,11 +3051,11 @@ Permission: `audit.view`, global role. Newest first. At Own, only the rows whose
 All four text filters match a **case-insensitive substring** (rebrand), served by trigram indexes
 (migration 0054, [../security.md](../security.md#audit-log-integrity)); `%` and `_` in a value match
 literally, and each field filters on its own (`targetId` no longer needs `targetType`). `q` is the
-free-text search: every word must appear in at least one of the four columns.
+free-text search: every word must appear in at least one of the columns.
 
 | Query | Filter |
 |---|---|
-| `actor` | Part of the actor's username |
+| `actor` | Part of the actor's username or display name |
 | `action` | Part of the event name, for example `role.` or `user.create` |
 | `targetType`, `targetId` | Part of what was acted on |
 | `q` | Each word appears in the actor, action, target type or target id |
@@ -3068,7 +3068,7 @@ broken row). Without `page` or `row` the endpoint returns the **cursor** body (`
 for the CSV export, which walks the whole filtered history.
 
 ```json
-{"items": [{"id": 88213, "at": "2026-10-20T09:12:44.512Z", "actor": "admin", "action": "role.assign",
+{"items": [{"id": 88213, "at": "2026-10-20T09:12:44.512Z", "actor": "admin", "actorName": "Ana Admin", "action": "role.assign",
             "targetType": "user", "targetId": "3",
             "data": {"role": "release_manager", "project": "platform",
                      "address": "203.0.113.9", "userAgent": "Mozilla/5.0 …"}}],
@@ -3082,7 +3082,7 @@ for the CSV export, which walks the whole filtered history.
 | `anchor` | The id the page is pinned to. The server pins the current head when the caller sends none; echo it back on later pages so rows do not shift as new events arrive |
 | `page`, `pageSize` | The page returned (the server resolves `row` to its page) and its size |
 
-`actor` is `null` for system actions. The event list is in [../rbac.md](../rbac.md#audit-log).
+`actor` is `null` for system actions. `actorName` is the actor's display name now, empty when they set none. The event list is in [../rbac.md](../rbac.md#audit-log).
 
 Since M14b the rows form a SHA-256 hash chain that the database will not let anyone edit ([../security.md](../security.md#audit-log-integrity)). The two routes below verify it and report its state. Both answer the same body:
 

@@ -180,3 +180,25 @@ func TestAuditOrigin(t *testing.T) {
 		}
 	}
 }
+
+// TestAuditActorName: the list carries the display name, and the actor filter and the search find it.
+func TestAuditActorName(t *testing.T) {
+	e := newEnv(t)
+	u := e.user("srk", global("admin"))
+	if _, err := e.pool.Exec(ctx, "UPDATE users SET display_name = 'Ana Admin' WHERE id = $1", u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Audit(ctx, e.pool, store.Event{ActorID: u.ID, Action: "user.create", TargetType: "user", TargetID: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	cookie := e.session(u)
+	for q, n := range map[string]int{"actor=ana+adm": 1, "actor=srk": 1, "q=admin+create": 1, "actor=nobody": 0} {
+		items := e.do(req{method: "GET", path: "/api/audit?" + q, cookie: cookie}).want(http.StatusOK).json()["items"].([]any)
+		if len(items) != n {
+			t.Fatalf("%s: %v", q, items)
+		}
+		if n == 1 && (items[0].(map[string]any)["actorName"] != "Ana Admin" || items[0].(map[string]any)["actor"] != "srk") {
+			t.Errorf("%s: %v", q, items[0])
+		}
+	}
+}

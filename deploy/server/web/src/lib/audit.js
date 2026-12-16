@@ -74,7 +74,11 @@ export const RANGES = [
   { label: 'Last 30 days', ms: 30 * 86400000 },
 ];
 
-const COLUMNS = ['id', 'time', 'actor', 'action', 'targetType', 'targetId', 'data'];
+// who is an event's actor in one line: the display name with the username, or the username alone.
+export const who = (e) => (e.actor == null ? 'system' : e.actorName && e.actorName !== e.actor ? `${e.actorName} (${e.actor})` : e.actor);
+
+// actorName comes last, so a tool that reads the older columns by position still works.
+const COLUMNS = ['id', 'time', 'actor', 'action', 'targetType', 'targetId', 'data', 'actorName'];
 
 // A cell that starts with = + - @ or a control character would run as a formula in a spreadsheet,
 // so it gets a leading quote; a cell with a comma, quote or line break is quoted.
@@ -87,7 +91,7 @@ function cell(v) {
 // auditCsv writes events as CSV with a header line, CRLF line ends and the data as JSON; an event
 // with no actor reads "system" as it does on the screen.
 export function auditCsv(events) {
-  const lines = events.map((e) => [e.id, e.at, e.actor ?? 'system', e.action, e.targetType, e.targetId, e.data ? JSON.stringify(e.data) : ''].map(cell).join(','));
+  const lines = events.map((e) => [e.id, e.at, e.actor ?? 'system', e.action, e.targetType, e.targetId, e.data ? JSON.stringify(e.data) : '', e.actorName ?? ''].map(cell).join(','));
   return [COLUMNS.join(','), ...lines].join('\r\n') + '\r\n';
 }
 

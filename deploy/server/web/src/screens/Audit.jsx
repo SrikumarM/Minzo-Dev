@@ -13,7 +13,7 @@
 import { Fragment, useEffect, useId, useState } from 'react';
 import { api } from '../lib/api.js';
 import { auditRows } from '../lib/admin.js';
-import { RANGES, auditCsv, localInput } from '../lib/audit.js';
+import { RANGES, auditCsv, localInput, who } from '../lib/audit.js';
 import { settings } from '../lib/prefs.js';
 import { absolute } from '../lib/time.js';
 import { everyPage } from '../lib/dashboard.js';
@@ -350,7 +350,7 @@ export default function Audit({ session, query: params }) {
                   <option value="">Every actor</option>
                   {actors.data.items.map((u) => (
                     <option key={u.username} value={u.username}>
-                      {u.username}
+                      {who({ actor: u.username, actorName: u.displayName })}
                     </option>
                   ))}
                 </select>
@@ -423,7 +423,10 @@ export default function Audit({ session, query: params }) {
                         <Time iso={e.at} />
                         <span className="block text-xs text-ink-2">{absolute(e.at)}</span>
                       </td>
-                      <td>{e.actor ?? <span className="text-ink-2">system</span>}</td>
+                      <td>
+                        {e.actorName || (e.actor ?? <span className="text-ink-2">system</span>)}
+                        {e.actorName && e.actorName !== e.actor && <span className="block text-xs text-ink-2">{e.actor}</span>}
+                      </td>
                       <td>
                         <span className="font-mono text-[12.5px]">{e.action}</span>
                         {e.id === chain.data?.break?.rowId && (

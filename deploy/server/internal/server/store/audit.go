@@ -23,12 +23,14 @@ func likeContains(s string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s) + "%"
 }
 
-// Event is one audit_log row. Actor is the acting user's username, or "" for the system.
+// Event is one audit_log row. Actor is the acting user's username, or "" for the system, and
+// ActorName their display name now, "" when they set none.
 type Event struct {
 	ID         int64
 	At         time.Time
 	ActorID    int64
 	Actor      string
+	ActorName  string
 	Action     string
 	TargetType string
 	TargetID   string
@@ -99,9 +101,10 @@ func redact(v any) any {
 	return v
 }
 
-// AuditFilter selects audit rows. Zero fields do not filter; Actor, Action, TargetType and TargetID
-// each match a case-insensitive substring (likeContains), and Query matches every one of its words
-// against any of those four columns (the free-text search). Since is inclusive and Until exclusive.
+// AuditFilter selects audit rows. Zero fields do not filter; Actor (username or display name),
+// Action, TargetType and TargetID each match a case-insensitive substring (likeContains), and Query
+// matches every one of its words against any of those columns (the free-text search). Since is
+// inclusive and Until exclusive.
 // Before is the id cursor and the page-stability anchor: only rows with a smaller id are returned.
 // After, when not 0, keeps only rows with a larger id (used to count rows newer than an anchor).
 // Owner, when not 0, keeps only the rows that user owns: a caller with audit.view at Own (plan R18).
@@ -133,7 +136,7 @@ func auditWhere(f AuditFilter) ([]string, []any) {
 		where = append(where, fmt.Sprintf(cond, len(args)))
 	}
 	if p := likeContains(f.Actor); p != "" {
-		add("u.username ILIKE $%d", p)
+		add("(u.username ILIKE $%[1]d OR u.display_name ILIKE $%[1]d)", p)
 	}
 	if p := likeContains(f.Action); p != "" {
 		add("a.action ILIKE $%d", p)
@@ -144,12 +147,12 @@ func auditWhere(f AuditFilter) ([]string, []any) {
 	if p := likeContains(f.TargetID); p != "" {
 		add("a.target_id ILIKE $%d", p)
 	}
-	// Each search word must appear in at least one of the four text columns (an AND of ORs). The same
-	// pattern placeholder is reused across the four columns, so a word costs one bind.
+	// Each search word must appear in at least one of the text columns (an AND of ORs). The same
+	// pattern placeholder is reused across the columns, so a word costs one bind.
 	for _, w := range strings.Fields(f.Query) {
 		args = append(args, likeContains(w))
 		n := len(args)
-		where = append(where, fmt.Sprintf("(u.username ILIKE $%d OR a.action ILIKE $%d OR a.target_type ILIKE $%d OR a.target_id ILIKE $%d)", n, n, n, n))
+		where = append(where, fmt.Sprintf("(u.username ILIKE $%[1]d OR u.display_name ILIKE $%[1]d OR a.action ILIKE $%[1]d OR a.target_type ILIKE $%[1]d OR a.target_id ILIKE $%[1]d)", n))
 	}
 	if !f.Since.IsZero() {
 		add("a.at >= $%d", f.Since)
@@ -180,7 +183,7 @@ func whereClause(where []string) string {
 // ListAudit returns audit rows newest first, one page of Limit rows from Offset.
 func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
 	where, args := auditWhere(f)
-	q := `SELECT a.id, a.at, coalesce(a.actor_user_id, 0), coalesce(u.username, ''),
+	q := `SELECT a.id, a.at, coalesce(a.actor_user_id, 0), coalesce(u.username, ''), coalesce(u.display_name, ''),
 			a.action, a.target_type, a.target_id, a.data
 		FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id` + whereClause(where) + "\n\t\tORDER BY a.id DESC"
 	args = append(args, f.Limit)
@@ -197,7 +200,7 @@ func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
 	var es []Event
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.ID, &e.At, &e.ActorID, &e.Actor, &e.Action, &e.TargetType, &e.TargetID, &e.Data); err != nil {
+		if err := rows.Scan(&e.ID, &e.At, &e.ActorID, &e.Actor, &e.ActorName, &e.Action, &e.TargetType, &e.TargetID, &e.Data); err != nil {
 			return nil, err
 		}
 		es = append(es, e)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { auditCsv, auditDetails, flatten, localInput, matches, pageList } from './audit.js';
+import { auditCsv, auditDetails, flatten, localInput, matches, pageList, who } from './audit.js';
 
 const ev = (over = {}) => ({ id: 7, at: '2026-11-02T09:05:00Z', actor: 'dev.tan', action: 'pipeline.update', targetType: 'pipeline', targetId: '12', data: { project: 'web' }, ...over });
 
@@ -47,17 +47,24 @@ test('data without a pair, and no data, have no diff', () => {
   assert.deepEqual(auditDetails(null), { diff: null, fields: [] });
 });
 
+test('who names the actor with the username, and the username alone when there is no other name', () => {
+  assert.equal(who(ev({ actorName: 'Dev Tan' })), 'Dev Tan (dev.tan)');
+  assert.equal(who(ev({ actorName: '' })), 'dev.tan');
+  assert.equal(who(ev()), 'dev.tan', 'a backup written without names');
+  assert.equal(who(ev({ actor: null, actorName: '' })), 'system');
+});
+
 test('localInput writes a datetime-local value in the browser zone', () => {
   assert.equal(localInput(new Date(2026, 10, 2, 9, 5).getTime()), '2026-11-02T09:05');
 });
 
 test('CSV quotes what needs it, neutralises formulas and writes system for no actor', () => {
-  const csv = auditCsv([ev({ data: { note: 'a "b", c' } }), ev({ id: 8, actor: '=cmd|x', data: null }), ev({ id: 9, actor: null, targetId: '-1', data: { a: 1 } })]);
+  const csv = auditCsv([ev({ actorName: 'Dev Tan', data: { note: 'a "b", c' } }), ev({ id: 8, actor: '=cmd|x', data: null }), ev({ id: 9, actor: null, targetId: '-1', data: { a: 1 } })]);
   const lines = csv.split('\r\n');
-  assert.equal(lines[0], 'id,time,actor,action,targetType,targetId,data');
-  assert.equal(lines[1], '7,2026-11-02T09:05:00Z,dev.tan,pipeline.update,pipeline,12,"{""note"":""a \\""b\\"", c""}"');
-  assert.equal(lines[2], "8,2026-11-02T09:05:00Z,'=cmd|x,pipeline.update,pipeline,12,");
-  assert.equal(lines[3], "9,2026-11-02T09:05:00Z,system,pipeline.update,pipeline,'-1,\"{\"\"a\"\":1}\"");
+  assert.equal(lines[0], 'id,time,actor,action,targetType,targetId,data,actorName');
+  assert.equal(lines[1], '7,2026-11-02T09:05:00Z,dev.tan,pipeline.update,pipeline,12,"{""note"":""a \\""b\\"", c""}",Dev Tan');
+  assert.equal(lines[2], "8,2026-11-02T09:05:00Z,'=cmd|x,pipeline.update,pipeline,12,,");
+  assert.equal(lines[3], "9,2026-11-02T09:05:00Z,system,pipeline.update,pipeline,'-1,\"{\"\"a\"\":1}\",");
   assert.equal(csv.endsWith('\r\n'), true);
 });
 

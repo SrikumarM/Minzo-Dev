@@ -19,6 +19,7 @@ type eventJSON struct {
 	ID         int64          `json:"id"`
 	At         string         `json:"at"`
 	Actor      *string        `json:"actor"`
+	ActorName  string         `json:"actorName"` // the display name now; "" when not set
 	Action     string         `json:"action"`
 	TargetType string         `json:"targetType"`
 	TargetID   string         `json:"targetId"`
@@ -38,8 +39,8 @@ type auditPage struct {
 	PageSize int         `json:"pageSize"`
 }
 
-// audit lists audit rows newest first. Filters: actor (username), action, targetType with targetId,
-// q (free-text search over those four columns), since (inclusive) and until (exclusive) as RFC 3339
+// audit lists audit rows newest first. Filters: actor (username or display name), action, targetType
+// with targetId, q (free-text search over those columns), since (inclusive) and until (exclusive) as RFC 3339
 // times. At Own scope it lists only the caller's own rows (plan R18). With ?page (numbered pages) or
 // ?row (open at a row) it returns auditPage, stabilised by ?anchor (the newest id when paging began);
 // otherwise it returns a cursor page for the CSV export.
@@ -136,7 +137,7 @@ func (s *Server) auditPaged(c *call, f store.AuditFilter, q url.Values) error {
 func auditItems(es []store.Event) []eventJSON {
 	items := make([]eventJSON, len(es))
 	for i, e := range es {
-		items[i] = eventJSON{ID: e.ID, At: e.At.UTC().Format(time.RFC3339Nano), Action: e.Action,
+		items[i] = eventJSON{ID: e.ID, At: e.At.UTC().Format(time.RFC3339Nano), ActorName: e.ActorName, Action: e.Action,
 			TargetType: e.TargetType, TargetID: e.TargetID, Data: e.Data}
 		if e.ActorID != 0 {
 			items[i].Actor = &es[i].Actor

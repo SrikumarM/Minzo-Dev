@@ -14,6 +14,7 @@ const events = () => [
     id: 502,
     at: '2026-11-02T09:05:00Z',
     actor: 'dev.tan',
+    actorName: 'Dev Tan',
     action: 'pipeline.update',
     targetType: 'pipeline',
     targetId: '12',
@@ -42,6 +43,7 @@ test('a row shows the time relative and absolute, and opens to the changes, the 
   await expect(row.locator('time')).toBeVisible();
   await expect(row.locator('td').first()).toContainText(/2026/); // the absolute time under the relative one
   await expect(table.getByRole('row').filter({ hasText: 'agent.offline' }).getByRole('cell').nth(1)).toHaveText('system');
+  await expect(row.getByRole('cell').nth(1)).toHaveText('Dev Tandev.tan'); // the display name, the username under it
 
   const toggle = row.getByRole('button', { name: /details of pipeline.update on pipeline 12$/ });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -50,6 +52,7 @@ test('a row shows the time relative and absolute, and opens to the changes, the 
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(toggle).toHaveAccessibleName('Hide details of pipeline.update on pipeline 12');
 
+  await expect(page.locator('dd', { hasText: 'Dev Tan (dev.tan)' })).toBeVisible();
   const changes = page.getByRole('region', { name: 'Changes', exact: true });
   const changed = changes.getByRole('row').filter({ hasText: 'build-all' });
   await expect(changed).toContainText('name');
@@ -140,7 +143,7 @@ test('Export CSV downloads the filtered events with a header line', async ({ pag
   expect(download.suggestedFilename()).toMatch(/^audit-\d{8}-\d{4}\.csv$/);
   const text = (await readFile(await download.path(), 'utf8')).replace(/^﻿/, '');
   const lines = text.split('\r\n');
-  expect(lines[0]).toBe('id,time,actor,action,targetType,targetId,data');
+  expect(lines[0]).toBe('id,time,actor,action,targetType,targetId,data,actorName');
   expect(lines.length).toBeGreaterThan(2);
   expect(lines[1]).toMatch(/^\d+,\d{4}-\d\d-\d\dT/);
   await expect(page.getByText(/^Exported [\d,]+ events/)).toBeVisible();
