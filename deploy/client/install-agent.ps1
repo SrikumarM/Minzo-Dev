@@ -93,8 +93,8 @@ Get-ChildItem -LiteralPath $dir -Filter '*-client.exe' | Where-Object { $_.FullN
 $local = @((Join-Path $PSScriptRoot 'minzo-client-windows-amd64.exe'), (Join-Path $PSScriptRoot 'dist\minzo-client-windows-amd64.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($local -and ((Resolve-Path $local).Path -ne $exe)) { Copy-Item $local $exe -Force }
 elseif (-not $local) {
-    Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client-windows-amd64.exe" -OutFile $exe
-    $expected = ((Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client-windows-amd64.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
+    Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client.exe" -OutFile $exe
+    $expected = ((Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
     if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'Agent download checksum mismatch.' }
 }

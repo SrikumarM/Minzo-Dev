@@ -92,7 +92,7 @@ sequenceDiagram
     participant A as minzo-client
     participant S as minzo-server
     participant D as PostgreSQL
-    VM->>S: GET /download/minzo-client-linux-amd64 (or -windows-amd64.exe), no sign-in
+    VM->>S: GET /download/minzo-client (or minzo-client.exe), no sign-in
     S-->>VM: agent binary
     VM->>A: minzo-client configure --url --token mz_… --pool … [--environment … --tags …]
     A->>S: POST /api/agent/v1/register {token, name, pool, environments, tags, os, arch, version, capabilities, publicKey}
@@ -121,12 +121,12 @@ The server serves the agent files without sign-in, so a machine can fetch the ag
 
 | URL | File |
 |---|---|
-| `GET /download/minzo-client`, or `/download/minzo-client-linux-amd64` | Linux x64 agent |
-| `GET /download/minzo-client.exe`, or `/download/minzo-client-windows-amd64.exe` | Windows x64 agent |
+| `GET /download/minzo-client` | Linux x64 agent |
+| `GET /download/minzo-client.exe` | Windows x64 agent |
 | `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-`minzo-client` and `minzo-client.exe` are the addresses **Agent binaries** shows and links. The long names serve the same two files and stay, because the install scripts, cloud-init and running agents ask for them. Under either address a browser saves the binary as `minzo-client` or `minzo-client.exe`, the command the agent's help and this page write. The package and the scripts keep their names, and `curl -o` and `Invoke-WebRequest -OutFile` save under the name you give.
+A browser saves the two binaries under these names too, the command the agent's help and this page write. The server also answers the older addresses `minzo-client-linux-amd64` and `minzo-client-windows-amd64.exe` with the same files: installed agents accept an update only from a name that starts with `minzo-client-`, and copies of older install scripts ask for them. The package and the scripts keep their names, and `curl -o` and `Invoke-WebRequest -OutFile` save under the name you give.
 
 Each unversioned name resolves to the default version set on **Agent binaries > Versions** (Set as default), or to the newest version imported there when none is set or the default has no file of that name, streamed out of the bucket (ADR 0058). The server image carries no agent binaries: until a version is imported, the binary and package URLs answer `404`, so import one before you install the first agent. The image does carry the two install scripts in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), when its `agents/` folder held them at build time ([The server's agents/ folder](#the-servers-agents-folder)), as the fallback while no script version is imported; `Range` requests work for those, not for an imported file. Any other name is `404`. Signed-in users with `binaries.view` find these files, with their version, size and SHA-256 and the install commands, on **Agent binaries** in the sidebar (ADR 0041). [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how they are built and imported.
 
@@ -335,10 +335,10 @@ runcmd:
   - product="${product:-minzo}"; exe="/opt/$product/$product-client"
   - id -u "$product" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin --groups docker "$product"
   - install -d -o "$product" -g "$product" -m 0755 "/opt/$product"
-  - curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64" -o "$exe"
+  - curl -fsSL "$MZ_URL/download/minzo-client" -o "$exe"
   - >-
     test "$(sha256sum "$exe" | awk '{print $1}')" =
-    "$(curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
+    "$(curl -fsSL "$MZ_URL/download/minzo-client.sha256" | awk '{print $1}')"
   - chmod 0755 "$exe"
   - chown "$product:$product" "$exe"
   - install -d -o "$product" -g "$product" -m 0750 "/var/lib/$product"
@@ -412,8 +412,8 @@ $agentDir = "C:\Program Files\$product"
 $agentExe = "$agentDir\$product-client.exe"
 
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
-Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-windows-amd64.exe" -OutFile $agentExe
-# ... checks the download's SHA-256 against minzo-client-windows-amd64.exe.sha256
+Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client.exe" -OutFile $agentExe
+# ... checks the download's SHA-256 against minzo-client.exe.sha256
 
 $env:MINZO_TOKEN = $token   # keep the token out of the command line
 & $agentExe configure --url $url `

@@ -123,7 +123,7 @@ binaries, so first build and import one ([Build and release the agent](#build-an
 until then the download answers `404`. The machine must trust the server's certificate; if it is self-signed, add it to the system trust store:
 
 ```sh
-sudo curl -fsSL https://localhost:8443/download/minzo-client-linux-amd64 -o /usr/local/bin/minzo-client
+sudo curl -fsSL https://localhost:8443/download/minzo-client -o /usr/local/bin/minzo-client
 sudo chmod 0755 /usr/local/bin/minzo-client
 sudo minzo-client configure --url https://localhost:8443 --token mz_xxx --pool linux-docker-builds --name dev-01
 sudo minzo-client run                 # foreground; "minzo-client service install" for a service

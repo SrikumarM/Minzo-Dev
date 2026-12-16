@@ -80,8 +80,8 @@ done
 if [ -n "$bin" ] && [ "$bin" != "$exe" ]; then
 	install -m 0755 "$bin" "$exe"
 elif [ -z "$bin" ]; then
-	curl -fsSL "$url/download/minzo-client-linux-amd64" -o "$exe"
-	expected="$(curl -fsSL "$url/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
+	curl -fsSL "$url/download/minzo-client" -o "$exe"
+	expected="$(curl -fsSL "$url/download/minzo-client.sha256" | awk '{print $1}')"
 	actual="$(sha256sum "$exe" | awk '{print $1}')"
 	[ "$actual" = "$expected" ] || { echo "agent download checksum mismatch" >&2; exit 1; }
 	chmod 0755 "$exe"

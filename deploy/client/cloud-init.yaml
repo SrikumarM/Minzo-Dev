@@ -36,10 +36,10 @@ runcmd:
   # The service account, before configure, which gives it agent.key; docker only for container jobs.
   - id -u "$product" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin --groups docker "$product"
   - install -d -o "$product" -g "$product" -m 0755 "/opt/$product"
-  - curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64" -o "$exe"
+  - curl -fsSL "$MZ_URL/download/minzo-client" -o "$exe"
   - >-
     test "$(sha256sum "$exe" | awk '{print $1}')" =
-    "$(curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
+    "$(curl -fsSL "$MZ_URL/download/minzo-client.sha256" | awk '{print $1}')"
   - chmod 0755 "$exe"
   - chown "$product:$product" "$exe"
   - install -d -o "$product" -g "$product" -m 0750 "/var/lib/$product"

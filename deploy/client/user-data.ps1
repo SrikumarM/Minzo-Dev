@@ -25,8 +25,8 @@ $agentDir = "C:\Program Files\$product"
 
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
 $agentExe = "$agentDir\$product-client.exe"
-Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-windows-amd64.exe" -OutFile $agentExe
-$expected = ((Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-windows-amd64.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
+Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client.exe" -OutFile $agentExe
+$expected = ((Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
 $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $agentExe).Hash.ToLowerInvariant()
 if ($actual -ne $expected) { Remove-Item -LiteralPath $agentExe -Force; throw 'Agent download checksum mismatch.' }
 

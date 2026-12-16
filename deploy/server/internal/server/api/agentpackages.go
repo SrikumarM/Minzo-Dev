@@ -20,8 +20,9 @@ import (
 // AgentFiles maps each unversioned name served under /download/ to its file in the agents folder
 // (ADR 0041). Each of these names resolves to the newest uploaded version of that file, and to
 // the copy in the agents folder only while nothing is uploaded under it (ADR 0058).
-// minzo-client and minzo-client.exe are the short addresses the dashboard links; the install scripts
-// and self-updating agents ask for the names that carry the platform. No alias is served for any name
+// minzo-client and minzo-client.exe are the addresses the dashboard, the install scripts and the docs
+// use. The names that carry the platform stay: an installed agent takes an update only from a name
+// that starts with minzo-client-, and older copies of the scripts ask for them. No alias is served for any name
 // used before these, so an agent installed under an older build cannot self-update and has to be
 // reinstalled. Nothing else in that folder is reachable.
 var AgentFiles = map[string]string{
