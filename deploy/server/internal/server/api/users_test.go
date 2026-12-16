@@ -113,6 +113,47 @@ func TestUpdateUserRoles(t *testing.T) {
 	e.do(req{method: "GET", path: "/api/users/abc", bearer: e.token(admin)}).want(http.StatusNotFound)
 }
 
+// TestEndedSessionActsOnNoAccount: a create, an edit or a reset that was in flight when the caller's
+// own session ended changes nothing and hands out no one-time password.
+func TestEndedSessionActsOnNoAccount(t *testing.T) {
+	e := newEnv(t)
+	admin, u := e.user("admin", global("admin")), e.user("lee")
+	for _, r := range []req{
+		{method: "POST", path: "/api/users", body: map[string]string{"username": "new"}},
+		{method: "PATCH", path: "/api/users/" + itoa(u.ID), body: map[string]string{"displayName": "X"}},
+		{method: "POST", path: "/api/users/" + itoa(u.ID) + "/password-reset"},
+	} {
+		r.cookie, r.csrf = e.session(admin), true
+		tx, err := e.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.LockUser(ctx, tx, admin.ID); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan resp, 1)
+		go func() { done <- e.do(r) }()
+		for waiting := 0; waiting == 0 && len(done) == 0; {
+			if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", admin.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-done; got.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s: %d %s", r.method, r.path, got.Code, got.Body.String())
+		}
+	}
+	if us, err := store.ListUsers(ctx, e.pool, nil, 0, 10); err != nil || len(us) != 2 || us[1].DisplayName != "" || us[1].MustChangePassword {
+		t.Fatalf("%+v %v", us, err)
+	}
+}
+
 func TestProjects(t *testing.T) {
 	e := newEnv(t)
 	admin := e.user("admin", global("admin"))

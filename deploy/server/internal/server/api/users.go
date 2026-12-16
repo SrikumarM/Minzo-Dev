@@ -228,6 +228,9 @@ func (s *Server) createUser(c *call) error {
 	}
 	var u store.User
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
+		if err := c.hold(tx); err != nil {
+			return err
+		}
 		u, err = store.CreateUser(c.ctx(), tx, b.Username, b.Email, b.DisplayName, hash, true)
 		if errors.Is(err, store.ErrConflict) {
 			return conflictErr("username %q is taken", b.Username)
@@ -279,6 +282,9 @@ func (s *Server) updateUser(c *call) error {
 			if err := store.XactLock(c.ctx(), tx, store.LockBootstrap); err != nil {
 				return err
 			}
+		}
+		if err := c.hold(tx); err != nil {
+			return err
 		}
 		if u, err = store.UserByID(c.ctx(), tx, u.ID); err != nil {
 			return err
@@ -354,6 +360,9 @@ func (s *Server) resetPassword(c *call) error {
 		return err
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
+		if err := c.hold(tx); err != nil {
+			return err
+		}
 		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
 			return err
 		}

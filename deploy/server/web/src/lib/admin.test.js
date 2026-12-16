@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditRows, bytes, capabilitiesText, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, poolAgents, poolChoices, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesForm, splitList, renewExpiry, tokenState,
+  auditRows, bytes, capabilitiesText, changes, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, poolAgents, poolChoices, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesForm, splitList, renewExpiry, tokenState,
 } from './admin.js';
 
 test('auditRows joins the loaded pages once each and keeps only the area', () => {
@@ -55,6 +55,10 @@ test('roles map between the API list and the editor form', () => {
   const rows = [{ project: 'platform', role: 'developer' }, { project: 'web', role: '' }, { project: '', role: 'viewer' }];
   assert.deepEqual(rolesBody({ global: '', projects: rows }), [{ role: 'developer', project: 'platform' }]);
   assert.deepEqual(rolesBody(form), api);
+  // a save sends only what the person changed; the order of roles is no change
+  const user = { displayName: 'D. Tan', email: 'd@example.internal', roles: api };
+  assert.deepEqual(changes(user, { displayName: 'Dev Tan', email: user.email, roles: [...api].reverse() }), { displayName: 'Dev Tan' });
+  assert.deepEqual(changes(user, { ...user, roles: api.slice(1) }), { roles: api.slice(1) });
 });
 
 test('bytes reads file sizes in the largest whole unit', () => {

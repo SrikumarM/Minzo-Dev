@@ -13,7 +13,7 @@
 // is gone when the dialog closes.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { rolesBody, rolesForm } from '../lib/admin.js';
+import { changes, rolesBody, rolesForm } from '../lib/admin.js';
 import { serverNow } from '../lib/clock.js';
 import { everyPage } from '../lib/dashboard.js';
 import { absolute } from '../lib/time.js';
@@ -301,7 +301,7 @@ function UserDialog({ user, roles, session, onClose }) {
       if (res) setCreated(res.value);
       return;
     }
-    if (!(await act.run(() => api(`/api/users/${user.id}`, { method: 'PATCH', body })))) return;
+    if (!(await act.run(() => api(`/api/users/${user.id}`, { method: 'PATCH', body: changes(user, body) })))) return;
     if (user.id === session.me.id) session.reload();
     onClose(`User ${user.username} saved`);
   };

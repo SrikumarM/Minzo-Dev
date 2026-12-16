@@ -70,6 +70,13 @@ export function rolesBody(form) {
   return out;
 }
 
+// changes is the part of after that differs from before, so a save does not write back what someone
+// else changed since the form opened. Role lists compare without their order.
+export function changes(before, after) {
+  const text = (v) => JSON.stringify(Array.isArray(v) ? v.map((r) => `${r.project ?? ''} ${r.role}`).sort() : v);
+  return Object.fromEntries(Object.entries(after).filter(([k, v]) => text(v) !== text(before[k])));
+}
+
 export function bytes(n) {
   if (n < 1024) return `${n} bytes`;
   if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
