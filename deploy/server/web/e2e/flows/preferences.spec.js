@@ -96,26 +96,26 @@ test('a personal destination is added with its events, test-sent and deleted', a
   await expect(section.getByRole('row').filter({ hasText: 'e2e-me' })).toHaveCount(0);
 });
 
-test('the running spinner turns whatever the animation preference and the system ask', async ({ page, playwright }) => {
+test('the dots of the running icon move whatever the animation preference and the system ask', async ({ page, playwright }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   let table = await openJobs(page);
   let lamp = table.locator('svg[data-lamp="running"]').first();
   await expect(lamp).toBeVisible();
-  expect(await animation(lamp.locator('.lamp-spin'))).toBe('spin');
+  expect(await animation(lamp.locator('.lamp-spin'))).toBe('lamp-chase');
 
   await put(playwright, { motion: 'full' });
   await page.reload();
   table = await openJobs(page);
   lamp = table.locator('svg[data-lamp="running"]').first();
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'full');
-  expect(await animation(lamp.locator('.lamp-spin'))).toBe('spin');
+  expect(await animation(lamp.locator('.lamp-spin'))).toBe('lamp-chase');
 
   await put(playwright, { motion: 'reduce' });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.reload();
   table = await openJobs(page);
   lamp = table.locator('svg[data-lamp="running"]').first();
-  expect(await animation(lamp.locator('.lamp-spin'))).toBe('spin');
+  expect(await animation(lamp.locator('.lamp-spin'))).toBe('lamp-chase');
 });
 
 test('times follow the chosen zone, style and clock', async ({ page, playwright }) => {

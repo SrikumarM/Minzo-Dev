@@ -133,7 +133,7 @@ function PreferencesForm({ session, data }) {
           ], { org: true })}
           <Choice
             label="Animation"
-            hint="Windows with Show animations turned off asks browsers for reduced motion. Choose On to see the running spinner anyway."
+            hint="Windows with Show animations turned off asks browsers for reduced motion. Choose On to see every animation anyway."
             value={f.motion}
             onChange={set('motion')}
             options={[

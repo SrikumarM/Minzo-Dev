@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Icon: a status lamp, drawn inline (no image request). A filled disc with a knocked-out mark is
-// a settled state; a ring is a state still open. Running spins, under reduced motion too (app.css .lamp-spin).
+// a settled state; a ring is a state still open; three dots that chase each other are running, under
+// reduced motion too (app.css .lamp-spin).
 // Props: name, a lamp from lib/status.js (succeeded, issues, failed, canceled, running, queued,
 // held, waiting, skipped, idle, busy, offline, disabled, unknown); size (px, default 16).
 // Decorative: the label is beside it. data-lamp names the lamp for the stage graph and the flows.
@@ -21,13 +22,13 @@ const LAMPS = {
   issues: ['disc', 'bang'],
   failed: ['disc', 'cross'],
   canceled: ['ring', 'slash'],
-  running: ['spin'],
+  running: ['dots'],
   queued: ['dashed'],
   held: ['disc', 'bars'],
   waiting: ['ring', 'bars'],
   skipped: ['ring', 'dash'],
   idle: ['disc', 'check'],
-  busy: ['spin'],
+  busy: ['dots'],
   offline: ['disc', 'cross'],
   disabled: ['ring', 'dash'],
   unknown: ['ring'],
@@ -56,7 +57,7 @@ export function Icon({ name, size = 16 }) {
   return (
     <svg
       data-lamp={name}
-      className={`shrink-0 ${TEXT[name] ?? TEXT.unknown}${base === 'spin' ? ' lamp-live' : ''}`}
+      className={`shrink-0 ${TEXT[name] ?? TEXT.unknown}`}
       viewBox="0 0 16 16"
       width={size}
       height={size}
@@ -71,12 +72,17 @@ export function Icon({ name, size = 16 }) {
       {knock && <circle cx="8" cy="8" r="7" fill="currentColor" stroke="none" />}
       {base === 'ring' && <circle cx="8" cy="8" r="6.2" />}
       {base === 'dashed' && <circle cx="8" cy="8" r="6.2" strokeDasharray="2.6 2.4" />}
-      {base === 'spin' && (
-        <>
-          <circle cx="8" cy="8" r="6.2" strokeOpacity=".25" strokeWidth="2.2" />
-          <path d="M8 1.8a6.2 6.2 0 0 1 6.2 6.2" strokeWidth="2.2" className="lamp-spin origin-center animate-spin [animation-duration:1.1s]" />
-        </>
-      )}
+      {base === 'dots' &&
+        (size < 20 ? (
+          // too small for dots that bunch up: thicker ones turn together, a fixed distance apart
+          <g className="lamp-spin" fill="currentColor" stroke="none">
+            <circle cx="8" cy="2.7" r="2.45" />
+            <circle cx="8" cy="2.7" r="1.95" transform="rotate(-56 8 8)" />
+            <circle cx="8" cy="2.7" r="1.45" transform="rotate(-112 8 8)" />
+          </g>
+        ) : (
+          [1.87, 1.47, 1.07].map((r) => <circle key={r} className="lamp-spin" cx="8" cy="2.4" r={r} fill="currentColor" stroke="none" />)
+        ))}
       {MARKS[mark] && <path d={MARKS[mark]} className={knock ? 'stroke-on-ink' : undefined} />}
     </svg>
   );

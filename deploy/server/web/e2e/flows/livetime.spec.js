@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A running job's status icon turns, under reduced motion too; its duration counts up
+// A running job's status icon moves, under reduced motion too; its duration counts up
 // once a second from the server's start time with no new API call, and a finished job's figure is fixed.
 import { test, expect, as } from '../setup.mjs';
 
@@ -53,15 +53,15 @@ async function frames(lamp) {
   return seen.size;
 }
 
-test('the running icon turns, with and without reduced motion', async ({ page }) => {
+test('the dots of the running icon chase each other, with and without reduced motion', async ({ page }) => {
   const table = await open(page);
   const lamp = table.locator('svg[data-lamp="running"]').first();
-  const ring = lamp.locator('.lamp-spin');
+  const dots = lamp.locator('.lamp-spin');
   await expect(lamp).toBeVisible();
   const name = (e) => e.evaluate((x) => getComputedStyle(x).animationName);
-  expect(await name(ring)).toBe('spin');
+  expect(await name(dots)).toBe('lamp-chase');
   expect(await frames(lamp)).toBeGreaterThan(1);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  expect(await name(ring)).toBe('spin');
+  expect(await name(dots)).toBe('lamp-chase');
   expect(await frames(lamp)).toBeGreaterThan(1);
 });
