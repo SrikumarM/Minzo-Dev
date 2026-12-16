@@ -61,10 +61,10 @@ func (s *Server) login(c *call) error {
 	switch {
 	case u.ID == 0:
 		reason = "unknown_user"
-	case locked:
-		reason = "locked"
 	case !u.LocalLogin:
 		reason = "local_off"
+	case locked:
+		reason = "locked"
 	case !ok:
 		reason = "bad_password"
 	case u.Disabled:
@@ -78,14 +78,19 @@ func (s *Server) login(c *call) error {
 			}
 		}
 		// The submitted name of an unknown user is not stored: people sometimes type their
-		// password into the username field. Every reason gets the same error as a wrong
-		// password; only the audit row tells them apart, so the response cannot enumerate users.
+		// password into the username field. Every reason gets the same error as a wrong password,
+		// so the response does not name an account that has one; only the audit row tells them
+		// apart. An account with single sign-on only is the exception, by choice: it is told where
+		// to sign in, which shows that the name exists.
 		ev := store.Event{ActorID: u.ID, Action: "auth.login_failed", Data: map[string]any{"reason": reason, "address": addr}}
 		if u.ID != 0 {
 			ev.TargetType, ev.TargetID = "user", strconv.FormatInt(u.ID, 10)
 		}
 		if err := store.Audit(c.ctx(), s.pool, ev); err != nil {
 			return err
+		}
+		if reason == "local_off" {
+			return errSSOOnly
 		}
 		return errBadLogin
 	}

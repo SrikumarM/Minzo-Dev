@@ -92,6 +92,23 @@ test('an admin adds a provider and a new person signs in with it', async ({ page
     await expect(page.getByRole('status').filter({ hasText: 'User only.sso created' })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
+    // A local sign-in points the person with single sign-on only to the provider's button; any other
+    // refusal does not tell the name from the password.
+    const signedOut = await browser.newContext({ ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+    const other = await signedOut.newPage();
+    for (const [name, text] of [
+      ['only.sso', 'Your account has no local password. Use the “Sign in with Corp” button above.'],
+      ['no.such.user', 'Username or password does not match. Check both and try again.'],
+    ]) {
+      await other.goto('/login');
+      await other.getByLabel('Username').fill(name);
+      await other.getByLabel('Password').fill('any password');
+      await other.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await expect(other.getByRole('alert')).toHaveText(text);
+      if (name === 'only.sso') await shot(other, 'login-sso-only');
+    }
+    await signedOut.close();
+
     // Local on: a one-time password for the admin, and the password window, without the current
     // password, for the person who is signed in through the provider.
     const edit = page.getByRole('dialog', { name: 'Edit sso.user' });

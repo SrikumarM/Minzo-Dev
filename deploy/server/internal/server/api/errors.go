@@ -68,6 +68,7 @@ func missing(perm rbac.Permission) error {
 var (
 	errUnauthorized = &apiError{status: http.StatusUnauthorized, code: "unauthorized", msg: "sign in first"}
 	errBadLogin     = &apiError{status: http.StatusUnauthorized, code: "unauthorized", msg: "wrong username or password"}
+	errSSOOnly      = &apiError{status: http.StatusUnauthorized, code: "sso_only", msg: "this account has no local password; sign in with single sign-on"}
 	errRateLimited  = &apiError{status: http.StatusTooManyRequests, code: "rate_limited", msg: "too many attempts; wait a minute and try again"}
 	errInternal     = &apiError{status: http.StatusInternalServerError, code: "internal", msg: "internal error; the server log has the details"}
 	errMaintenance  = &apiError{status: http.StatusServiceUnavailable, code: "maintenance",

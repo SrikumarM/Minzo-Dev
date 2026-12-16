@@ -20,9 +20,15 @@ import { useIdentity } from '../lib/identity.js';
 import { CodePair, EnrolTwoStep, PasswordForm } from './Account.jsx';
 
 const LOGIN_ERRORS = {
-  401: 'Wrong username or password.',
+  401: 'Username or password does not match. Check both and try again.',
   429: 'Too many attempts. Wait one minute and try again.',
 };
+
+// ssoOnly tells someone without a local password where to sign in, naming the button when there is one.
+const ssoOnly = (providers) =>
+  providers.length === 0
+    ? 'Your account uses single sign-on, which is not set up here now. Ask an administrator.'
+    : `Your account has no local password. Use ${providers.length === 1 ? `the “${providers[0].label}” button` : 'a single sign-on button'} above.`;
 
 // The codes GET /api/auth/oidc/callback puts in ?sso_error, in plain words.
 const SSO_ERRORS = {
@@ -85,6 +91,11 @@ export function Page({ title, children }) {
   );
 }
 
+const refusal = (e, providers) => {
+  if (e.code === 'sso_only') return ssoOnly(providers);
+  return e.code === 'one_time_password_expired' ? e.message : (LOGIN_ERRORS[e.status] ?? e);
+};
+
 export default function Login({ onSignedIn }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -143,7 +154,7 @@ export default function Login({ onSignedIn }) {
           <p className="mt-3 flex items-center gap-3 text-sm text-ink-2 before:h-px before:flex-1 before:bg-rule after:h-px after:flex-1 after:bg-rule">or with a local account</p>
         </div>
       )}
-      <Diagnostics error={ssoError} />
+      <Diagnostics error={act.error ? null : ssoError} />
       <form onSubmit={submit}>
         <Field label="Username">
           <input autoComplete="username" required autoFocus={providers.length === 0} value={username} onChange={(e) => setUsername(e.target.value)} />
@@ -151,8 +162,7 @@ export default function Login({ onSignedIn }) {
         <Field label="Password">
           <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
-        <Diagnostics error={act.error && (act.error.code === 'one_time_password_expired' ? act.error.message : (LOGIN_ERRORS[act.error.status] ?? act.error))} />
-        {act.error?.status === 401 && providers.length > 0 && <p className="mb-3.5 text-sm text-ink-2">If your account uses single sign-on, use the button above.</p>}
+        <Diagnostics error={act.error && refusal(act.error, providers)} />
         <button type="submit" className="primary" disabled={act.busy}>
           {act.busy && <Dots />}
           Sign in

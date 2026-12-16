@@ -85,6 +85,7 @@ Every error has the same body:
 | 403 | `escalation` | The change would give away permissions the caller does not hold at the same or a wider scope: a role's grants, a role assignment, a password reset, a disable or an enable. The message names the missing permissions ([/api/roles](#apiroles), [/api/users](#apiusers)) |
 | 403 | `self_assignment` | A caller without a global Admin assignment changes their own role assignments |
 | 403 | `approver_role` | A caller without a global Admin assignment creates a user with, or assigns, a role that an approval check's `approverRoles` names, or resets the password of or disables a user who holds one, without holding that role in the same project or globally ([/api/users](#apiusers)) |
+| 401 | `sso_only` | A password sign-in for a user whose only sign-in is single sign-on, whatever the password ([POST /api/auth/login](#post-apiauthlogin)) |
 | 403 | `one_time_password_expired` | A password sign-in with a one-time password that is too old ([POST /api/auth/login](#post-apiauthlogin)) |
 | 403 | `password_change_required` | The user must replace their one-time password first. Only `GET /api/me`, `POST /api/me/password` and logout work until then |
 | 403 | `mfa_enrolment_required` | A second factor is required and the user has none yet ([GET /api/me](#get-apime)). An API token of such a user is refused the same way |
@@ -242,7 +243,7 @@ The cookie has no expiry date, so the browser drops it when it closes. When `mus
 
 When the user has a second factor (ADR 0048), a right password answers `200` with `{"mfaRequired": true, "mfaToken": "…"}` and no cookie; the client sends the token and a code to `POST /api/auth/mfa` within five minutes.
 
-Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password, disabled user or a user without a local password, all with the same body), `403 forbidden` (no `X-Requested-With`), `403 one_time_password_expired` (right password, but it is a one-time password older than `oneTimePasswordHours`; an administrator resets it), `429 rate_limited`.
+Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password or disabled user, all with the same body), `401 sso_only` (the user has no local sign-in and must use single sign-on; whoever asks learns that the username exists), `403 forbidden` (no `X-Requested-With`), `403 one_time_password_expired` (right password, but it is a one-time password older than `oneTimePasswordHours`; an administrator resets it), `429 rate_limited`.
 
 ### POST /api/auth/logout
 
@@ -3583,7 +3584,7 @@ Each number has a range it must be inside, and `400 bad_request` names the first
 | `loginLimitUserAddress` | int | 5 | 1 to 100 | Sign-in attempts a minute for one user from one address |
 | `loginLimitUser` | int | 50 | 1 to 1000 | Sign-in attempts a minute for one user from anywhere |
 
-A locked account answers a correct password with the same `401` as a wrong one; only the `auth.login_failed` audit row, with `reason: "locked"`, records the lock, so the response cannot be used to tell which usernames exist. The hash is checked whether or not the account is locked, so a locked account answers in the same time as a wrong password. A correct password, an administrator password reset and re-enabling a disabled account all clear the counters.
+A locked account answers a correct password with the same `401` as a wrong one; only the `auth.login_failed` audit row, with `reason: "locked"`, records the lock, so the response does not tell that the username exists. The hash is checked whether or not the account is locked, so a locked account answers in the same time as a wrong password. A correct password, an administrator password reset and re-enabling a disabled account all clear the counters.
 
 A saved change applies within 5 seconds on every replica, the one that served the call included: the numbers are read from a 5-second cache. The `auth.settings_update` audit row carries `data.changed`, the keys that changed.
 

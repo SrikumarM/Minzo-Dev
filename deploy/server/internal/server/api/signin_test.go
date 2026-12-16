@@ -118,7 +118,7 @@ func TestSignInMethods(t *testing.T) {
 		t.Fatal(r.Body.String())
 	}
 
-	// Single sign-on only: no password anywhere, and the local refusal says nothing more than "wrong".
+	// Single sign-on only: no password anywhere, and the local refusal points to single sign-on.
 	kim, otp := e.create(admin, "kim", map[string]any{"localLogin": false, "ssoLogin": true})
 	_, c = e.as("kim")
 	if me := e.get(c, "/api/me").want(http.StatusOK).json(); otp != "" || me["mustChangePassword"] != false || me["localLogin"] != false {
@@ -126,11 +126,17 @@ func TestSignInMethods(t *testing.T) {
 	}
 	e.get(c, "/api/projects").want(http.StatusOK)
 	r, _ = e.login("kim", "whatever it is", "192.0.2.4")
-	if code := r.want(http.StatusUnauthorized).code(); code != "unauthorized" {
+	if code := r.want(http.StatusUnauthorized).code(); code != "sso_only" {
 		t.Fatal(code)
 	}
 	if es := e.audits("auth.login_failed"); es[len(es)-1].Data["reason"] != "local_off" {
 		t.Fatalf("audit %+v", es)
+	}
+	// An unknown name and a wrong password stay one answer.
+	for _, name := range []string{"nobody", "ana"} {
+		if r, _ := e.login(name, "whatever it is", "192.0.2.5"); r.want(http.StatusUnauthorized).code() != "unauthorized" {
+			t.Fatal(name, r.Body.String())
+		}
 	}
 	if code := e.choose(c, "", "a new long password").want(http.StatusConflict).code(); code != "local_off" {
 		t.Fatal(code)

@@ -487,7 +487,8 @@ switcher's **All projects** and the first tab are one page.
 
 | Response | Message |
 |---|---|
-| `401` | "Wrong username or password." |
+| `401` | "Username or password does not match. Check both and try again." |
+| `401 sso_only` | "Your account has no local password. Use the “Sign in with Corp” button above.", with the provider's label; "a single sign-on button" when there are several; with no provider on, it says to ask an administrator |
 | `429` | "Too many attempts. Wait one minute and try again." |
 
 - **Sign out** in the account menu calls `POST /api/auth/logout` and returns to Login.
@@ -1393,7 +1394,7 @@ Added 2026-11-06 (ADR 0048, set-up guide [sso.md](sso.md)).
 
 **Design plan.** Nothing new is introduced: the tokens of section 19, the Backups pattern for the admin screen, and the sign-in page's card for the extra steps. The one decision is order on the sign-in page: when a provider is enabled its buttons come first, because that is how most people sign in then, and the password form follows under a hairline rule reading "or with a local account". The QR code is drawn in the browser as one SVG path (`lib/qr.js`, `ui/QrCode.jsx`), black on white in both themes so cameras read it, with the key in monospace beside it for typing. Copy names the feature "two-step sign-in" and the actions **Set up**, **Turn on**, **Turn off**, **Verify code**, **Reset two-step sign-in**.
 
-**Sign in** (`/login`). Provider buttons ("Sign in with Corp", or the provider's label) start `POST /api/auth/oidc/{id}/start` and go to the provider. A `?sso_error=` code shows as a plain sentence above the form. A refused password says "Wrong username or password." for every account, and, when there are provider buttons, adds that an account of single sign-on uses the button above. A right password for a user with a second factor turns the panel into **Enter your code**: one field that takes the 6-digit code or a recovery code, **Verify code**, and, once the five-minute token has expired, **Back to sign in**.
+**Sign in** (`/login`). Provider buttons ("Sign in with Corp", or the provider's label) start `POST /api/auth/oidc/{id}/start` and go to the provider. A `?sso_error=` code shows as a plain sentence above the form. A refused sign-in says "Username or password does not match. Check both and try again.", except for an account with single sign-on only: that one is told to use the provider button. A right password for a user with a second factor turns the panel into **Enter your code**: one field that takes the 6-digit code or a recovery code, **Verify code**, and, once the five-minute token has expired, **Back to sign in**.
 
 **Set up two-step sign-in** is a page outside the shell, like Choose a password, shown when `/api/me` answers `mfaEnrolmentRequired` or any call answers `403 mfa_enrolment_required`.
 
