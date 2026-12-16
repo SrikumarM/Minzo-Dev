@@ -82,7 +82,7 @@ export const stamp = (iso, timeZone = settings.timeZone) => dateTime(Date.parse(
 
 // elapsed runs from start to end, or to now (the server's clock, lib/clock.js) while not finished;
 // "-" before it starts, and never negative.
-// shortcut: no waitedSeconds on runs, so a run shows one elapsed time, not "ran · waited"; split it once the server sends waitedSeconds (TD-78)
+// shortcut: no waitedSeconds on runs, so a list of runs shows one elapsed time; the run page splits its own (lib/runTime.js); split the lists once the server sends waitedSeconds (TD-78)
 export function elapsed(start, end, now = serverNow()) {
   if (!start) return '-';
   return span(((end ? Date.parse(end) : now) - Date.parse(start)) / 1000);

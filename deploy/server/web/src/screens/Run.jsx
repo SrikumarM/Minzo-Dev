@@ -212,7 +212,7 @@ function RunPage({ id, session, query }) {
       <Tabs label="Run details" tabs={TABS} value={tab} onChange={setTab} />
       {tab === 'summary' ? (
         <>
-          <SummaryCard run={run} />
+          <SummaryCard run={run} stages={history} approvals={approvals} />
           <Errors run={run} timeline={timeline} onOpen={pick} />
           <section aria-label="Stages and jobs" className="mt-5 rounded-panel border border-rule bg-panel shadow-card">
             <div className="border-b border-rule px-4 pt-3 [&>div]:mb-3">

@@ -13,13 +13,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { parseAnchor } from '../../lib/logs.js';
-import { attemptsOf, dispatchGrid, firstLog, jobName, named, shortBranch } from '../../lib/run.js';
+import { attemptsOf, dispatchGrid, firstLog, jobName, named, queuedJob, shortBranch } from '../../lib/run.js';
 import { statusOf } from '../../lib/status.js';
 import { Glyph } from '../../ui/Glyph.jsx';
 import { Splitter } from '../../ui/Splitter.jsx';
 import { Status } from '../../ui/Status.jsx';
 import { Duration } from '../../ui/Time.jsx';
 import { JobPane } from './JobPane.jsx';
+import { Ran } from './Times.jsx';
 
 const HOOKS = { job: 'Job', lifecycle: 'Lifecycle', on_failure: 'On failure', on_success: 'On success' };
 
@@ -226,7 +227,7 @@ function JobRow({ job: j, picked, open, fold, flip, live, soleJob }) {
             {name}
           </span>
           <span className="text-xs text-ink-2">
-            <Duration start={agentStart(j)} end={j.finishedAt} />
+            <Ran jobs={[j]} live={j.status !== 'completed'} none="-" />
           </span>
         </button>
       </div>
@@ -271,14 +272,6 @@ function JobRow({ job: j, picked, open, fold, flip, live, soleJob }) {
     </li>
   );
 }
-
-// agentStart is when an agent began the job, its first step's start: the job's own startedAt is when
-// its stage started it, before it waited for an agent, so it would count the queue as run time.
-const agentStart = (j) => j.dispatches.flatMap((d) => d.steps.map((s) => s.startedAt)).filter(Boolean).sort()[0] ?? null;
-
-// queuedJob: a running job none of whose dispatches an agent has claimed yet shows as queued, not
-// spinning, so a job held behind other work does not look like it runs.
-const queuedJob = (j) => j.status === 'running' && j.dispatches.length > 0 && j.dispatches.every((d) => d.status === 'queued');
 
 // a dispatch of a job that has several: its own row, then its steps
 function Dispatch({ d, picked, open, fold, flip, live }) {

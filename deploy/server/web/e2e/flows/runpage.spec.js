@@ -44,6 +44,46 @@ test('the header and the summary card of a finished run', async ({ page }) => {
   await shot(page, 'run-summary');
 });
 
+// The wait is made by moving the run, its first stage and that stage's job 10 minutes back, so the
+// agent's steps start 10 minutes after the job did.
+test('a stage shows only what ran, and the summary says where the whole time went', async ({ page }) => {
+  const r = run('redeploy');
+  const back = (o) => (o.startedAt = new Date(Date.parse(o.startedAt) - 600_000).toISOString());
+  await page.route(`**/api/runs/${r.id}`, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    back(json);
+    await route.fulfill({ response: res, json });
+  });
+  await page.route('**/api/runs/*/timeline?*', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    back(json.stages[0]);
+    json.stages[0].jobs.forEach(back);
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto(`/runs/${r.id}`);
+  const summary = page.getByRole('region', { name: 'Run summary' });
+  await expect(summary).toContainText(/1\d min( \d+ s)? in total/);
+  const parts = page.getByTestId('run-parts');
+  await expect(parts).toContainText('Running');
+  await expect(parts).toContainText(/Waiting for an agent1\d min/);
+
+  const build = card(page, 'Build');
+  await expect(build).toContainText('1 job completed');
+  await expect(build).not.toContainText('min');
+  await build.getByRole('button', { name: 'Jobs of Build' }).click();
+  const job = build.getByRole('list', { name: 'Jobs of Build' }).getByRole('listitem');
+  const name = await job.getByRole('button').innerText();
+  const time = (await job.innerText()).split(', ').at(-1);
+  expect(time).toMatch(/^(<1|\d+) s$/);
+  await shot(page, 'run-times');
+
+  // the Jobs list shows the same time
+  await page.getByRole('button', { name: 'Jobs', exact: true }).click();
+  await expect(page.locator('button[data-row]').filter({ hasText: name }).first()).toContainText(time);
+});
+
 test('View change shows the commit and its changed files', async ({ page }) => {
   const r = run('redeploy');
   const detail = await (await page.request.get(`/api/runs/${r.id}`, { headers: { 'X-Requested-With': 'minzo' } })).json();

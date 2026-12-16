@@ -18,7 +18,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronsUpDown, ClipboardCheck, Archive } from 'lucide-react';
 import {
-  approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, firstLog, isLastStage, jobName, named, passedLine, rerunButtons, shownAttempt, stageColumns, stageLog,
+  approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, firstLog, isLastStage, jobName, named, passedLine, queuedJob, rerunButtons, shownAttempt, stageColumns, stageLog,
 } from '../../lib/run.js';
 import { edgeTone } from '../../lib/graph.js';
 import { cssRect } from '../../lib/place.js';
@@ -27,8 +27,8 @@ import { Chip } from '../../ui/Chip.jsx';
 import { Glyph } from '../../ui/Glyph.jsx';
 import { Icon } from '../../ui/Icon.jsx';
 import { OverflowMenu } from '../../ui/OverflowMenu.jsx';
-import { Duration } from '../../ui/Time.jsx';
 import { RerunDialog } from './Rerun.jsx';
+import { Ran } from './Times.jsx';
 
 const key = (name) => name.toLowerCase();
 const DOT = 4; // px radius of the dot where a line meets a card
@@ -194,11 +194,7 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
         {p.dependsOn?.length > 0 && <p className="sr-only">After {p.dependsOn.join(', ')}</p>}
         <p className={`${LINE} justify-between`}>
           <span>{cardLine(s, p.jobs.length)}</span>
-          {s.startedAt && (
-            <span className="tabular-nums">
-              <Duration start={s.startedAt} end={s.finishedAt} />
-            </span>
-          )}
+          <Ran jobs={s.jobs} approvals={approvals} live={s.status !== 'completed'} />
         </p>
         {checks && (
           <p className="flex flex-wrap items-center gap-1.5">
@@ -231,9 +227,10 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
         <ul className="grid gap-1.5 text-[12.5px]" aria-label={`Jobs of ${named(p.name)}`}>
           {jobs.map((j, i) => {
             const log = j.id && firstLog(j);
+            const shown = statusOf(queuedJob(j) ? { status: 'queued' } : j);
             return (
               <li key={j.id ?? i} className="flex items-center gap-2">
-                <Icon name={statusOf(j).lamp} size={16} />
+                <Icon name={shown.lamp} size={16} />
                 {log ? (
                   <button type="button" className="text min-w-0 flex-1 justify-start text-left text-[12.5px] font-normal whitespace-normal no-underline hover:underline [overflow-wrap:anywhere]" onClick={() => onJob(log)}>
                     {jobName(j)}
@@ -242,12 +239,8 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{jobName(j)}</span>
                 )}
                 <span className="text-ink-2">
-                  {statusOf(j).label}
-                  {j.startedAt && (
-                    <>
-                      , <Duration start={j.startedAt} end={j.finishedAt} />
-                    </>
-                  )}
+                  {shown.label}
+                  <Ran jobs={[j]} approvals={approvals} live={j.status !== 'completed'} before=", " />
                 </span>
               </li>
             );

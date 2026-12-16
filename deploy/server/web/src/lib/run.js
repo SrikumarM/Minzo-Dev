@@ -314,11 +314,18 @@ export const deploysTo = (planStage) => [...new Set((planStage?.jobs ?? []).map(
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-// cardLine is the progress line of a stage card: "2 jobs completed", Failed, Waiting for approval.
+// queuedJob: a running job none of whose dispatches an agent has claimed yet shows as queued, not
+// spinning, so a job held behind other work does not look like it runs.
+export const queuedJob = (j) => j.status === 'running' && j.dispatches?.length > 0 && j.dispatches.every((d) => d.status === 'queued');
+
+// cardLine is the progress line of a stage card: "2 jobs completed", Failed, Waiting for approval,
+// Waiting for an agent while no job of the stage has one.
 export function cardLine(stage, planned) {
   const waits = { approval: 'Waiting for approval', lock: 'Waiting for lock', manual: 'Waiting for manual start', fork: 'Waiting for authorization' }[stage.waitingReason];
   if (stage.status === 'waiting' && waits) return waits;
   if (stage.status === 'completed' && ['Failed', 'Canceled', 'Skipped'].includes(stage.result)) return stage.result;
+  const open = stage.jobs.filter((j) => j.status === 'running');
+  if (open.length && open.every(queuedJob)) return 'Waiting for an agent';
   const total = stage.jobs.length || planned;
   const done = stage.jobs.filter((j) => j.status === 'completed').length;
   return done === total && total > 0 ? `${count(done, 'job', 'jobs')} completed` : `${done} of ${total} jobs completed`;

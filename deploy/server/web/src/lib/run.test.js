@@ -238,6 +238,9 @@ test('cardLine, passedLine, artifactsLine: the stage card counts', () => {
   assert.equal(cardLine({ status: 'completed', result: 'Failed', jobs: [j('completed', 'Failed')] }, 1), 'Failed');
   assert.equal(cardLine({ status: 'waiting', waitingReason: 'approval', jobs: [] }, 1), 'Waiting for approval');
   assert.equal(cardLine({ status: 'pending', jobs: [] }, 3), '0 of 3 jobs completed');
+  const queued = { status: 'running', dispatches: [{ status: 'queued' }] };
+  assert.equal(cardLine({ status: 'running', jobs: [queued] }, 1), 'Waiting for an agent');
+  assert.equal(cardLine({ status: 'running', jobs: [queued, j('running')] }, 2), '0 of 2 jobs completed', 'another job runs');
   const past = { status: 'completed', result: 'Succeeded', checks: 2, jobs: [j('completed')] };
   assert.equal(passedLine(past), '2 checks passed');
   assert.equal(passedLine({ ...past, checks: 1 }), '1 check passed');

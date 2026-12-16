@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Summary parts of the run page (docs/web-ui.md section 6, design 5):
-//   <SummaryCard run onChange />  who or what started the run, View change and Parameters, when and
-//     how long, the Repositories and Related ("N published") cells.
+//   <SummaryCard run stages approvals />  who or what started the run, View change and Parameters, when
+//     and how long with where that time went, the Repositories and Related ("N published") cells.
 //   <Errors run timeline onOpen />  compile diagnostics and error issues; an issue with a step opens its log.
 //   <GitStatus run />  the statuses the run reports to the git host.
 // The artifacts open in a dialog from "N published". Props: run (GET /api/runs/{id}), timeline,
@@ -18,6 +18,7 @@ import { Glyph } from '../../ui/Glyph.jsx';
 import { Table } from '../../ui/Table.jsx';
 import { Duration } from '../../ui/Time.jsx';
 import { ChangeDialog } from './Change.jsx';
+import { RunParts } from './Times.jsx';
 
 const ROW = 'border-b border-rule px-1.5 py-2.5 text-sm [overflow-wrap:anywhere]';
 const LABEL = 'text-base text-ink-2';
@@ -25,7 +26,7 @@ const META = 'inline-flex items-center gap-1.5';
 
 const value = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
 
-export function SummaryCard({ run }) {
+export function SummaryCard({ run, stages, approvals }) {
   const [dialog, setDialog] = useState(null); // 'change', 'parameters' or 'artifacts'
   const repos = repositorySummary(repositoryRows(run));
   const published = run.artifacts.length;
@@ -55,7 +56,8 @@ export function SummaryCard({ run }) {
                 <span className="sr-only">Duration</span>
                 <b className="font-semibold text-ink">
                   <Duration {...attemptSpan(run)} />
-                </b>
+                </b>{' '}
+                in total
               </span>
             )}
             <span className={META}>
@@ -66,6 +68,7 @@ export function SummaryCard({ run }) {
               </span>
             </span>
           </p>
+          <RunParts run={run} stages={stages} approvals={approvals} />
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setDialog('change')}>
