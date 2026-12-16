@@ -188,10 +188,18 @@ func (s *Server) setOrgSettings(c *call) error {
 		return badRequest("locks must be an object")
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
+		old, err := store.GetOrgSettings(c.ctx(), tx)
+		if err != nil {
+			return err
+		}
 		if err := store.UpdateOrgSettings(c.ctx(), tx, in, c.p.User.ID); err != nil {
 			return err
 		}
-		return c.audit(tx, "org.settings_update", "org", "settings", map[string]any{"appName": name})
+		now, err := store.GetOrgSettings(c.ctx(), tx)
+		if err != nil {
+			return err
+		}
+		return c.audit(tx, "org.settings_update", "org", "settings", changed(map[string]any{"appName": name}, old, now))
 	})
 	if err != nil {
 		if fkViolation(err) {
@@ -225,10 +233,14 @@ func (s *Server) setOrgMCP(c *call) error {
 		return badRequest("enabled must be true or false")
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
+		was, err := store.MCPEnabled(c.ctx(), tx)
+		if err != nil {
+			return err
+		}
 		if err := store.SetMCPEnabled(c.ctx(), tx, *in.Enabled, c.p.User.ID); err != nil {
 			return err
 		}
-		return c.audit(tx, "org.mcp_update", "org", "mcp", map[string]any{"enabled": *in.Enabled})
+		return c.audit(tx, "org.mcp_update", "org", "mcp", changed(map[string]any{"enabled": *in.Enabled}, mcpJSON{&was}, in))
 	})
 	if err != nil {
 		return err
@@ -403,10 +415,18 @@ func (s *Server) updateBranding(c *call) error {
 	}
 	b.ID = id
 	err = s.tx(c, func(tx pgx.Tx) error {
-		if e := store.UpdateBranding(c.ctx(), tx, b); e != nil {
-			return e
+		old, err := store.GetBranding(c.ctx(), tx, id)
+		if err != nil {
+			return err
 		}
-		return c.audit(tx, "org.branding_update", "branding", strconv.FormatInt(id, 10), map[string]any{"name": b.Name})
+		if err := store.UpdateBranding(c.ctx(), tx, b); err != nil {
+			return err
+		}
+		now, err := store.GetBranding(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
+		return c.audit(tx, "org.branding_update", "branding", strconv.FormatInt(id, 10), changed(map[string]any{"name": b.Name}, old, now))
 	})
 	switch {
 	case errors.Is(err, store.ErrConflict):

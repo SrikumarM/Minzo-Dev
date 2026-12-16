@@ -240,6 +240,11 @@ func (s *Server) pathChannel(c *call) (store.NotificationChannel, error) {
 	return ch, err
 }
 
+// channelView is what the audit log compares of a channel; its address is sealed and stays out.
+func channelView(ch store.NotificationChannel) map[string]any {
+	return map[string]any{"name": ch.Name, "enabled": ch.Enabled, "recipients": ch.Recipients, "chatId": ch.ChatID}
+}
+
 func (s *Server) updateNotificationChannel(c *call) error {
 	var b channelFields
 	if err := decode(c, &b); err != nil {
@@ -249,6 +254,7 @@ func (s *Server) updateNotificationChannel(c *call) error {
 	if err != nil {
 		return err
 	}
+	old := channelView(ch)
 	data, err := s.applyChannel(&ch, b)
 	if err != nil {
 		return err
@@ -258,7 +264,7 @@ func (s *Server) updateNotificationChannel(c *call) error {
 		if err := store.UpdateChannel(c.ctx(), tx, ch); err != nil {
 			return err
 		}
-		return c.audit(tx, "notification.channel.update", "notification_channel", itoa(ch.ID), data)
+		return c.audit(tx, "notification.channel.update", "notification_channel", itoa(ch.ID), changed(data, old, channelView(ch)))
 	})
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -471,7 +477,7 @@ func (s *Server) updateNotificationSubscription(c *call) error {
 			return err
 		}
 		return c.audit(tx, "notification.subscription.update", "notification_subscription", itoa(sub.ID),
-			map[string]any{"project": c.r.PathValue("p"), "events": events})
+			changed(map[string]any{"project": c.r.PathValue("p"), "events": events}, map[string]any{"events": sub.Events}, map[string]any{"events": events}))
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("subscription")

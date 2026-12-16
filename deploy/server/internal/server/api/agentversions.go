@@ -177,10 +177,14 @@ func (s *Server) setDefaultAgentVersion(c *call) error {
 		return err
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
+		was, err := store.DefaultAgentVersion(c.ctx(), tx)
+		if err != nil {
+			return err
+		}
 		if err := store.SetDefaultAgentVersion(c.ctx(), tx, body.Version); err != nil {
 			return err
 		}
-		return c.audit(tx, "agent.version.default", "agentVersion", body.Version, nil)
+		return c.audit(tx, "agent.version.default", "agentVersion", body.Version, changed(map[string]any{}, map[string]any{"version": was}, body))
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("agent version")

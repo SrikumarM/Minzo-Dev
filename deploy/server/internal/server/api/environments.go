@@ -267,6 +267,10 @@ func (s *Server) updateEnvironment(c *call) error {
 	}
 	var out store.Environment
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
+		old, err := store.EnvironmentByID(c.ctx(), tx, e.ID)
+		if err != nil {
+			return err
+		}
 		if b.Production != nil {
 			if _, err = store.SetEnvironmentProduction(c.ctx(), tx, e.ID, *b.Production); err != nil {
 				return err
@@ -280,8 +284,11 @@ func (s *Server) updateEnvironment(c *call) error {
 		if out, err = store.EnvironmentByID(c.ctx(), tx, e.ID); err != nil {
 			return err
 		}
-		return c.audit(tx, "environment.update", "environment", itoa(out.ID), map[string]any{"project": out.Project,
-			"name": out.Name, "production": out.Production, "keepReleases": out.KeepReleases})
+		view := func(e store.Environment) any {
+			return map[string]any{"production": e.Production, "keepReleases": e.KeepReleases}
+		}
+		return c.audit(tx, "environment.update", "environment", itoa(out.ID), changed(map[string]any{"project": out.Project,
+			"name": out.Name, "production": out.Production, "keepReleases": out.KeepReleases}, view(old), view(out)))
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("environment")
@@ -406,12 +413,17 @@ func (s *Server) updateResource(c *call) error {
 	}
 	var r store.Resource
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
+		old, err := store.ResourceByID(c.ctx(), tx, e.ID, id)
+		if err != nil {
+			return err
+		}
 		if r, err = store.SetResourceTags(c.ctx(), tx, e.ID, id, tags); err != nil {
 			return err
 		}
 		data := resourceAudit(e, r)
 		data["tags"] = r.Tags
-		return c.audit(tx, "environment.resource.update", "environment_resource", itoa(r.ID), data)
+		return c.audit(tx, "environment.resource.update", "environment_resource", itoa(r.ID),
+			changed(data, map[string]any{"tags": old.Tags}, map[string]any{"tags": r.Tags}))
 	})
 	var refusal *store.Refusal
 	switch {

@@ -520,6 +520,10 @@ Every row a request writes also says where the request came from, in `data`. Row
 | `address` | The client address, worked out as for the [login rate limit](#login-rate-limit). Behind a proxy it is the user's address only when `MZ_TRUSTED_PROXIES` names the proxy; otherwise it is the proxy's |
 | `forwardedFor` | The `X-Forwarded-For` header as it arrived, at most 256 bytes, when it says more than `address`. It shows every address the proxies passed on, public and private. A client can write anything in it, so it is a hint, never proof |
 | `userAgent` | The browser or program that sent the request, at most 256 bytes, in its own words |
+| `signedInWith` | How the caller proved who they are: `password`, `oidc` (single sign-on) or `token` (an API token). A row written before anyone is signed in, such as a failed sign-in, has none |
+| `apiTokenId` | The id of the API token, when `signedInWith` is `token` |
+
+An event that changes settings also holds `old` and `new` in `data`: each field that differs, with its value before and after, since 2026-12-16. A save that changes nothing has neither. Rows cannot be edited, so older events keep only what they recorded then. A secret is never in either: a variable group's secret reads `***`, or `*** (new value)` when it changed, and `auth.oidc_provider_update` and `org.smtp_update` say only whether the secret changed (`secretChanged`, `passwordChanged`). `role.update` keeps the whole permission map in `old` and `new`, and the name and description before the change in `before`.
 
 Example:
 

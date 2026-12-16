@@ -341,7 +341,14 @@ func (s *Server) updateTemplateLibrary(c *call) error {
 		if len(data) == 1 {
 			return nil
 		}
-		return c.audit(tx, "template.update", "templatelibrary", itoa(l.ID), data)
+		now, err := store.TemplateLibraryByID(c.ctx(), tx, l.ID)
+		if err != nil {
+			return err
+		}
+		view := func(l store.TemplateLibrary) any {
+			return map[string]any{"description": l.Description, "allProjects": l.AllProjects, "projects": l.Projects}
+		}
+		return c.audit(tx, "template.update", "templatelibrary", itoa(l.ID), changed(data, view(cur), view(now)))
 	})
 	if err != nil {
 		return err
@@ -623,11 +630,20 @@ func (s *Server) setTemplateTag(c *call) error {
 		return err
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
+		tags, err := store.TemplateTags(c.ctx(), tx, l.ID)
+		if err != nil {
+			return err
+		}
 		if err := store.SetTemplateTag(c.ctx(), tx, l.ID, tag, v.Number); err != nil {
 			return err
 		}
-		return c.audit(tx, "template.tag.set", "templatelibrary", itoa(l.ID), map[string]any{"name": l.Name, "tag": tag,
-			"version": v.Number, "id": v.ID})
+		data := map[string]any{"name": l.Name, "tag": tag, "version": v.Number, "id": v.ID}
+		for _, t := range tags {
+			if t.Name == tag {
+				changed(data, map[string]any{"version": t.Number}, map[string]any{"version": v.Number})
+			}
+		}
+		return c.audit(tx, "template.tag.set", "templatelibrary", itoa(l.ID), data)
 	})
 	if err != nil {
 		return err

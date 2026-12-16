@@ -146,6 +146,30 @@ func (s *Server) pathGroup(c *call, perm rbac.Permission) (store.VariableGroup, 
 	return g, access(c, perm, g.Project, store.Owns(g.CreatedBy, c.p.User.ID), "variable group")
 }
 
+// groupChange is changed for a group's variables. A secret never shows its value, before or after:
+// only that it was there, and whether the new one differs.
+func groupChange(data map[string]any, was map[string]store.GroupVariable, secrets map[string]string, now map[string]store.GroupVariable) map[string]any {
+	a, b := map[string]any{}, map[string]any{}
+	for name, v := range was {
+		if a[name] = "***"; !v.IsSecret && v.Value != nil && !now[name].IsSecret {
+			a[name] = *v.Value
+		}
+	}
+	for name, v := range now {
+		switch {
+		case !v.IsSecret && v.Value != nil:
+			b[name] = *v.Value
+		case !v.IsSecret:
+			b[name] = ""
+		case v.Value == nil || was[name].IsSecret && *v.Value == secrets[name]:
+			b[name] = "***"
+		default:
+			b[name] = "*** (new value)"
+		}
+	}
+	return changed(data, a, b)
+}
+
 // updateVariableGroup replaces a group's variables (R5); its name and project never change.
 func (s *Server) updateVariableGroup(c *call) error {
 	var b struct {
@@ -166,6 +190,7 @@ func (s *Server) updateVariableGroup(c *call) error {
 		if err != nil {
 			return err
 		}
+		was := g.Variables
 		data, err := s.sealGroup(&g, b.Variables, old)
 		if err != nil {
 			return err
@@ -173,8 +198,8 @@ func (s *Server) updateVariableGroup(c *call) error {
 		if err := store.UpdateVariableGroup(c.ctx(), tx, g); err != nil {
 			return err
 		}
-		return c.audit(tx, "variablegroup.update", "variablegroup", itoa(g.ID), map[string]any{"project": g.Project,
-			"name": g.Name, "variables": data})
+		return c.audit(tx, "variablegroup.update", "variablegroup", itoa(g.ID), groupChange(map[string]any{"project": g.Project,
+			"name": g.Name, "variables": data}, was, old, b.Variables))
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("variable group")

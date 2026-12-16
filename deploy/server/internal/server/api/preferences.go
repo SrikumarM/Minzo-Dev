@@ -229,10 +229,14 @@ func (s *Server) setMyPreferences(c *call) error {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
+		old, err := store.UserPreferences(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
 		if err := store.SetUserPreferences(c.ctx(), tx, id, raw); err != nil {
 			return err
 		}
-		return c.audit(tx, "user.preferences_update", "user", strconv.FormatInt(id, 10), nil)
+		return c.audit(tx, "user.preferences_update", "user", strconv.FormatInt(id, 10), changed(map[string]any{}, old, p))
 	})
 	if err != nil {
 		return err

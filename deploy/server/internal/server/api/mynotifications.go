@@ -148,12 +148,14 @@ func (s *Server) updateMyNotification(c *call) error {
 	if err != nil {
 		return err
 	}
+	old := channelView(ch)
 	data, err := s.applyChannel(&ch, b.channelFields)
 	if err != nil {
 		return err
 	}
 	delete(data, "project")
 	data["personal"], data["name"] = true, ch.Name
+	now := channelView(ch)
 	var events []string
 	if b.Events != nil {
 		if events, err = checkPersonalEvents(*b.Events); err != nil {
@@ -166,11 +168,17 @@ func (s *Server) updateMyNotification(c *call) error {
 			return err
 		}
 		if events != nil {
+			was, err := store.UserChannelEvents(c.ctx(), tx, c.p.User.ID)
+			if err != nil {
+				return err
+			}
+			slices.Sort(was[ch.ID])
+			old["events"], now["events"] = was[ch.ID], slices.Sorted(slices.Values(events))
 			if err := store.SetChannelEvents(c.ctx(), tx, ch.ID, events); err != nil {
 				return err
 			}
 		}
-		return c.audit(tx, "notification.channel.update", "notification_channel", itoa(ch.ID), data)
+		return c.audit(tx, "notification.channel.update", "notification_channel", itoa(ch.ID), changed(data, old, now))
 	})
 	switch {
 	case errors.Is(err, store.ErrNotFound):

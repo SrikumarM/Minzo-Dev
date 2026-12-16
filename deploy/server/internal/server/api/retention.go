@@ -135,10 +135,18 @@ func (s *Server) setLogRetentionDefault(c *call) error {
 		return badRequest("logRetentionDays must be an integer from 0 to 3650; 0 keeps log lines for ever")
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
+		old := map[string]any{"logRetentionDays": nil} // null: the server's own setting applied
+		days, set, err := store.LogRetentionDays(c.ctx(), tx)
+		if err != nil {
+			return err
+		}
+		if set {
+			old["logRetentionDays"] = days
+		}
 		if err := store.SetLogRetentionDays(c.ctx(), tx, *b.Days, c.p.User.ID); err != nil {
 			return err
 		}
-		return c.audit(tx, "retention.update", "retention", "logs", map[string]any{"logRetentionDays": *b.Days})
+		return c.audit(tx, "retention.update", "retention", "logs", changed(map[string]any{"logRetentionDays": *b.Days}, old, b))
 	})
 	if err != nil {
 		return err
@@ -165,11 +173,16 @@ func (s *Server) setArtifactRetentionDefault(c *call) error {
 		return badRequest("artifactKeepRuns must be an integer from 0 to %d", maxKeepRuns)
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
+		days, keep, err := store.ArtifactRetention(c.ctx(), tx)
+		if err != nil {
+			return err
+		}
 		if err := store.SetArtifactRetention(c.ctx(), tx, *b.Days, *b.Keep, c.p.User.ID); err != nil {
 			return err
 		}
 		return c.audit(tx, "retention.update", "retention", "artifacts",
-			map[string]any{"artifactRetentionDays": *b.Days, "artifactKeepRuns": *b.Keep})
+			changed(map[string]any{"artifactRetentionDays": *b.Days, "artifactKeepRuns": *b.Keep},
+				map[string]any{"artifactRetentionDays": days, "artifactKeepRuns": keep}, b))
 	})
 	if err != nil {
 		return err

@@ -354,22 +354,22 @@ func (s *Server) updateUser(c *call) error {
 			otp = "" // the password they have stays
 		}
 		target := strconv.FormatInt(u.ID, 10)
-		changed := map[string]any{}
+		edits := map[string]any{}
 		name, email := u.DisplayName, u.Email
 		if b.DisplayName != nil && *b.DisplayName != name {
-			name, changed["displayName"] = *b.DisplayName, *b.DisplayName
+			name, edits["displayName"] = *b.DisplayName, *b.DisplayName
 		}
 		if b.Email != nil && *b.Email != email {
-			email, changed["email"] = *b.Email, *b.Email
+			email, edits["email"] = *b.Email, *b.Email
 		}
-		_, emailChanged := changed["email"]
-		profile := len(changed) > 0
+		_, emailChanged := edits["email"]
+		profile := len(edits) > 0
 		local, sso := u.LocalLogin, u.SSOLogin
 		if b.LocalLogin != nil && *b.LocalLogin != local {
-			local, changed["localLogin"] = *b.LocalLogin, *b.LocalLogin
+			local, edits["localLogin"] = *b.LocalLogin, *b.LocalLogin
 		}
 		if b.SSOLogin != nil && *b.SSOLogin != sso {
-			sso, changed["ssoLogin"] = *b.SSOLogin, *b.SSOLogin
+			sso, edits["ssoLogin"] = *b.SSOLogin, *b.SSOLogin
 		}
 		signIn := local != u.LocalLogin || sso != u.SSOLogin
 		if signIn {
@@ -417,8 +417,10 @@ func (s *Server) updateUser(c *call) error {
 				return err
 			}
 		}
-		if len(changed) > 0 {
-			if err := c.audit(tx, "user.update", "user", target, changed); err != nil {
+		if len(edits) > 0 {
+			if err := c.audit(tx, "user.update", "user", target, changed(edits,
+				map[string]any{"displayName": u.DisplayName, "email": u.Email, "localLogin": u.LocalLogin, "ssoLogin": u.SSOLogin},
+				map[string]any{"displayName": name, "email": email, "localLogin": local, "ssoLogin": sso})); err != nil {
 				return err
 			}
 		}

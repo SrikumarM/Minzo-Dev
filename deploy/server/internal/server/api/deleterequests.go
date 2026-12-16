@@ -376,10 +376,15 @@ func (s *Server) setDeleteApproval(c *call) error {
 	slices.Sort(in.Kinds)
 	kinds := append([]string{}, slices.Compact(in.Kinds)...)
 	err := s.tx(c, func(tx pgx.Tx) error {
+		was, wasKinds, err := store.DeleteApproval(c.ctx(), tx)
+		if err != nil {
+			return err
+		}
 		if err := store.SetDeleteApproval(c.ctx(), tx, *in.Approvals, kinds, c.p.User.ID); err != nil {
 			return err
 		}
-		return c.audit(tx, "deletion.settings_update", "org", "deletions", map[string]any{"approvals": *in.Approvals, "kinds": kinds})
+		return c.audit(tx, "deletion.settings_update", "org", "deletions", changed(map[string]any{"approvals": *in.Approvals, "kinds": kinds},
+			map[string]any{"approvals": was, "kinds": append([]string{}, wasKinds...)}, map[string]any{"approvals": *in.Approvals, "kinds": kinds}))
 	})
 	if err != nil {
 		return err

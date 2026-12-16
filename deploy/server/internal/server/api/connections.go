@@ -370,6 +370,11 @@ func (s *Server) updateConnection(c *call) error {
 		if conn, err = store.LockConnection(c.ctx(), tx, conn.ID); err != nil {
 			return err
 		}
+		view := func(n store.Connection) any {
+			return map[string]any{"name": n.Name, "url": n.URL, "defaultRegion": n.DefaultRegion, "triggerMode": n.TriggerMode,
+				"pollIntervalSeconds": n.PollIntervalSeconds, "reportStatus": n.ReportStatus}
+		}
+		old := view(conn)
 		var data map[string]any
 		if data, err = s.apply(&conn, b); err != nil {
 			return err
@@ -395,7 +400,7 @@ func (s *Server) updateConnection(c *call) error {
 				return err
 			}
 		}
-		if err := c.audit(tx, "connection.update", "connection", itoa(conn.ID), data); err != nil {
+		if err := c.audit(tx, "connection.update", "connection", itoa(conn.ID), changed(data, old, view(conn))); err != nil {
 			return err
 		}
 		if err := store.SyncPollSet(c.ctx(), tx); err != nil {

@@ -267,11 +267,14 @@ func (s *Server) updateAgent(c *call) error {
 		if b.UserCapabilities != nil {
 			data["userCapabilities"] = b.UserCapabilities
 		}
-		if err := c.audit(tx, "agent.update", "agent", itoa(id), data); err != nil {
+		if a, err = store.AgentByID(c.ctx(), tx, id); err != nil {
 			return err
 		}
-		a, err = store.AgentByID(c.ctx(), tx, id)
-		return err
+		view := func(a store.Agent) any {
+			return map[string]any{"enabled": a.Enabled, "userCapabilities": a.UserCapabilities}
+		}
+		data["name"] = cur.Name
+		return c.audit(tx, "agent.update", "agent", itoa(id), changed(data, view(cur), view(a)))
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("agent")

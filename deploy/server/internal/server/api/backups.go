@@ -125,6 +125,7 @@ func (s *Server) saveBackupDestination(c *call) error {
 // storeBackupDestination saves the checked destination d and answers it.
 func (s *Server) storeBackupDestination(c *call, d store.BackupDestination) error {
 	action := "backup.destination.create"
+	var old store.BackupDestination
 	if c.r.Method == http.MethodPut {
 		id, err := pathID(c, "id")
 		if err != nil {
@@ -132,7 +133,7 @@ func (s *Server) storeBackupDestination(c *call, d store.BackupDestination) erro
 		}
 		d.ID, action = id, "backup.destination.update"
 		// A destination's jobs have backups in it: moving it would orphan them and let pruning drop their history.
-		old, err := store.GetBackupDestination(c.ctx(), s.pool, id)
+		old, err = store.GetBackupDestination(c.ctx(), s.pool, id)
 		if errors.Is(err, store.ErrNotFound) {
 			return notFound("destination")
 		}
@@ -149,8 +150,15 @@ func (s *Server) storeBackupDestination(c *call, d store.BackupDestination) erro
 			return err
 		}
 		d.ID = id
-		return c.audit(tx, action, "backup_destination", itoa(id), map[string]any{"name": d.Name, "type": d.Type, "path": d.Path, "bucket": d.Bucket,
-			"prefix": d.Prefix, "region": d.Region, "endpoint": d.Endpoint})
+		view := func(d store.BackupDestination) map[string]any {
+			return map[string]any{"name": d.Name, "type": d.Type, "path": d.Path, "bucket": d.Bucket,
+				"prefix": d.Prefix, "region": d.Region, "endpoint": d.Endpoint}
+		}
+		data := view(d)
+		if old.ID != 0 {
+			changed(data, view(old), view(d))
+		}
+		return c.audit(tx, action, "backup_destination", itoa(id), data)
 	})
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -324,13 +332,28 @@ func (s *Server) saveBackupJob(c *call) error {
 		j.ID, action = id, "backup.job.update"
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
+		var old store.BackupJob
+		if j.ID != 0 {
+			var err error
+			if old, err = store.GetBackupJob(c.ctx(), tx, j.ID); err != nil {
+				return err
+			}
+			j.Kind = old.Kind // an update keeps it
+		}
 		id, err := store.SaveBackupJob(c.ctx(), tx, j)
 		if err != nil {
 			return err
 		}
 		j.ID = id
-		return c.audit(tx, action, "backup_job", itoa(id), map[string]any{"name": j.Name, "kind": j.Kind, "destinationId": j.DestinationID,
-			"cron": j.Cron, "keepLast": j.KeepLast, "enabled": j.Enabled, "keyFingerprint": jobJSON(j).KeyFingerprint})
+		view := func(j store.BackupJob) map[string]any {
+			return map[string]any{"name": j.Name, "kind": j.Kind, "destinationId": j.DestinationID,
+				"cron": j.Cron, "keepLast": j.KeepLast, "enabled": j.Enabled, "keyFingerprint": jobJSON(j).KeyFingerprint}
+		}
+		data := view(j)
+		if old.ID != 0 {
+			changed(data, view(old), view(j))
+		}
+		return c.audit(tx, action, "backup_job", itoa(id), data)
 	})
 	switch {
 	case errors.Is(err, store.ErrConflict):

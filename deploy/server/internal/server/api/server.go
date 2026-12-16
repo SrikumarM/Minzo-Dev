@@ -9,10 +9,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -446,6 +448,7 @@ func (s *Server) fail(c *call, err error) {
 		if e.perm != "" {
 			data["permission"] = e.perm
 		}
+		c.signIn(data)
 		ev := store.Event{ActorID: c.p.User.ID, Action: "access.denied", TargetType: "route", TargetID: c.rt.Method + " " + c.rt.Pattern, Data: data}
 		if err := store.Audit(context.WithoutCancel(c.ctx()), s.pool, ev); err != nil {
 			s.log.Error("audit access.denied", "err", err)
@@ -500,10 +503,46 @@ func (c *call) audit(db store.DB, action, targetType, targetID string, data map[
 		c.trial.data = data
 		return nil
 	}
+	if data == nil {
+		data = map[string]any{}
+	}
 	if c.request != 0 {
 		data["deleteRequest"] = c.request
 	}
+	c.signIn(data)
 	return store.Audit(c.ctx(), db, store.Event{ActorID: c.p.User.ID, Action: action, TargetType: targetType, TargetID: targetID, Data: data})
+}
+
+// signIn adds how the caller proved who they are: a session opened with a password or single
+// sign-on, or an API token, with its id.
+func (c *call) signIn(data map[string]any) {
+	switch {
+	case c.caller.Via == auth.ViaToken:
+		data["signedInWith"], data["apiTokenId"] = "token", c.caller.TokenID
+	case c.caller.User.SessionVia != "":
+		data["signedInWith"] = c.caller.User.SessionVia
+	}
+}
+
+// changed adds to data the fields of was and now that differ, as "old" and "new", which the audit
+// log shows side by side. Both go through JSON, so a tag names the field and "-" keeps a secret out.
+func changed(data map[string]any, was, now any) map[string]any {
+	fields := func(v any) (m map[string]any) {
+		b, _ := json.Marshal(v)
+		json.Unmarshal(b, &m)
+		return m
+	}
+	a, b := fields(was), fields(now)
+	for k, v := range a {
+		if w, ok := b[k]; ok && reflect.DeepEqual(v, w) {
+			delete(a, k)
+			delete(b, k)
+		}
+	}
+	if len(a)+len(b) > 0 {
+		data["old"], data["new"] = a, b
+	}
+	return data
 }
 
 // mutation reports whether r may change state: anything but GET and HEAD.

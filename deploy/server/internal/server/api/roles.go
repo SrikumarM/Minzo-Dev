@@ -264,7 +264,7 @@ func (s *Server) updateRole(c *call) error {
 			return err
 		}
 		return c.audit(tx, "role.update", "role", id, map[string]any{"name": r.Name, "description": r.Description,
-			"old": old.Grants, "new": r.Grants})
+			"before": map[string]any{"name": old.Name, "description": old.Description}, "old": old.Grants, "new": r.Grants})
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("role")

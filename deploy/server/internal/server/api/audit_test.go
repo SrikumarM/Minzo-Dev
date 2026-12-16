@@ -3,6 +3,8 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"reflect"
@@ -200,5 +202,86 @@ func TestAuditActorName(t *testing.T) {
 		if n == 1 && (items[0].(map[string]any)["actorName"] != "Ana Admin" || items[0].(map[string]any)["actor"] != "srk") {
 			t.Errorf("%s: %v", q, items[0])
 		}
+	}
+}
+
+// TestAuditChanges: an update keeps the old and the new value of each field that differs and of no
+// other, never a secret's, and says how its caller signed in.
+func TestAuditChanges(t *testing.T) {
+	e := newEnv(t)
+	admin := e.user("ana", global("admin"))
+	cookie := e.session(admin)
+	bob := e.user("bob")
+	send := func(method, path string, body any) map[string]any {
+		t.Helper()
+		r := e.do(req{method: method, path: path, body: body, cookie: cookie, csrf: true})
+		if r.Code >= 300 {
+			t.Fatalf("%s %s: %d %s", method, path, r.Code, r.Body)
+		}
+		if r.Body.Len() == 0 {
+			return nil
+		}
+		return r.json()
+	}
+	check := func(action, old, now string) {
+		t.Helper()
+		es := e.audits(action)
+		if len(es) == 0 {
+			t.Fatalf("%s: no row", action)
+		}
+		d := es[len(es)-1].Data
+		a, _ := json.Marshal(d["old"])
+		b, _ := json.Marshal(d["new"])
+		if string(a) != old || string(b) != now {
+			t.Errorf("%s: old %s new %s; want %s and %s", action, a, b, old, now)
+		}
+		if d["signedInWith"] != "password" {
+			t.Errorf("%s: signedInWith %v", action, d["signedInWith"])
+		}
+	}
+
+	send("PATCH", "/api/users/"+itoa(bob.ID), map[string]any{"displayName": "Bob B"})
+	check("user.update", `{"displayName":"`+bob.DisplayName+`"}`, `{"displayName":"Bob B"}`)
+
+	send("PUT", "/api/org/mcp", map[string]any{"enabled": true})
+	send("PUT", "/api/org/mcp", map[string]any{"enabled": false})
+	check("org.mcp_update", `{"enabled":true}`, `{"enabled":false}`)
+	send("PUT", "/api/org/mcp", map[string]any{"enabled": false})
+	check("org.mcp_update", `null`, `null`)
+
+	send("POST", "/api/projects", map[string]any{"name": "shop"})
+	type v = map[string]any
+	g := send("POST", "/api/variable-groups", v{"project": "shop", "name": "g", "variables": v{
+		"plain": v{"value": "one"}, "same": v{"value": "s"}, "key": v{"value": "hush-1", "isSecret": true},
+		"kept": v{"value": "hush-2", "isSecret": true}, "hidden": v{"value": "was plain"}}})
+	send("PATCH", fmt.Sprintf("/api/variable-groups/%v", g["id"]), v{"variables": v{
+		"plain": v{"value": "two"}, "same": v{"value": "s"}, "key": v{"value": "hush-4", "isSecret": true},
+		"kept": v{"isSecret": true}, "hidden": v{"value": "hush-3", "isSecret": true}}})
+	check("variablegroup.update", `{"hidden":"***","key":"***","plain":"one"}`,
+		`{"hidden":"*** (new value)","key":"*** (new value)","plain":"two"}`)
+
+	smtp := v{"host": "mail.test", "port": 587, "tls": "starttls", "from": "ci@example.com", "username": "ci"}
+	send("PUT", "/api/org/smtp", smtp)
+	smtp["port"], smtp["password"] = 2525, "hush-5"
+	send("PUT", "/api/org/smtp", smtp)
+	check("org.smtp_update", `{"port":587}`, `{"port":2525}`)
+	for _, days := range []int{30, 60} {
+		send("PUT", "/api/retention/logs", v{"logRetentionDays": days})
+	}
+	check("retention.update", `{"logRetentionDays":30}`, `{"logRetentionDays":60}`)
+	for _, theme := range []string{"dark", "light"} {
+		send("PUT", "/api/me/preferences", v{"theme": theme})
+	}
+	check("user.preferences_update", `{"theme":"dark"}`, `{"theme":"light"}`)
+
+	var leaked int
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE data::text LIKE '%hush-%'").Scan(&leaked); err != nil || leaked != 0 {
+		t.Errorf("%d rows hold a secret: %v", leaked, err)
+	}
+
+	e.do(req{method: "PUT", path: "/api/org/mcp", body: v{"enabled": true}, bearer: e.token(admin)}).want(http.StatusOK)
+	es := e.audits("org.mcp_update")
+	if d := es[len(es)-1].Data; d["signedInWith"] != "token" || d["apiTokenId"] == nil {
+		t.Errorf("by token: %v", d)
 	}
 }

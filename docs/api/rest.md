@@ -3091,7 +3091,7 @@ for the CSV export, which walks the whole filtered history.
 | `anchor` | The id the page is pinned to. The server pins the current head when the caller sends none; echo it back on later pages so rows do not shift as new events arrive |
 | `page`, `pageSize` | The page returned (the server resolves `row` to its page) and its size |
 
-`actor` is `null` for system actions. `actorName` is the actor's display name now, empty when they set none. The event list is in [../rbac.md](../rbac.md#audit-log).
+`actor` is `null` for system actions. `actorName` is the actor's display name now, empty when they set none. The event list, and what `data` holds (the address, the browser, how the caller signed in, the `old` and `new` values of a change), are in [../rbac.md](../rbac.md#audit-log).
 
 Since M14b the rows form a SHA-256 hash chain that the database will not let anyone edit ([../security.md](../security.md#audit-log-integrity)). The two routes below verify it and report its state. Both answer the same body:
 

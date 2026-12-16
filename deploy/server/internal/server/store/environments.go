@@ -278,6 +278,12 @@ func scanResource(row pgx.Row) (Resource, error) {
 	return r, err
 }
 
+// ResourceByID returns resource id of environment env; ErrNotFound when it has none.
+func ResourceByID(ctx context.Context, db DB, env, id int64) (Resource, error) {
+	r, err := scanResource(db.QueryRow(ctx, "SELECT "+resourceCols+" WHERE r.environment_id = $1 AND r.id = $2", env, id))
+	return r, one(err)
+}
+
 // ListResources returns up to limit resources of environment env with an id above after.
 func ListResources(ctx context.Context, db DB, env, after int64, limit int) ([]Resource, error) {
 	rows, err := db.Query(ctx, "SELECT "+resourceCols+" WHERE r.environment_id = $1 AND r.id > $2 ORDER BY r.id LIMIT $3", env, after, limit)
@@ -304,11 +310,11 @@ func SetResourceTags(ctx context.Context, db DB, env, id int64, tags []string) (
 	if err != nil {
 		return Resource{}, err
 	}
-	r, err := scanResource(db.QueryRow(ctx, "SELECT "+resourceCols+" WHERE r.environment_id = $1 AND r.id = $2", env, id))
+	r, err := ResourceByID(ctx, db, env, id)
 	if err == nil && r.Kind == "pool" {
 		return Resource{}, refuse(ErrConflict, "a pool resource has no tags; its agents carry the tags they register with (configure --tags)")
 	}
-	return r, one(err)
+	return r, err
 }
 
 // DeleteResource removes resource id from environment env and returns it without its agent

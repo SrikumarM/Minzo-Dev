@@ -334,9 +334,18 @@ func (s *Server) saveOIDCProvider(c *call) error {
 		}
 		action := map[bool]string{true: "auth.oidc_provider_create", false: "auth.oidc_provider_update"}[id == 0]
 		// the secret is never audited; only whether it changed
-		return c.audit(tx, action, "oidc_provider", itoa(p.ID), map[string]any{"kind": p.Kind, "name": p.Name, "issuer": p.Issuer,
+		data := map[string]any{"kind": p.Kind, "name": p.Name, "issuer": p.Issuer,
 			"clientId": p.ClientID, "enabled": p.Enabled, "secretChanged": b.ClientSecret != "", "autoCreate": p.AutoCreate,
-			"linkByEmail": p.LinkByEmail, "allowPrivate": p.AllowPrivate, "groupRoles": len(p.GroupRoles)})
+			"linkByEmail": p.LinkByEmail, "allowPrivate": p.AllowPrivate, "groupRoles": len(p.GroupRoles)}
+		if id != 0 {
+			now, err := store.GetOIDCProvider(c.ctx(), tx, id)
+			if err != nil {
+				return err
+			}
+			now.Updated = old.Updated
+			changed(data, old, now)
+		}
+		return c.audit(tx, action, "oidc_provider", itoa(p.ID), data)
 	})
 	if errors.Is(err, store.ErrConflict) {
 		return conflictErr("a provider named %s exists", p.Name)
@@ -465,7 +474,7 @@ func (s *Server) setAuthSettings(c *call) error {
 	if err := store.CheckAuthSettings(b); err != nil {
 		return badRequest("%s", err.Error())
 	}
-	changed := store.AuthChanges(before, b)
+	keys := store.AuthChanges(before, b)
 	// The route is Authenticated; each field of this row belongs to a different tab and permission.
 	// A floor first: only a sign-in manager writes at all, so a caller with no manage cannot store a
 	// no-op (which still writes and audits). Then each changed key needs its own manage: the MFA
@@ -474,7 +483,7 @@ func (s *Server) setAuthSettings(c *call) error {
 	if !c.p.Can(rbac.SecurityManage, "") && !c.p.Can(rbac.MfaManage, "") {
 		return missing(rbac.SecurityManage)
 	}
-	for _, k := range changed {
+	for _, k := range keys {
 		need := rbac.SecurityManage
 		if k == "requireMfa" {
 			need = rbac.MfaManage
@@ -487,7 +496,7 @@ func (s *Server) setAuthSettings(c *call) error {
 		if err := store.SetAuthSettings(c.ctx(), tx, b); err != nil {
 			return err
 		}
-		return c.audit(tx, "auth.settings_update", "auth_settings", "", map[string]any{"requireMfa": b.RequireMFA, "changed": changed})
+		return c.audit(tx, "auth.settings_update", "auth_settings", "", changed(map[string]any{"requireMfa": b.RequireMFA, "changed": keys}, before, b))
 	})
 	if err != nil {
 		return err

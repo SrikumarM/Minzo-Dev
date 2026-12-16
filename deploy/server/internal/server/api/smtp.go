@@ -64,6 +64,10 @@ func (s *Server) setOrgSMTP(c *call) error {
 		es.TLS = "starttls"
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
+		old, err := store.GetEmailSettings(c.ctx(), tx)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
 		if err := store.UpdateEmailSettings(c.ctx(), tx, es, c.p.User.ID); err != nil {
 			return err
 		}
@@ -77,7 +81,8 @@ func (s *Server) setOrgSMTP(c *call) error {
 				return err
 			}
 		}
-		return c.audit(tx, "org.smtp_update", "org", "smtp", map[string]any{"host": in.Host})
+		return c.audit(tx, "org.smtp_update", "org", "smtp", changed(map[string]any{"host": in.Host,
+			"passwordChanged": in.ClearPassword || in.Password != ""}, old, es))
 	})
 	if err != nil {
 		return err
