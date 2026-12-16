@@ -80,7 +80,8 @@ export function Details({ event: e, id, user, roleName }) {
     ...(e.seq ? [{ name: 'Sequence', value: e.seq }] : []),
   ];
   return (
-    <div id={id} className="flex flex-col gap-5 px-2 py-2">
+    // w-0 with min-w-full: as wide as the table, and never a reason for it to grow
+    <div id={id} className="flex w-0 min-w-full flex-col gap-5 px-2 py-2">
       {user && <About user={user} roleName={roleName} />}
       {diff.length > 0 && (
         <section>

@@ -44,10 +44,10 @@ export function Events({ label, events, rowKey, opened: [open, setOpen], marked,
       t.has(key) ? t.delete(key) : t.add(key);
       return t;
     });
-  const wide = (text) => ({ label: <span className="max-sm:hidden">{text}</span> });
+  const wide = (text) => ({ label: text, className: 'max-sm:hidden' });
   return (
     <>
-      <Table label={label} head={['Time', 'Who', 'What happened', wide('Address'), wide('Browser or program'), 'JSON']}>
+      <Table label={label} scroll={false} head={['Time', 'Who', 'What happened', wide('Address'), wide('Browser or program'), 'JSON']}>
         {events.map((e) => {
           const key = e[rowKey];
           const shown = open.has(key);
@@ -68,7 +68,7 @@ export function Events({ label, events, rowKey, opened: [open, setOpen], marked,
                   {e.actorName && e.actorName !== e.actor && <span className="block text-xs font-normal text-ink-2">{e.actor}</span>}
                 </th>
                 <td>
-                  <button type="button" aria-expanded={shown} aria-controls={shown ? panelId : undefined} className="text w-full items-start justify-start text-left font-normal whitespace-normal max-sm:min-h-11" onClick={() => toggle(key)}>
+                  <button type="button" aria-expanded={shown} aria-controls={shown ? panelId : undefined} className="text w-full items-start justify-start text-left font-normal whitespace-normal no-underline hover:underline max-sm:min-h-11" onClick={() => toggle(key)}>
                     <span className="mt-0.5">
                       <Glyph name={shown ? 'chevron' : 'next'} size={14} />
                     </span>

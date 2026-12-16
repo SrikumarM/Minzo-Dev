@@ -3,7 +3,7 @@
 // Table: a ruled board inside the card its panel draws, which scrolls sideways when the columns do
 // not fit, so the page never does. Rows highlight on hover; no zebra, no band.
 // Props: label (accessible name), head (array of column labels, or {label, num: true} for a
-// right-aligned numeric column), children (the <tr> rows; give numeric cells className="num"),
+// right-aligned numeric column; className goes on its header cell), children (the <tr> rows; give numeric cells className="num"),
 // scroll (default on: cap the height so a long table scrolls inside the card, both ways, under a
 // sticky head, which keeps the column labels in view; pass scroll={false} to let it grow instead).
 
@@ -35,7 +35,7 @@ export function Table({ label, head, children, scroll = true }) {
         <thead>
           <tr>
             {head.map((h, i) => (
-              <th key={i} scope="col" className={`border-b border-rule px-1.5 py-2 text-xs font-semibold whitespace-nowrap text-ink-2 ${h.num ? 'num' : ''}`}>
+              <th key={i} scope="col" className={`border-b border-rule px-1.5 py-2 text-xs font-semibold whitespace-nowrap text-ink-2 ${h.num ? 'num' : ''} ${h.className ?? ''}`}>
                 {h.label ?? h}
               </th>
             ))}

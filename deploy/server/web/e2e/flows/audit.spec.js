@@ -187,4 +187,6 @@ test('the filters and an open row fit a phone, with 44px targets', async ({ page
   await toggle.click();
   await expect(page.getByRole('region', { name: 'What changed' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  // nor does the table: the address and the browser are in the open row instead
+  expect(await page.getByRole('region', { name: 'Audit events' }).evaluate((t) => t.scrollWidth - t.clientWidth)).toBeLessThanOrEqual(0);
 });
