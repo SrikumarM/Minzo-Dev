@@ -102,6 +102,79 @@ test.describe('as admin', () => {
     expect([grants['pipelines.create'], grants['approvals.decide']]).toEqual(['all', 'all']);
   });
 
+  test('a role for projects only offers no global permission, is listed only where it fits, and cannot be narrowed while held', async ({ page }) => {
+    const sizes = [{ width: 1280, height: 800 }, { width: 360, height: 1200 }];
+    await page.goto('/user-management/roles');
+    await page.getByRole('button', { name: 'New role' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New role' });
+    const place = (name) => dialog.getByRole('radio', { name, exact: true });
+    const users = dialog.getByRole('checkbox', { name: 'View users', exact: true });
+    await dialog.getByLabel(/^Name/).fill('Web helper');
+    await expect(place('Both')).toBeChecked();
+    await expect(users).toHaveAccessibleDescription('Global only');
+    await dialog.getByRole('checkbox', { name: 'View pipelines', exact: true }).check();
+    await users.check();
+    await shot(page, 'role-editor-both', sizes);
+
+    // Project only hides it and says so; switching back before saving brings the tick back.
+    await place('Project only').check();
+    await expect(users).toHaveCount(0);
+    const dropped = dialog.getByText('1 ticked permission works only globally, so the role is saved without it.');
+    await expect(dropped).toBeVisible();
+    await place('Both').check();
+    await expect(users).toBeChecked();
+    await expect(dropped).toHaveCount(0);
+    await place('Project only').check();
+    await place('Project only').scrollIntoViewIfNeeded();
+    await shot(page, 'role-editor-project-only', sizes);
+    await dialog.getByRole('button', { name: 'Create role' }).click();
+    await expect(toast(page, 'Role Web helper created')).toBeVisible();
+    const row = page.getByRole('row').filter({ hasText: 'web_helper' });
+    await expect(row.getByText('Project only', { exact: true })).toBeVisible();
+
+    await page.goto('/user-management/users');
+    await page.getByRole('button', { name: 'New user' }).click();
+    const create = page.getByRole('dialog', { name: 'New user' });
+    await create.getByLabel(/^Username/).fill('helper.goh');
+    await create.getByRole('combobox', { name: 'Global roles', exact: true }).click();
+    await expect(create.getByRole('option', { name: 'Viewer', exact: true })).toBeVisible();
+    await expect(create.getByRole('option', { name: 'Web helper', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await create.getByRole('button', { name: 'Add a project' }).click();
+    await pick(create, 'Project', 'web');
+    await pick(create, 'Roles in web', 'Web helper');
+    await create.getByRole('button', { name: 'Create user' }).click();
+    await page.getByRole('dialog', { name: 'User helper.goh created' }).getByRole('button', { name: 'Close' }).click();
+    await find(page, 'helper.goh');
+    await expect(page.getByRole('row', { name: /helper\.goh/ })).toContainText('Web helper in web');
+
+    // A group mapping offers it in a project, and asks for another role when moved to Global.
+    await page.goto('/organization/sign-in');
+    await page.getByRole('button', { name: 'Add provider' }).first().click();
+    const provider = page.getByRole('dialog', { name: 'Add provider' });
+    await provider.getByRole('button', { name: 'Add mapping' }).click();
+    const role = provider.getByRole('combobox', { name: /^Role/ });
+    const project = provider.getByRole('combobox', { name: /^Project/ });
+    await expect(role.locator('option', { hasText: 'Web helper' })).toHaveCount(0);
+    await project.selectOption('web');
+    await role.selectOption({ label: 'Web helper' });
+    await project.selectOption('');
+    await expect(role).toHaveValue('');
+    await expect(role.locator('option', { hasText: 'Web helper' })).toHaveCount(0);
+    await provider.getByRole('button', { name: 'Cancel' }).click();
+
+    // helper.goh holds it in web, so it cannot become a global one; the server's message names the holder.
+    await page.goto('/user-management/roles');
+    await page.getByRole('button', { name: 'Edit Web helper' }).click();
+    const edit = page.getByRole('dialog', { name: 'Edit Web helper' });
+    await expect(edit.getByRole('radio', { name: 'Project only', exact: true })).toBeChecked();
+    await edit.getByRole('radio', { name: 'Global only', exact: true }).check();
+    await edit.getByRole('button', { name: 'Save role' }).click();
+    await expect(edit.getByRole('alert')).toContainText('helper.goh');
+    await edit.getByRole('button', { name: 'Cancel' }).click();
+    await expect(row.getByText('Project only', { exact: true })).toBeVisible();
+  });
+
   test('AE5: the last Admin cannot set their own global role to Viewer, and nothing changes', async ({ page }) => {
     await page.goto('/user-management/users');
     await find(page, 'admin');

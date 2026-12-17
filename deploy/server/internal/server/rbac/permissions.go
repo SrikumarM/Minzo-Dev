@@ -21,6 +21,7 @@ type Role struct {
 	ID          string
 	Name        string
 	Description string
+	Assignable  string // "global", "project" or "both"
 	Grants      map[Permission]Scope
 }
 
@@ -39,7 +40,7 @@ func LoadMatrix(ctx context.Context, db store.DB) (*Matrix, error) {
 	}
 	m := &Matrix{grants: map[string]map[Permission]Scope{}, version: version}
 	for _, r := range roles {
-		role := Role{ID: r.ID, Name: r.Name, Description: r.Description, Grants: map[Permission]Scope{}}
+		role := Role{ID: r.ID, Name: r.Name, Description: r.Description, Assignable: r.Assignable, Grants: map[Permission]Scope{}}
 		for p, s := range r.Grants {
 			role.Grants[Permission(p)] = ParseScope(s)
 		}

@@ -271,7 +271,8 @@ func ClearLoginFailures(ctx context.Context, db DB, id int64) error {
 
 // ReplaceRoles makes want the user's role assignments and returns what it added and removed.
 // It locks the user's row (LockUser), so two changes to one user apply one after the other. A
-// project name in want that does not exist returns an error wrapping ErrNotFound.
+// project name in want that does not exist returns an error wrapping ErrNotFound, and a role added in a
+// place it does not allow returns an ErrRolePlace.
 func ReplaceRoles(ctx context.Context, tx pgx.Tx, userID int64, want []Assignment) (added, removed []Assignment, err error) {
 	u, err := LockUser(ctx, tx, userID)
 	if err != nil {
@@ -295,6 +296,9 @@ func ReplaceRoles(ctx context.Context, tx pgx.Tx, userID int64, want []Assignmen
 		}
 	}
 	for _, a := range added {
+		if err := CheckPlace(ctx, tx, a); err != nil {
+			return nil, nil, err
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO user_roles (user_id, role_id, project_id)
 			SELECT $1, $2, p.id FROM (SELECT NULL::bigint AS id WHERE $3 = ''
 				UNION ALL SELECT id FROM projects WHERE name = $3 AND $3 <> '') p`,

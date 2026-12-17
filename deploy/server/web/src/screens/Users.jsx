@@ -13,7 +13,7 @@
 // is gone when the dialog closes.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { changes, rolesBody, rolesForm } from '../lib/admin.js';
+import { changes, rolesBody, rolesFor, rolesForm } from '../lib/admin.js';
 import { serverNow } from '../lib/clock.js';
 import { everyPage } from '../lib/dashboard.js';
 import { absolute } from '../lib/time.js';
@@ -335,7 +335,7 @@ function UserDialog({ user, roles, session, lastLocalAdmin, onClose }) {
     if (res.value.oneTimePassword) setHanded({ user: account, password: res.value.oneTimePassword });
     else onClose(saved(account.username));
   };
-  const roleOptions = roles.map((r) => ({ value: r.id, label: r.name }));
+  const roleOptions = (place, held) => rolesFor(roles, place, held).map((r) => ({ value: r.id, label: r.name }));
   const names = projects.data?.items.map((p) => p.name) ?? [];
   // A project already given a role in another row is not offered again.
   const projectOptions = (row) =>
@@ -400,15 +400,20 @@ function UserDialog({ user, roles, session, lastLocalAdmin, onClose }) {
         </>
       )}
       <h3 className="mt-2 text-base font-bold">Roles</h3>
-      <p className="mt-0.5 text-sm text-ink-2">Roles add up. Global roles count in every project.</p>
-      <MultiSelect label="Global roles" value={f.roles.global} onChange={(global) => setRoles({ global })} options={roleOptions} />
+      <p className="mt-0.5 text-sm text-ink-2">Roles add up. Global roles count in every project. Each field lists the roles that can be used there.</p>
+      <MultiSelect label="Global roles" value={f.roles.global} onChange={(global) => setRoles({ global })} options={roleOptions('global', f.roles.global)} />
       {f.roles.projects.map((row, i) => (
         <div
           key={i}
           className="mb-3 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] gap-2 max-sm:grid-cols-[minmax(0,1fr)_auto] [&>div]:mb-0 max-sm:[&>div:nth-child(2)]:order-last max-sm:[&>div:nth-child(2)]:col-span-2"
         >
           <Select label="Project" value={row.project} onChange={(project) => setRow(i, { project })} options={projectOptions(row)} />
-          <MultiSelect label={`Roles in ${row.project || 'the project'}`} value={row.roles} onChange={(picked) => setRow(i, { roles: picked })} options={roleOptions} />
+          <MultiSelect
+            label={`Roles in ${row.project || 'the project'}`}
+            value={row.roles}
+            onChange={(picked) => setRow(i, { roles: picked })}
+            options={roleOptions('project', row.roles)}
+          />
           <button
             type="button"
             className="icon mt-6"

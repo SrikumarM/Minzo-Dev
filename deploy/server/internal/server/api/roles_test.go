@@ -515,3 +515,107 @@ func TestUsersOwn(t *testing.T) {
 		t.Fatalf("refusal %s", r.Body.String())
 	}
 }
+
+// TestRolePlaces: a role says where it can be given, and no change of it or of who holds it leaves it in
+// another place (ADR 0073).
+func TestRolePlaces(t *testing.T) {
+	e := newSSOEnv(t)
+	c := e.session(e.admin)
+	do := func(method, path string, body any) resp {
+		return e.do(req{method: method, path: path, cookie: c, csrf: true, body: body})
+	}
+	refused := func(r resp, status int, code, message string) {
+		t.Helper()
+		if r.want(status); r.code() != code || r.message() != message {
+			t.Fatalf("got %s, want %s: %s", r.Body.String(), code, message)
+		}
+	}
+	create := func(id string, more map[string]any) resp {
+		more["id"], more["name"] = id, id
+		return do("POST", "/api/roles", more)
+	}
+
+	// where a role can be given is one of three values, both when it is left out
+	if r := create("anywhere", map[string]any{}).want(http.StatusCreated); r.json()["assignable"] != "both" {
+		t.Fatalf("default %s", r.Body.String())
+	}
+	refused(create("bad", map[string]any{"assignable": ""}), http.StatusBadRequest, "bad_request", "assignable must be global, project or both")
+	grants := map[string]string{"pools.view": "all", "agents.view": "own", "guide.view": "all", "runs.view": "all"}
+	onlyGlobal := "a role that can only be given in a project cannot hold agents.view, pools.view, which only counts in a global role"
+	refused(create("inproject", map[string]any{"assignable": "project", "grants": grants}), http.StatusBadRequest, "bad_request", onlyGlobal)
+	create("everywhere", map[string]any{"assignable": "global", "grants": grants}).want(http.StatusCreated)
+	refused(do("PATCH", "/api/roles/everywhere", map[string]any{"assignable": "project"}), http.StatusBadRequest, "bad_request", onlyGlobal)
+	create("inproject", map[string]any{"assignable": "project", "grants": map[string]string{"guide.view": "all", "runs.view": "all"}}).want(http.StatusCreated)
+	refused(do("PATCH", "/api/roles/inproject", map[string]any{"grants": grants}), http.StatusBadRequest, "bad_request", onlyGlobal)
+
+	// every caller reads it, also without roles.view
+	for _, u := range []store.User{e.admin, e.user("nobody")} {
+		got := map[string]any{}
+		for _, r := range e.do(req{method: "GET", path: "/api/roles", bearer: e.token(u)}).want(http.StatusOK).json()["items"].([]any) {
+			got[r.(map[string]any)["id"].(string)] = r.(map[string]any)["assignable"]
+		}
+		if got["admin"] != "both" || got["viewer"] != "both" || got["everywhere"] != "global" || got["inproject"] != "project" {
+			t.Fatalf("%s sees %v", u.Username, got)
+		}
+	}
+
+	// a user gets it only where it can be given
+	web := func(role string) []map[string]any { return []map[string]any{{"role": role, "project": "web"}} }
+	everywhere := func(role string) []map[string]any { return []map[string]any{{"role": role, "project": nil}} }
+	refused(do("POST", "/api/users", map[string]any{"username": "tan", "roles": everywhere("inproject")}), http.StatusBadRequest, "bad_request",
+		`role "inproject" can only be given in a project`)
+	tan := e.user("tan")
+	path := "/api/users/" + itoa(tan.ID)
+	refused(do("PATCH", path, map[string]any{"roles": web("everywhere")}), http.StatusBadRequest, "bad_request", `role "everywhere" can only be given globally`)
+	do("PATCH", path, map[string]any{"roles": append(append(web("inproject"), everywhere("everywhere")...), append(web("anywhere"), everywhere("anywhere")...)...)}).
+		want(http.StatusOK)
+
+	// and so does a group mapping
+	provider := func(mappings ...map[string]string) resp {
+		return do("PUT", "/api/auth/providers/"+itoa(e.id), map[string]any{"name": "Corp", "issuer": e.idp.URL, "clientId": "minzo", "enabled": true,
+			"allowPrivate": true, "groupClaim": "groups", "groupRoles": mappings})
+	}
+	refused(provider(map[string]string{"group": "a", "role": "inproject"}), http.StatusBadRequest, "bad_request", `role "inproject" can only be given in a project`)
+	refused(provider(map[string]string{"group": "a", "role": "everywhere", "project": "web"}), http.StatusBadRequest, "bad_request",
+		`role "everywhere" can only be given globally`)
+	provider(map[string]string{"group": "a", "role": "anywhere"}, map[string]string{"group": "b", "role": "anywhere"},
+		map[string]string{"group": "a", "role": "everywhere"}, map[string]string{"group": "a", "role": "inproject", "project": "web"}).want(http.StatusOK)
+
+	// a role in use is not limited to other places
+	limit := func(to string) resp {
+		return do("PATCH", "/api/roles/anywhere", map[string]any{"assignable": to})
+	}
+	refused(limit("project"), http.StatusConflict, "in_use", "role anywhere is in use: held by tan globally; given globally by a group mapping of Corp")
+	refused(limit("global"), http.StatusConflict, "in_use", "role anywhere is in use: held by tan in web")
+	do("PATCH", path, map[string]any{"roles": web("anywhere")}).want(http.StatusOK)
+	refused(limit("project"), http.StatusConflict, "in_use", "role anywhere is in use: given globally by a group mapping of Corp")
+	provider(map[string]string{"group": "a", "role": "anywhere", "project": "web"}).want(http.StatusOK)
+	if len(e.audits("role.update")) != 0 {
+		t.Fatal("a refused change was recorded")
+	}
+	if r := limit("project").want(http.StatusOK); r.json()["assignable"] != "project" {
+		t.Fatalf("update %s", r.Body.String())
+	}
+	do("PATCH", "/api/roles/anywhere", map[string]any{"description": "still for projects"}).want(http.StatusOK)
+
+	if a := e.audits("role.create"); len(a) != 3 || a[0].Data["assignable"] != "both" || a[1].Data["assignable"] != "global" {
+		t.Fatalf("role.create rows %+v", a)
+	}
+	a := e.audits("role.update")
+	if len(a) != 2 || a[0].Data["assignable"] != "project" || a[0].Data["before"].(map[string]any)["assignable"] != "both" || a[1].Data["assignable"] != "project" {
+		t.Fatalf("role.update rows %+v", a)
+	}
+
+	// a change of nothing else waits for approval as any change of a role does
+	do("PUT", "/api/approval-requests/settings", map[string]any{"approvals": 1, "kinds": []string{"role.save"}}).want(http.StatusOK)
+	bob := e.user("bob", global("admin"))
+	m := limit("both").want(http.StatusAccepted).json()["approvalRequest"].(map[string]any)
+	if d := m["events"].([]any)[0].(map[string]any)["data"].(map[string]any); m["kind"] != "role.save" || d["assignable"] != "both" {
+		t.Fatalf("request %v", m)
+	}
+	e.do(req{method: "POST", path: "/api/approval-requests/" + itoa(int64(m["id"].(float64))) + "/approve", cookie: e.session(bob), csrf: true,
+		body: map[string]string{}}).want(http.StatusOK)
+	if a := e.audits("role.update"); len(a) != 3 || a[2].Data["assignable"] != "both" {
+		t.Fatalf("role.update rows after the approval %+v", a)
+	}
+}

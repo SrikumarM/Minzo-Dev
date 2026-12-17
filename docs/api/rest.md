@@ -95,7 +95,7 @@ Every error has the same body:
 | 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, a run change its state does not allow ([Runs](#runs)), a revoked registration token that is edited or rotated |
 | 409 | `folder_not_empty` | A folder delete while a pipeline or a child folder record is below the path |
 | 409 | `locked` | A change to the built-in `admin` role, which holds every permission |
-| 409 | `in_use` | A role that a user holds or an environment approval check names is deleted; the message names each use. Also an agent version that agents report or have requested ([DELETE /api/agent-versions/{version}](#delete-apiagent-versionsversion)), a registration token that registered an agent still on the server ([Registration tokens](#registration-tokens)), and a backup destination a job uses ([Backups](#backups)) |
+| 409 | `in_use` | A role that a user holds or an environment approval check names is deleted, or a role's `assignable` no longer allows a place where a user holds it or a group mapping gives it; the message names each use. Also an agent version that agents report or have requested ([DELETE /api/agent-versions/{version}](#delete-apiagent-versionsversion)), a registration token that registered an agent still on the server ([Registration tokens](#registration-tokens)), and a backup destination a job uses ([Backups](#backups)) |
 | 409 | `exists` | An agent version already holds the uploaded file ([POST /api/agent-versions/{name}](#post-apiagent-versionsname)), or a task bundle's id and version are imported already ([POST /api/tasks/import](#post-apitasksimport)) |
 | 409 | `last_admin` | The change would leave no enabled user with a global Admin assignment |
 | 409 | `own_account` | A caller who is no global Admin deletes their own account, the installation's first account disables or deletes itself, or a caller resets or resyncs their own second factor through the `/api/users` routes |
@@ -3008,7 +3008,7 @@ HTTP/1.1 201 Created
 - `localLogin` (default `true`) and `ssoLogin` (default `false`) say how the user may sign in (ADR 0070, [../sso.md](../sso.md#choose-how-each-user-signs-in)). Both off is `400`. `oneTimePassword` is in the answer only when `localLogin` is on. `ssoLogin` needs an `email` (`400`) that no other user has (`409 conflict`), unless the user is linked to a provider's account already.
 - In `PATCH`, turning `localLogin` on adds `oneTimePassword` and `oneTimePasswordExpiresAt` to the answer, and the user's sessions and API tokens go on; turning it off deletes the password and ends the sessions that began with it. Turning `ssoLogin` off ends the sessions that began with single sign-on and keeps the link to the provider's account. Because it can open an account, a change takes the guards of a password reset.
 - A username is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, unique in any letter case (`409 conflict` otherwise). A display name is at most 100 characters, an email at most 254.
-- `roles` may name several global roles (`"project": null`) and several roles for each project; they add up (ADR 0072). The same role twice in one place is `400 bad_request`, and so is an unknown role or project.
+- `roles` may name several global roles (`"project": null`) and several roles for each project; they add up (ADR 0072). The same role twice in one place is `400 bad_request`, and so is an unknown role or project, and a role in a place its `assignable` does not allow ([/api/roles](#apiroles)): `role "deployer" can only be given in a project`.
 - The one-time password is shown once. The user must replace it at the first sign-in with it. It works for `oneTimePasswordHours` ([PUT /api/auth/settings](#put-apiauthsettings)); while it waits, the user has `mustChangePassword` `true` and `oneTimePasswordExpiresAt`, which lies in the past once it has expired.
 - In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Since M14b, `PATCH` changes the profile and the role assignments only: a body with `disabled` is `400 bad_request`, as an unknown field. Use the disable and enable routes.
 - Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back. Disabling or enabling a user who already is so answers `200` and writes no audit row.
@@ -3032,40 +3032,41 @@ A role is a named set of grants over the permission catalogue, each at `all` or 
 
 | Route | Permission | Does |
 |---|---|---|
-| `GET /api/roles` | a signed-in caller | Lists every role, the built-in ones first. `grants` and `holders` only for a caller who holds `roles.view` |
+| `GET /api/roles` | a signed-in caller | Lists every role, the built-in ones first. `grants` and `holders` only for a caller who holds `roles.view`; `assignable` for everyone |
 | `POST /api/roles` | `roles.create` | Creates a role. Response `201 Created` with the role |
-| `PATCH /api/roles/{id}` | `roles.edit` | Changes `name`, `description` or `grants`; an absent field stays as it is. The caller must hold the role's current grants as well as the new ones (`403 escalation`). Response `200 OK` with the role |
+| `PATCH /api/roles/{id}` | `roles.edit` | Changes `name`, `description`, `assignable` or `grants`; an absent field stays as it is. The caller must hold the role's current grants as well as the new ones (`403 escalation`). Response `200 OK` with the role |
 | `DELETE /api/roles/{id}` | `roles.delete` | Deletes a role that no user holds and no approval check names. Response `204 No Content` |
 
 ```json
 GET /api/roles
 {
   "items": [
-    {"id": "viewer", "name": "Viewer", "description": "",
+    {"id": "viewer", "name": "Viewer", "description": "", "assignable": "both",
      "grants": {"dashboard.view": "all", "pipelines.view": "all", "runs.view": "all", "guide.view": "all"},
      "holders": [{"userId": 7, "username": "ana.lim", "project": null},
                  {"userId": 9, "username": "dev.tan", "project": "platform"}]},
-    {"id": "own", "name": "Own", "description": "", "grants": {"pipelines.view": "own", "runs.view": "own", "…": "…"}, "holders": []}
+    {"id": "own", "name": "Own", "description": "", "assignable": "both", "grants": {"pipelines.view": "own", "runs.view": "own", "…": "…"}, "holders": []}
   ],
   "nextCursor": null
 }
 ```
 
-Without `roles.view`, each item has only `id`, `name` and `description`, so the role pickers work for every caller. `holders` lists every assignment of the role, by username, with `project` `null` for a global assignment. The example is shortened. There is no clone route: the web UI copies a role's `grants` into a create body.
+Without `roles.view`, each item has only `id`, `name`, `description` and `assignable`, so the role pickers work for every caller. `holders` lists every assignment of the role, by username, with `project` `null` for a global assignment. The example is shortened. There is no clone route: the web UI copies a role's `grants` into a create body.
 
 ```json
 POST /api/roles
-{"id": "deployer", "name": "Deployer", "description": "Queues and reruns runs in one project.",
+{"id": "deployer", "name": "Deployer", "description": "Queues and reruns runs in one project.", "assignable": "project",
  "grants": {"pipelines.view": "all", "runs.view": "all", "runs.queue": "all", "runs.rerun": "own"}}
 ```
 
-The answer is the role with `id`, `name`, `description` and `grants`, without `holders`.
+The answer is the role with `id`, `name`, `description`, `assignable` and `grants`, without `holders`.
 
 | Field | Rule |
 |---|---|
 | `id` | Create only, required; it never changes, and `PATCH` with `id` is `400 bad_request`. Matches `^[a-z][a-z0-9_]{0,63}$`; an id typed with capitals is folded to lower case. An id in use is `409 conflict` |
 | `name` | Required on create. 1 to 100 characters, not only spaces. Unique without regard to case: a new or changed name that equals another role's name in any case is `409 conflict` (roles that already share a name are left alone) |
 | `description` | At most 500 characters |
+| `assignable` | Where the role can be given (ADR 0073): `global`, `project` or `both`. Default `both` on create. `project` together with a grant of a permission that is judged `global` (`judged` in [GET /api/permissions](#get-apipermissions)) is `400 bad_request`, naming the permissions |
 | `grants` | Permission id to `all` or `own`. A `PATCH` with `grants` replaces the whole map. An unknown permission, another scope, or `own` on a permission that is not ownable (`ownable` in [GET /api/permissions](#get-apipermissions)) is `400 bad_request` |
 
 Errors:
@@ -3075,9 +3076,10 @@ Errors:
 | `PATCH` or `DELETE` of `admin` | `409 locked` |
 | The grants include a permission the caller does not hold globally at the same or a wider scope | `403 escalation`, naming the missing permissions |
 | `DELETE` of a role that a user holds or an environment approval check names in `approverRoles` | `409 in_use`, naming each use: `role deployer is in use: held by dev.tan in platform; named by the approval check of platform/production` |
+| A `PATCH` of `assignable` while a user holds the role, or a sign-in provider's group mapping gives it, in a place the new value does not allow | `409 in_use`, naming each use: `role deployer is in use: held by dev.tan globally; given globally by a group mapping of Corp` |
 | An unknown role id on `PATCH` or `DELETE` | `404 not_found` |
 
-Audited as `role.create` (name, description and grants), `role.update` (name, description, and the `old` and `new` grants) and `role.delete` (what the role was).
+Audited as `role.create` (name, description, `assignable` and grants), `role.update` (name, description and `assignable`, with the values before under `before`, and the `old` and `new` grants) and `role.delete` (what the role was).
 
 ### GET /api/permissions
 
@@ -3522,7 +3524,7 @@ Permission: `auth.view`. `{"items": [...], "redirectUri": "https://ci.example.co
 
 ### POST /api/auth/providers
 
-Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` and `updatedAt`. `kind` is `"oidc"` (the default when absent) or `"oauth2"`; `scopes` must be space-separated; `groupRoles` need a `groupClaim`, an existing role and, for `project`, an existing project, and each entry whose group the sign-in names gives its role; `allowedDomains` are domain names. `400 bad_request` otherwise, `409 conflict` for a taken name. A role in `groupRoles` follows the guards of a role assignment: `403 escalation` or `403 approver_role` ([/api/users](#apiusers)). `enabled` together with `linkByEmail` or with `"kind": "oauth2"` is `403 escalation` unless the caller holds every permission of the Admin role, because such a provider can open every account. Answers `201` with the provider.
+Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` and `updatedAt`. `kind` is `"oidc"` (the default when absent) or `"oauth2"`; `scopes` must be space-separated; `groupRoles` need a `groupClaim`, an existing role and, for `project`, an existing project, and each entry whose group the sign-in names gives its role; the role must allow the place (`assignable`, [/api/roles](#apiroles)); `allowedDomains` are domain names. `400 bad_request` otherwise, `409 conflict` for a taken name. A role in `groupRoles` follows the guards of a role assignment: `403 escalation` or `403 approver_role` ([/api/users](#apiusers)). `enabled` together with `linkByEmail` or with `"kind": "oauth2"` is `403 escalation` unless the caller holds every permission of the Admin role, because such a provider can open every account. Answers `201` with the provider.
 
 For `"oidc"`: `issuer` must be https without user info, query or fragment, and `scopes` must include `openid` (default `openid profile email`). The `authUrl`, `tokenUrl`, `userinfoUrl` and `trustEmail` of the body are ignored and stored empty.
 

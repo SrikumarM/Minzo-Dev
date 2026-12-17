@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditRows, bytes, capabilitiesText, changes, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, poolAgents, poolChoices, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesForm, splitList, renewExpiry, tokenState,
+  auditRows, bytes, capabilitiesText, changes, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, moveMapping, parseCapabilities, policyBody, policyForm, poolAgents, poolChoices, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesFor, rolesForm, splitList, renewExpiry, tokenState,
 } from './admin.js';
 
 test('auditRows joins the loaded pages once each and keeps only the area', () => {
@@ -60,6 +60,20 @@ test('roles map between the API list and the editor form', () => {
   const user = { displayName: 'D. Tan', email: 'd@example.internal', roles: api };
   assert.deepEqual(changes(user, { displayName: 'Dev Tan', email: user.email, roles: [...api].reverse() }), { displayName: 'Dev Tan' });
   assert.deepEqual(changes(user, { ...user, roles: api.slice(1) }), { roles: api.slice(1) });
+});
+
+test('a place offers the roles that can be given there, and the ones already held', () => {
+  const roles = [{ id: 'ops', assignable: 'global' }, { id: 'dev', assignable: 'project' }, { id: 'viewer', assignable: 'both' }];
+  const ids = (place, held) => rolesFor(roles, place, held).map((r) => r.id);
+  assert.deepEqual(ids('global'), ['ops', 'viewer']);
+  assert.deepEqual(ids('project'), ['dev', 'viewer']);
+  assert.deepEqual(ids('global', ['dev']), ['ops', 'dev', 'viewer']);
+  // A group mapping moved to a place keeps a role that fits there and loses one that does not.
+  const map = { group: 'g', role: 'dev', project: 'web' };
+  assert.deepEqual(moveMapping(map, 'shop', roles), { ...map, project: 'shop' });
+  assert.deepEqual(moveMapping(map, '', roles), { group: 'g', role: '', project: '' });
+  assert.deepEqual(moveMapping({ ...map, role: 'viewer' }, '', roles), { group: 'g', role: 'viewer', project: '' });
+  assert.equal(moveMapping({ group: 'g', role: 'ops', project: '' }, 'web', roles).role, '');
 });
 
 test('bytes reads file sizes in the largest whole unit', () => {

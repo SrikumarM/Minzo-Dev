@@ -973,3 +973,19 @@ func TestMigrateSeveralRoles(t *testing.T) {
 		t.Errorf("%d assignments, want 4: %v", n, err)
 	}
 }
+
+// TestMigrateRolePlaces: after 0078 every role can still be given everywhere (ADR 0073).
+func TestMigrateRolePlaces(t *testing.T) {
+	pool, _ := migratedBefore(t, "0078")
+	if _, err := pool.Exec(ctx, "INSERT INTO roles (id, name) VALUES ('custom', 'Custom')"); err != nil {
+		t.Fatal(err)
+	}
+	migrateBefore(t, pool, "0079")
+	var all, both int
+	if err := pool.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE assignable = 'both') FROM roles").Scan(&all, &both); err != nil || all < 2 || both != all {
+		t.Errorf("%d of %d roles are both: %v", both, all, err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE roles SET assignable = 'nowhere'"); err == nil {
+		t.Error("an unknown place was stored")
+	}
+}

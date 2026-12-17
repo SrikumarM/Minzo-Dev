@@ -4,22 +4,55 @@ package store
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// Role is one role with its grants, permission id to scope ("all" or "own").
+// Role is one role with its grants, permission id to scope ("all" or "own"). Assignable is where it can
+// be given: "global", "project" or "both" (ADR 0073).
 type Role struct {
 	ID          string
 	Name        string
 	Description string
+	Assignable  string
 	Grants      map[string]string
+}
+
+// AllowedIn reports whether a role with assignable can be given in project, or globally when that is "".
+func AllowedIn(assignable, project string) bool {
+	return assignable == "both" || (assignable == "project") == (project != "")
+}
+
+// ErrRolePlace reports a role given in a place it does not allow.
+type ErrRolePlace struct{ Role, Assignable string }
+
+func (e *ErrRolePlace) Error() string {
+	where := "globally"
+	if e.Assignable == "project" {
+		where = "in a project"
+	}
+	return fmt.Sprintf("role %q can only be given %s", e.Role, where)
+}
+
+// CheckPlace returns an ErrRolePlace when a's role cannot be given in its place, and an error wrapping
+// ErrNotFound when there is no such role. It locks the role's row until tx ends: LockRole waits for tx and
+// then sees what it gave, and a role that was changed first is read as it is now.
+func CheckPlace(ctx context.Context, tx pgx.Tx, a Assignment) error {
+	var assignable string
+	if err := tx.QueryRow(ctx, "SELECT assignable FROM roles WHERE id = $1 FOR KEY SHARE", a.Role).Scan(&assignable); err != nil {
+		return fmt.Errorf("role %q: %w", a.Role, one(err))
+	}
+	if !AllowedIn(assignable, a.Project) {
+		return &ErrRolePlace{a.Role, assignable}
+	}
+	return nil
 }
 
 // Matrix returns the roles, the built-in ones first, and the rbac_state version they belong to,
 // read in one statement so the two agree.
 func Matrix(ctx context.Context, db DB) (roles []Role, version int64, err error) {
-	rows, err := db.Query(ctx, `SELECT (SELECT version FROM rbac_state), r.id, r.name, r.description,
+	rows, err := db.Query(ctx, `SELECT (SELECT version FROM rbac_state), r.id, r.name, r.description, r.assignable,
 			coalesce((SELECT json_object_agg(g.permission, g.scope) FROM role_grants g WHERE g.role_id = r.id), '{}')
 		FROM roles r
 		ORDER BY array_position(ARRAY['admin', 'user', 'viewer', 'own'], r.id), r.name, r.id`)
@@ -29,7 +62,7 @@ func Matrix(ctx context.Context, db DB) (roles []Role, version int64, err error)
 	defer rows.Close()
 	for rows.Next() {
 		var r Role
-		if err := rows.Scan(&version, &r.ID, &r.Name, &r.Description, &r.Grants); err != nil {
+		if err := rows.Scan(&version, &r.ID, &r.Name, &r.Description, &r.Assignable, &r.Grants); err != nil {
 			return nil, 0, err
 		}
 		roles = append(roles, r)
@@ -60,9 +93,10 @@ func insertGrants(ctx context.Context, tx pgx.Tx, id string, grants map[string]s
 	return nil
 }
 
-// CreateRole inserts r with its grants; a taken id returns ErrConflict.
+// CreateRole inserts r with its grants; an empty Assignable is both. A taken id returns ErrConflict.
 func CreateRole(ctx context.Context, tx pgx.Tx, r Role) error {
-	if _, err := tx.Exec(ctx, "INSERT INTO roles (id, name, description) VALUES ($1, $2, $3)", r.ID, r.Name, r.Description); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO roles (id, name, description, assignable) VALUES ($1, $2, $3, coalesce(nullif($4, ''), 'both'))",
+		r.ID, r.Name, r.Description, r.Assignable); err != nil {
 		return conflict(err)
 	}
 	if err := insertGrants(ctx, tx, r.ID, r.Grants); err != nil {
@@ -81,16 +115,15 @@ func RoleNameTaken(ctx context.Context, db DB, name, except string) (bool, error
 // LockRole locks the role id until tx ends and returns it, or ErrNotFound.
 func LockRole(ctx context.Context, tx pgx.Tx, id string) (Role, error) {
 	r := Role{ID: id}
-	err := tx.QueryRow(ctx, `SELECT name, description,
+	err := tx.QueryRow(ctx, `SELECT name, description, assignable,
 			coalesce((SELECT json_object_agg(g.permission, g.scope) FROM role_grants g WHERE g.role_id = r.id), '{}')
-		FROM roles r WHERE id = $1 FOR UPDATE`, id).Scan(&r.Name, &r.Description, &r.Grants)
+		FROM roles r WHERE id = $1 FOR UPDATE`, id).Scan(&r.Name, &r.Description, &r.Assignable, &r.Grants)
 	return r, one(err)
 }
 
-// UpdateRole replaces the name, description and grants of the role r.ID, which the caller locked
-// with LockRole.
+// UpdateRole replaces everything but the id of the role r.ID, which the caller locked with LockRole.
 func UpdateRole(ctx context.Context, tx pgx.Tx, r Role) error {
-	if _, err := tx.Exec(ctx, "UPDATE roles SET name = $2, description = $3 WHERE id = $1", r.ID, r.Name, r.Description); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE roles SET name = $2, description = $3, assignable = $4 WHERE id = $1", r.ID, r.Name, r.Description, r.Assignable); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM role_grants WHERE role_id = $1", r.ID); err != nil {

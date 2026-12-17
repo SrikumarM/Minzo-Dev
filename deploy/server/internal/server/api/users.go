@@ -131,17 +131,23 @@ func (s *Server) assignments(c *call, in []roleJSON) ([]store.Assignment, error)
 	return out, nil
 }
 
+// badPlace answers 400 to a role or project that is gone, and to a role that cannot be given there.
+func badPlace(err error) error {
+	var place *store.ErrRolePlace
+	if errors.Is(err, store.ErrNotFound) || errors.As(err, &place) {
+		return badRequest("%v", err)
+	}
+	return err
+}
+
 // replaceRoles applies want, writes one role.assign or role.revoke row per change and returns the
 // removed assignments. Without Admin, a caller cannot change their own assignments, so no one makes
 // themselves an approver; the caller's grants in each added or removed assignment's project must
 // cover its role; and an added approver role needs approverRole (plan R27, ADR 0022 Guards).
 func (s *Server) replaceRoles(c *call, tx pgx.Tx, userID int64, want []store.Assignment) ([]store.Assignment, error) {
 	added, removed, err := store.ReplaceRoles(c.ctx(), tx, userID, want)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, badRequest("%v", err)
-	}
 	if err != nil {
-		return nil, err
+		return nil, badPlace(err)
 	}
 	changed := slices.Concat(added, removed)
 	if userID == c.p.User.ID && len(changed) > 0 && !c.p.Holds(rbac.AdminRole, "") {

@@ -14,7 +14,7 @@
 // Retention form: labelled number fields and one Save.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { POLICY_GROUPS, policyBody, policyForm } from '../lib/admin.js';
+import { moveMapping, POLICY_GROUPS, policyBody, policyForm, rolesFor } from '../lib/admin.js';
 import { everyPage } from '../lib/dashboard.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
@@ -401,7 +401,7 @@ function ProviderForm({ provider, session, onClose }) {
     setForm({ ...form, kind, scopes: Object.values(SCOPES).includes(form.scopes) ? SCOPES[kind] : form.scopes });
   };
   const check = (k) => (e) => setForm({ ...form, [k]: e.target.checked });
-  const setMap = (i, k) => (e) => setForm({ ...form, groupRoles: form.groupRoles.map((g, j) => (j === i ? { ...g, [k]: e.target.value } : g)) });
+  const setMap = (i, change) => setForm({ ...form, groupRoles: form.groupRoles.map((g, j) => (j === i ? { ...g, ...change } : g)) });
   const submit = async () => {
     const { kind, name, issuer, clientId, clientSecret, scopes, buttonLabel, enabled, groupClaim, autoCreate, linkByEmail, allowPrivate } = form;
     const { authUrl, tokenUrl, userinfoUrl, tokenAuth, subClaim, emailClaim, nameClaim, usernameClaim, trustEmail } = form;
@@ -517,7 +517,7 @@ function ProviderForm({ provider, session, onClose }) {
       <fieldset className="mt-2 border-t border-rule pt-3">
         <legend className="pr-2 text-sm font-semibold">Group mappings</legend>
         <p className="mb-3 max-w-[64ch] text-sm text-ink-2">
-          Each sign-in gives the role of every mapping whose group the token names, and removes roles a mapping gave when the group is gone. Roles an admin gave by hand are kept.
+          Each sign-in gives the role of every mapping whose group the token names, and removes roles a mapping gave when the group is gone. Roles an admin gave by hand are kept. The roles offered are the ones that can be used in the place picked under Project.
         </p>
         <Field label="Group claim" hint={oauth2 ? 'The userinfo field that lists the groups, such as groups or roles.' : 'The ID token claim that lists the groups, such as groups or roles.'}>
           <input spellCheck={false} value={form.groupClaim} onChange={set('groupClaim')} />
@@ -525,11 +525,12 @@ function ProviderForm({ provider, session, onClose }) {
         {form.groupRoles.map((g, i) => (
           <div key={i} className="mb-2 flex flex-wrap items-end gap-2">
             <Field label="Group">
-              <input spellCheck={false} value={g.group} onChange={setMap(i, 'group')} />
+              <input spellCheck={false} value={g.group} onChange={(e) => setMap(i, { group: e.target.value })} />
             </Field>
             <Field label="Role">
-              <select value={g.role} onChange={setMap(i, 'role')}>
-                {session.roles.map((r) => (
+              <select required value={g.role} onChange={(e) => setMap(i, { role: e.target.value })}>
+                {!g.role && <option value="">Choose a role</option>}
+                {rolesFor(session.roles, g.project ? 'project' : 'global', [g.role]).map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name}
                   </option>
@@ -537,7 +538,7 @@ function ProviderForm({ provider, session, onClose }) {
               </select>
             </Field>
             <Field label="Project">
-              <select value={g.project} onChange={setMap(i, 'project')}>
+              <select value={g.project} onChange={(e) => setMap(i, moveMapping(g, e.target.value, session.roles))}>
                 <option value="">Global</option>
                 {session.projects.map((p) => (
                   <option key={p} value={p}>
@@ -551,7 +552,7 @@ function ProviderForm({ provider, session, onClose }) {
             </button>
           </div>
         ))}
-        <button type="button" onClick={() => setForm({ ...form, groupRoles: [...form.groupRoles, { group: '', role: session.roles[0]?.id ?? '', project: '' }] })}>
+        <button type="button" onClick={() => setForm({ ...form, groupRoles: [...form.groupRoles, { group: '', role: rolesFor(session.roles, 'global')[0]?.id ?? '', project: '' }] })}>
           Add mapping
         </button>
       </fieldset>

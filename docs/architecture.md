@@ -621,3 +621,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | 0070 | Each user signs in with a local password, single sign-on, or both, set on the user |
 | 0071 | Every critical change can wait for other people's approval |
 | 0072 | A user can hold several roles globally and in each project, and they add up |
+| 0073 | A role says where it can be given: globally, in projects, or both |

@@ -396,6 +396,16 @@ their own requests. The grants of your roles stay as they are.
 3. A request that waits during the upgrade keeps the number of approvals it was made with. When too few
    people can approve now, it never gets them: withdraw or reject it, and ask again.
 
+### Upgrading to where a role can be given (migration 0078)
+
+| Migration | What it changes |
+|---|---|
+| `0078_role_places.sql` | Lets a role say where it can be given: globally, in projects, or both (ADR 0073). Every role starts as both, so nobody's access changes. Nothing is limited until you edit a role ([rbac.md](rbac.md#roles)). |
+
+1. Back up the database first. There is no rollback script.
+2. Approve or reject waiting requests to create or change a role before the upgrade. Afterwards an approval
+   of one answers `409`, because the request does not say where the role can be given. Reject it and ask again.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |

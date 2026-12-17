@@ -72,6 +72,17 @@ export function rolesBody(form) {
   return [...form.global.map((role) => ({ role, project: null })), ...rows];
 }
 
+// rolesFor is the roles that can be given in place ("global" or "project"), and those in held whatever
+// their place, so a field never hides a role it already holds.
+export const rolesFor = (roles, place, held = []) => roles.filter((r) => ['both', place].includes(r.assignable) || held.includes(r.id));
+
+// moveMapping is a group mapping moved to project ('' is global). A role that cannot be given there is
+// cleared, so the form asks for another one.
+export function moveMapping(mapping, project, roles) {
+  const fits = rolesFor(roles, project ? 'project' : 'global').some((r) => r.id === mapping.role);
+  return { ...mapping, project, role: fits ? mapping.role : '' };
+}
+
 // changes is the part of after that differs from before, so a save does not write back what someone
 // else changed since the form opened. Role lists compare without their order.
 export function changes(before, after) {

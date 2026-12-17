@@ -396,7 +396,8 @@ func UserByEmail(ctx context.Context, db DB, email string) (User, error) {
 // SyncSourcedRoles applies a provider mapping's wanted assignments to a user, under the user's
 // row lock: it adds each one the user does not hold yet and removes source's assignments the mapping
 // no longer wants. An assignment an admin made is never touched, also when the mapping wants the same
-// one. A project in want that does not exist is skipped. keep reports whether removing an assignment
+// one. A project in want that does not exist is skipped, and so is a role that cannot be given there: a
+// sign-in can carry a mapping that was changed since it began. keep reports whether removing an assignment
 // is allowed; it guards the last global Admin.
 func SyncSourcedRoles(ctx context.Context, tx pgx.Tx, userID int64, source string, want []Assignment, keep func(Assignment) (bool, error)) (added, removed []Assignment, err error) {
 	if err := lockUser(ctx, tx, userID); err != nil {
@@ -406,7 +407,8 @@ func SyncSourcedRoles(ctx context.Context, tx pgx.Tx, userID int64, source strin
 		tag, err := tx.Exec(ctx, `INSERT INTO user_roles (user_id, role_id, project_id, source)
 			SELECT $1, $2, p.id, $4 FROM (SELECT NULL::bigint AS id WHERE $3 = ''
 				UNION ALL SELECT id FROM projects WHERE name = $3 AND $3 <> '') p
-			ON CONFLICT DO NOTHING`, userID, w.Role, w.Project, source)
+			JOIN roles r ON r.id = $2 AND r.assignable IN ('both', CASE WHEN $3 = '' THEN 'global' ELSE 'project' END)
+			FOR KEY SHARE OF r ON CONFLICT DO NOTHING`, userID, w.Role, w.Project, source)
 		if err != nil {
 			return nil, nil, err
 		}

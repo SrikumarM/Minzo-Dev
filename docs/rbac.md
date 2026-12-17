@@ -19,6 +19,7 @@ Related: [security.md](security.md), [api/rest.md](api/rest.md), [environments-a
 - [Migration 0013 (M14e)](#migration-0013-m14e)
 - [Migration 0022 (global template libraries)](#migration-0022-global-template-libraries)
 - [Migration 0077 (several roles per user)](#migration-0077-several-roles-per-user)
+- [Migration 0078 (where a role can be given)](#migration-0078-where-a-role-can-be-given)
 - [Authentication](#authentication)
 - [Audit log](#audit-log)
 - [Open items](#open-items)
@@ -44,6 +45,16 @@ Two M14 roles survive as ordinary editable roles, with the access they had befor
 | Developer | `developer` | Teams that own pipelines: create pipelines, queue and cancel runs |
 
 A role identifier, built-in or custom, is the value used in an approval check's `approverRoles`. The checks are validated against the live roles when they are saved.
+
+Each role also says where it can be given (ADR 0073), `assignable` in the API:
+
+| Where | `assignable` | What it means |
+|---|---|---|
+| Globally and in projects | `both` | The default, and what Admin always is |
+| Globally only | `global` | It cannot be given in a project |
+| In projects only | `project` | It cannot be given globally, and it cannot hold a permission that is judged Global (the Judged column below), because that counts only in a global role |
+
+The server refuses the role in any other place: to a user, and in a group mapping of a sign-in provider. It does not change what a role gives where it is held.
 
 ## Permission matrix
 
@@ -214,7 +225,7 @@ Environments belong to a project, so their routes are judged in the environment'
 - **No escalation.** A user can create a role only with grants they hold themselves, globally, at the same or wider scope, and edit one only when they hold every grant it has now and every grant it will have. They can assign a role in a project, or remove or replace an assignment there, only when their own grants in that project cover every grant of the role involved. Resetting another user's password, and disabling or enabling another user, need the same cover of every grant the target holds, so a user administrator cannot take over or lock out an account more powerful than their own. Admin covers everything. A refusal is `403 escalation`, naming the missing permissions.
 - **No self-service approver status.** A user who is not a global Admin cannot add, change or remove their own assignments (`403 self_assignment`), so no one can make themselves an approver. Approvers are matched by role id, not by grants, so a user who is not a global Admin also cannot create a user with, or assign, a role that an approval check's `approverRoles` names, nor reset the password of or disable a user who holds one, unless they hold that role themselves in the same project or globally. Otherwise a user administrator could make or take over an approver account and approve as it. A refusal under this rule is `403 approver_role`. Both refusals are audited like the other refusals.
 - **Last Admin.** The API refuses to disable, demote or remove the last enabled user who holds Admin in a global assignment: `409 last_admin`, and nothing changes. `minzo-server bootstrap-admin` and its `--force` recovery work as before ([Bootstrap admin](#bootstrap-admin)).
-- **Locked and in-use roles.** Editing or deleting `admin` gives `409 locked`. A role still held by a user, or named in an approval check's `approverRoles`, cannot be deleted: `409 in_use`, naming each user and check.
+- **Locked and in-use roles.** Editing or deleting `admin` gives `409 locked`. A role still held by a user, or named in an approval check's `approverRoles`, cannot be deleted: `409 in_use`, naming each user and check. A role cannot be limited to other places while a user holds it, or a group mapping of a sign-in provider gives it, in a place it would no longer allow: also `409 in_use`, naming each user and provider.
 
 ## Enforcement
 
@@ -405,6 +416,10 @@ Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-pref
 
 Migration `0077_several_roles.sql` lets a user hold several roles in one place (ADR 0072). It changes no assignment. The new rule can still give people more, because their global roles now count in the projects where they also hold a role, for approvals too. [configuration.md](configuration.md#upgrading-to-several-roles-per-user-migration-0077) has the query that lists them.
 
+## Migration 0078 (where a role can be given)
+
+Migration `0078_role_places.sql` adds `assignable` to roles (ADR 0073) and sets it to `both` for every role, built-in and custom. It changes no grant and no assignment, so nobody gains or loses access. Nothing is limited until someone edits a role.
+
 ## Authentication
 
 ### Passwords
@@ -557,7 +572,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 |---|---|
 | Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password`, `disabled`, `locked`, `local_off` or `otp_expired` for a password sign-in, `sso_off` among those of a single sign-on), `auth.mfa_failed`, `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.setup_admin`, `auth.password_change`, `user.preferences_update`, `auth.settings_update` (with the keys that changed), `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete` (both provider kinds) |
 | Two-step sign-in and identities | `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_self_reset`, `user.mfa_resync`, `user.mfa_reset`, `user.identity_link` |
-| Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.delete`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants), `role.delete` |
+| Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.delete`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants, and where the role can be given), `role.delete` |
 | API tokens | `apitoken.create`, `apitoken.revoke` |
 | Projects | `project.create`, `project.delete` (name, `force`, the count of each kind of child, the artifact and cache bytes, and the users left with no role) |
 | Connections | `connection.create`, `connection.update`, `connection.delete` |

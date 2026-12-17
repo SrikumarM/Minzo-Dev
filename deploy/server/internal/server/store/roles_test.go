@@ -4,9 +4,11 @@ package store_test
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/store"
@@ -55,10 +57,10 @@ func TestRoleWrites(t *testing.T) {
 
 	err := tx(func(tx pgx.Tx) error {
 		old, err := store.LockRole(ctx, tx, "qa")
-		if err != nil || old.Name != "QA" || !maps.Equal(old.Grants, qa.Grants) {
+		if err != nil || old.Name != "QA" || old.Assignable != "both" || !maps.Equal(old.Grants, qa.Grants) {
 			t.Fatalf("locked %+v, %v", old, err)
 		}
-		return store.UpdateRole(ctx, tx, store.Role{ID: "qa", Name: "Testers", Grants: map[string]string{"runs.view": "all"}})
+		return store.UpdateRole(ctx, tx, store.Role{ID: "qa", Name: "Testers", Assignable: "project", Grants: map[string]string{"runs.view": "all"}})
 	})
 	if err != nil || version() != v+2 || !maps.Equal(grants("qa"), map[string]string{"runs.view": "all"}) {
 		t.Fatalf("after update: %v, version %d, grants %v", err, version(), grants("qa"))
@@ -118,5 +120,96 @@ func TestRoleUses(t *testing.T) {
 	}
 	if got, _ := store.ApprovalChecksNaming(ctx, pool, "developer"); len(got) != 0 {
 		t.Fatalf("checks naming developer: %v", got)
+	}
+}
+
+// TestRolePlaceRace: a role limited to projects while someone gives it globally is not given, by hand or at
+// a sign-in, whichever of the two began first (ADR 0073).
+func TestRolePlaceRace(t *testing.T) {
+	pool := storetest.New(t)
+	u := mustUser(t, pool, "dev.tan")
+	viewer := store.Assignment{Role: "viewer"}
+	var place *store.ErrRolePlace
+	gives := map[string]func(pgx.Tx) error{
+		"by hand": func(tx pgx.Tx) error {
+			_, _, err := store.ReplaceRoles(ctx, tx, u.ID, []store.Assignment{viewer})
+			if !errors.As(err, &place) {
+				return fmt.Errorf("got %v, want ErrRolePlace", err)
+			}
+			return nil
+		},
+		"at a sign-in": func(tx pgx.Tx) error {
+			added, _, err := store.SyncSourcedRoles(ctx, tx, u.ID, "oidc:1", []store.Assignment{viewer, {Role: "gone"}}, nil)
+			if err != nil || len(added) != 0 {
+				return fmt.Errorf("gave %v, %v", added, err)
+			}
+			return nil
+		},
+		"in a mapping": func(tx pgx.Tx) error {
+			if err := store.CheckPlace(ctx, tx, viewer); !errors.As(err, &place) {
+				return fmt.Errorf("got %v, want ErrRolePlace", err)
+			}
+			return nil
+		},
+	}
+	set := func(tx pgx.Tx, assignable string) {
+		t.Helper()
+		r, err := store.LockRole(ctx, tx, "viewer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Assignable = assignable
+		if err := store.UpdateRole(ctx, tx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waiting := func() {
+		t.Helper()
+		for n := 0; n == 0; time.Sleep(10 * time.Millisecond) {
+			if err := pool.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, give := range gives {
+		done := make(chan error, 1)
+		err := store.InTx(ctx, pool, func(tx pgx.Tx) error {
+			set(tx, "project")
+			go func() { done <- store.InTx(ctx, pool, give) }()
+			waiting()
+			return nil
+		})
+		if err := errors.Join(err, <-done); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := store.InTx(ctx, pool, func(tx pgx.Tx) error { set(tx, "both"); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The other way round, the change of the role waits and then sees the holder.
+	done := make(chan error, 1)
+	err := store.InTx(ctx, pool, func(tx pgx.Tx) error {
+		if err := store.CheckPlace(ctx, tx, viewer); err != nil {
+			return err
+		}
+		go func() {
+			done <- store.InTx(ctx, pool, func(tx pgx.Tx) error {
+				if _, err := store.LockRole(ctx, tx, "viewer"); err != nil {
+					return err
+				}
+				h, err := store.Holders(ctx, tx)
+				if err == nil && len(h["viewer"]) != 1 {
+					err = fmt.Errorf("holders %v", h)
+				}
+				return err
+			})
+		}()
+		waiting()
+		_, _, err := store.ReplaceRoles(ctx, tx, u.ID, []store.Assignment{viewer})
+		return err
+	})
+	if err := errors.Join(err, <-done); err != nil {
+		t.Fatal(err)
 	}
 }

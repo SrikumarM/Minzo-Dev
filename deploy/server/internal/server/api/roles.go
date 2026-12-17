@@ -45,6 +45,7 @@ type roleDefJSON struct {
 	ID          string                         `json:"id"`
 	Name        string                         `json:"name"`
 	Description string                         `json:"description"`
+	Assignable  string                         `json:"assignable"` // "global", "project" or "both"
 	Grants      map[rbac.Permission]rbac.Scope `json:"grants,omitzero"`
 	Holders     []holderJSON                   `json:"holders,omitzero"`
 }
@@ -62,7 +63,7 @@ func (s *Server) roles(c *call) error {
 	}
 	items := []roleDefJSON{}
 	for _, r := range s.rbac.Matrix().Roles() {
-		out := roleDefJSON{ID: r.ID, Name: r.Name, Description: r.Description}
+		out := roleDefJSON{ID: r.ID, Name: r.Name, Description: r.Description, Assignable: r.Assignable}
 		if full {
 			out.Grants, out.Holders = r.Grants, []holderJSON{}
 			for _, h := range holders[r.ID] {
@@ -84,6 +85,7 @@ type roleBody struct {
 	ID          *string
 	Name        *string
 	Description *string
+	Assignable  *string
 	Grants      *map[rbac.Permission]string
 }
 
@@ -101,6 +103,12 @@ func (b roleBody) apply(r *store.Role) error {
 		}
 		r.Description = *b.Description
 	}
+	if b.Assignable != nil {
+		if !slices.Contains([]string{"global", "project", "both"}, *b.Assignable) {
+			return badRequest("assignable must be global, project or both")
+		}
+		r.Assignable = *b.Assignable
+	}
 	if b.Grants != nil {
 		r.Grants = map[string]string{}
 		for p, scope := range *b.Grants {
@@ -116,6 +124,18 @@ func (b roleBody) apply(r *store.Role) error {
 			r.Grants[string(p)] = scope
 		}
 	}
+	if r.Assignable == "project" {
+		var idle []string
+		for p := range r.Grants {
+			if e, ok := rbac.Lookup(rbac.Permission(p)); ok && e.Judged == rbac.Global {
+				idle = append(idle, p)
+			}
+		}
+		if len(idle) > 0 {
+			slices.Sort(idle)
+			return badRequest("a role that can only be given in a project cannot hold %s, which only counts in a global role", strings.Join(idle, ", "))
+		}
+	}
 	return nil
 }
 
@@ -129,7 +149,7 @@ func scopes(grants map[string]string) map[rbac.Permission]rbac.Scope {
 }
 
 func toRoleDef(r store.Role) roleDefJSON {
-	return roleDefJSON{ID: r.ID, Name: r.Name, Description: r.Description, Grants: scopes(r.Grants)}
+	return roleDefJSON{ID: r.ID, Name: r.Name, Description: r.Description, Assignable: r.Assignable, Grants: scopes(r.Grants)}
 }
 
 // refusal is a refused request whose code also names the rule in the access.denied row.
@@ -201,7 +221,7 @@ func (s *Server) createRole(c *call) error {
 	if b.Name == nil {
 		return badRequest("name must be 1 to 100 characters")
 	}
-	r := store.Role{ID: *b.ID, Grants: map[string]string{}}
+	r := store.Role{ID: *b.ID, Assignable: "both", Grants: map[string]string{}}
 	if err := b.apply(&r); err != nil {
 		return err
 	}
@@ -219,7 +239,8 @@ func (s *Server) createRole(c *call) error {
 		if err != nil {
 			return err
 		}
-		return c.audit(tx, "role.create", "role", r.ID, map[string]any{"name": r.Name, "description": r.Description, "grants": r.Grants})
+		return c.audit(tx, "role.create", "role", r.ID, map[string]any{"name": r.Name, "description": r.Description,
+			"assignable": r.Assignable, "grants": r.Grants})
 	})
 	if err != nil {
 		return err
@@ -228,8 +249,55 @@ func (s *Server) createRole(c *call) error {
 	return nil
 }
 
-// updateRole changes a role's name, description or grants; its id never changes. The caller must
-// cover the grants the role holds now as well as the new ones, so no one edits a role above them.
+// heldBy says who holds a role, and where.
+func heldBy(h store.Holder) string { return "held by " + h.Username + " " + inPlace(h.Project) }
+
+func inPlace(project string) string {
+	if project == "" {
+		return "globally"
+	}
+	return "in " + project
+}
+
+// inUse refuses with 409 in_use a change of role id that its uses rule out.
+func inUse(id string, uses []string) error {
+	if len(uses) == 0 {
+		return nil
+	}
+	return refusal(http.StatusConflict, "in_use", "role %s is in use: %s", id, strings.Join(uses, "; "))
+}
+
+// misplaced refuses with 409 in_use when someone holds r, which the caller locked, in a place r no longer
+// allows, or when a sign-in provider's group mapping gives it there.
+func misplaced(c *call, tx pgx.Tx, r store.Role) error {
+	holders, err := store.Holders(c.ctx(), tx)
+	if err != nil {
+		return err
+	}
+	providers, err := store.ListOIDCProviders(c.ctx(), tx)
+	if err != nil {
+		return err
+	}
+	var uses []string
+	for _, h := range holders[r.ID] {
+		if !store.AllowedIn(r.Assignable, h.Project) {
+			uses = append(uses, heldBy(h))
+		}
+	}
+	for _, p := range providers {
+		for _, g := range p.GroupRoles {
+			use := "given " + inPlace(g.Project) + " by a group mapping of " + p.Name
+			if g.Role == r.ID && !store.AllowedIn(r.Assignable, g.Project) && !slices.Contains(uses, use) {
+				uses = append(uses, use)
+			}
+		}
+	}
+	return inUse(r.ID, uses)
+}
+
+// updateRole changes a role's name, description, grants or where it can be given; its id never changes.
+// The caller must cover the grants the role holds now as well as the new ones, so no one edits a role
+// above them.
 func (s *Server) updateRole(c *call) error {
 	var b roleBody
 	if err := decode(c, &b); err != nil {
@@ -260,11 +328,16 @@ func (s *Server) updateRole(c *call) error {
 		if err := escalation(append(c.covers(scopes(old.Grants), ""), c.covers(scopes(r.Grants), "")...)); err != nil {
 			return err
 		}
+		if r.Assignable != old.Assignable {
+			if err := misplaced(c, tx, r); err != nil {
+				return err
+			}
+		}
 		if err := store.UpdateRole(c.ctx(), tx, r); err != nil {
 			return err
 		}
-		return c.audit(tx, "role.update", "role", id, map[string]any{"name": r.Name, "description": r.Description,
-			"before": map[string]any{"name": old.Name, "description": old.Description}, "old": old.Grants, "new": r.Grants})
+		return c.audit(tx, "role.update", "role", id, map[string]any{"name": r.Name, "description": r.Description, "assignable": r.Assignable,
+			"before": map[string]any{"name": old.Name, "description": old.Description, "assignable": old.Assignable}, "old": old.Grants, "new": r.Grants})
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("role")
@@ -297,17 +370,13 @@ func (s *Server) deleteRole(c *call) error {
 		}
 		var uses []string
 		for _, h := range holders[id] {
-			where := "globally"
-			if h.Project != "" {
-				where = "in " + h.Project
-			}
-			uses = append(uses, "held by "+h.Username+" "+where)
+			uses = append(uses, heldBy(h))
 		}
 		for _, e := range envs {
 			uses = append(uses, "named by the approval check of "+e)
 		}
-		if len(uses) > 0 {
-			return refusal(http.StatusConflict, "in_use", "role %s is in use: %s", id, strings.Join(uses, "; "))
+		if err := inUse(id, uses); err != nil {
+			return err
 		}
 		if err := store.DeleteRole(c.ctx(), tx, id); err != nil {
 			return err

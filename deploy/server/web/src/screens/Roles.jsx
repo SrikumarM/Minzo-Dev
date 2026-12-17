@@ -2,16 +2,16 @@
 //
 // Roles (plan R14, R22, R23): every role with its permission and holder counts; create from
 // scratch or as a clone, edit and delete. The editor shows the catalogue (GET /api/permissions) by
-// menu, screen and action with a scope per ownable grant, and beside it the sidebar the role
-// reaches. Admin is locked and the screen says why. The server refuses a grant the caller does not
+// menu, screen and action with a scope per ownable grant, where the role can be given, and the
+// sidebar it reaches. Admin is locked and the screen says why. The server refuses a grant the caller does not
 // hold, and a delete while the role is in use; its message shows where the action was taken.
 import { Fragment, useState } from 'react';
 import { api } from '../lib/api.js';
-import { grant, heldCount, menus, reach, roleId, setPerms } from '../lib/grants.js';
+import { fitting, grant, heldCount, menus, offered, reach, roleId, setPerms } from '../lib/grants.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
-import { Field } from '../ui/Field.jsx';
+import { Field, LABEL } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -22,6 +22,14 @@ import { Toolbar } from '../ui/Toolbar.jsx';
 
 const ADMIN = 'admin';
 const LOCKED = 'Admin holds every permission, including those later releases add. It cannot be edited or deleted, so no role change can lock everyone out.';
+
+// PLACES is where a role can be given, its assignable value.
+const PLACES = [
+  { id: 'global', label: 'Global only', hint: 'Given for the whole server. It counts in every project.', reaches: 'Held globally.' },
+  { id: 'project', label: 'Project only', hint: 'Given in chosen projects. Global permissions are not offered.', reaches: 'Held in a project.' },
+  { id: 'both', label: 'Both', hint: 'Given globally or in chosen projects.', reaches: 'Held globally. Held in a project, it does not reach the global screens, such as Users or Audit log.' },
+];
+const placeOf = (id) => PLACES.find((p) => p.id === id);
 
 // screenIds is every permission id shown under one editor screen (across its areas).
 const screenIds = (s) => s.areas.flatMap((a) => a.entries.map((e) => e.id));
@@ -80,6 +88,7 @@ export default function Roles({ session }) {
                       <span className="font-semibold">{r.name}</span>
                       <span className="font-mono text-xs text-ink-2">{r.id}</span>
                       {locked && <Chip lamp="disabled">Locked</Chip>}
+                      {r.assignable !== 'both' && <span className="rounded-chip bg-tint px-[7px] py-px text-xs font-semibold text-ink-2">{placeOf(r.assignable).label}</span>}
                     </span>
                     {r.description && <span className="mt-0.5 block max-w-[72ch] text-[12.5px] text-ink-2">{r.description}</span>}
                     {locked && <span className="mt-0.5 block max-w-[72ch] text-[12.5px] text-ink-2">{LOCKED}</span>}
@@ -109,9 +118,9 @@ export default function Roles({ session }) {
 // into the new role, plan R23). In view the fields are read-only.
 function RoleDialog({ kind, role, catalogue, onClose }) {
   const [f, setF] = useState(() => {
-    if (kind === 'new') return { name: '', id: '', description: '', grants: {} };
+    if (kind === 'new') return { name: '', id: '', description: '', assignable: 'both', grants: {} };
     const name = kind === 'clone' ? `${role.name} copy` : role.name;
-    return { name, id: kind === 'clone' ? roleId(name) : role.id, description: role.description, grants: { ...role.grants } };
+    return { name, id: kind === 'clone' ? roleId(name) : role.id, description: role.description, assignable: role.assignable, grants: { ...role.grants } };
   });
   const [idTyped, setIdTyped] = useState(false);
   const act = useAction();
@@ -121,11 +130,14 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
   const setName = (name) => setF({ ...f, name, ...(creating && !idTyped ? { id: roleId(name) } : {}) });
   const setGrant = (perm, scope) => setF({ ...f, grants: grant(catalogue, f.grants, perm, scope) });
   const setGrants = (grants) => setF({ ...f, grants });
-  const tree = menus(catalogue);
-  const allIds = catalogue.map((e) => e.id);
+  const shown = offered(catalogue, f.assignable);
+  const tree = menus(shown);
+  const allIds = shown.map((e) => e.id);
+  const grants = fitting(catalogue, f.grants, f.assignable);
+  const dropped = Object.keys(f.grants).length - Object.keys(grants).length;
 
   const submit = async () => {
-    const body = { name: f.name, description: f.description, grants: f.grants };
+    const body = { name: f.name, description: f.description, assignable: f.assignable, grants };
     const ok = await act.run(() =>
       creating ? api('/api/roles', { method: 'POST', body: { ...body, id: f.id } }) : api(`/api/roles/${role.id}`, { method: 'PATCH', body }),
     );
@@ -168,7 +180,26 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
         <Field label="Description">
           <input maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
         </Field>
-        <Reach catalogue={catalogue} grants={f.grants} />
+        <fieldset className="mb-3.5 min-w-0">
+          <legend className={`${LABEL} mb-1.5`}>Can be used</legend>
+          <div className="grid gap-x-5 gap-y-2 sm:grid-cols-3">
+            {PLACES.map((p) => (
+              <div key={p.id}>
+                <label className="flex items-center gap-2 max-sm:min-h-11 [&>input]:size-4 [&>input]:flex-none">
+                  <input type="radio" name="assignable" aria-describedby={`place-${p.id}`} checked={f.assignable === p.id} onChange={() => setF({ ...f, assignable: p.id })} />
+                  {p.label}
+                </label>
+                <p id={`place-${p.id}`} className="pl-6 text-sm text-ink-2">
+                  {p.hint}
+                </p>
+              </div>
+            ))}
+          </div>
+          <p role="status" className="mt-2 text-sm text-ink-2">
+            {dropped > 0 && `${dropped} ticked ${dropped === 1 ? 'permission works' : 'permissions work'} only globally, so the role is saved without ${dropped === 1 ? 'it' : 'them'}.`}
+          </p>
+        </fieldset>
+        <Reach catalogue={catalogue} grants={grants} hint={placeOf(f.assignable).reaches} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold">Permissions</h3>
           <Bulk catalogue={catalogue} grants={f.grants} ids={allIds} setGrants={setGrants} />
@@ -207,7 +238,7 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
                         <Fragment key={a.area}>
                           {(s.areas.length > 1 || a.area !== s.screen) && <p className="col-span-full px-1 pt-1.5 text-xs text-ink-2">{a.area}</p>}
                           {a.entries.map((e) => (
-                            <Permission key={e.id} entry={e} scope={f.grants[e.id]} onChange={setGrant} />
+                            <Permission key={e.id} entry={e} scope={f.grants[e.id]} globalOnly={f.assignable === 'both' && e.judged === 'global'} onChange={setGrant} />
                           ))}
                         </Fragment>
                       ))}
@@ -224,13 +255,19 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
 }
 
 // Permission is one catalogue grant: a tick, and for an ownable one that is granted, its scope.
-function Permission({ entry, scope, onChange }) {
+// globalOnly marks one that does nothing where the role is held in a project.
+function Permission({ entry, scope, globalOnly, onChange }) {
   return (
     <div className="flex min-h-9 items-center justify-between gap-3.5 rounded-chip px-1 py-1 hover:bg-tint">
       <label className={`flex flex-1 cursor-pointer items-center gap-2.5 ${scope ? '' : 'text-ink-2'}`}>
-        <input type="checkbox" checked={Boolean(scope)} onChange={(e) => onChange(entry.id, e.target.checked ? 'all' : null)} />
+        <input type="checkbox" aria-describedby={globalOnly ? `${entry.id}-place` : undefined} checked={Boolean(scope)} onChange={(e) => onChange(entry.id, e.target.checked ? 'all' : null)} />
         {entry.label}
       </label>
+      {globalOnly && (
+        <span id={`${entry.id}-place`} className="text-xs whitespace-nowrap text-ink-2">
+          Global only
+        </span>
+      )}
       {scope && entry.ownable && (
         <select className="min-h-7 w-auto py-0.5 text-sm max-sm:min-h-11" aria-label={`Scope of ${entry.label}`} value={scope} onChange={(e) => onChange(entry.id, e.target.value)}>
           <option value="all">All items</option>
@@ -242,14 +279,14 @@ function Permission({ entry, scope, onChange }) {
 }
 
 // Reach is the sidebar the role opens, as a user holding it everywhere would see it (plan R23).
-function Reach({ catalogue, grants }) {
+function Reach({ catalogue, grants, hint }) {
   const groups = reach(catalogue, grants);
   return (
     <section className="mt-1 mb-6 border-y border-rule py-3" aria-labelledby="reach-title">
       <h3 id="reach-title" className="text-base font-bold">
         Reaches
       </h3>
-      <p className="mt-0.5 text-sm text-ink-2">Held globally. Held in a project, it does not reach the global screens, such as Tasks or Users.</p>
+      <p className="mt-0.5 text-sm text-ink-2">{hint}</p>
       {groups.map((g) => (
         <div key={g.label ?? g.items[0].label} className="mt-2.5">
           {g.label && <p className="mb-1 text-xs text-ink-2">{g.label}</p>}

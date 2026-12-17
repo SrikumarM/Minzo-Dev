@@ -327,6 +327,11 @@ func (s *Server) saveOIDCProvider(c *call) error {
 				return badRequest("the kind of a provider cannot be changed; add a provider of the other kind instead")
 			}
 		}
+		for _, a := range mapped {
+			if err := store.CheckPlace(c.ctx(), tx, a); err != nil {
+				return badPlace(err)
+			}
+		}
 		if err = approverRole(c, tx, mapped); err != nil {
 			return err
 		}

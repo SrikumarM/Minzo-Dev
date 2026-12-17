@@ -83,4 +83,15 @@ export function reach(catalogue, grants) {
     .filter((g) => g.items.length);
 }
 
+// offered is the part of the catalogue a role can use where it is given (assignable: "global",
+// "project" or "both"): a permission judged globally does nothing for a role given in projects only.
+export const offered = (catalogue, assignable) => (assignable === 'project' ? catalogue.filter((e) => e.judged !== 'global') : catalogue);
+
+// fitting is the part of grants to send for a role with assignable. The editor keeps the whole set, so
+// choosing another place before saving brings the others back.
+export function fitting(catalogue, grants, assignable) {
+  const usable = offered(catalogue, assignable).map((e) => e.id);
+  return Object.fromEntries(Object.entries(grants).filter(([id]) => usable.includes(id)));
+}
+
 export const roleId = roleSlug;

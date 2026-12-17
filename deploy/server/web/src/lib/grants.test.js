@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { grant, heldCount, menus, reach, roleId, setPerms } from './grants.js';
+import { fitting, grant, heldCount, menus, offered, reach, roleId, setPerms } from './grants.js';
 
 // A slice of GET /api/permissions, in its order.
 const e = (id, area, screen, judged, ownable) => ({ id, area, screen, label: id, judged, ownable });
@@ -107,6 +107,17 @@ test('setPerms grants or clears a whole group of permissions, through grant()', 
   // Clearing the group clears the view too, so nothing is left.
   assert.deepEqual(setPerms(CATALOGUE, on, ids, false), {});
   assert.equal(heldCount({ 'runs.view': 'all' }, ids), 1);
+});
+
+test('a role for projects only is offered, and sends, no permission judged globally', () => {
+  const held = { 'runs.view': 'own', 'pools.view': 'all', 'agents.view': 'own', 'guide.view': 'all' };
+  assert.deepEqual(fitting(CATALOGUE, held, 'project'), { 'runs.view': 'own', 'guide.view': 'all' });
+  // The screens with nothing left to offer go too.
+  assert.deepEqual(menus(offered(CATALOGUE, 'project')).flatMap((m) => m.screens.map((s) => s.screen)), ['Dashboard', 'Pipelines', 'Guide']);
+  for (const place of ['global', 'both']) {
+    assert.deepEqual(fitting(CATALOGUE, held, place), held);
+    assert.deepEqual(offered(CATALOGUE, place), CATALOGUE);
+  }
 });
 
 test('a role name proposes its id', () => {

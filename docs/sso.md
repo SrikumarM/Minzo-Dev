@@ -167,6 +167,9 @@ Deleting a mapping, also the last one, takes its role back at each person's next
 enabled global Admin is never removed. Group changes take effect at the next sign-in, not during a
 session.
 
+A role that can only be given globally, or only in projects ([rbac.md](rbac.md#roles)), can only be mapped
+there. While a mapping gives a role in a place, the role cannot be changed to one that does not allow it.
+
 Deleting a provider keeps its users; the roles its mappings gave become ordinary roles. Adding a
 provider with the same issuer again finds the same users.
 
