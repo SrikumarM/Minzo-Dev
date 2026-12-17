@@ -114,7 +114,7 @@ func Do(ctx context.Context, in map[string]string, conn *Connection) (Result, er
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return Result{}, err
+		return Result{}, withoutURL(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxBody))
@@ -145,6 +145,15 @@ func Do(ctx context.Context, in map[string]string, conn *Connection) (Result, er
 	return r, nil
 }
 
+// withoutURL drops the *url.Error around err: its text repeats the URL, whose query may hold a key.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
+
 // build makes the request: the base URL from conn or url, urlSuffix joined to it, auth from
 // conn, the headers and the body.
 func build(ctx context.Context, in map[string]string, conn *Connection) (*http.Request, error) {
@@ -167,7 +176,7 @@ func build(ctx context.Context, in map[string]string, conn *Connection) (*http.R
 	}
 	u, err := url.Parse(base + suffix)
 	if err != nil {
-		return nil, fmt.Errorf("input 'urlSuffix' makes an invalid URL: %v", err)
+		return nil, fmt.Errorf("input 'urlSuffix' makes an invalid URL: %v", withoutURL(err))
 	}
 	// A suffix such as '@169.254.169.254/' turns the base into user info and sends the
 	// request, with the connection's credentials, to another host (R19, AE10).
@@ -216,6 +225,7 @@ func build(ctx context.Context, in map[string]string, conn *Connection) (*http.R
 func absolute(s string) (*url.URL, error) {
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		s, _, _ = strings.Cut(s, "?") // the query may hold a key
 		return nil, fmt.Errorf("base URL '%s' is not an absolute http or https URL", s)
 	}
 	return u, nil

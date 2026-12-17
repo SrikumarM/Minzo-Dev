@@ -133,6 +133,16 @@ func TestURLWithoutConnection(t *testing.T) {
 	}
 }
 
+func TestErrorLeavesOutTheQuery(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // nothing listens there now
+	for _, u := range []string{srv.URL + "/ping?key=s3cr3t", "http://host/%zz?key=s3cr3t"} {
+		if _, err := Do(context.Background(), map[string]string{"url": u}, nil); err == nil || strings.Contains(err.Error(), "s3cr3t") {
+			t.Errorf("%s: got %v, want an error without the query", u, err)
+		}
+	}
+}
+
 func TestRedirectNotFollowed(t *testing.T) {
 	var followed atomic.Bool
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
