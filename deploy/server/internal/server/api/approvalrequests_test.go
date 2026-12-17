@@ -27,21 +27,21 @@ func approvalRequestMatrixRows() []matrixRow {
 		return "/api/approval-requests/" + itoa(id)
 	}
 	return []matrixRow{
-		{"GET", "/api/approval-requests", "ynynnyyy", static("/api/approval-requests", nil)},
-		{"POST", "/api/approval-requests/{id}/approve", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/approval-requests", "yyyyyyyy", static("/api/approval-requests", nil)},
+		{"POST", "/api/approval-requests/{id}/approve", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return made(f, f.target.ID) + "/approve", map[string]string{}
 		}},
-		{"POST", "/api/approval-requests/{id}/reject", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/approval-requests/{id}/reject", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return made(f, f.target.ID) + "/reject", map[string]string{"comment": "no"}
 		}},
-		{"POST", "/api/approval-requests/{id}/cancel", "ynynnyyy", func(f *fixtures, u store.User) (string, any) {
+		{"POST", "/api/approval-requests/{id}/cancel", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
 			by := u.ID
 			if by == 0 {
 				by = f.target.ID
 			}
 			return made(f, by) + "/cancel", nil
 		}},
-		{"POST", "/api/approval-requests/{id}/secret", "ynynnyyy", func(f *fixtures, u store.User) (string, any) {
+		{"POST", "/api/approval-requests/{id}/secret", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
 			by := u.ID
 			if by == 0 {
 				by = f.target.ID
@@ -53,7 +53,7 @@ func approvalRequestMatrixRows() []matrixRow {
 			}
 			return path + "/secret", nil
 		}},
-		{"GET", "/api/approval-requests/settings", "ynynnyyy", static("/api/approval-requests/settings", nil)},
+		{"GET", "/api/approval-requests/settings", "yyyyyyyy", static("/api/approval-requests/settings", nil)},
 		{"PUT", "/api/approval-requests/settings", "ynnnnnnn", static("/api/approval-requests/settings", map[string]any{"approvals": 0, "kinds": []string{}})},
 	}
 }
@@ -396,24 +396,86 @@ func TestRequestApproversMatchCan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, project := range []string{"", "web", "other"} {
-		want := 0
-		for _, u := range us {
-			if matrix.Principal(u).Can(rbac.RequestsApprove, project) {
-				want++
-			}
-		}
-		if got, err := store.OtherRequestApprovers(ctx, e.pool, me.ID, project, false); err != nil || got != want {
-			t.Errorf("project %q: %d approvers, want %d: %v", project, got, want, err)
-		}
-	}
 	want := 0
 	for _, u := range us {
-		if matrix.Principal(u).CanSomewhere(rbac.RequestsApprove) {
+		if matrix.Principal(u).Can(rbac.RequestsApprove, "") {
 			want++
 		}
 	}
-	if got, err := store.OtherRequestApprovers(ctx, e.pool, me.ID, "", true); err != nil || got != want {
-		t.Errorf("anywhere: %d approvers, want %d: %v", got, want, err)
+	if got, err := store.OtherRequestApprovers(ctx, e.pool, me.ID); err != nil || got != want || want != 4 {
+		t.Errorf("%d approvers, want %d: %v", got, want, err)
+	}
+}
+
+// TestApprovalWithProjectRoles: with roles in a project alone, a user follows and withdraws their own
+// requests, and neither sees, decides nor counts for those of others, not even as Admin there.
+func TestApprovalWithProjectRoles(t *testing.T) {
+	e := newEnv(t)
+	var env [3]int64
+	p, err := store.CreateProject(ctx, e.pool, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range env {
+		if err := e.pool.QueryRow(ctx, "INSERT INTO environments (project_id, name) VALUES ($1, $2) RETURNING id", p.ID, fmt.Sprint("env", i)).Scan(&env[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.role("cleaner", map[string]string{"environments.view": "all", "environments.delete": "all"})
+	ann := e.user("ann", global("admin"))
+	dev := e.user("dev", store.Assignment{Role: "cleaner", Project: "web"})
+	lead := e.user("lead", store.Assignment{Role: "admin", Project: "web"})
+	if err := store.SetApprovalSettings(ctx, e.pool, 1, []string{"environment.delete"}, ann.ID); err != nil {
+		t.Fatal(err)
+	}
+	as := func(u store.User, method, path string, body any) resp {
+		e.t.Helper()
+		return e.do(req{method: method, path: path, body: body, cookie: e.session(u), csrf: true})
+	}
+	request := func(u store.User, id int64) string {
+		t.Helper()
+		m := as(u, "DELETE", "/api/environments/"+itoa(id), nil).want(http.StatusAccepted).json()["approvalRequest"].(map[string]any)
+		if m["project"] != "web" || m["minApprovals"] != 1.0 {
+			t.Fatalf("request %v", m)
+		}
+		return "/api/approval-requests/" + itoa(int64(m["id"].(float64)))
+	}
+	sees := func(u store.User, want ...string) {
+		t.Helper()
+		got := []string{}
+		for _, x := range as(u, "GET", "/api/approval-requests", nil).want(http.StatusOK).json()["items"].([]any) {
+			m := x.(map[string]any)
+			got = append(got, m["requestedBy"].(string))
+			if u.ID != ann.ID && m["canApprove"] != false {
+				t.Errorf("%s can approve %v", u.Username, m)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s sees requests of %v, want %v", u.Username, got, want)
+		}
+	}
+
+	// the Admin of the project is no approver, so the only global one changes it at once
+	as(ann, "DELETE", "/api/environments/"+itoa(env[0]), nil).want(http.StatusNoContent)
+
+	bob := e.user("bob", global("admin"))
+	own, other := request(dev, env[1]), request(bob, env[2])
+	sees(ann, "bob", "dev")
+	sees(dev, "dev")
+	sees(lead)
+	for _, u := range []store.User{dev, lead} {
+		for _, action := range []string{"/approve", "/reject"} {
+			as(u, "POST", other+action, map[string]string{"comment": "x"}).want(http.StatusForbidden)
+		}
+		as(u, "POST", other+"/cancel", nil).want(http.StatusNotFound)
+		as(u, "POST", other+"/secret", nil).want(http.StatusNotFound)
+		as(u, "GET", "/api/approval-requests/settings", nil).want(http.StatusOK)
+	}
+	as(lead, "POST", own+"/approve", map[string]string{}).want(http.StatusForbidden)
+	if m := as(dev, "POST", own+"/cancel", nil).want(http.StatusOK).json(); m["status"] != "canceled" {
+		t.Fatalf("withdrawn: %v", m)
+	}
+	if !e.exists("environments", env[1]) || !e.exists("environments", env[2]) {
+		t.Fatal("a request deleted the environment")
 	}
 }

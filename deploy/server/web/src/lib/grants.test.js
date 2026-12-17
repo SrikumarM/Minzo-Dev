@@ -128,3 +128,18 @@ test('the backup permissions appear in the editor under Backups > Database backu
     [['Backups', [['Database backups', [['backups.view', 'backups.manage', 'backups.restore']]]]]],
   );
 });
+
+test('the approval permissions appear in the editor under Approvals, requests.manage on Approval settings', () => {
+  const cat = [
+    e('requests.view', 'Approval requests', 'Approval requests', 'global', true),
+    e('requests.approve', 'Approval requests', 'Approval requests', 'global', false),
+    e('requests.manage', 'Approval requests', 'Approval settings', 'global', false),
+  ];
+  assert.deepEqual(
+    menus(cat).map((m) => [m.label, m.screens.map((s) => [s.screen, s.areas.map((a) => a.entries.map((x) => x.id))])]),
+    [['Approvals', [['Approval requests', [['requests.view', 'requests.approve']]], ['Approval settings', [['requests.manage']]]]]],
+  );
+  const reached = (grants) => reach(cat, grants).flatMap((m) => m.items.map((i) => i.label));
+  assert.deepEqual(reached({ 'requests.view': 'own' }), ['Approval requests']);
+  assert.deepEqual(reached(grant(cat, {}, 'requests.manage', 'all')), ['Approval requests', 'Approval settings']);
+});

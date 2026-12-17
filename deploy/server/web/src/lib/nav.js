@@ -53,6 +53,15 @@ const GROUPS = [
     ],
   },
   {
+    // The changes that wait for other people's approval, and which changes those are (ADR 0071).
+    id: 'approvals',
+    label: 'Approvals',
+    items: [
+      { screen: 'Approval requests', icon: 'requests', path: '/approval-requests', routes: ['approval-requests'] },
+      { screen: 'Approval settings', perm: 'requests.manage', icon: 'approval-settings', path: '/approval-requests/settings', routes: ['approval-settings'] },
+    ],
+  },
+  {
     // Everything that governs the whole installation (rebrand R1). A later stage adds the
     // Organization preferences screen (identity, branding, defaults) at the top of this menu.
     id: 'organization',
@@ -68,8 +77,6 @@ const GROUPS = [
       { screen: 'Organization preferences', also: ['Sign-in', 'Retention defaults'], icon: 'organization', path: '/organization', routes: ['organization', 'sign-in', 'sign-in-two-step', 'sign-in-policy', 'retention-default'] },
       // Projects (list and New project) is reachable with no project at all, which the switcher is not.
       { screen: 'Projects', icon: 'projects', path: '/organization/projects', routes: ['projects'] },
-      // The changes that wait for other people's approval (ADR 0071).
-      { screen: 'Approval requests', icon: 'requests', path: '/organization/approval-requests', routes: ['approval-requests'] },
       { screen: 'Audit log', icon: 'audit', path: '/organization/audit', routes: ['audit'] },
     ],
   },

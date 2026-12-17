@@ -64,7 +64,7 @@ test.describe('as admin', () => {
 
   test('the wide sidebar has no Projects category and starts at the Dashboard', async ({ page }) => {
     await page.goto('/p/web/pipelines');
-    await expect(nav(page).getByRole('heading', { level: 2 })).toHaveText(['Delivery', 'Agents', 'Project settings', 'User management', 'Organization', 'Backups']);
+    await expect(nav(page).getByRole('heading', { level: 2 })).toHaveText(['Delivery', 'Agents', 'Project settings', 'User management', 'Approvals', 'Organization', 'Backups']);
     await expect(nav(page).getByRole('list', { name: 'Projects' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'All projects' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'platform', exact: true })).toHaveCount(0);
@@ -81,7 +81,7 @@ test.describe('as admin', () => {
 
   test('the rail has no scrollbar, fits 1215px and keeps 40px icons 4px apart', async ({ page }) => {
     await page.addInitScript(RAIL);
-    // 1215: the admin's rail holds 19 screens since Guide left the sidebar for the top bar (rebrand); Sign-in joined it earlier (ADR 0048)
+    // 1215: the admin's rail holds 20 screens since Guide left the sidebar for the top bar (rebrand); Sign-in joined it earlier (ADR 0048)
     await page.setViewportSize({ width: 1280, height: 1215 });
     await page.goto('/p/web');
     await expect(nav(page).getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
@@ -288,7 +288,7 @@ test.describe('as admin', () => {
       });
     });
     await page.goto('/p/web');
-    for (const name of ['Delivery', 'Agents', 'Project settings', 'User management', 'Organization', 'Backups']) {
+    for (const name of ['Delivery', 'Agents', 'Project settings', 'User management', 'Approvals', 'Organization', 'Backups']) {
       await expect(nav(page).getByRole('button', { name })).toHaveAttribute('aria-expanded', 'true');
     }
     expect((await nav(page).boundingBox()).width).toBe(248);

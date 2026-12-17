@@ -27,7 +27,8 @@ const SCREENS = [
   ['Roles', '/user-management/roles'],
   ['Organization preferences', '/organization'],
   ['Projects', '/organization/projects'],
-  ['Approval requests', '/organization/approval-requests'],
+  ['Approval requests', '/approval-requests'],
+  ['Approval settings', '/approval-requests/settings'],
   ['Audit log', '/organization/audit'],
   ['Database backups', '/backups/database'],
   ['Audit log backups', '/backups/audit-log'],
@@ -61,7 +62,7 @@ test.describe('as admin', () => {
   test('the sidebar has no Projects category and no Tasks, and the project switcher names the project', async ({ page }) => {
     await page.goto('/p/web');
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await expect(nav.getByRole('heading', { level: 2 })).toHaveText(['Delivery', 'Agents', 'Project settings', 'User management', 'Organization', 'Backups']);
+    await expect(nav.getByRole('heading', { level: 2 })).toHaveText(['Delivery', 'Agents', 'Project settings', 'User management', 'Approvals', 'Organization', 'Backups']);
     await expect(nav.getByRole('link', { name: 'Tasks' })).toHaveCount(0);
     await expect(nav.getByRole('combobox')).toHaveCount(0);
     await expect(nav.getByRole('list', { name: 'Projects' })).toHaveCount(0);

@@ -38,7 +38,8 @@ const ROUTES = {
   'sign-in-two-step': '/organization/sign-in/two-step',
   'sign-in-policy': '/organization/sign-in/policy',
   audit: '/organization/audit',
-  'approval-requests': '/organization/approval-requests',
+  'approval-requests': '/approval-requests',
+  'approval-settings': '/approval-requests/settings',
   roles: '/user-management/roles',
   projects: '/organization/projects',
   'retention-default': '/organization/retention',
@@ -135,6 +136,8 @@ const MOVED = {
   '/organization/audit-backups': '/backups/audit-log',
   '/organization/audit-backups/destinations': '/backups/audit-log/destinations',
   '/backups': '/backups/database',
+  // Approval requests left Organization for a menu of its own.
+  '/organization/approval-requests': '/approval-requests',
   '/admin/projects': '/organization/projects',
   '/admin/audit': '/organization/audit',
   '/admin/users/sso': '/organization/sign-in',

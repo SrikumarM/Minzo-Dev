@@ -24,6 +24,9 @@ const CATALOGUE = [
   ['projects.create', 'Projects', 'global'],
   ['audit.view', 'Audit log', 'global'],
   ['org.view', 'Organization preferences', 'global'],
+  ['requests.view', 'Approval requests', 'global'],
+  ['requests.approve', 'Approval requests', 'global'],
+  ['requests.manage', 'Approval settings', 'global'],
   ['tasks.view', 'Tasks', 'global'],
   ['guide.view', 'Guide', 'any'],
 ].map(([id, screen, judged]) => ({ id, screen, judged }));
@@ -74,6 +77,7 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
     'Project settings: Library',
     'User management: Users',
     'User management: Roles',
+    'Approvals: Approval requests',
     'Organization: Organization preferences',
     'Organization: Projects',
     'Organization: Audit log',
@@ -86,11 +90,11 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
   assert.equal(labels(nav).some((l) => l.includes('Tasks')), false, 'the Tasks screen is gone');
 });
 
-test('group ids and order: Dashboard, Delivery, Agents, Project settings, User management, Organization; no Projects group', () => {
+test('group ids and order: Dashboard, Delivery, Agents, Project settings, User management, Approvals, Organization; no Projects group', () => {
   const nav = sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, 'web');
   assert.deepEqual(
     nav.groups.map((g) => [g.id, g.label]),
-    [['top', null], ['delivery', 'Delivery'], ['agents', 'Agents'], ['settings', 'Project settings'], ['user-management', 'User management'], ['organization', 'Organization']],
+    [['top', null], ['delivery', 'Delivery'], ['agents', 'Agents'], ['settings', 'Project settings'], ['user-management', 'User management'], ['approvals', 'Approvals'], ['organization', 'Organization']],
   );
   assert.equal(labels(nav).some((l) => l.includes('All projects')), false);
   assert.deepEqual(nav.groups.find((g) => g.id === 'delivery').items[0].routes, ['pipelines', 'pipelines-new', 'pipeline', 'pipeline-edit']);
@@ -141,6 +145,7 @@ test('a global Admin with no project still reaches Projects, and no project scre
     'Agents: Agent binaries',
     'User management: Users',
     'User management: Roles',
+    'Approvals: Approval requests',
     'Organization: Organization preferences',
     'Organization: Projects',
     'Organization: Audit log',
@@ -231,6 +236,16 @@ test('can judges a permission like the server: on the map of the project where t
   assert.equal(can(cat, effective, 'users.create', 'web'), true);
   assert.equal(can(cat, { global: {}, projects: { web: { 'users.create': 'all' } } }, 'users.create'), false);
   assert.equal(can(cat, effective, 'no.such'), false);
+});
+
+test('Approvals: requests.view shows the requests, only requests.manage the settings, and a role in one project neither', () => {
+  const approvals = (effective) => (sidebar(CATALOGUE, effective, 'web').groups.find((g) => g.id === 'approvals')?.items ?? []).map((i) => [i.label, i.href, i.routes]);
+  const requests = ['Approval requests', '/approval-requests', ['approval-requests']];
+  const settings = ['Approval settings', '/approval-requests/settings', ['approval-settings']];
+  assert.deepEqual(approvals({ global: { 'requests.view': 'own' }, projects: {} }), [requests]);
+  assert.deepEqual(approvals({ global: all(['requests.view', 'requests.approve']), projects: {} }), [requests]);
+  assert.deepEqual(approvals({ global: all(['requests.view', 'requests.manage']), projects: {} }), [requests, settings]);
+  assert.deepEqual(approvals({ global: {}, projects: { web: all(['requests.view', 'requests.manage']) } }), []);
 });
 
 test('backups.view shows the Backups group last, with Database backups and Audit log backups', () => {

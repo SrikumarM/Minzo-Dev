@@ -169,8 +169,8 @@ export function requestStatus(status) {
   return { label, lamp };
 }
 
-// decides is true when the user may approve requests anywhere, globally or in one project.
-export const decides = (effective) => [effective.global, ...Object.values(effective.projects)].some((g) => g['requests.approve']);
+// decides is true when the user may approve requests. Only a global role gives that.
+export const decides = (effective) => Boolean(effective.global['requests.approve']);
 
 // kindOfCall names the kind of a call, from the calls the server lists with each kind.
 export function kindOfCall(available, method, path) {

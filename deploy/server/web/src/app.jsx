@@ -26,7 +26,7 @@ import Signup from './screens/Signup.jsx';
 import { MyAccount } from './screens/Account.jsx';
 import NotFound from './screens/NotFound.jsx';
 import Dashboard from './screens/Dashboard.jsx';
-import ApprovalRequests from './screens/ApprovalRequests.jsx';
+import ApprovalRequests, { ApprovalSettings } from './screens/ApprovalRequests.jsx';
 import Overview from './screens/Overview.jsx';
 import Pipelines from './screens/Pipelines.jsx';
 import Pipeline from './screens/Pipeline.jsx';
@@ -114,6 +114,7 @@ const SCREENS = {
   projects: Projects,
   audit: Audit,
   'approval-requests': ApprovalRequests,
+  'approval-settings': ApprovalSettings,
   guide: Guide,
   guidePage: Guide,
   notfound: NotFound,
@@ -278,7 +279,7 @@ function NavLink({ item, rail, route, counts }) {
   const current = item.routes.includes(route.name) ? 'page' : undefined;
   const count = counts[item.label];
   const badge = count > 0;
-  const noun = item.label === 'Dashboard' ? 'approval' : 'delete request';
+  const noun = item.label === 'Dashboard' ? 'approval' : 'approval request';
   const waiting = badge ? `, ${count} ${count === 1 ? noun : `${noun}s`} waiting for your review` : '';
   if (rail) {
     return (

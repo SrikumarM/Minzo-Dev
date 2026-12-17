@@ -314,7 +314,7 @@ database afterwards.
 | `0071_delete_requests.sql` | Adds the delete requests and their settings (ADR 0069). **From then on the delete of a project, pipeline, environment or pool waits for the approval of one other administrator**, when there is one. Roles that can delete see their own requests, and roles that could add a pool to an environment keep that action under a permission of its own. |
 
 A script that deletes one of these gets `202` instead of `204` while the delete waits. To keep the old
-behaviour, set **Organization > Approval requests > Settings** to Off.
+behaviour, set **Approvals > Approval settings** to Off.
 
 ### Upgrading to sign-in options per user (migrations 0072 to 0075)
 
@@ -338,7 +338,7 @@ behaviour, set **Organization > Approval requests > Settings** to Off.
 | `0076_approval_requests.sql` | Turns the delete requests into approval requests for 45 kinds of change (ADR 0071). **From then on adding a user, deleting a user and changing roles wait for the approval of one other administrator**, when there is one and approval is not off. The deletes you chose stay chosen. A delete request that waits during the upgrade is withdrawn: ask again. The permissions `deletions.*` are now `requests.*`; roles keep them. |
 
 1. Back up the database first. There is no rollback script.
-2. Afterwards open **Organization > Approval requests > Settings** and tick what else needs approval.
+2. Afterwards open **Approvals > Approval settings** and tick what else needs approval.
    Tick **Change these approval settings** too, or one administrator can still turn approval off alone.
 3. Have at least three administrators. With two, deleting one of them waits for that one's own approval.
 4. A script that adds or deletes users, or changes roles, gets `202` while the change waits. The calls
@@ -369,6 +369,32 @@ behaviour, set **Organization > Approval requests > Settings** to Off.
    place gave its role, and none did where a role was given by hand. Now every matching mapping gives its
    role, next to those given by hand, so people may get more roles at their next sign-in
    ([sso.md](sso.md#users-links-and-roles)).
+
+### Upgrading to approval requests for the whole installation (no migration)
+
+Approval requests are now one feature for the whole installation, with their own group **Approvals** in
+the sidebar. **Their permissions count from global roles only.** A role in a project, even Admin, no
+longer lets anyone see or decide the requests of other people. Everyone can still follow and withdraw
+their own requests. The grants of your roles stay as they are.
+
+1. Before the upgrade, list the people who can approve only through a role in a project:
+
+   ```sql
+   SELECT DISTINCT u.username, p.name AS project, ur.role_id
+   FROM user_roles ur JOIN users u ON u.id = ur.user_id JOIN projects p ON p.id = ur.project_id
+   WHERE (ur.role_id = 'admin' OR EXISTS (SELECT 1 FROM role_grants g
+       WHERE g.role_id = ur.role_id AND g.permission = 'requests.approve'))
+     AND NOT EXISTS (SELECT 1 FROM user_roles x WHERE x.user_id = u.id AND x.project_id IS NULL
+       AND (x.role_id = 'admin' OR EXISTS (SELECT 1 FROM role_grants g
+         WHERE g.role_id = x.role_id AND g.permission = 'requests.approve')));
+   ```
+
+   Give those who must go on approving a global role with `requests.approve` and `requests.view`. With
+   it they decide the requests of every project.
+2. Check that at least two people can approve by a global role. **When nobody else can approve, a change
+   runs at once, without approval.**
+3. A request that waits during the upgrade keeps the number of approvals it was made with. When too few
+   people can approve now, it never gets them: withdraw or reject it, and ask again.
 
 ### Environment variables
 

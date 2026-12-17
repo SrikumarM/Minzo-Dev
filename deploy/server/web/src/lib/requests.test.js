@@ -52,8 +52,9 @@ test('states have words, and an unknown one shows as it is', () => {
   assert.deepEqual(requestStatus('new'), { label: 'new', lamp: 'unknown' });
 });
 
-test('decides looks at the global role and every project role', () => {
-  assert.equal(decides({ global: {}, projects: { web: { 'requests.approve': 'all' } } }), true);
+test('decides looks at the global roles only', () => {
+  assert.equal(decides({ global: { 'requests.approve': 'all' }, projects: {} }), true);
+  assert.equal(decides({ global: {}, projects: { web: { 'requests.approve': 'all' } } }), false);
   assert.equal(decides({ global: { 'requests.view': 'own' }, projects: {} }), false);
 });
 

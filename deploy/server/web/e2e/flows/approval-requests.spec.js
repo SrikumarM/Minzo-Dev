@@ -62,8 +62,8 @@ test('a project delete and a new user wait for the other administrator, whose ap
 
     // the other one rejects one with a reason and approves the other
     const boss = await other.newPage();
-    await firstSignIn(boss, 'second.admin', second.oneTimePassword, '/organization/approval-requests');
-    await expect(boss.getByRole('link', { name: /^Approval requests/ })).toContainText('3');
+    await firstSignIn(boss, 'second.admin', second.oneTimePassword, '/approval-requests');
+    await expect(boss.getByRole('link', { name: /^Approval requests/ })).toContainText('3 approval requests waiting for your review');
     await shot(boss, 'approval-requests');
     await request(boss, 'kept').getByRole('button', { name: 'Reject' }).click();
     const no = boss.getByRole('dialog', { name: 'Reject' });
@@ -83,8 +83,9 @@ test('a project delete and a new user wait for the other administrator, whose ap
     await expect(boss.getByRole('listitem', { name: 'Add user waiting.wan' })).toContainText('Done');
     await expect(boss.getByRole('button', { name: 'Show one-time password' })).toHaveCount(0);
 
-    // the one who asked sees how both ended
+    // the one who asked sees how both ended; the old address still opens the list
     await page.goto('/organization/approval-requests');
+    await expect(page).toHaveURL('/approval-requests');
     await page.getByRole('button', { name: 'Closed' }).click();
     const closed = page.getByRole('list', { name: 'Closed approval requests' });
     await expect(closed).toContainText('Done: Delete project gone-soon');
@@ -116,9 +117,10 @@ test('a project delete and a new user wait for the other administrator, whose ap
   await expect(page.getByRole('status').filter({ hasText: 'Project kept deleted' })).toBeVisible();
 });
 
-test('Settings choose which changes need approval and how many', async ({ page }) => {
-  await page.goto('/organization');
-  await page.getByRole('button', { name: 'Approvals', exact: true }).click();
+test('Approval settings choose which changes need approval and how many', async ({ page }) => {
+  await page.goto('/approval-requests');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Approval settings' }).click();
+  await expect(page).toHaveURL(/\/approval-requests\/settings$/);
   await expect(page.getByText('You are the only person who can approve')).toBeVisible();
   const count = page.getByLabel('Approvals needed');
   await expect(count).toHaveValue('1');
@@ -130,22 +132,49 @@ test('Settings choose which changes need approval and how many', async ({ page }
   await box('Add or change a connection').check();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Approval settings saved' })).toBeVisible();
-  await page.goto('/organization/approval-requests');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.reload();
   await expect(count).toHaveValue('2');
   await expect(box('Add or change a connection')).toBeChecked();
-  await shot(page, 'approval-settings');
+  await shot(page, 'approval-settings-changed');
   await count.selectOption('1');
   await box('Add or change a connection').uncheck();
   await page.getByRole('button', { name: 'Save' }).click();
 });
 
-test.describe('without the permission to change the settings', () => {
-  test.use({ storageState: as('dev.tan') });
-  test('there is no Settings tab', async ({ page }) => {
-    await page.goto('/organization/approval-requests');
-    await expect(page.getByRole('button', { name: 'Waiting', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Closed', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
+test.describe('a user with a role in one project only', () => {
+  test.use({ storageState: as('dev.user') });
+  test('opens their own waiting change from the link and withdraws it, and cannot open the settings', async ({ page, browser }) => {
+    await page.goto('/p/web/pipelines');
+    const { id } = await call(page, 'POST', '/api/projects/web/pipelines', { name: 'asked-for', connection: 'web-git', repo: 'team/web', defaultBranch: 'main', yamlPath: 'broken.yml' });
+    const admin = await browser.newContext({ storageState: as('admin') });
+    try {
+      await page.goto(`/p/web/pipelines/${id}`);
+      await page.getByRole('button', { name: 'More actions for pipeline asked-for' }).click();
+      await page.getByRole('menuitem', { name: 'Delete' }).click();
+      const confirm = page.getByRole('dialog', { name: 'Delete pipeline asked-for?' });
+      await expect(confirm).toContainText('another person must approve it first');
+      await confirm.getByRole('button', { name: 'Delete pipeline' }).click();
+      const sent = page.getByRole('dialog', { name: 'Sent for approval' });
+      await expect(sent).toContainText('Delete pipeline asked-for is not done yet');
+      await sent.getByRole('link', { name: 'Open approval requests' }).click();
+      await expect(page).toHaveURL(/\/approval-requests$/);
+      const nav = page.getByRole('navigation', { name: 'Main' });
+      await expect(nav.getByRole('link', { name: 'Pipelines', exact: true })).toBeVisible();
+      await expect(nav.getByRole('link', { name: /^Approval/ })).toHaveCount(0);
+      await page.getByRole('listitem', { name: 'Delete pipeline asked-for' }).getByRole('button', { name: 'Withdraw request' }).click();
+      await page.getByRole('dialog', { name: 'Withdraw request' }).getByRole('button', { name: 'Withdraw request' }).click();
+      await expect(page.getByText('No change waits for approval.')).toBeVisible();
+
+      await page.goto('/approval-requests/settings');
+      await expect(page.getByText('You do not have permission to change the approval settings.')).toBeVisible();
+      await expect(page.getByLabel('Approvals needed')).toHaveCount(0);
+      await shot(page, 'approval-settings-refused');
+    } finally {
+      // The only administrator's own delete runs at once, so later flows see the seed.
+      const other = await admin.newPage();
+      await other.goto('/p/web/pipelines');
+      await call(other, 'DELETE', `/api/projects/web/pipelines/${id}`);
+      await admin.close();
+    }
   });
 });

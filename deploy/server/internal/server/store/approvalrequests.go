@@ -125,12 +125,12 @@ func LockApprovalRequest(ctx context.Context, tx pgx.Tx, id int64) (ApprovalRequ
 	return ApprovalRequestByID(ctx, tx, id)
 }
 
-// ListApprovalRequests lists the requests v shows, newest first: at All every one, else the caller's
-// own. status is pending, closed (everything else) or "" for both.
-func ListApprovalRequests(ctx context.Context, db DB, v Visibility, status string, cursor int64, limit int) ([]ApprovalRequest, error) {
-	rows, err := db.Query(ctx, "SELECT "+requestCols+` WHERE (coalesce($1::jsonb ->> d.project, $2::text) = 'all' OR d.requested_by_user_id = $3)
-		AND ($4 = '' OR (`+requestStatus+` = 'pending') = ($4 = 'pending')) AND ($5::bigint = 0 OR d.id < $5) ORDER BY d.id DESC LIMIT $6`,
-		v.Projects, v.Global, v.User, status, cursor, limit)
+// ListApprovalRequests lists approval requests, newest first: at scope all every one, else those user
+// made. status is pending, closed (everything else) or "" for both.
+func ListApprovalRequests(ctx context.Context, db DB, scope string, user int64, status string, cursor int64, limit int) ([]ApprovalRequest, error) {
+	rows, err := db.Query(ctx, "SELECT "+requestCols+` WHERE ($1 = 'all' OR d.requested_by_user_id = $2)
+		AND ($3 = '' OR (`+requestStatus+` = 'pending') = ($3 = 'pending')) AND ($4::bigint = 0 OR d.id < $4) ORDER BY d.id DESC LIMIT $5`,
+		scope, user, status, cursor, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -160,16 +160,13 @@ func TakeRequestResult(ctx context.Context, tx pgx.Tx, id int64) (sealed []byte,
 	return sealed, err
 }
 
-// OtherRequestApprovers counts the enabled users beside user who may approve a change to an object of
-// project, "" for one that belongs to no project, by the rule rbac.Principal.Scope uses: a role in the
-// project or a global one. With anywhere it counts those who may approve in any project.
-func OtherRequestApprovers(ctx context.Context, db DB, user int64, project string, anywhere bool) (n int, err error) {
+// OtherRequestApprovers counts the enabled users beside user who may approve a change, by the rule
+// rbac.Principal.Scope uses for a Global-judged permission: only global roles count.
+func OtherRequestApprovers(ctx context.Context, db DB, user int64) (n int, err error) {
 	err = db.QueryRow(ctx, `SELECT count(DISTINCT u.id) FROM users u JOIN user_roles ur ON ur.user_id = u.id
-		LEFT JOIN projects p ON p.id = ur.project_id
-		WHERE u.id <> $1 AND NOT u.disabled AND u.deleted_at IS NULL
-		AND (ur.role_id = 'admin' OR EXISTS (SELECT 1 FROM role_grants g WHERE g.role_id = ur.role_id AND g.permission = 'requests.approve'))
-		AND ($3 OR ur.project_id IS NULL OR p.name = $2)`,
-		user, project, anywhere).Scan(&n)
+		WHERE u.id <> $1 AND NOT u.disabled AND u.deleted_at IS NULL AND ur.project_id IS NULL
+		AND (ur.role_id = 'admin' OR EXISTS (SELECT 1 FROM role_grants g WHERE g.role_id = ur.role_id AND g.permission = 'requests.approve'))`,
+		user).Scan(&n)
 	return n, err
 }
 

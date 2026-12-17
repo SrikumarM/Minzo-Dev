@@ -629,7 +629,9 @@ func TestCatalogueRoutes(t *testing.T) {
 		// own, like roles.view (rebrand).
 		rbac.SecurityView, rbac.SecurityManage,
 		// the handler of POST /api/environments/{id}/resources asks for it beside its route's own (ADR 0069)
-		rbac.EnvironmentsPoolsAdd}
+		rbac.EnvironmentsPoolsAdd,
+		// the handlers judge whose approval requests the caller sees; their own need no permission (ADR 0071)
+		rbac.RequestsView}
 	guarded := map[rbac.Permission]bool{}
 	for _, rt := range (&Server{}).table() {
 		guarded[rt.Perm] = true

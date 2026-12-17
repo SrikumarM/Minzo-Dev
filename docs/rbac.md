@@ -120,8 +120,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `projects.view` | Projects | View projects | Global |  | All | All | All |  | All | All |
 | `projects.create` | Projects | Create projects | Global |  | All |  |  |  |  |  |
 | `projects.delete` | Projects | Delete projects, and with force everything inside them | Global |  | All |  |  |  |  |  |
-| `requests.view` | Approval requests | View approval requests; at Own, the ones the user made | Project | yes | All | Own |  | Own |  | Own |
-| `requests.approve` | Approval requests | Approve or reject other people's requests | Project |  | All |  |  |  |  |  |
+| `requests.view` | Approval requests | View approval requests; at Own, the ones the user made | Global | yes | All | Own |  | Own |  | Own |
+| `requests.approve` | Approval requests | Approve or reject other people's requests | Global |  | All |  |  |  |  |  |
 | `requests.manage` | Approval requests | Choose which changes need approval, and how many | Global |  | All |  |  |  |  |  |
 | `audit.view` | Audit log | View the audit log | Global | yes | All | All | All |  | All | All |
 | `audit.verify` | Audit log | Verify the audit chain | Global | yes | All | All | All |  | All | All |
@@ -195,7 +195,7 @@ A user can hold several global roles and several roles in each project, the same
 Each permission is judged in one of three ways (the Judged column above):
 
 - **Project:** the user's global roles and their roles in that project count together, and the widest scope wins: All from one role beats Own from another. Outside the projects where they hold a role, only their global roles count.
-- **Global:** template libraries (since ADR 0031), pools, agents, registration tokens, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global roles only, wherever they are asked, so a user who holds only project roles cannot reach them.
+- **Global:** template libraries (since ADR 0031), pools, agents, registration tokens, tasks, users, roles, projects and the audit log have no project, and approval requests are one list for the whole installation (since 2026-12-17). Their permissions are judged on the global roles only, wherever they are asked, so a user who holds only project roles cannot reach them.
 - **Any:** `guide.view` takes the widest scope over every role the user holds, globally or in any project.
 
 | User | Global roles | Project roles | Counts in `platform` | Counts in `payments` |
@@ -251,9 +251,10 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `/api/roles` (writes) | `roles.create`, `roles.edit`, `roles.delete` |
 | `POST /api/projects` | `projects.create` |
 | `DELETE /api/projects/{id}`, `GET /api/projects/{id}/delete-preview` | `projects.delete`; a forced delete also needs, at All, the permission of every kind of child the project holds — `pipelines.delete`, `runs.delete`, `connections.delete`, `environments.edit`, `environments.resources.edit`, `variablegroups.delete`, `securefiles.delete`, `pipelines.folders.delete` and `notifications.edit` **in that project**, and `users.edit` and `templates.edit` globally |
-| `GET /api/approval-requests`, `GET /api/approval-requests/settings` | `requests.view`; at Own only the caller's own requests are listed |
-| `POST /api/approval-requests/{id}/approve`, `POST /api/approval-requests/{id}/reject` | `requests.approve` in the project of the object; in the global role for an object of the whole installation, such as a user, a role, a project or a pool; never on the caller's own request |
-| `POST /api/approval-requests/{id}/cancel`, `POST /api/approval-requests/{id}/secret` | `requests.view`, only the caller's own request; the second from a signed-in session |
+| `GET /api/approval-requests` | signed-in; the requests of other people only with `requests.view` at All |
+| `GET /api/approval-requests/settings` | signed-in |
+| `POST /api/approval-requests/{id}/approve`, `POST /api/approval-requests/{id}/reject` | `requests.approve`, also for an object of a project; never on the caller's own request |
+| `POST /api/approval-requests/{id}/cancel`, `POST /api/approval-requests/{id}/secret` | signed-in, only the caller's own request; the second from a signed-in session |
 | `PUT /api/approval-requests/settings` | `requests.manage` |
 | `GET /api/users`, `GET /api/users/{id}` | `users.view` |
 | `POST /api/users` | `users.create` |
@@ -367,7 +368,7 @@ Admin needs no rows: it holds every catalogue permission.
 
 `environments.edit` came later than this table (migration 0041) and is granted to every role that holds `environments.create`, at the same scope, so a role that once held `environments.manage` can reorder a delivery path and set the production flag as well. Of the built-in roles only Admin is affected.
 
-Approval of critical changes (ADR 0069 and 0071, migrations 0071 and 0076) adds four permissions on 2026-12-16. `requests.view` goes at Own to every role that can make a change that can need approval. `environments.pools.add` goes to every role that holds `environments.resources.edit` and `pools.create`, the two that adding a pool needed before. `requests.approve` and `requests.manage` go to no role, so only Admin holds them at first. Approving a change needs no permission to make it: the change is made as the person who asked for it, with their permissions at that moment.
+Approval of critical changes (ADR 0069 and 0071, migrations 0071 and 0076) adds four permissions on 2026-12-16. `requests.view` goes at Own to every role that can make a change that can need approval. `environments.pools.add` goes to every role that holds `environments.resources.edit` and `pools.create`, the two that adding a pool needed before. `requests.approve` and `requests.manage` go to no role, so only Admin holds them at first. Since 2026-12-17 the three `requests.*` count from global roles only, also for a change inside a project. Following, withdrawing and reading the one-time secret of your own requests needs no permission. Approving a change needs no permission to make it: the change is made as the person who asked for it, with their permissions at that moment.
 
 Per-environment release retention (ADR 0061) adds **no permission**: an environment's keep-releases count reuses `environments.edit`, and the production `keepProdReleases` default reuses `retention.edit` (project) and `retentiondefaults.edit` (global).
 

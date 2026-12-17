@@ -19,7 +19,7 @@ test.describe('the global Admin, with no project', () => {
     await expect(h1(page, 'No projects yet')).toBeVisible();
     const link = nav(page).getByRole('link', { name: 'Projects', exact: true });
     await expect(link).toBeVisible();
-    await expect(nav(page).getByRole('heading', { level: 2 })).toHaveText(['Agents', 'User management', 'Organization', 'Backups']);
+    await expect(nav(page).getByRole('heading', { level: 2 })).toHaveText(['Agents', 'User management', 'Approvals', 'Organization', 'Backups']);
     await link.click();
     await expect(page).toHaveURL(at('/organization/projects'));
     await expect(h1(page, 'Projects')).toBeVisible();

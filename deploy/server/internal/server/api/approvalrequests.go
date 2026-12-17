@@ -56,20 +56,22 @@ func touches(kind string, events []store.RequestEvent) bool {
 	})
 }
 
-// approvalRequestRoutes declares the approval requests and their settings; table appends it.
+// approvalRequestRoutes declares the approval requests and their settings; table appends it. Everyone
+// may follow, withdraw and read the secret of their own requests, so the handlers of those judge whose
+// a request is. Everyone may read the settings, so a popup can say before the click that a change waits.
 func (s *Server) approvalRequestRoutes() []route {
 	r := func(method, pattern string, perm rbac.Permission, judged rbac.Judged, h func(*call) error) route {
 		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, Judged: judged}, h: h}
 	}
-	secret := r("POST", "/api/approval-requests/{id}/secret", rbac.RequestsView, rbac.Project, s.requestSecret)
+	secret := r("POST", "/api/approval-requests/{id}/secret", rbac.Authenticated, rbac.Global, s.requestSecret)
 	secret.SessionOnly = true
 	return []route{
-		r("GET", "/api/approval-requests", rbac.RequestsView, rbac.Project, s.approvalRequests),
-		r("POST", "/api/approval-requests/{id}/approve", rbac.RequestsApprove, rbac.Project, s.approveRequest),
-		r("POST", "/api/approval-requests/{id}/reject", rbac.RequestsApprove, rbac.Project, s.rejectRequest),
-		r("POST", "/api/approval-requests/{id}/cancel", rbac.RequestsView, rbac.Project, s.cancelRequest),
+		r("GET", "/api/approval-requests", rbac.Authenticated, rbac.Global, s.approvalRequests),
+		r("POST", "/api/approval-requests/{id}/approve", rbac.RequestsApprove, rbac.Global, s.approveRequest),
+		r("POST", "/api/approval-requests/{id}/reject", rbac.RequestsApprove, rbac.Global, s.rejectRequest),
+		r("POST", "/api/approval-requests/{id}/cancel", rbac.Authenticated, rbac.Global, s.cancelRequest),
 		secret,
-		r("GET", "/api/approval-requests/settings", rbac.RequestsView, rbac.Project, s.approvalSettings),
+		r("GET", "/api/approval-requests/settings", rbac.Authenticated, rbac.Global, s.approvalSettings),
 		critical("approval.settings", r("PUT", "/api/approval-requests/settings", rbac.RequestsManage, rbac.Global, s.setApprovalSettings)),
 	}
 }
@@ -118,7 +120,7 @@ func requestEligibility(p *rbac.Principal, d store.ApprovalRequest) (string, err
 		return "not_pending", conflictErr("approval request %d is %s", d.ID, d.Status)
 	case d.RequesterID == p.User.ID:
 		return "requester", conflictErr("you asked for this change, so another person must decide it")
-	case !p.Can(rbac.RequestsApprove, d.Project):
+	case !p.Can(rbac.RequestsApprove, ""):
 		return "no_permission", missing(rbac.RequestsApprove)
 	case d.DecidedBy(p.User.ID):
 		return "already_decided", conflictErr("you already decided approval request %d", d.ID)
@@ -135,7 +137,7 @@ func (s *Server) approvalRequests(c *call) error {
 	if err != nil {
 		return err
 	}
-	ds, err := store.ListApprovalRequests(c.ctx(), s.pool, c.p.Visibility(rbac.RequestsView), status, cursor, limit)
+	ds, err := store.ListApprovalRequests(c.ctx(), s.pool, c.p.Scope(rbac.RequestsView, "").String(), c.p.User.ID, status, cursor, limit)
 	if err != nil {
 		return err
 	}
@@ -171,7 +173,7 @@ func (s *Server) closeRequest(c *call, action string) error {
 			return err
 		}
 		mine := d.RequesterID == c.p.User.ID
-		if !mine && c.p.Scope(rbac.RequestsView, d.Project) != rbac.All && !c.p.Can(rbac.RequestsApprove, d.Project) {
+		if !mine && c.p.Scope(rbac.RequestsView, "") != rbac.All && !c.p.Can(rbac.RequestsApprove, "") {
 			return store.ErrNotFound
 		}
 		status, result := "", []byte(nil)
@@ -351,10 +353,11 @@ func (s *Server) holdChange(c *call) error {
 	if needed == 0 || !slices.ContainsFunc(c.rt.critical, func(k string) bool { return slices.Contains(on, k) }) {
 		return c.rt.h(c)
 	}
-	// Nobody else can approve, as on a server with one administrator: the change runs at once.
-	if n, err := store.OtherRequestApprovers(c.ctx(), s.pool, c.p.User.ID, "", true); err != nil {
+	others, err := store.OtherRequestApprovers(c.ctx(), s.pool, c.p.User.ID)
+	if err != nil {
 		return err
-	} else if n == 0 {
+	}
+	if others == 0 { // nobody else can approve, as on a server with one administrator
 		return c.rt.h(c)
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, maxBody))
@@ -387,18 +390,11 @@ func (s *Server) holdChange(c *call) error {
 		return c.rt.h(again())
 	}
 	d.Kind = c.rt.critical[i]
-	// An object without a project is judged by the global roles, whatever project its events name.
+	// An object without a project shows none, whatever project its events name.
 	if c.rt.Judged != rbac.Global {
 		if d.Project = c.r.PathValue("p"); d.Project == "" {
 			d.Project, _ = d.Events[0].Data["project"].(string)
 		}
-	}
-	others, err := store.OtherRequestApprovers(c.ctx(), s.pool, c.p.User.ID, d.Project, false)
-	if err != nil {
-		return err
-	}
-	if others == 0 {
-		return c.rt.h(again())
 	}
 	d.MinApprovals, d.Body = min(needed, others), s.opts.Sealer.Seal(requestBodyPurpose, body)
 	err = s.tx(c, func(tx pgx.Tx) error {
@@ -518,8 +514,7 @@ func (s *Server) approvalSettings(c *call) error {
 	if err != nil {
 		return err
 	}
-	// With ?project= the count is for an object of that project, where a project role can decide.
-	others, err := store.OtherRequestApprovers(c.ctx(), s.pool, c.p.User.ID, c.r.URL.Query().Get("project"), false)
+	others, err := store.OtherRequestApprovers(c.ctx(), s.pool, c.p.User.ID)
 	if err != nil {
 		return err
 	}

@@ -3,8 +3,8 @@
 // Approval requests (ADR 0071): the changes that wait for other people's approval. Waiting lists each
 // with what it would do and, for a user who can decide it, Reject and Approve; the last approval makes
 // the change. Your own request shows Withdraw request. Closed is the history, where the person who
-// asked reads a one-time password or token the change made, and Settings, for who may change them, says
-// which changes need approval and how many.
+// asked reads a one-time password or token the change made. Without requests.view the list holds the
+// user's own requests. ApprovalSettings is the screen that says which changes need approval and how many.
 import { useState } from 'react';
 import { absolute } from '../lib/time.js';
 import { api } from '../lib/api.js';
@@ -15,6 +15,7 @@ import { ShownOnce } from '../ui/Copy.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Dots } from '../ui/Dots.jsx';
+import { Empty } from '../ui/Empty.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -27,17 +28,15 @@ import { useToast } from '../ui/Toast.jsx';
 const TABS = [
   { id: 'pending', label: 'Waiting' },
   { id: 'closed', label: 'Closed' },
-  { id: 'settings', label: 'Settings' },
 ];
 
-export default function ApprovalRequests({ session }) {
+export default function ApprovalRequests() {
   const [tab, setTab] = useState('pending');
-  const tabs = TABS.filter((t) => t.id !== 'settings' || session.can('requests.manage'));
   return (
     <>
       <PageHeader title="Approval requests" description="An important change waits here until other people approve it. Then it happens automatically." />
-      <Tabs label="Approval requests" tabs={tabs} value={tab} onChange={setTab} />
-      {tab === 'settings' ? <Settings /> : <Requests key={tab} status={tab} />}
+      <Tabs label="Approval requests" tabs={TABS} value={tab} onChange={setTab} />
+      <Requests key={tab} status={tab} />
     </>
   );
 }
@@ -223,8 +222,16 @@ function Decide({ r, verb, onClose }) {
   );
 }
 
-// Settings is also the Approvals tab of Organization preferences. Both show it only with requests.manage.
-export function Settings() {
+export function ApprovalSettings({ session }) {
+  return (
+    <>
+      <PageHeader title="Approval settings" description="Which changes wait for other people's approval, and how many people must approve." />
+      {session.can('requests.manage') ? <Settings /> : <Empty>You do not have permission to change the approval settings. Ask an administrator for a role that allows it.</Empty>}
+    </>
+  );
+}
+
+function Settings() {
   const poll = usePoll(() => api('/api/approval-requests/settings'), null);
   return <Panel poll={poll}>{(d) => <SettingsForm key={JSON.stringify(d)} d={d} reload={poll.reload} />}</Panel>;
 }
@@ -250,11 +257,11 @@ function SettingsForm({ d, reload }) {
   return (
     <form onSubmit={save} noValidate>
       <p className="mb-4 max-w-[72ch] text-sm text-ink-2">
-        Roles with the permission “Approve or reject other people&apos;s requests” decide. Nobody approves their own request. When fewer people can approve than you choose here, all of them must; when
+        Global roles with the permission “Approve or reject other people&apos;s approval requests” decide. Nobody approves their own request. When fewer people can approve than you choose here, all of them must; when
         nobody else can, the change happens at once.
       </p>
       {d.otherApprovers === 0 && (
-        <p className="mb-4 max-w-[72ch] rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn">You are the only person who can approve, so your own changes happen at once. Add a second administrator, or give another user a role with the permission above.</p>
+        <p className="mb-4 max-w-[72ch] rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn">You are the only person who can approve, so your own changes happen at once. Add a second administrator, or give another user a global role with the permission above.</p>
       )}
       <div className="max-w-[560px]">
         <Field label="Approvals needed">

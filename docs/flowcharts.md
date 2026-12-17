@@ -234,6 +234,7 @@ flowchart TD
     Shell --> Agents
     Shell --> Settings
     Shell --> Admin
+    Shell --> Appr
     Shell --> Org
     Shell --> Bak
     Shell --> Guide["Guide (top bar): every task and the authoring references"]
@@ -268,10 +269,14 @@ flowchart TD
         Roles["Roles"]
     end
 
+    subgraph Appr["Approvals"]
+        Requests["Approval requests: approve, reject, withdraw"]
+        ReqSettings["Approval settings"]
+    end
+
     subgraph Org["Organization"]
         Prefs["Organization preferences: branding, email, MCP, single sign-on, MFA, security, housekeeping"]
         Projects["Projects"]
-        Requests["Approval requests: approve, reject, settings"]
         Audit["Audit log with chain check"]
     end
 

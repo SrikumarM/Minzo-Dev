@@ -2594,7 +2594,7 @@ When the change needs approval, the route answers `202 Accepted` with the reques
 ```
 
 - The server tries the change first and rolls it back. So a change that is refused today gets the same error as without approval, and no request is made. `events` are the audit rows the change would write: what the approvers decide by. A secret is never in them.
-- The change still runs at once, with its usual answer, when approval is off, when the kind is not chosen, when the call changes nothing of that kind (such as only a user's display name), or when nobody but the caller can approve it.
+- The change still runs at once, with its usual answer, when approval is off, when the kind is not chosen, when the call changes nothing of that kind (such as only a user's display name), or when nobody but the caller can approve it. Only people who hold `requests.approve` in a global role count.
 - One request can wait per object and route; a second one is `409 already_requested`. Audited as `request.create`.
 - `project` is the project of the object, absent for an object of the whole installation.
 - The body of the call is kept encrypted until the request is closed, and no route returns it.
@@ -2606,11 +2606,11 @@ Not covered: restoring a backup, uploads (secure files, agent programs, logos, t
 
 ### GET /api/approval-requests
 
-Permission: `requests.view`. At Own, only the requests the caller made. `?status=pending` or `?status=closed` filters; without it both are listed. Newest first, with [paging](#pagination).
+Permission: signed-in. Lists the caller's own requests, and everybody's with `requests.view` at All in a global role. `?status=pending` or `?status=closed` filters; without it both are listed. Newest first, with [paging](#pagination).
 
 ### POST /api/approval-requests/{id}/approve
 
-Permission: `requests.approve` in the project of the object; global role for an object of the whole installation, such as a user, a role, a project or a pool. Never on the caller's own request, whatever their role (`409 conflict`). Body: `{"comment": "…"}`, the comment may be empty.
+Permission: `requests.approve`, global role, also for an object of a project. Never on the caller's own request, whatever their role (`409 conflict`). Body: `{"comment": "…"}`, the comment may be empty.
 
 The last approval makes the change, in the same transaction and with the permissions of the person who asked. `200 OK` with the request, `status` `done`. When the change cannot be made now, the approval is not kept, the request goes on waiting and the answer is `409` with the reason: the code of the change itself (such as `active_runs`), `requester_gone`, `requester_permission`, or `request_outdated` when it would no longer do what the request says. A delete is not refused as outdated: it takes what is there.
 
@@ -2622,21 +2622,21 @@ Permission and rules as for approve. A comment is required (`400 bad_request`). 
 
 ### POST /api/approval-requests/{id}/cancel
 
-Permission: `requests.view`, and only the person who asked (`403 requester` for anybody else). No body. Audited as `request.cancel`.
+Permission: signed-in, and only the person who asked. Anybody else gets `403 requester`, or `404` when they cannot see the request. No body. Audited as `request.cancel`.
 
 ### POST /api/approval-requests/{id}/secret
 
-Permission: `requests.view`, from a signed-in session, and only the person who asked; `404` for anybody else. `200 OK` with the answer of the approved change, such as the new user with its `oneTimePassword`, or a registration token with its `token`. It can be read once, within 7 days of the approval; then it is `404`. Audited as `request.secret`.
+Permission: signed-in, with a browser session and not an API token, and only the person who asked; `404` for anybody else. `200 OK` with the answer of the approved change, such as the new user with its `oneTimePassword`, or a registration token with its `token`. It can be read once, within 7 days of the approval; then it is `404`. Audited as `request.secret`.
 
 ### GET /api/approval-requests/settings
 
-Permission: `requests.view`.
+Permission: signed-in, so a popup can say before the click that its change waits.
 
 ```json
 {"approvals": 1, "kinds": ["pool.delete", "project.delete", "user.create"], "available": {"pool.delete": ["DELETE /api/pools/{id}"], "…": ["…"]}, "otherApprovers": 2}
 ```
 
-`available` maps each kind that can need approval to its routes. `otherApprovers` is how many people beside the caller can approve in their global role, or with `?project=` for an object of that project. When it is lower than `approvals`, all of them must approve.
+`available` maps each kind that can need approval to its routes. `otherApprovers` is how many people beside the caller can approve, by their global roles. When it is lower than `approvals`, all of them must approve.
 
 ### PUT /api/approval-requests/settings
 

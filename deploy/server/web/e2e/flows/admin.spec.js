@@ -60,8 +60,8 @@ test.describe('as admin', () => {
 
     await firstSignIn(page, 'contractor.lim', otp, '/guide');
     // My account and Guide left the sidebar for the top-right bar (rebrand), so the nav links are only
-    // the brand and the screens the role reaches: it can delete its own pipelines, so also their approval requests.
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Minzo Dev', 'Dashboard', 'Pipelines', 'Approval requests']); // Templates is global (ADR 0031)
+    // the brand and the screens the role reaches. Templates and Approval requests need a global role.
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Minzo Dev', 'Dashboard', 'Pipelines']);
   });
 
   test('a user holds several roles globally and in a project, and they add up (ADR 0072)', async ({ page }) => {

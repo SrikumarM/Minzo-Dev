@@ -86,6 +86,7 @@ const GLYPHS = {
   projects: Layers,
   audit: ScrollText,
   requests: ClipboardCheck,
+  'approval-settings': Settings2,
   guide: BookOpen,
   moon: Moon,
   sun: Sun,

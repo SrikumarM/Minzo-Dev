@@ -18,6 +18,8 @@ test('match finds every route of docs/web-ui.md section 1 and the extra routes',
     ['/organization/audit', 'audit', {}],
     ['/user-management/roles', 'roles', {}],
     ['/organization/projects', 'projects', {}],
+    ['/approval-requests', 'approval-requests', {}],
+    ['/approval-requests/settings', 'approval-settings', {}],
     ['/guide', 'guide', {}],
     ['/guide/yaml-reference', 'guidePage', { page: 'yaml-reference' }],
     ['/connections/kinds', 'connection-kinds', {}],
@@ -80,6 +82,7 @@ test('AE23: /approvals redirects to the Dashboard of the last project, other pat
   assert.equal(redirect('/admin/users', ['web'], 'web'), '/user-management/users', 'Users moved under User management');
   assert.equal(redirect('/admin/backups/jobs', ['web'], 'web'), '/backups/database/jobs', 'a sub-path moves with its screen');
   assert.equal(redirect('/admin/sign-in', ['web'], 'web'), '/organization/sign-in', 'the old Sign-in path redirects into Organization');
+  assert.equal(redirect('/organization/approval-requests', ['web'], 'web'), '/approval-requests', 'Approval requests left Organization');
   assert.equal(redirect('/organization/sign-in', ['web'], 'web'), null, 'Sign-in is a screen, not a redirect');
   assert.equal(match('/organization/sign-in/two-step').name, 'sign-in-two-step');
   assert.equal(match('/organization/sign-in/policy').name, 'sign-in-policy');
