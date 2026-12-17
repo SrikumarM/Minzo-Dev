@@ -239,6 +239,10 @@ func TestServiceNameFromProgramFolder(t *testing.T) {
 	if _, out, _ := run(nil, "service", "name"); out != "minzo.linux.web-01\n" {
 		t.Fatalf("self-contained install: %q", out)
 	}
+	// the default service runs plain `run`, whose jobs may write this folder: it keeps the default
+	if d, _ := runDir(nil, func(string) string { return "" }); d == dir {
+		t.Fatal("run took the program's folder")
+	}
 	// another user of the host cannot read the key, and the name needs none
 	if err := os.Remove(filepath.Join(dir, agent.KeyFile)); err != nil {
 		t.Fatal(err)

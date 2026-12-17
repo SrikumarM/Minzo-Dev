@@ -81,11 +81,14 @@ done
 if [ -n "$bin" ] && [ "$bin" != "$exe" ]; then
 	install -m 0755 "$bin" "$exe"
 elif [ -z "$bin" ]; then
-	curl -fsSL "$url/download/minzo-client" -o "$exe"
+	# to a new file that then takes the name: Linux refuses to write over a program that runs, and a bad
+	# download must not cost the agent that is there
+	curl -fsSL "$url/download/minzo-client" -o "$exe.new"
 	expected="$(curl -fsSL "$url/download/minzo-client.sha256" | awk '{print $1}')"
-	actual="$(sha256sum "$exe" | awk '{print $1}')"
-	[ "$actual" = "$expected" ] || { echo "agent download checksum mismatch" >&2; exit 1; }
-	chmod 0755 "$exe"
+	actual="$(sha256sum "$exe.new" | awk '{print $1}')"
+	[ "$actual" = "$expected" ] || { rm -f "$exe.new"; echo "agent download checksum mismatch" >&2; exit 1; }
+	chmod 0755 "$exe.new"
+	mv -f "$exe.new" "$exe"
 fi
 
 # MZ_AGENT_CONFIG_DIR puts agent.json, agent.key and .env in the agent folder, not /etc/<product>, which is

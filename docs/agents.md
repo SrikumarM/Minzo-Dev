@@ -265,7 +265,7 @@ pipelines and scripts read.
 `<product>` names above — so the same command
 controls the right agent whichever install it is, and on any OS. The config folder is found without
 help: since agent 1.0.7 the program looks for `agent.json` in its own folder before the OS default, so
-`./minzo-client service status` in an agent's folder is enough. An older agent needs
+`./minzo-client service status` in an agent's folder is enough. Only `run` does not look there, because jobs of a default install may write the program's folder: run an agent by hand with `--config-dir .`. An older agent needs
 `MZ_AGENT_CONFIG_DIR="$PWD"` in front, or it answers that the unit `minzo` could not be found. `status` prints to the console and
 returns `0` even when the service is stopped; `start`, `stop` and `restart` need root on Linux. On
 Windows all four need Administrator, and on macOS none needs root.
@@ -580,7 +580,7 @@ command line, because neither inherits the install-time environment; the macOS p
 
 ## Credentials storage
 
-`configure` writes these files to the config folder: `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS. A program with an `agent.json` beside it uses its own folder instead, and `MZ_AGENT_CONFIG_DIR` overrides both. Each file is written to a temporary file and renamed into place.
+`configure` writes these files to the config folder: `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS. A command typed for a program with an `agent.json` beside it uses that folder instead (not `run`), and `MZ_AGENT_CONFIG_DIR` overrides both. Each file is written to a temporary file and renamed into place.
 
 | File | Contents | Protection |
 |---|---|---|

@@ -280,11 +280,17 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	return exitOK
 }
 
-// runDir is the config folder for `run`: --config-dir if given, else agent.ConfigDir. ok is false for any other arguments, which are a usage error.
+// runDir is the config folder for `run`: --config-dir if given, else MZ_AGENT_CONFIG_DIR or the OS
+// default. Never the program's own folder, as agent.ConfigDir has it for the typed commands: the
+// default service runs plain `run`, and its jobs may write that folder. ok is false for any other
+// arguments, which are a usage error.
 func runDir(rest []string, getenv func(string) string) (dir string, ok bool) {
 	switch {
 	case len(rest) == 0:
-		return agent.ConfigDir(getenv), true
+		if d := getenv("MZ_AGENT_CONFIG_DIR"); d != "" {
+			return d, true
+		}
+		return agent.DefaultDir(getenv), true
 	case len(rest) == 2 && rest[0] == "--config-dir":
 		return rest[1], true
 	}

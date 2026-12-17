@@ -91,13 +91,23 @@ Get-ChildItem -LiteralPath $dir -Filter '*-client.exe' | Where-Object { $_.FullN
 }
 # next to this script, or in dist\ where make cross puts it
 $local = @((Join-Path $PSScriptRoot 'minzo-client-windows-amd64.exe'), (Join-Path $PSScriptRoot 'dist\minzo-client-windows-amd64.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($local -and ((Resolve-Path $local).Path -ne $exe)) { Copy-Item $local $exe -Force }
+# The new program is made ready beside the old one, so a bad download does not cost the agent that is there.
+$new = "$exe.new"
+if ($local -and ((Resolve-Path $local).Path -ne $exe)) { Copy-Item $local $new -Force }
 elseif (-not $local) {
-    Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client.exe" -OutFile $exe
+    Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client.exe" -OutFile $new
     $expected = ((Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
-    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
-    if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'Agent download checksum mismatch.' }
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $new).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) { Remove-Item -LiteralPath $new -Force; throw 'Agent download checksum mismatch.' }
 }
+# Windows locks a program that runs, and a running agent keeps its old key: stop its service, which lets
+# its job end first; the end of this script starts it again.
+if (Test-Path -LiteralPath $exe) {
+    $running = (Resolve-Path -LiteralPath $exe).ProviderPath.ToLowerInvariant()
+    Get-CimInstance Win32_Service | Where-Object { $_.PathName -and $_.PathName.ToLowerInvariant().Contains($running) } |
+        ForEach-Object { Stop-Service -Name $_.Name }
+}
+if (Test-Path -LiteralPath $new) { Move-Item -LiteralPath $new -Destination $exe -Force }
 
 # MZ_AGENT_CONFIG_DIR puts the config in the agent folder, which makes the install self-contained and
 # selects the per-agent service; the service bakes the folder in as run --config-dir. MINZO_TOKEN keeps
