@@ -26,7 +26,6 @@ import { H3, Panel } from '../ui/Panel.jsx';
 import { LinkTabs } from '../ui/Tabs.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
-import { Tip } from '../ui/Tip.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { useFinished } from '../ui/UploadCard.jsx';
 
@@ -61,7 +60,7 @@ export default function Downloads() {
         emptyText="The server has no agent packages. Upload one on the Versions tab, or put the build-agents.sh output in its agents folder (see docs/agents.md)."
       >
         {(d) => (
-          <Table label="Agent packages" head={['Package', 'Platform', 'Version', { label: 'Size', num: true }, 'SHA-256', '']}>
+          <Table label="Agent packages" head={['Package', 'Platform', 'Version', { label: 'Size', num: true }, 'SHA-256', 'Download link', 'Download']}>
             {/* Install scripts are hidden here; the commands on the Quick install tab fetch them. */}
             {d.items.filter((p) => kind(p.name) !== 'Install script').map((p) => (
               <tr key={p.name}>
@@ -80,15 +79,17 @@ export default function Downloads() {
                     <CopyButton text={p.sha256} label={`Copy SHA-256 of ${shortName(p.name)}`} icon />
                   </div>
                 </td>
-                <td className="w-px text-right whitespace-nowrap">
-                  <span className="inline-flex items-center justify-end gap-1">
-                    <CopyButton text={`${location.origin}/download/${shortName(p.name)}`} label={`Copy download URL of ${shortName(p.name)}`} row />
-                    <Tip label={`Download ${shortName(p.name)}`}>
-                      <a className="icon h-8 min-h-8 w-8" href={'/download/' + shortName(p.name)} download aria-label={`Download ${shortName(p.name)}`}>
-                        <Glyph name="downloads" />
-                      </a>
-                    </Tip>
-                  </span>
+                <td>
+                  <div className="flex items-center gap-2 whitespace-nowrap">
+                    <code className="text-sm">/download/{shortName(p.name)}</code>
+                    <CopyButton text={`${location.origin}/download/${shortName(p.name)}`} label={`Copy download link of ${shortName(p.name)}`} icon />
+                  </div>
+                </td>
+                <td className="w-px">
+                  <a className="button" href={'/download/' + shortName(p.name)} download aria-label={`Download ${shortName(p.name)}`}>
+                    <Glyph name="downloads" size={15} />
+                    Download
+                  </a>
                 </td>
               </tr>
             ))}

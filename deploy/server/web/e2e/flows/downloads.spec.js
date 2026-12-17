@@ -4,7 +4,7 @@
 // packages the server holds and shows the install commands with the server's address. The harness
 // has no agents folder, so the real list is empty; the table is checked on a stubbed listing, and
 // the server's own listing and allowlist are covered by the Go tests.
-import { test, expect, as, login } from '../setup.mjs';
+import { test, expect, as, login, shot } from '../setup.mjs';
 
 test.use({ storageState: as('admin'), allowCalls: ['422 /api/agent-versions/'] });
 
@@ -36,8 +36,12 @@ test('a package row shows platform, version, size, SHA-256 with Copy, and a Down
   await expect(row).toContainText('12 MiB');
   await expect(row).toContainText(SHA.slice(0, 12));
   await expect(row.getByRole('link', { name: 'Download minzo-client', exact: true })).toHaveAttribute('href', '/download/minzo-client');
-  await row.getByRole('button', { name: 'Copy SHA-256 of minzo-client' }).click();
-  await expect(row.getByRole('status')).toHaveText('Copied');
+  await expect(page.getByRole('region', { name: 'Agent packages' }).getByRole('columnheader')).toHaveText(['Package', 'Platform', 'Version', 'Size', 'SHA-256', 'Download link', 'Download']);
+  for (const [column, name] of [[4, 'Copy SHA-256 of minzo-client'], [5, 'Copy download link of minzo-client']]) {
+    await row.getByRole('button', { name }).click();
+    await expect(row.getByRole('cell').nth(column).getByRole('status')).toHaveText('Copied');
+  }
+  await shot(page, 'agent-binaries');
   // The install scripts are fetched by the Quick install commands, so the table lists binaries only.
   await expect(page.getByRole('row', { name: /install-agent\.ps1/ })).toHaveCount(0);
 
