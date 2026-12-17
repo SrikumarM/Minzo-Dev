@@ -72,8 +72,11 @@ test.describe('as admin', () => {
     await pick(create, 'Global roles', 'Token owner');
     await pick(create, 'Global roles', 'User');
     await create.getByRole('button', { name: 'Add a project' }).click();
+    // roles without a project are not dropped in silence
+    await pick(create, 'Roles in the project', 'Viewer');
+    await create.getByRole('button', { name: 'Create user' }).click();
+    await expect(create.getByText('Pick a project for every row with roles, or remove the row.')).toBeVisible();
     await pick(create, 'Project', 'web');
-    await pick(create, 'Roles in web', 'Viewer');
     await pick(create, 'Roles in web', 'Developer');
     await create.getByRole('button', { name: 'Remove Viewer' }).click();
     await pick(create, 'Roles in web', 'Release Manager');

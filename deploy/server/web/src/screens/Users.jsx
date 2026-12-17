@@ -326,9 +326,10 @@ function UserDialog({ user, roles, session, lastLocalAdmin, onClose }) {
   }
   const submit = async () => {
     const body = { displayName: f.displayName, email: f.email, roles: rolesBody(f.roles), localLogin: local, ssoLogin: sso };
-    const res = await act.run(() =>
-      user ? api(`/api/users/${user.id}`, { method: 'PATCH', body: changes(user, body) }) : api('/api/users', { method: 'POST', body: { ...body, username: f.username } }),
-    );
+    const res = await act.run(() => {
+      if (f.roles.projects.some((row) => row.roles.length && !row.project)) throw new Error('Pick a project for every row with roles, or remove the row.');
+      return user ? api(`/api/users/${user.id}`, { method: 'PATCH', body: changes(user, body) }) : api('/api/users', { method: 'POST', body: { ...body, username: f.username } });
+    });
     if (!res) return;
     if (user?.id === session.me.id) session.reload();
     const account = user ? res.value : res.value.user;
