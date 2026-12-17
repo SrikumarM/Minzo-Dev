@@ -20,7 +20,8 @@
 #   docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
 # It writes minzo-client-linux-amd64 and minzo-client-windows-amd64.exe here. Copy the same two files to
 # the server repository's agents/ folder.
-# Needs git 2.31 or later and bash; python on PATH for PythonRun@1; docker for container jobs.
+# Needs bash; git 2.31 or later for jobs that check out code; python on PATH for PythonRun@1; docker for
+# container jobs.
 set -euo pipefail
 url="${1-}"
 token="${2-}"
@@ -52,7 +53,7 @@ name="${name:-$(hostname)}"
 install_dir="$(cd "$(dirname "$0")" && pwd)"
 run_user="${SUDO_USER:-root}"
 
-command -v git >/dev/null || echo "warning: git is not installed" >&2
+command -v git >/dev/null || echo "note: git is not installed; only jobs that check out code need it" >&2
 
 # The server's product name (GET /api/org/identity), the same rule the agent reads back from its file
 # name; minzo when the server is older or cannot be reached.
@@ -104,5 +105,7 @@ chown -R "$run_user":"$run_user" "$install_dir"
 # The service is named for the product, pool and agent (ADR 0066), so a second agent in another folder
 # has its own service; the agent says the name, so it is built in one place.
 svc="$(MZ_AGENT_CONFIG_DIR="$install_dir" "$exe" service name)"
-systemctl enable --now "$svc"
+systemctl enable "$svc"
+systemctl restart "$svc"   # not enable --now: an agent that already runs must load the new file and key
+sleep 3                    # a service that cannot start needs a moment to fail; status then ends this script with an error
 systemctl --no-pager status "$svc"
