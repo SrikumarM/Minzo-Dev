@@ -100,7 +100,7 @@ export default function OrgPreferences({ session }) {
       {tab === 'sso' && <SignIn session={session} embedded />}
       {tab === 'twostep' && <SignInTwoStep session={session} embedded />}
       {tab === 'security' && <SignInPolicy session={session} embedded />}
-      {tab === 'approvals' && <Approvals manage />}
+      {tab === 'approvals' && <Approvals />}
       {tab === 'housekeeping' && <RetentionDefault session={session} embedded />}
     </>
   );

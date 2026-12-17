@@ -139,3 +139,13 @@ test('Settings choose which changes need approval and how many', async ({ page }
   await box('Add or change a connection').uncheck();
   await page.getByRole('button', { name: 'Save' }).click();
 });
+
+test.describe('without the permission to change the settings', () => {
+  test.use({ storageState: as('dev.tan') });
+  test('there is no Settings tab', async ({ page }) => {
+    await page.goto('/organization/approval-requests');
+    await expect(page.getByRole('button', { name: 'Waiting', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Closed', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
+  });
+});

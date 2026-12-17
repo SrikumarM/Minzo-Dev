@@ -3,8 +3,8 @@
 // Approval requests (ADR 0071): the changes that wait for other people's approval. Waiting lists each
 // with what it would do and, for a user who can decide it, Reject and Approve; the last approval makes
 // the change. Your own request shows Withdraw request. Closed is the history, where the person who
-// asked reads a one-time password or token the change made, and Settings says which changes need
-// approval and how many.
+// asked reads a one-time password or token the change made, and Settings, for who may change them, says
+// which changes need approval and how many.
 import { useState } from 'react';
 import { absolute } from '../lib/time.js';
 import { api } from '../lib/api.js';
@@ -32,11 +32,12 @@ const TABS = [
 
 export default function ApprovalRequests({ session }) {
   const [tab, setTab] = useState('pending');
+  const tabs = TABS.filter((t) => t.id !== 'settings' || session.can('requests.manage'));
   return (
     <>
       <PageHeader title="Approval requests" description="An important change waits here until other people approve it. Then it happens automatically." />
-      <Tabs label="Approval requests" tabs={TABS} value={tab} onChange={setTab} />
-      {tab === 'settings' ? <Settings manage={session.can('requests.manage')} /> : <Requests key={tab} status={tab} />}
+      <Tabs label="Approval requests" tabs={tabs} value={tab} onChange={setTab} />
+      {tab === 'settings' ? <Settings /> : <Requests key={tab} status={tab} />}
     </>
   );
 }
@@ -222,10 +223,10 @@ function Decide({ r, verb, onClose }) {
   );
 }
 
-// Settings is also the Approvals tab of Organization preferences.
-export function Settings({ manage }) {
+// Settings is also the Approvals tab of Organization preferences. Both show it only with requests.manage.
+export function Settings() {
   const poll = usePoll(() => api('/api/approval-requests/settings'), null);
-  return <Panel poll={poll}>{(d) => <SettingsForm key={JSON.stringify(d)} d={d} manage={manage} reload={poll.reload} />}</Panel>;
+  return <Panel poll={poll}>{(d) => <SettingsForm key={JSON.stringify(d)} d={d} reload={poll.reload} />}</Panel>;
 }
 
 const COUNTS = [
@@ -235,7 +236,7 @@ const COUNTS = [
   ['3', '3 approvals'],
 ];
 
-function SettingsForm({ d, manage, reload }) {
+function SettingsForm({ d, reload }) {
   const [approvals, setApprovals] = useState(String(d.approvals));
   const [kinds, setKinds] = useState(d.kinds);
   const act = useAction();
@@ -257,7 +258,7 @@ function SettingsForm({ d, manage, reload }) {
       )}
       <div className="max-w-[560px]">
         <Field label="Approvals needed">
-          <select value={approvals} onChange={(e) => setApprovals(e.target.value)} disabled={!manage || act.busy}>
+          <select value={approvals} onChange={(e) => setApprovals(e.target.value)} disabled={act.busy}>
             {COUNTS.map(([n, label]) => (
               <option key={n} value={n}>
                 {label}
@@ -268,7 +269,7 @@ function SettingsForm({ d, manage, reload }) {
       </div>
       <div className="grid gap-x-8 lg:grid-cols-3">
         {groupsOf(Object.keys(d.available)).map((g) => (
-          <fieldset key={g.label} disabled={!manage || act.busy || approvals === '0'} className="mt-1 mb-4 min-w-0">
+          <fieldset key={g.label} disabled={act.busy || approvals === '0'} className="mt-1 mb-4 min-w-0">
             <legend className="mb-2 text-sm font-semibold">{g.label}</legend>
             {g.kinds.map(([k, text]) => (
               <label key={k} className={CHECK}>
@@ -283,12 +284,10 @@ function SettingsForm({ d, manage, reload }) {
         <p className="mb-4 max-w-[72ch] text-sm text-ink-2">Anyone who may change these settings can still turn approval off alone. Tick “Change these approval settings” to have that approved too.</p>
       )}
       <Diagnostics error={act.error} />
-      {manage && (
-        <button type="submit" className="primary mt-2" disabled={act.busy}>
-          {act.busy && <Dots />}
-          Save
-        </button>
-      )}
+      <button type="submit" className="primary mt-2" disabled={act.busy}>
+        {act.busy && <Dots />}
+        Save
+      </button>
     </form>
   );
 }

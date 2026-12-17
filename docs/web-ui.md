@@ -1044,7 +1044,7 @@ A change is sent here when other people must approve it ([ADR 0071](adr/0071-app
 |---|---|
 | **Waiting** | One row per request: what it would do with the old and new values, who asked and when, what goes with a delete, how many approvals are missing, when it expires, and the decisions so far. **Approve** and **Reject** (`requests.approve`; a rejection needs a comment), or **Withdraw request** on your own. Before the last approval the dialog says that the change happens at once |
 | **Closed** | The history: Done, Rejected, Withdrawn or Expired. The person who asked finds **Show one-time password** or **Show token** here when the change made one; it works once |
-| **Settings** | Approvals needed (off, 1, 2 or 3) and the changes that need them, in the groups People and access, Deletes and Other changes. `requests.manage` to change. Somebody who is the only approver reads here that their own changes happen at once, and the form says so while the settings themselves can be changed without approval |
+| **Settings** | Shown only with `requests.manage`. Approvals needed (off, 1, 2 or 3) and the changes that need them, in the groups People and access, Deletes and Other changes. Somebody who is the only approver reads here that their own changes happen at once, and the form says so while the settings themselves can be changed without approval |
 
 Nobody approves their own request. No message is sent to the approvers; the sidebar count is refreshed every 15 seconds.
 
