@@ -590,6 +590,9 @@ func TestRolePlaces(t *testing.T) {
 	do("PATCH", path, map[string]any{"roles": web("anywhere")}).want(http.StatusOK)
 	refused(limit("project"), http.StatusConflict, "in_use", "role anywhere is in use: given globally by a group mapping of Corp")
 	provider(map[string]string{"group": "a", "role": "anywhere", "project": "web"}).want(http.StatusOK)
+	// nor deleted while only a group mapping gives it
+	do("PATCH", path, map[string]any{"roles": []any{}}).want(http.StatusOK)
+	refused(do("DELETE", "/api/roles/anywhere", nil), http.StatusConflict, "in_use", "role anywhere is in use: given in web by a group mapping of Corp")
 	if len(e.audits("role.update")) != 0 {
 		t.Fatal("a refused change was recorded")
 	}

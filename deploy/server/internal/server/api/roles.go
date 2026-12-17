@@ -274,25 +274,36 @@ func misplaced(c *call, tx pgx.Tx, r store.Role) error {
 	if err != nil {
 		return err
 	}
-	providers, err := store.ListOIDCProviders(c.ctx(), tx)
-	if err != nil {
-		return err
-	}
+	misplaced := func(project string) bool { return !store.AllowedIn(r.Assignable, project) }
 	var uses []string
 	for _, h := range holders[r.ID] {
-		if !store.AllowedIn(r.Assignable, h.Project) {
+		if misplaced(h.Project) {
 			uses = append(uses, heldBy(h))
 		}
 	}
+	mapped, err := mappedBy(c, tx, r.ID, misplaced)
+	if err != nil {
+		return err
+	}
+	return inUse(r.ID, append(uses, mapped...))
+}
+
+// mappedBy says which sign-in providers' group mappings give role id in a place counts accepts.
+func mappedBy(c *call, tx pgx.Tx, id string, counts func(project string) bool) ([]string, error) {
+	providers, err := store.ListOIDCProviders(c.ctx(), tx)
+	if err != nil {
+		return nil, err
+	}
+	var uses []string
 	for _, p := range providers {
 		for _, g := range p.GroupRoles {
 			use := "given " + inPlace(g.Project) + " by a group mapping of " + p.Name
-			if g.Role == r.ID && !store.AllowedIn(r.Assignable, g.Project) && !slices.Contains(uses, use) {
+			if g.Role == id && counts(g.Project) && !slices.Contains(uses, use) {
 				uses = append(uses, use)
 			}
 		}
 	}
-	return inUse(r.ID, uses)
+	return uses, nil
 }
 
 // updateRole changes a role's name, description, grants or where it can be given; its id never changes.
@@ -349,7 +360,8 @@ func (s *Server) updateRole(c *call) error {
 	return nil
 }
 
-// deleteRole deletes a role that no user holds and no approval check names (R26).
+// deleteRole deletes a role that no user holds, no approval check names and no group mapping gives (R26):
+// a mapping left behind would give the next role made with that id to everyone in the group.
 func (s *Server) deleteRole(c *call) error {
 	id := strings.ToLower(c.r.PathValue("id"))
 	if id == rbac.AdminRole {
@@ -375,6 +387,11 @@ func (s *Server) deleteRole(c *call) error {
 		for _, e := range envs {
 			uses = append(uses, "named by the approval check of "+e)
 		}
+		mapped, err := mappedBy(c, tx, id, func(string) bool { return true })
+		if err != nil {
+			return err
+		}
+		uses = append(uses, mapped...)
 		if err := inUse(id, uses); err != nil {
 			return err
 		}

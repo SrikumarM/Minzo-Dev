@@ -95,7 +95,7 @@ Every error has the same body:
 | 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, a run change its state does not allow ([Runs](#runs)), a revoked registration token that is edited or rotated |
 | 409 | `folder_not_empty` | A folder delete while a pipeline or a child folder record is below the path |
 | 409 | `locked` | A change to the built-in `admin` role, which holds every permission |
-| 409 | `in_use` | A role that a user holds or an environment approval check names is deleted, or a role's `assignable` no longer allows a place where a user holds it or a group mapping gives it; the message names each use. Also an agent version that agents report or have requested ([DELETE /api/agent-versions/{version}](#delete-apiagent-versionsversion)), a registration token that registered an agent still on the server ([Registration tokens](#registration-tokens)), and a backup destination a job uses ([Backups](#backups)) |
+| 409 | `in_use` | A role that a user holds, an environment approval check names or a group mapping gives is deleted, or a role's `assignable` no longer allows a place where a user holds it or a group mapping gives it; the message names each use. Also an agent version that agents report or have requested ([DELETE /api/agent-versions/{version}](#delete-apiagent-versionsversion)), a registration token that registered an agent still on the server ([Registration tokens](#registration-tokens)), and a backup destination a job uses ([Backups](#backups)) |
 | 409 | `exists` | An agent version already holds the uploaded file ([POST /api/agent-versions/{name}](#post-apiagent-versionsname)), or a task bundle's id and version are imported already ([POST /api/tasks/import](#post-apitasksimport)) |
 | 409 | `last_admin` | The change would leave no enabled user with a global Admin assignment |
 | 409 | `own_account` | A caller who is no global Admin deletes their own account, the installation's first account disables or deletes itself, or a caller resets or resyncs their own second factor through the `/api/users` routes |
@@ -3075,7 +3075,7 @@ Errors:
 |---|---|
 | `PATCH` or `DELETE` of `admin` | `409 locked` |
 | The grants include a permission the caller does not hold globally at the same or a wider scope | `403 escalation`, naming the missing permissions |
-| `DELETE` of a role that a user holds or an environment approval check names in `approverRoles` | `409 in_use`, naming each use: `role deployer is in use: held by dev.tan in platform; named by the approval check of platform/production` |
+| `DELETE` of a role that a user holds, an environment approval check names in `approverRoles`, or a sign-in provider's group mapping gives | `409 in_use`, naming each use: `role deployer is in use: held by dev.tan in platform; named by the approval check of platform/production` |
 | A `PATCH` of `assignable` while a user holds the role, or a sign-in provider's group mapping gives it, in a place the new value does not allow | `409 in_use`, naming each use: `role deployer is in use: held by dev.tan globally; given globally by a group mapping of Corp` |
 | An unknown role id on `PATCH` or `DELETE` | `404 not_found` |
 
