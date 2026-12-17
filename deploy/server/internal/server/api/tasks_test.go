@@ -41,8 +41,8 @@ func TestListTasks(t *testing.T) {
 	if err := json.Unmarshal(got.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if len(body.Items) != 89 || body.NextCursor != nil {
-		t.Fatalf("%d tasks, nextCursor %v; want the 89 shipped tasks and no cursor", len(body.Items), body.NextCursor)
+	if len(body.Items) != 91 || body.NextCursor != nil {
+		t.Fatalf("%d tasks, nextCursor %v; want the 91 shipped tasks and no cursor", len(body.Items), body.NextCursor)
 	}
 	seen := map[string]int{}
 	inputs := map[string]int{}
@@ -58,8 +58,8 @@ func TestListTasks(t *testing.T) {
 			t.Errorf("T1 task %s listed %d times", name, seen[name])
 		}
 	}
-	if seen["BuildArtifactDownload"] != 1 || seen["CloudCli"] != 0 {
-		t.Error("the shipped T2 task BuildArtifactDownload is missing, or the Cloud task CloudCli is listed")
+	if seen["BuildArtifactDownload"] != 1 || seen["CloudCli"] != 1 || seen["CloudFileCopy"] != 0 {
+		t.Error("a shipped task, BuildArtifactDownload or CloudCli, is missing, or CloudFileCopy, which is not built, is listed")
 	}
 	// PythonRun takes a script, so its inputs must be served now (plan A4).
 	if inputs["PythonRun"] == 0 {

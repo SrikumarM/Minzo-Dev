@@ -52,10 +52,10 @@ func TestGuide(t *testing.T) {
 		t.Errorf("FileCopy@1 = %+v\nwant %+v", got, want)
 	}
 	// A task this build does not ship is left out, and so is its page.
-	if got, ok := byName["CloudCli@1"]; ok {
-		t.Errorf("CloudCli@1 = %+v, want it left out", got)
+	if got, ok := byName["CloudFileCopy@1"]; ok {
+		t.Errorf("CloudFileCopy@1 = %+v, want it left out", got)
 	}
-	e.do(req{method: "GET", path: "/api/guide/CloudCli", bearer: devTan}).want(http.StatusNotFound)
+	e.do(req{method: "GET", path: "/api/guide/CloudFileCopy", bearer: devTan}).want(http.StatusNotFound)
 	// Every task the catalogue ships is listed, so a name written differently in README.md shows.
 	if n := len(e.s.opts.Tasks.List()); len(index.Tasks) != n {
 		t.Errorf("%d tasks listed, want the %d the catalogue ships", len(index.Tasks), n)

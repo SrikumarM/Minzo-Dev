@@ -340,7 +340,7 @@ func TestKeyDiagnostics(t *testing.T) {
 func TestTaskDiagnostics(t *testing.T) {
 	// AE1.
 	compileOK(t, pipeline("  - task: FileCopy@1\n    inputs:\n      Contents: '**'\n      TargetFolder: out\n"))
-	compileFails(t, pipeline("  - task: CloudCli@1\n"), "pipeline.yml:3:5: task 'CloudCli@1' is tier Cloud: task not implemented yet")
+	compileFails(t, pipeline("  - task: CloudFileCopy@1\n"), "pipeline.yml:3:5: task 'CloudFileCopy@1' is tier Cloud: task not implemented yet")
 	compileFails(t, pipeline("  - task: CopyFile@1\n"), "pipeline.yml:3:5: unknown task 'CopyFile@1'; did you mean 'FileCopy@1'?")
 	compileFails(t, pipeline("  - task: ShScript@1\n"), "pipeline.yml:3:5: ShScript@1 was removed; use BashScript@1")
 	compileFails(t, pipeline("  - task: FileArchive@1\n    inputs:\n      archiveType: 7z\n"), "pipeline.yml:5:20: value '7z' of input 'archiveType' is not supported")

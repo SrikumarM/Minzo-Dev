@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test, expect, as, shot } from '../setup.mjs';
 
-test.use({ storageState: as('admin') });
+// The connection's token is made up, so the git host refuses the branch check that follows a pick.
+test.use({ storageState: as('admin'), allowCalls: ['422 /api/projects/Mixed-Case/pipeline-checks'] });
 
 test('repositories fold into project folders that expand and collapse', async ({ page, request }) => {
   const web = await (await request.get('/api/connections?project=web', { headers: { 'X-Requested-With': 'minzo' } })).json();

@@ -381,6 +381,10 @@ func TestDeleteUser(t *testing.T) {
 	dev := e.user("dev.tan", global("developer"))
 	del(e.session(dev), path, "gone.lee").want(http.StatusForbidden)
 
+	// a user that history names is kept; one that nothing names is removed (store.TestDeleteUserFreesName)
+	if err := store.Audit(ctx, e.pool, store.Event{ActorID: gone.ID, Action: "x", TargetType: "user", TargetID: "1"}); err != nil {
+		t.Fatal(err)
+	}
 	del(ck, path, "gone.lee").want(http.StatusNoContent)
 	var deleted bool
 	if err := e.pool.QueryRow(ctx, "SELECT deleted_at IS NOT NULL AND disabled AND email = '' FROM users WHERE id = $1", gone.ID).Scan(&deleted); err != nil || !deleted {
@@ -398,21 +402,10 @@ func TestDeleteUser(t *testing.T) {
 	if a := e.audits("user.delete"); len(a) != 1 || a[0].Data["username"] != "gone.lee" || a[0].ActorID != admin.ID {
 		t.Fatalf("user.delete rows %+v", a)
 	}
-	// the username stays taken
-	e.do(req{method: "POST", path: "/api/users", cookie: ck, csrf: true, body: map[string]string{"username": "gone.lee"}}).want(http.StatusConflict)
-	// the bootstrap command's enable brings a deleted account back
-	tx, err := e.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetDisabled(ctx, tx, gone.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.UserByID(ctx, e.pool, gone.ID); err != nil {
-		t.Fatalf("an enabled deleted user is not found: %v", err)
+	// the username is free for somebody else
+	again := e.do(req{method: "POST", path: "/api/users", cookie: ck, csrf: true, body: map[string]string{"username": "gone.lee"}}).want(http.StatusCreated).json()
+	if id := int64(again["user"].(map[string]any)["id"].(float64)); id == gone.ID {
+		t.Fatal("the new user took over the deleted account")
 	}
 
 	// A caller who holds every grant but is no Admin cannot delete the last enabled global Admin.
