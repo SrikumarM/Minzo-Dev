@@ -84,7 +84,7 @@ test.describe('AE7: menus and selects close on their own', () => {
     await page.goto('/user-management/users');
     await page.getByRole('button', { name: 'New user' }).click();
     const dialog = page.getByRole('dialog', { name: 'New user' });
-    const role = dialog.getByRole('combobox', { name: 'Global role', exact: true });
+    const role = dialog.getByRole('combobox', { name: 'Global roles', exact: true });
     await closesEveryWay(page, {
       open: () => role.click(),
       panel: page.getByRole('listbox'),
@@ -108,7 +108,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) 
     await page.goto('/user-management/users');
     await page.getByRole('button', { name: 'New user' }).click();
     const dialog = page.getByRole('dialog', { name: 'New user' });
-    const role = dialog.getByRole('combobox', { name: 'Global role', exact: true });
+    const role = dialog.getByRole('combobox', { name: 'Global roles', exact: true });
     await role.click();
     const list = page.getByRole('listbox');
     await expect(list.getByRole('option').first()).toBeVisible();
@@ -129,8 +129,8 @@ test('AE8: on a short viewport the list opens above its field, inside the viewpo
   await page.goto('/user-management/users');
   await page.getByRole('button', { name: 'New user' }).click();
   const dialog = page.getByRole('dialog', { name: 'New user' });
-  await dialog.getByRole('button', { name: 'Add a project role' }).click();
-  const role = dialog.getByRole('combobox', { name: 'Role in the project', exact: true });
+  await dialog.getByRole('button', { name: 'Add a project' }).click();
+  const role = dialog.getByRole('combobox', { name: 'Roles in the project', exact: true });
   await role.scrollIntoViewIfNeeded();
   // push the body to its end, so the field sits low and the footer is all that is below it
   await dialog.locator('[data-body]').evaluate((el) => el.scrollTo(0, el.scrollHeight));

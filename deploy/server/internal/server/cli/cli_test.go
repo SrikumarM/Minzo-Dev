@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -164,8 +165,8 @@ func TestBootstrapExistingUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := store.UserByID(ctx, pool, u.ID)
-	want := []store.Assignment{{Role: "admin"}, {Role: "release_manager", Project: "platform"}}
-	if got.Disabled || !got.MustChangePassword || !got.LocalLogin || !got.SSOLogin || got.PasswordHash == "" || len(got.Roles) != 2 || got.Roles[0] != want[0] || got.Roles[1] != want[1] {
+	want := []store.Assignment{{Role: "admin"}, {Role: "developer"}, {Role: "release_manager", Project: "platform"}}
+	if got.Disabled || !got.MustChangePassword || !got.LocalLogin || !got.SSOLogin || got.PasswordHash == "" || !slices.Equal(got.Roles, want) {
 		t.Fatalf("user %+v", got)
 	}
 	var creds int

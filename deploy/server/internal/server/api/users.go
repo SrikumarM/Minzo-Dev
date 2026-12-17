@@ -105,11 +105,10 @@ func (s *Server) user(c *call) error {
 	return nil
 }
 
-// assignments checks a requested role list: known roles, valid project names, and at most one
-// role per scope. A role id and a project may be typed in any case.
+// assignments checks a requested role list: known roles, valid project names, and no role twice in one
+// place; several roles in one place add up (ADR 0072). A role id and a project may be typed in any case.
 func (s *Server) assignments(c *call, in []roleJSON) ([]store.Assignment, error) {
 	out := []store.Assignment{}
-	seen := map[string]bool{}
 	for _, r := range in {
 		a := store.Assignment{Role: strings.ToLower(r.Role)}
 		if !s.rbac.Matrix().Known(a.Role) {
@@ -124,10 +123,9 @@ func (s *Server) assignments(c *call, in []roleJSON) ([]store.Assignment, error)
 				return nil, err
 			}
 		}
-		if seen[a.Project] {
-			return nil, badRequest("more than one role for the same scope")
+		if slices.Contains(out, a) {
+			return nil, badRequest("role %q twice in the same place", r.Role)
 		}
-		seen[a.Project] = true
 		out = append(out, a)
 	}
 	return out, nil
@@ -146,7 +144,7 @@ func (s *Server) replaceRoles(c *call, tx pgx.Tx, userID int64, want []store.Ass
 		return nil, err
 	}
 	changed := slices.Concat(added, removed)
-	if userID == c.p.User.ID && len(changed) > 0 && c.p.RoleIn("") != rbac.AdminRole {
+	if userID == c.p.User.ID && len(changed) > 0 && !c.p.Holds(rbac.AdminRole, "") {
 		return nil, refusal(http.StatusForbidden, "self_assignment", "only an Admin can change their own role assignments")
 	}
 	if err := s.coversRoles(c, changed); err != nil {
@@ -175,11 +173,11 @@ func (s *Server) replaceRoles(c *call, tx pgx.Tx, userID int64, want []store.Ass
 // it a user administrator could create, reset or disable an approver account and approve as it
 // (plan R27, ADR 0022 Guards).
 func approverRole(c *call, tx pgx.Tx, as []store.Assignment) error {
-	if c.p.RoleIn("") == rbac.AdminRole {
+	if c.p.Holds(rbac.AdminRole, "") {
 		return nil
 	}
 	for _, a := range as {
-		if c.p.RoleIn(a.Project) == a.Role || c.p.RoleIn("") == a.Role {
+		if c.p.Holds(a.Role, a.Project) {
 			continue
 		}
 		envs, err := store.ApprovalChecksNaming(c.ctx(), tx, a.Role)

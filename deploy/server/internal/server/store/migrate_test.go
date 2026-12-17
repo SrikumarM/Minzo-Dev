@@ -4,6 +4,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -941,5 +942,34 @@ func TestMigrateOAuth2SubjectNamespace(t *testing.T) {
 		if !slices.Contains(strings.Fields(identities), want) {
 			t.Errorf("identities %s, want %s among them", identities, want)
 		}
+	}
+}
+
+// TestMigrateSeveralRoles: 0077 keeps every assignment and lets a user hold more roles in a place, each
+// once (ADR 0072).
+func TestMigrateSeveralRoles(t *testing.T) {
+	pool, _ := migratedBefore(t, "0077")
+	ana := insertID(t, pool, "INSERT INTO users (username, password_hash) VALUES ('ana', 'h') RETURNING id")
+	web := insertID(t, pool, "INSERT INTO projects (name) VALUES ('web') RETURNING id")
+	add := func(role string, project *int64) error {
+		_, err := pool.Exec(ctx, "INSERT INTO user_roles (user_id, role_id, project_id) VALUES ($1, $2, $3)", ana, role, project)
+		return err
+	}
+	if err := errors.Join(add("viewer", nil), add("developer", &web)); err != nil {
+		t.Fatal(err)
+	}
+	if add("developer", nil) == nil {
+		t.Fatal("two global roles before 0077")
+	}
+	migrateBefore(t, pool, "0078")
+	if err := errors.Join(add("developer", nil), add("viewer", &web)); err != nil {
+		t.Fatal(err)
+	}
+	if add("viewer", nil) == nil || add("developer", &web) == nil {
+		t.Error("the same role twice in one place")
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM user_roles").Scan(&n); err != nil || n != 4 {
+		t.Errorf("%d assignments, want 4: %v", n, err)
 	}
 }

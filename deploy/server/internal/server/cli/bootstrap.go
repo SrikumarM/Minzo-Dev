@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -53,7 +54,7 @@ func bootstrapAdmin(ctx context.Context, args []string, getenv func(string) stri
 }
 
 // bootstrap makes username an enabled global Admin with a new one-time password, which it
-// returns. An existing user keeps their project roles, can sign in locally again, and loses their
+// returns. An existing user keeps their roles, can sign in locally again, and loses their
 // sessions and API tokens.
 // Unless force is set, it refuses while an enabled global Admin exists.
 func bootstrap(ctx context.Context, pool *pgxpool.Pool, username string, force bool) (string, error) {
@@ -93,11 +94,9 @@ func bootstrap(ctx context.Context, pool *pgxpool.Pool, username string, force b
 				return err
 			}
 		}
-		roles := []store.Assignment{{Role: "admin"}}
-		for _, a := range u.Roles {
-			if a.Project != "" {
-				roles = append(roles, a)
-			}
+		roles := u.Roles
+		if admin := (store.Assignment{Role: "admin"}); !slices.Contains(roles, admin) {
+			roles = append(roles, admin)
 		}
 		if _, _, err := store.ReplaceRoles(ctx, tx, u.ID, roles); err != nil {
 			return err

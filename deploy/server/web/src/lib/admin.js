@@ -53,21 +53,23 @@ export function groupBody(rows) {
   return out;
 }
 
-// rolesForm and rolesBody map the API's role list to the user form ({global, projects: [{project,
-// role}]}, one row per project assignment) and back; a row missing its project or role is not sent.
+// rolesForm and rolesBody map the API's role list to the user form ({global: [role], projects:
+// [{project, roles: [role]}]}, one row per project) and back; a row without a project or a role is not
+// sent.
 export function rolesForm(roles) {
-  const form = { global: '', projects: [] };
-  for (const r of roles) {
-    if (r.project == null) form.global = r.role;
-    else form.projects.push({ project: r.project, role: r.role });
+  const form = { global: [], projects: [] };
+  for (const { role, project } of roles) {
+    const row = form.projects.find((p) => p.project === project);
+    if (project == null) form.global.push(role);
+    else if (row) row.roles.push(role);
+    else form.projects.push({ project, roles: [role] });
   }
   return form;
 }
 
 export function rolesBody(form) {
-  const out = form.global ? [{ role: form.global, project: null }] : [];
-  for (const { project, role } of form.projects) if (project && role) out.push({ role, project });
-  return out;
+  const rows = form.projects.filter((p) => p.project).flatMap(({ project, roles }) => roles.map((role) => ({ role, project })));
+  return [...form.global.map((role) => ({ role, project: null })), ...rows];
 }
 
 // changes is the part of after that differs from before, so a save does not write back what someone

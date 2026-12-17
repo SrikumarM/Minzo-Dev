@@ -409,8 +409,8 @@ then register the webhook `https://<public-url>/api/hooks/<connectionId>` on the
 ### Role-based access control
 
 **What it is.** Roles that admins define from a fixed permission catalogue. Each grant covers **All**
-items or the user's **Own**, held globally or per project. A menu or screen shows only to a user whose
-role holds that screen's `.view` permission.
+items or the user's **Own**, held globally or per project. A user can hold several roles, and they add
+up. A menu or screen shows only to a user with a role that holds that screen's `.view` permission.
 
 **How it works.** Permissions are judged at global, project or any scope; the catalogue is fixed per
 build and grants live in `role_grants`. The first global Admin is created once from a setup token at
@@ -742,7 +742,7 @@ recovered), and create a named account per person under **Users**, keeping the f
   docker compose run --rm server bootstrap-admin --username admin --force
   ```
   It prints a new one-time password, re-enables that user as a global Admin, ends their sessions and
-  API tokens, keeps their project roles, and writes an `auth.bootstrap_admin` audit row. Any name
+  API tokens, keeps their other roles, and writes an `auth.bootstrap_admin` audit row. Any name
   works. Only someone with Docker access on the host can run it — treat that as admin access. If
   two-step sign-in blocks every admin, recover with a new name: `bootstrap-admin --username recovery
   --force` creates a fresh Admin without it.

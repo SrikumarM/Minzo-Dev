@@ -1069,8 +1069,8 @@ flowchart TD
     G4 --> G5["rbac.Require"]
     G5 --> G6{"Route permission"}
     G6 -- "Public or Authenticated" --> H
-    G6 -- "Global judged" --> G7{"Global role holds it?"}
-    G6 -- "path has p" --> G8{"Role in that project, else global role, holds it?"}
+    G6 -- "Global judged" --> G7{"A global role holds it?"}
+    G6 -- "path has p" --> G8{"A global role or a role in that project holds it?"}
     G6 -- "object route" --> G9{"Holds it globally or in some project?"}
     G7 -- "no" --> E403d(["403 missing permission"])
     G8 -- "no" --> E403d

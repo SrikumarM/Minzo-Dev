@@ -158,13 +158,14 @@ comes from `preferred_username`, or the email before the `@`, with `-2`, `-3` ad
 taken. It signs in through single sign-on only, and it starts with no role unless a mapping gives
 one.
 
-**Group mappings** map a group from the group claim to a role, global or in one project. A user
-holds one role per scope, so in each scope the first mapping in the list whose group the token
-names wins. The mappings apply at every sign-in: a role a mapping gave is changed or removed when
-the groups change, and a role an admin gave by hand is never touched. A token without the group
-claim changes nothing. Deleting a mapping, also the last one, takes its role back at each person's next
-sign-in. The last enabled global Admin is never removed. Group changes take effect at the next
-sign-in, not during a session.
+**Group mappings** map a group from the group claim to a role, global or in one project. Every
+mapping whose group the token names gives its role, next to the roles given by hand, and the roles
+[add up](rbac.md#project-scoped-vs-global-roles) (ADR 0072). The mappings apply at every sign-in:
+leaving a group removes only the role its mapping gave, and a role an admin gave by hand is never
+touched, also when a group gives the same one. A token without the group claim changes nothing.
+Deleting a mapping, also the last one, takes its role back at each person's next sign-in. The last
+enabled global Admin is never removed. Group changes take effect at the next sign-in, not during a
+session.
 
 Deleting a provider keeps its users; the roles its mappings gave become ordinary roles. Adding a
 provider with the same issuer again finds the same users.

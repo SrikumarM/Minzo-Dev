@@ -850,10 +850,8 @@ func (s *Server) syncGroups(ctx context.Context, tx pgx.Tx, p store.OIDCProvider
 		return nil
 	}
 	var want []store.Assignment
-	seen := map[string]bool{}
 	for _, g := range p.GroupRoles {
-		if !seen[g.Project] && slices.Contains(groups, g.Group) {
-			seen[g.Project] = true
+		if slices.Contains(groups, g.Group) {
 			want = append(want, store.Assignment{Role: g.Role, Project: g.Project})
 		}
 	}

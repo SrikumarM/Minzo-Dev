@@ -46,9 +46,9 @@ test.describe('as admin', () => {
     await find(page, 'contractor.lim');
     await page.getByRole('button', { name: 'Edit contractor.lim' }).click();
     const edit = page.getByRole('dialog', { name: 'Edit contractor.lim' });
-    await edit.getByRole('button', { name: 'Add a project role' }).click();
+    await edit.getByRole('button', { name: 'Add a project' }).click();
     await pick(edit, 'Project', 'web');
-    await pick(edit, 'Role in web', 'Contractor');
+    await pick(edit, 'Roles in web', 'Contractor');
     await edit.getByRole('button', { name: 'Save user' }).click();
     await expect(toast(page, 'User contractor.lim saved')).toBeVisible();
     await expect(page.getByRole('row').filter({ hasText: 'contractor.lim' })).toContainText('Contractor in web');
@@ -64,12 +64,51 @@ test.describe('as admin', () => {
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Minzo Dev', 'Dashboard', 'Pipelines', 'Approval requests']); // Templates is global (ADR 0031)
   });
 
+  test('a user holds several roles globally and in a project, and they add up (ADR 0072)', async ({ page }) => {
+    const create = page.getByRole('dialog', { name: 'New user' });
+    await page.goto('/user-management/users');
+    await page.getByRole('button', { name: 'New user' }).click();
+    await create.getByLabel(/^Username/).fill('many.roles');
+    await pick(create, 'Global roles', 'Token owner');
+    await pick(create, 'Global roles', 'User');
+    await create.getByRole('button', { name: 'Add a project' }).click();
+    await pick(create, 'Project', 'web');
+    await pick(create, 'Roles in web', 'Viewer');
+    await pick(create, 'Roles in web', 'Developer');
+    await create.getByRole('button', { name: 'Remove Viewer' }).click();
+    await pick(create, 'Roles in web', 'Release Manager');
+    await shot(page, 'user-several-roles', [{ width: 1280, height: 800 }, { width: 360, height: 1200 }]);
+    await create.getByRole('button', { name: 'Create user' }).click();
+    const once = page.getByRole('dialog', { name: 'User many.roles created' });
+    const otp = await once.getByLabel('One-time password for many.roles').inputValue();
+    await once.getByRole('button', { name: 'Close' }).click();
+    await find(page, 'many.roles');
+    const row = page.getByRole('row', { name: /many\.roles/ });
+    for (const chip of ['Token owner, global', 'User, global', 'Developer in web', 'Release Manager in web']) await expect(row.getByText(chip, { exact: true })).toBeVisible();
+
+    // Edit opens with what was saved; saving it again without one role takes only that one away.
+    const edit = page.getByRole('dialog', { name: 'Edit many.roles' });
+    await page.getByRole('button', { name: 'Edit many.roles' }).click();
+    await edit.getByRole('button', { name: 'Remove User', exact: true }).click();
+    await edit.getByRole('button', { name: 'Save user' }).click();
+    await expect(toast(page, 'User many.roles saved')).toBeVisible();
+    await expect(row.getByText('User, global')).toHaveCount(0);
+    await expect(row.getByText('Token owner, global')).toBeVisible();
+
+    // Tokens comes from the global role; in web, creating a pipeline from one role and deciding from the other.
+    await firstSignIn(page, 'many.roles', otp, '/p/web/pipelines');
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tokens' })).toBeVisible();
+    const grants = await page.evaluate(() => fetch('/api/me').then((r) => r.json())).then((me) => me.effective.projects.web);
+    expect([grants['pipelines.create'], grants['approvals.decide']]).toEqual(['all', 'all']);
+  });
+
   test('AE5: the last Admin cannot set their own global role to Viewer, and nothing changes', async ({ page }) => {
     await page.goto('/user-management/users');
     await find(page, 'admin');
     await page.getByRole('button', { name: 'Edit admin', exact: true }).click();
     const edit = page.getByRole('dialog', { name: 'Edit admin' });
-    await pick(edit, 'Global role', 'Viewer');
+    await edit.getByRole('button', { name: 'Remove Admin' }).click();
+    await pick(edit, 'Global roles', 'Viewer');
     await edit.getByRole('button', { name: 'Save user' }).click();
     await expect(edit.getByRole('alert')).toContainText('This change would leave no enabled user with a global Admin assignment.');
     await edit.getByRole('button', { name: 'Cancel' }).click();
@@ -142,7 +181,7 @@ test.describe('as admin', () => {
     await find(page, 'viewer');
     await page.getByRole('button', { name: 'Edit viewer', exact: true }).click();
     const edit = page.getByRole('dialog', { name: 'Edit viewer' });
-    await pick(edit, 'Role in web', 'Release Manager');
+    await pick(edit, 'Roles in web', 'Release Manager');
     await edit.getByRole('button', { name: 'Save user' }).click();
     await expect(edit.getByRole('alert')).toContainText(/^You do not hold .*approvals\.decide/);
     await expect(edit).toBeVisible();

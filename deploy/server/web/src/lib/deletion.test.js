@@ -184,7 +184,7 @@ test('projectDeletionBlocker names the run blockers and the permissions missing 
   const both = projectDeletionBlocker({ ...bareProject, downstreamActive: 2, finishing: 1 }, all, 'platform');
   assert.match(both, /^2 runs of other projects still read its artifacts/);
   assert.match(both, /A run of this project has just finished\./);
-  // A project role replaces the global one, so the project-judged permissions are asked in the project.
+  // The roles in the project count, so the project-judged permissions are asked in the project.
   const scope = (perm, where) => (perm === 'runs.delete' && where === 'platform' ? 'own' : perm === 'users.edit' ? undefined : 'all');
   assert.equal(
     projectDeletionBlocker({ ...bareProject, pipelines: 1, runs: 1, roleUsers: 1 }, scope, 'platform'),

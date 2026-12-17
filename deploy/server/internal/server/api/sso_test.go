@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -214,6 +215,30 @@ func TestOIDCSignIn(t *testing.T) {
 	e.signIn("/", nil)
 	if u2, _ := store.UserByID(ctx, e.pool, u.ID); len(u2.Roles) != 2 {
 		t.Fatalf("roles changed without a group claim: %+v", u2.Roles)
+	}
+
+	// Every matching group gives its role, also two in one place (ADR 0072). One the user holds by hand
+	// already stays theirs: it does not fail the sign-in and does not go with the group.
+	mapped := func(groups ...string) []store.Assignment {
+		t.Helper()
+		e.idp.SetUser(map[string]any{"sub": "u-1", "groups": groups})
+		if _, c := e.signIn("/", nil); c == "" {
+			t.Fatalf("no sign-in with the groups %v", groups)
+		}
+		u, _ := store.UserByID(ctx, e.pool, u.ID)
+		return u.Roles
+	}
+	e.do(req{method: "PUT", path: "/api/auth/providers/" + itoa(e.id), cookie: e.session(e.admin), csrf: true, body: map[string]any{
+		"name": "Corp", "issuer": e.idp.URL, "clientId": "minzo", "enabled": true, "allowPrivate": true, "autoCreate": true, "groupClaim": "groups",
+		"groupRoles": []map[string]string{{"group": "ci-admins", "role": "admin"}, {"group": "web-devs", "role": "developer", "project": "web"},
+			{"group": "web-leads", "role": "release_manager", "project": "web"}, {"group": "web-all", "role": "developer", "project": "web"},
+			{"group": "other-all", "role": "viewer", "project": "other"}}}}).want(http.StatusOK)
+	viewer, dev, lead := store.Assignment{Role: "viewer", Project: "other"}, store.Assignment{Role: "developer", Project: "web"}, store.Assignment{Role: "release_manager", Project: "web"}
+	if got := mapped("web-devs", "web-all", "web-leads", "other-all"); !slices.Equal(got, []store.Assignment{viewer, dev, lead}) {
+		t.Fatalf("roles of four groups %+v", got)
+	}
+	if got := mapped("web-leads"); !slices.Equal(got, []store.Assignment{viewer, lead}) {
+		t.Fatalf("roles of one group %+v", got)
 	}
 
 	// Deleting the last mapping takes back what the mappings gave, also from a token without the claim;

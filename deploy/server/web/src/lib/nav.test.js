@@ -219,13 +219,13 @@ test('auth.view or mfa.view reaches Organization preferences, where the sign-in 
   assert.deepEqual(items({ global: { 'users.view': 'all' }, projects: {} }), [['Users', '/user-management/users']]);
 });
 
-test('can judges a permission like the server: project role first, global-only on the global role', () => {
+test('can judges a permission like the server: on the map of the project where there is one, global-only on the global map', () => {
   const cat = [...CATALOGUE, { id: 'runs.cancel', screen: 'Pipelines', judged: 'project' }, { id: 'users.create', screen: 'Users', judged: 'global' }];
   const effective = {
     global: { 'runs.cancel': 'all', 'users.create': 'all' },
     projects: { web: { 'runs.view': 'all', 'users.create': 'all' } },
   };
-  assert.equal(can(cat, effective, 'runs.cancel', 'web'), false, 'the web role replaces the global one');
+  assert.equal(can(cat, effective, 'runs.cancel', 'web'), false, "the project's map decides");
   assert.equal(can(cat, effective, 'runs.cancel', 'api'), true, 'no role in api: the global role applies');
   assert.equal(can(cat, effective, 'runs.cancel'), true);
   assert.equal(can(cat, effective, 'users.create', 'web'), true);

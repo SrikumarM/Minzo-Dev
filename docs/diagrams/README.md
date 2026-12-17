@@ -5,8 +5,8 @@ PNG copies of every Mermaid diagram in [flowcharts.md](../flowcharts.md) and
 master. The PNGs are made from it and are kept in the repository so they can be opened or pasted
 anywhere without a Mermaid renderer.
 
-On 2026-12-15 the sources of these charts changed and their PNGs were not made again yet, so the
-PNG shows an older state: flowcharts 4, 5 and 8; detailed 1, 3, 4a, 4b, 7b, 9a, 10a, 11, 14a, 14b,
+On 2026-12-15 and 2026-12-17 the sources of these charts changed and their PNGs were not made again
+yet, so the PNG shows an older state: flowcharts 4, 5, 6 and 8; detailed 1, 3, 4a, 4b, 7b, 9a, 10a, 11, 14a, 14b,
 14c, 15b and 16b. Read the Mermaid source for these until the next `png` run ([Regenerate](#regenerate)).
 
 | Image | Title | Mermaid source |

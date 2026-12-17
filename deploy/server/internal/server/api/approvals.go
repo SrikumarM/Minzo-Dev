@@ -176,10 +176,10 @@ func (s *Server) approvals(c *call) error {
 	return nil
 }
 
-// listed reports whether r names p as an approver of a: by username, or by p's role in a's
-// project.
+// listed reports whether r names p as an approver of a: by username, or by a role p holds globally or
+// in a's project.
 func listed(p *rbac.Principal, a store.Approval, r rules) bool {
-	return slices.Contains(r.roles, p.RoleIn(a.Project)) ||
+	return slices.ContainsFunc(r.roles, func(role string) bool { return p.Holds(role, a.Project) }) ||
 		slices.ContainsFunc(r.users, func(u string) bool { return strings.EqualFold(u, p.User.Username) })
 }
 

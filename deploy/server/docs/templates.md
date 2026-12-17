@@ -88,7 +88,7 @@ The dialog remembers the last project, connection, repository, branch and folder
 | `templates.edit` | Save, restore, tag, change the projects a library applies to, push and pull (adding a project, push and pull also need `pipelines.edit` in that project) |
 | `templates.delete` | Delete a library with its history |
 
-These permissions are judged on your global role, as the pool permissions are: a role in a project does not reach libraries. At Own scope you see and change only the libraries you created. Deleting a library makes the pipelines that use it fail to compile on their next run.
+These permissions are judged on your global roles, as the pool permissions are: a role in a project does not reach libraries. At Own scope you see and change only the libraries you created. Deleting a library makes the pipelines that use it fail to compile on their next run.
 
 ## Upgrade to global libraries (migration 0022)
 

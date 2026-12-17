@@ -325,7 +325,7 @@ Config schema:
 
 | Field | Meaning |
 |---|---|
-| `approverRoles` | Roles whose members may approve, judged by the caller's effective role in the run's project. Any role id, built-in or custom; each must name an existing role when the list is posted, and a role a check names cannot be deleted |
+| `approverRoles` | Roles whose members may approve: the caller holds one of them globally or in the run's project. Any role id, built-in or custom; each must name an existing role when the list is posted, and a role a check names cannot be deleted |
 | `approverUsers` | Individual users who may approve, by username. Each must name an existing user when the list is posted |
 | `minApprovals` | Distinct approvals needed. Default 1 |
 | `allowRequester` | `true` lets the user who queued the run approve it. Default `false` |
@@ -431,13 +431,13 @@ stateDiagram-v2
 
 1. The approval is still pending, not past `expires_at`, and its run has no cancel request. Otherwise `409 conflict`, for every caller.
 2. The caller has the RBAC permission `approvals.decide` (Admin, Release Manager) in the run's project. Otherwise `403 forbidden`.
-3. The caller's effective role in the run's project is in the check's `approverRoles`, or their username is in `approverUsers`. Otherwise `403 forbidden`.
+3. A role the caller holds globally or in the run's project is in the check's `approverRoles`, or their username is in `approverUsers`. Otherwise `403 forbidden`.
 4. The caller is not the run's requester, unless `allowRequester` is `true`. Otherwise `409 conflict` with "self-approval is not allowed for this environment".
 5. The decision is inserted. One decision per user per approval; a second one gets `409 conflict`.
 6. If the approval count reaches `minApprovals`, the approval becomes `approved`. The scheduler acts on it at its next tick.
 7. The audit log entry is written in the same transaction.
 
-Both conditions 2 and 3 must hold. Listing `developer` in `approverRoles`, or a Developer user in `approverUsers`, has no effect: that user lacks `approvals.decide`.
+Both conditions 2 and 3 must hold. Listing `developer` in `approverRoles`, or a Developer user in `approverUsers`, has no effect for someone whose only role is Developer: they lack `approvals.decide`. The two conditions can be met by different roles of one user.
 
 | Caller | `approvals.decide` | In approver list | Requester | Result |
 |---|---|---|---|---|
@@ -451,7 +451,7 @@ Both conditions 2 and 3 must hold. Listing `developer` in `approverRoles`, or a 
 
 A `ManualPause@1` step's approval (after v1) skips rule 3 and rule 4: it has no approver list, so every holder of `approvals.decide` in the run's project may resume or reject it, the run's requester included, and a caller without that permission gets `403 forbidden`. See [tasks/ManualPause.md](tasks/ManualPause.md).
 
-Project-scoped roles override global roles. A user who is a Release Manager in project `platform` can approve `platform` releases even if their global role is Developer. See [rbac.md](rbac.md#project-scoped-vs-global-roles).
+Roles add up. A user who is a Release Manager in project `platform` can approve `platform` releases whatever their global roles are, and a global Release Manager can approve in every project, also where they hold another role. See [rbac.md](rbac.md#project-scoped-vs-global-roles).
 
 The requester is the user who queued the run by hand. For a redeploy run, made before redeploy was removed on 2026-12-09, it is the user who clicked Redeploy. A rerun keeps the run's original requester, so the rule does not refuse the user who clicked Rerun ([Reruns](#reruns)). A run started by a push, pull request, schedule or pipeline trigger has no requester, because git identities are not mapped to users, so the self-approval rule refuses nobody for it (TD-59). Queue protected releases by hand, or list approvers who do not push to the branch.
 

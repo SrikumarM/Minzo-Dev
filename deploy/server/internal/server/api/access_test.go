@@ -92,7 +92,7 @@ func TestPermissionsAndEffective(t *testing.T) {
 		t.Fatal(err)
 	}
 	if me.Username != "dev.tan" || len(me.Roles) != 2 || me.Effective.Global["runs.view"] != "all" || me.Effective.Global["runs.cancel"] != "" ||
-		me.Effective.Projects["web"]["runs.view"] != "own" || me.Effective.Projects["web"]["users.view"] != "all" || len(me.Effective.Projects) != 1 {
+		me.Effective.Projects["web"]["runs.view"] != "all" || me.Effective.Projects["web"]["runs.cancel"] != "own" || me.Effective.Projects["web"]["users.view"] != "all" || len(me.Effective.Projects) != 1 {
 		t.Errorf("GET /api/me = %+v", me)
 	}
 }

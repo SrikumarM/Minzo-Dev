@@ -739,13 +739,6 @@ func TestProjectDelete(t *testing.T) {
 	if !strings.Contains(r.Body.String(), "runs.delete") {
 		t.Errorf("own-scope runs.delete: %s", r.Body)
 	}
-	// A project role replaces the global one even when it is lower (rbac/principal.go), so a global
-	// Admin who is only a Viewer in this project is refused.
-	lowered := e.token(e.user("v.wong", global("admin"), store.Assignment{Role: "viewer", Project: "platform"}))
-	e.do(req{method: "DELETE", path: base + "?force=true", body: map[string]string{"confirm": "platform"},
-		bearer: lowered}).want(http.StatusForbidden)
-
-	e.noApproval() // v.wong is a second admin, so the delete would wait (TestDeleteApproval)
 	e.call("DELETE", base+"?force=true", map[string]string{"confirm": "platform"}).want(http.StatusNoContent)
 	wantNoRows(t, runRows(e, []int64{r1, active.ID}, []int64{d1}))
 	for table, sql := range map[string]string{

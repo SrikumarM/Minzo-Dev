@@ -119,9 +119,8 @@ func toProjectUse(u store.ProjectUse) projectUseJSON {
 
 // projectDeleteAllowed refuses a project delete that would destroy what the caller may not delete
 // everywhere, one permission per kind of child the project actually holds. Unlike a pool's
-// children, most of these permissions are judged in the project, and a project role replaces the
-// global one even when it is lower (rbac/principal.go), so the project's name is what they are
-// asked at: a global Admin who is only a Viewer here holds none of them.
+// children, most of these permissions are judged in the project, so the project's name is what they
+// are asked at: the caller's roles here count next to the global ones.
 func projectDeleteAllowed(c *call, u store.ProjectUse, project string) error {
 	for _, need := range []struct {
 		perm rbac.Permission

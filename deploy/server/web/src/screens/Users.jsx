@@ -31,7 +31,7 @@ import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
-import { Select } from '../ui/Select.jsx';
+import { MultiSelect, Select } from '../ui/Select.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
@@ -184,7 +184,7 @@ export default function Users({ session }) {
                     {u.roles.length === 0 && <span className="text-ink-2">No role</span>}
                     <span className="flex flex-wrap gap-1">
                       {u.roles.map((r) => (
-                        <span key={r.project ?? ''} className={`rounded-chip bg-tint px-[7px] py-px text-xs font-semibold ${r.project == null ? 'text-ink' : 'text-ink-2'}`}>
+                        <span key={`${r.project ?? ''}/${r.role}`} className={`rounded-chip bg-tint px-[7px] py-px text-xs font-semibold ${r.project == null ? 'text-ink' : 'text-ink-2'}`}>
                           {r.project == null ? `${roleName(r.role)}, global` : `${roleName(r.role)} in ${r.project}`}
                         </span>
                       ))}
@@ -285,7 +285,7 @@ export default function Users({ session }) {
 }
 
 // UserDialog creates a user or edits one: profile, the ways to sign in (ADR 0070), and role
-// assignments, one global and at most one per project (plan R24). A local sign-in turned on makes a
+// assignments, several globally and in each project (ADR 0072). A local sign-in turned on makes a
 // one-time password, shown once. A new user starts with single sign-on when a provider is enabled, else
 // with a local password; until the providers are known neither box is drawn.
 function UserDialog({ user, roles, session, lastLocalAdmin, onClose }) {
@@ -400,25 +400,28 @@ function UserDialog({ user, roles, session, lastLocalAdmin, onClose }) {
         </>
       )}
       <h3 className="mt-2 text-base font-bold">Roles</h3>
-      <p className="mt-0.5 text-sm text-ink-2">Inside a project, its role replaces the global role, except for global-only permissions such as Users and Pools.</p>
-      <Select label="Global role" value={f.roles.global} onChange={(global) => setRoles({ global })} options={[{ value: '', label: 'No global role' }, ...roleOptions]} />
+      <p className="mt-0.5 text-sm text-ink-2">Roles add up. Global roles count in every project.</p>
+      <MultiSelect label="Global roles" value={f.roles.global} onChange={(global) => setRoles({ global })} options={roleOptions} />
       {f.roles.projects.map((row, i) => (
-        <div key={i} className="mb-3 grid max-w-[432px] grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 [&>div]:mb-0">
+        <div
+          key={i}
+          className="mb-3 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] gap-2 max-sm:grid-cols-[minmax(0,1fr)_auto] [&>div]:mb-0 max-sm:[&>div:nth-child(2)]:order-last max-sm:[&>div:nth-child(2)]:col-span-2"
+        >
           <Select label="Project" value={row.project} onChange={(project) => setRow(i, { project })} options={projectOptions(row)} />
-          <Select label={`Role in ${row.project || 'the project'}`} value={row.role} onChange={(role) => setRow(i, { role })} options={roleOptions} />
+          <MultiSelect label={`Roles in ${row.project || 'the project'}`} value={row.roles} onChange={(picked) => setRow(i, { roles: picked })} options={roleOptions} />
           <button
             type="button"
-            className="icon"
-            aria-label={`Remove the role in ${row.project || 'this row'}`}
+            className="icon mt-6"
+            aria-label={`Remove the roles in ${row.project || 'this row'}`}
             onClick={() => setRoles({ projects: f.roles.projects.filter((_, j) => j !== i) })}
           >
             <Glyph name="close" />
           </button>
         </div>
       ))}
-      <button type="button" onClick={() => setRoles({ projects: [...f.roles.projects, { project: '', role: '' }] })}>
+      <button type="button" onClick={() => setRoles({ projects: [...f.roles.projects, { project: '', roles: [] }] })}>
         <Glyph name="plus" />
-        Add a project role
+        Add a project
       </button>
     </Dialog>
   );

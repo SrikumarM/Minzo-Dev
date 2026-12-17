@@ -187,10 +187,10 @@ PNG: [flowcharts-06-who-may-do-what.png](diagrams/flowcharts-06-who-may-do-what.
 flowchart TD
     A["Request to the API"] --> B{"Signed in? (session cookie or API token)"}
     B -- "no" --> X1(["401"])
-    B -- "yes" --> C["Find the user's role in this project, else the global role"]
-    C --> D{"Role holds the permission?"}
+    B -- "yes" --> C["Take the user's global roles and their roles in this project"]
+    C --> D{"One of them holds the permission?"}
     D -- "no" --> X2(["404 if the item is hidden, else 403"])
-    D -- "yes" --> E{"Scope of the grant"}
+    D -- "yes" --> E{"Widest scope they give"}
     E -- "All" --> G["Allow"]
     E -- "Own" --> F{"Created or requested by this user?"}
     F -- "yes" --> G

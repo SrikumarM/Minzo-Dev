@@ -283,7 +283,7 @@ Permission: a signed-in caller, session or token. Works while a one-time passwor
 
 `mfaEnabled` is true once the user confirmed a second factor. `mfaEnrolmentRequired` (only on `/api/me`) is true while "require a second factor" is on and the caller, signed in with a password, has none: every route but `GET /api/me`, the `/api/me/mfa` set-up routes, `POST /api/me/password` and logout then answers `403 mfa_enrolment_required`.
 
-`effective` is what the caller may do (since M14b). `global` maps each catalogue permission the caller holds globally to its scope, `all` or `own`; `projects` does the same for each project where the caller holds a role, judged as the server judges a route in that project: their role there replaces their global role for project-judged permissions, global-judged permissions come from the global role, and `guide.view` takes the widest scope of any role. A permission the caller does not hold is left out. The example is shortened. The web UI builds its menus and buttons from it.
+`effective` is what the caller may do (since M14b). `global` maps each catalogue permission the caller holds globally to its scope, `all` or `own`; `projects` does the same for each project where the caller holds a role, judged as the server judges a route in that project: their global roles and their roles there add up for project-judged permissions, global-judged permissions come from the global roles, and `guide.view` takes the widest scope of any role. A permission the caller does not hold is left out. The example is shortened. The web UI builds its menus and buttons from it.
 
 `GET /api/users/{id}` and the items of `GET /api/users` have the same shape, without `effective` and `sessionVia`. There `localLogin`, `ssoLogin`, `mustChangePassword`, `oneTimePasswordExpiresAt` and `mfaEnabled` of another user come only to a caller who holds `users.edit` or `users.resetpassword`.
 
@@ -417,11 +417,11 @@ A name is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, startin
 
 Permission: `projects.delete`, global role (since 2026-12-04). Keyed by the project's id, not its name. Deletes a project that holds nothing. A project that holds anything — pipelines, runs, environments, connections, variable groups, secure files, pipeline folders, notification channels, users with a role in it, template libraries applied to it or SSO group mappings naming it — is `409 project_in_use`; the message lists each.
 
-With `?force=true` and the project's exact name in the body, `{"confirm": "platform"}`, the project goes with everything inside it, in one transaction: every pipeline with all its runs, logs, artifacts, caches, test results and deployment history, as [DELETE …/pipelines/{id}?force=true](#delete-apiprojectsppipelinesid) does for one; every pipeline folder; every connection with its repositories and its sealed credentials; every environment with its approval checks, locks and resources, so the global agents attached to them lose those deployment targets; every variable group and secure file with their sealed secrets; every notification channel of the project with its subscriptions (a personal channel, which has no project, is untouched); every role assignment in the project, so a user whose only role was here loses all access; and every group mapping of an SSO provider that names the project. A template library applied to the project loses that link, and one whose git sync reads a connection of the project loses its sync. The project also leaves the `allowedEnvironments` of every registration token, revoked and expired ones too, so a project later created with the same name does not inherit those grants — the same housekeeping a pool delete does for `allowedPools`. **This cannot be undone; there is no archive.** The audit log keeps the project's history.
+With `?force=true` and the project's exact name in the body, `{"confirm": "platform"}`, the project goes with everything inside it, in one transaction: every pipeline with all its runs, logs, artifacts, caches, test results and deployment history, as [DELETE …/pipelines/{id}?force=true](#delete-apiprojectsppipelinesid) does for one; every pipeline folder; every connection with its repositories and its sealed credentials; every environment with its approval checks, locks and resources, so the global agents attached to them lose those deployment targets; every variable group and secure file with their sealed secrets; every notification channel of the project with its subscriptions (a personal channel, which has no project, is untouched); every role assignment in the project, so a user whose only roles were here loses all access; and every group mapping of an SSO provider that names the project. A template library applied to the project loses that link, and one whose git sync reads a connection of the project loses its sync. The project also leaves the `allowedEnvironments` of every registration token, revoked and expired ones too, so a project later created with the same name does not inherit those grants — the same housekeeping a pool delete does for `allowedPools`. **This cannot be undone; there is no archive.** The audit log keeps the project's history.
 
 Three things block the delete whatever is asked, force included: an unfinished run (`409 active_runs`), a run of another project that pinned one of this project's runs as a pipeline resource and is unfinished or the source of a redeploy run made before 2026-12-09 (`409 downstream_active`), and a run whose `run_finished` event is not handled yet (`409 run_finishing`).
 
-The caller needs, at All, the permission that guards each kind of child the project actually holds: `pipelines.delete`, `runs.delete`, `connections.delete`, `environments.edit`, `environments.resources.edit`, `variablegroups.delete`, `securefiles.delete`, `pipelines.folders.delete` and `notifications.edit` **in that project**, and `users.edit` and `templates.edit` globally; otherwise `403 forbidden` names the missing one. A project role replaces the caller's global role even when it is lower ([rbac.md](../rbac.md)), so a global Admin who holds only Viewer in the project is refused.
+The caller needs, at All, the permission that guards each kind of child the project actually holds: `pipelines.delete`, `runs.delete`, `connections.delete`, `environments.edit`, `environments.resources.edit`, `variablegroups.delete`, `securefiles.delete`, `pipelines.folders.delete` and `notifications.edit` **in that project**, and `users.edit` and `templates.edit` globally; otherwise `403 forbidden` names the missing one. In the project, the caller's global roles and their roles there count together ([rbac.md](../rbac.md#project-scoped-vs-global-roles)).
 
 Response `204 No Content`. Audited as `project.delete`, with the name, `force`, the counts of each kind of child, `artifactBytes`, `cacheBytes` and `onlyHereUsers`. Errors: `400 confirm_mismatch`, `403 forbidden`, `404 not_found`, `409 project_in_use`, `409 active_runs`, `409 downstream_active`, `409 run_finishing`.
 
@@ -438,7 +438,7 @@ Permission: `projects.delete`, global role (since 2026-12-04). What the project 
  "ssoMappings": 1, "activeRuns": 0, "downstreamActive": 0, "finishing": 0}
 ```
 
-`resources` are the environment resources of the project's environments, the mirror of a pool preview's: the agents that lose a deployment target. A pool resource has `agent` `""`, and the pool's name as `pool` and as `name`. `onlyHereUsers` are the users of `roleUsers` who hold no other role, so the delete leaves them with no access at all. `libraries` counts the template libraries applied to the project and `syncConnections` names the libraries whose git sync reads one of its connections. `ssoMappings` counts the `groupRoles` entries of all providers that name the project. `activeRuns`, `downstreamActive` and `finishing` are the three blockers; the run count and the byte totals are the same figures the retention screen shows.
+`resources` are the environment resources of the project's environments, the mirror of a pool preview's: the agents that lose a deployment target. A pool resource has `agent` `""`, and the pool's name as `pool` and as `name`. `onlyHereUsers` are the users of `roleUsers` who hold no role anywhere else, so the delete leaves them with no access at all. `libraries` counts the template libraries applied to the project and `syncConnections` names the libraries whose git sync reads one of its connections. `ssoMappings` counts the `groupRoles` entries of all providers that name the project. `activeRuns`, `downstreamActive` and `finishing` are the three blockers; the run count and the byte totals are the same figures the retention screen shows.
 
 ## Pipelines
 
@@ -664,7 +664,7 @@ Permission: `templates.view`. The libraries the caller can see, by name, in `ite
 
 ### POST /api/templates
 
-Permission: `templates.create`. Body `{"name": "ci-templates", "description": "Shared steps", "allProjects": false, "projects": ["web", "api"]}`. `name` is 1 to 100 letters, digits, `.`, `_` or `-`, starting with a letter or digit, unique across the server without regard to case; `description` is optional, at most 1,000 bytes. `allProjects` defaults to `false`; `projects` names existing projects in any case (stored as spelled), and is ignored when `allProjects` is `true`. A library that applies to no project is allowed. Each project in `projects` also needs `pipelines.edit` in that project, and `allProjects: true` needs `templates.create` and `pipelines.edit` both at All on the global role, because a library changes what the pipelines of the projects it applies to may run. Response `201 Created` with the library, `head: 0`. Audited as `template.create` with the name and where it applies. Errors: `400 bad_request` (a field that breaks its rule, or a project that does not exist), `403 forbidden` (also `pipelines.edit` missing as above, with `perm` `pipelines.edit`), `409 conflict` (the name is taken).
+Permission: `templates.create`. Body `{"name": "ci-templates", "description": "Shared steps", "allProjects": false, "projects": ["web", "api"]}`. `name` is 1 to 100 letters, digits, `.`, `_` or `-`, starting with a letter or digit, unique across the server without regard to case; `description` is optional, at most 1,000 bytes. `allProjects` defaults to `false`; `projects` names existing projects in any case (stored as spelled), and is ignored when `allProjects` is `true`. A library that applies to no project is allowed. Each project in `projects` also needs `pipelines.edit` in that project, and `allProjects: true` needs `templates.create` and `pipelines.edit` both at All on the global roles, because a library changes what the pipelines of the projects it applies to may run. Response `201 Created` with the library, `head: 0`. Audited as `template.create` with the name and where it applies. Errors: `400 bad_request` (a field that breaks its rule, or a project that does not exist), `403 forbidden` (also `pipelines.edit` missing as above, with `perm` `pipelines.edit`), `409 conflict` (the name is taken).
 
 ### GET /api/templates/{id}
 
@@ -672,7 +672,7 @@ Permission: `templates.view`. The library as in the list, plus `tags: [{"name": 
 
 ### PATCH /api/templates/{id}
 
-Permission: `templates.edit`. Body `{"description": "…", "allProjects": false, "projects": ["web"]}`; a field left out keeps its value. Adding a project needs `pipelines.edit` in it, and turning `allProjects` on needs `templates.edit` and `pipelines.edit` both at All on the global role; taking projects away, or turning `allProjects` off, needs nothing more. Changing where a library applies makes the pipelines of a project it no longer applies to fail to compile on their next run. Response `200 OK` with the library as `GET` returns it. Audited as `template.update` with the changed fields; a body that changes nothing is not audited. Errors: as for `POST`, and `404 not_found`.
+Permission: `templates.edit`. Body `{"description": "…", "allProjects": false, "projects": ["web"]}`; a field left out keeps its value. Adding a project needs `pipelines.edit` in it, and turning `allProjects` on needs `templates.edit` and `pipelines.edit` both at All on the global roles; taking projects away, or turning `allProjects` off, needs nothing more. Changing where a library applies makes the pipelines of a project it no longer applies to fail to compile on their next run. Response `200 OK` with the library as `GET` returns it. Audited as `template.update` with the changed fields; a body that changes nothing is not audited. Errors: as for `POST`, and `404 not_found`.
 
 ### DELETE /api/templates/{id}
 
@@ -1798,7 +1798,7 @@ Differences from the proposal in [../web-ui.md](../web-ui.md#16-api-additions-th
 
 An approval is created by a stage's environment `approval` check (`kind: environment`) or by a `ManualApproval@1` or `ManualPause@1` step of a `pool: server` job (`kind: manual`). Both kinds are listed and decided through these routes; approving a pause resumes it.
 
-An approval is the caller's own when they requested its run or are listed as its approver, by username or by their role in the run's project. At `approvals.view` Own, other approvals do not exist for the caller.
+An approval is the caller's own when they requested its run or are listed as its approver, by username or by a role they hold globally or in the run's project. At `approvals.view` Own, other approvals do not exist for the caller.
 
 ### GET /api/approvals
 
@@ -1896,7 +1896,7 @@ The example shows some of the fields. The answer also carries `canApprove`, alwa
 | A reject without a comment | `400 bad_request` |
 | The approval is not pending, is past `expiresAt`, or its run was asked to cancel | `409 conflict`, for example `approval 512 is approved`, `approval 512 has expired` or `run 1234 was asked to cancel, so approval 512 can no longer be decided` |
 | Environment approval: no `approvals.decide` in the run's project (Developer, Viewer) | `403 forbidden` |
-| Environment approval: the caller's effective role in the run's project is not in `approverRoles`, and their username is not in `approverUsers` | `403 forbidden` |
+| Environment approval: none of the roles the caller holds globally or in the run's project is in `approverRoles`, and their username is not in `approverUsers` | `403 forbidden` |
 | Manual approval: no `approvals.decide` and not in `approvers` | `403 forbidden` |
 | Caller requested the run, `allowRequester: false` | `409 conflict`: `{"error":{"code":"conflict","message":"self-approval is not allowed for this environment"}}` |
 | Manual approval: caller requested the run, `allowApproversToApproveTheirOwnRuns: false` | `409 conflict`: `self-approval is not allowed for this step` |
@@ -2234,7 +2234,7 @@ Since M14e a deployment of a stage attempt that a rerun replaced still counts wh
 
 ## Agents and pools
 
-Pools and agents have no project, so their permissions are judged on the caller's global role only ([../rbac.md](../rbac.md#project-scoped-vs-global-roles)). An agent is the caller's own when the registration token that last registered it is one the caller created; at `agents.view` Own, other agents do not exist for the caller.
+Pools and agents have no project, so their permissions are judged on the caller's global roles only ([../rbac.md](../rbac.md#project-scoped-vs-global-roles)). An agent is the caller's own when the registration token that last registered it is one the caller created; at `agents.view` Own, other agents do not exist for the caller.
 
 ### GET /api/pools
 
@@ -2981,7 +2981,7 @@ The server holds the whole body in memory while it checks it (TD-217). The impor
 
 **Approval:** adding a user, deleting one and changing roles need the approval of another administrator from the start. The answer is then `202` with an [approval request](#approval-requests), and a one-time password is read from that request once it is approved.
 
-Users have no project, so these permissions are judged on the caller's global role. A user's own account is theirs: at Own, a caller reaches only their own account, and any other user is `404 not_found`.
+Users have no project, so these permissions are judged on the caller's global roles. A user's own account is theirs: at Own, a caller reaches only their own account, and any other user is `404 not_found`.
 
 | Route | Permission | Does |
 |---|---|---|
@@ -3008,7 +3008,7 @@ HTTP/1.1 201 Created
 - `localLogin` (default `true`) and `ssoLogin` (default `false`) say how the user may sign in (ADR 0070, [../sso.md](../sso.md#choose-how-each-user-signs-in)). Both off is `400`. `oneTimePassword` is in the answer only when `localLogin` is on. `ssoLogin` needs an `email` (`400`) that no other user has (`409 conflict`), unless the user is linked to a provider's account already.
 - In `PATCH`, turning `localLogin` on adds `oneTimePassword` and `oneTimePasswordExpiresAt` to the answer, and the user's sessions and API tokens go on; turning it off deletes the password and ends the sessions that began with it. Turning `ssoLogin` off ends the sessions that began with single sign-on and keeps the link to the provider's account. Because it can open an account, a change takes the guards of a password reset.
 - A username is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, unique in any letter case (`409 conflict` otherwise). A display name is at most 100 characters, an email at most 254.
-- `roles` holds at most one global role (`"project": null`) and at most one role per project. An unknown role or project is `400`.
+- `roles` may name several global roles (`"project": null`) and several roles for each project; they add up (ADR 0072). The same role twice in one place is `400 bad_request`, and so is an unknown role or project.
 - The one-time password is shown once. The user must replace it at the first sign-in with it. It works for `oneTimePasswordHours` ([PUT /api/auth/settings](#put-apiauthsettings)); while it waits, the user has `mustChangePassword` `true` and `oneTimePasswordExpiresAt`, which lies in the past once it has expired.
 - In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Since M14b, `PATCH` changes the profile and the role assignments only: a body with `disabled` is `400 bad_request`, as an unknown field. Use the disable and enable routes.
 - Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back. Disabling or enabling a user who already is so answers `200` and writes no audit row.
@@ -3028,7 +3028,7 @@ Guards ([../rbac.md](../rbac.md#guards)):
 
 ### /api/roles
 
-A role is a named set of grants over the permission catalogue, each at `all` or `own` (since M14b, [../rbac.md](../rbac.md#roles)). The built-in `admin` role holds every permission at `all`, including permissions a later release adds, and cannot be changed. Roles have no project, so the write permissions are judged on the caller's global role.
+A role is a named set of grants over the permission catalogue, each at `all` or `own` (since M14b, [../rbac.md](../rbac.md#roles)). The built-in `admin` role holds every permission at `all`, including permissions a later release adds, and cannot be changed. Roles have no project, so the write permissions are judged on the caller's global roles.
 
 | Route | Permission | Does |
 |---|---|---|
@@ -3100,7 +3100,7 @@ Permission: a signed-in caller (since M14b). The permission catalogue, in sideba
 | `id` | The permission id that routes, roles and `effective` use |
 | `area`, `screen` | The group it belongs to, and the sidebar screen it is shown on |
 | `label` | What it allows |
-| `judged` | `project`: judged on the caller's role in the item's project, else their global role. `global`: judged on the global role only, for objects with no project. `any`: the widest scope over every role the caller holds |
+| `judged` | `project`: the widest scope over the caller's global roles and their roles in the item's project. `global`: judged on the global roles only, for objects with no project. `any`: the widest scope over every role the caller holds |
 | `ownable` | `true` when a role may grant it at `own` |
 
 ## Audit log
@@ -3522,7 +3522,7 @@ Permission: `auth.view`. `{"items": [...], "redirectUri": "https://ci.example.co
 
 ### POST /api/auth/providers
 
-Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` and `updatedAt`. `kind` is `"oidc"` (the default when absent) or `"oauth2"`; `scopes` must be space-separated; `groupRoles` need a `groupClaim`, an existing role and, for `project`, an existing project; `allowedDomains` are domain names. `400 bad_request` otherwise, `409 conflict` for a taken name. A role in `groupRoles` follows the guards of a role assignment: `403 escalation` or `403 approver_role` ([/api/users](#apiusers)). `enabled` together with `linkByEmail` or with `"kind": "oauth2"` is `403 escalation` unless the caller holds every permission of the Admin role, because such a provider can open every account. Answers `201` with the provider.
+Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` and `updatedAt`. `kind` is `"oidc"` (the default when absent) or `"oauth2"`; `scopes` must be space-separated; `groupRoles` need a `groupClaim`, an existing role and, for `project`, an existing project, and each entry whose group the sign-in names gives its role; `allowedDomains` are domain names. `400 bad_request` otherwise, `409 conflict` for a taken name. A role in `groupRoles` follows the guards of a role assignment: `403 escalation` or `403 approver_role` ([/api/users](#apiusers)). `enabled` together with `linkByEmail` or with `"kind": "oauth2"` is `403 escalation` unless the caller holds every permission of the Admin role, because such a provider can open every account. Answers `201` with the provider.
 
 For `"oidc"`: `issuer` must be https without user info, query or fragment, and `scopes` must include `openid` (default `openid profile email`). The `authUrl`, `tokenUrl`, `userinfoUrl` and `trustEmail` of the body are ignored and stored empty.
 

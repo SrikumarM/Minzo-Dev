@@ -73,7 +73,7 @@ func TestCreateUser(t *testing.T) {
 		map[string]string{"username": "has space"},
 		map[string]string{"username": ""},
 		map[string]any{"username": "a", "roles": []map[string]any{{"role": "owner", "project": nil}}},
-		map[string]any{"username": "a", "roles": []map[string]any{{"role": "viewer", "project": nil}, {"role": "developer", "project": nil}}},
+		map[string]any{"username": "a", "roles": []map[string]any{{"role": "viewer", "project": nil}, {"role": "Viewer", "project": nil}}},
 		map[string]any{"username": "a", "roles": []map[string]any{{"role": "viewer", "project": "Bad Name"}}},
 		"not json",
 	} {
@@ -94,6 +94,16 @@ func TestUpdateUserRoles(t *testing.T) {
 	if len(e.audits("role.revoke")) != 1 || len(e.audits("role.assign")) != 2 {
 		t.Fatalf("revoke %v assign %v", e.audits("role.revoke"), e.audits("role.assign"))
 	}
+	// Several roles in one place add up; the same one twice is a mistake (ADR 0072).
+	several := []map[string]any{{"role": "viewer", "project": nil}, {"role": "developer", "project": nil},
+		{"role": "own", "project": "platform"}, {"role": "release_manager", "project": "platform"}}
+	r := patch(map[string]any{"roles": several}).want(http.StatusOK)
+	if got := r.json()["roles"].([]any); len(got) != 4 || len(e.audits("role.revoke")) != 1 || len(e.audits("role.assign")) != 4 {
+		t.Fatalf("roles %v", got)
+	}
+	patch(map[string]any{"roles": append(several, map[string]any{"role": "OWN", "project": "Platform"})}).want(http.StatusBadRequest)
+	patch(map[string]any{"roles": several[:1]}).want(http.StatusOK)
+	patch(map[string]any{"roles": append(several[:1:1], several[3])}).want(http.StatusOK)
 	before := len(e.audits(""))
 	patch(map[string]any{"roles": []map[string]any{{"role": "viewer", "project": nil}, {"role": "release_manager", "project": "platform"}}}).
 		want(http.StatusOK)
@@ -101,7 +111,7 @@ func TestUpdateUserRoles(t *testing.T) {
 	if after := len(e.audits("")); after != before {
 		t.Fatalf("a no-op change wrote %d rows", after-before)
 	}
-	r := patch(map[string]any{"displayName": "R. Lee", "email": "rm.lee@example.internal"}).want(http.StatusOK)
+	r = patch(map[string]any{"displayName": "R. Lee", "email": "rm.lee@example.internal"}).want(http.StatusOK)
 	if r.json()["displayName"] != "R. Lee" || len(e.audits("user.update")) != 1 {
 		t.Fatalf("update %s", r.Body.String())
 	}

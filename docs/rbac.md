@@ -18,6 +18,7 @@ Related: [security.md](security.md), [api/rest.md](api/rest.md), [environments-a
 - [Retention pins](#retention-pins)
 - [Migration 0013 (M14e)](#migration-0013-m14e)
 - [Migration 0022 (global template libraries)](#migration-0022-global-template-libraries)
+- [Migration 0077 (several roles per user)](#migration-0077-several-roles-per-user)
 - [Authentication](#authentication)
 - [Audit log](#audit-log)
 - [Open items](#open-items)
@@ -189,19 +190,22 @@ A role assignment (`user_roles`) has an optional project:
 | `null` | Global role: applies to every project |
 | set | Project-scoped role: applies inside that project only |
 
-A user holds at most one global role and at most one role in each project. A new user holds no role: they can sign in and read only their own account and API tokens, the permission catalogue, the role names and an empty project list until an admin assigns one.
+A user can hold several global roles and several roles in each project, the same role once in each place. They add up (ADR 0072): a role only ever gives access, and no role takes any away. A new user holds no role: they can sign in and read only their own account and API tokens, the permission catalogue, the role names and an empty project list until an admin assigns one.
 
 Each permission is judged in one of three ways (the Judged column above):
 
-- **Project:** inside a project, a user's project role is used instead of their global role, even when it is lower: a global Admin who is a Viewer in `platform` holds only Viewer's grants there. Outside the projects where they hold a role, their global role applies.
-- **Global:** template libraries (since ADR 0031), pools, agents, registration tokens, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global role wherever they are asked, so a user who holds only project roles cannot reach them, and a global Admin lowered to Viewer in `platform` can still change their own role back. The `role.revoke` row is the record when they do.
+- **Project:** the user's global roles and their roles in that project count together, and the widest scope wins: All from one role beats Own from another. Outside the projects where they hold a role, only their global roles count.
+- **Global:** template libraries (since ADR 0031), pools, agents, registration tokens, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global roles only, wherever they are asked, so a user who holds only project roles cannot reach them.
 - **Any:** `guide.view` takes the widest scope over every role the user holds, globally or in any project.
 
-| User | Global role | Project role | Effective in `platform` | Effective in `payments` |
+| User | Global roles | Project roles | Counts in `platform` | Counts in `payments` |
 |---|---|---|---|---|
 | `dev.tan` | Developer | none | Developer | Developer |
-| `rm.lee` | Developer | Release Manager in `platform` | Release Manager | Developer |
-| `ops.wong` | Viewer | Developer in `payments` | Viewer | Developer |
+| `rm.lee` | Developer | Release Manager in `platform` | Developer and Release Manager | Developer |
+| `ops.wong` | Viewer | Developer in `payments` | Viewer | Viewer and Developer |
+| `qa.sari` | none | Viewer and Release Manager in `platform` | Viewer and Release Manager | nothing |
+
+Nobody can be given less in one project than they have globally. To limit someone to some projects, give them no global role, only roles in those projects.
 
 Environments belong to a project, so their routes are judged in the environment's project. `GET /api/projects` returns every project to a caller with a global role, and otherwise only the projects where the caller holds a role.
 
@@ -225,7 +229,7 @@ Environments belong to a project, so their routes are judged in the environment'
   A database error at any gate gives `500 internal`, never a pass.
 - A route under `/api/projects/{p}/` is judged in project `{p}`. A route keyed by an object id (for example `/api/runs/{id}`) first checks that the caller holds the permission globally or in some project; the handler then loads the object and checks it in the object's own project: outside the scope of the area's view permission (for example `runs.view` for `runs.cancel`) the answer is `404 not_found`, as if the object did not exist; a missing permission is `403 forbidden`; a permission held only at Own on an object the caller does not own is `403 own_scope`.
 - The approve and reject routes are gated at `approvals.view` in the run's project, so a listed user without `approvals.decide` can answer a `ManualApproval@1` step. The handler applies the rules of the approval's kind, after a `409` for an approval that is no longer pending, is past its expiry, or whose run was asked to cancel:
-  - environment approval: `approvals.decide` in the run's project (`403` without it); the user's effective role in that project (their project role, else their global role) in the check's `approverRoles`, or their username in `approverUsers` (`403`); not the run's requester, unless `allowRequester` is set (`409`)
+  - environment approval: `approvals.decide` in the run's project (`403` without it); a role the user holds globally or in that project in the check's `approverRoles`, or their username in `approverUsers` (`403`); not the run's requester, unless `allowRequester` is set (`409`)
   - `ManualApproval@1` approval: `approvals.decide` in the run's project, or the username in `approvers` (`403`); not the run's requester when `allowApproversToApproveTheirOwnRuns` is `false` (`409`)
   - `ManualPause@1` approval: `approvals.decide` in the run's project (`403`); the run's requester may answer
   - one decision per user per approval (`409`)
@@ -304,9 +308,9 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.view` |
 | `PUT /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.edit` |
 | `PUT` and `DELETE /api/projects/{p}/pipelines/{id}/draft` | `pipelines.edit`. A draft belongs to the user who saved it: only they see it, in the `draft` field of their own `GET …/yaml`. No audit row |
-| `GET /api/templates`, `GET /api/templates/{id}`, `/versions`, `/versions/{version}` | `templates.view`, judged on the global role; at Own a caller sees only the libraries they created |
-| `POST /api/templates` | `templates.create`; each project the library applies to also needs `pipelines.edit` there, and `allProjects` needs `templates.create` and `pipelines.edit` both at All on the global role |
-| `PATCH /api/templates/{id}` | `templates.edit` (the description and the projects the library applies to); adding a project needs `pipelines.edit` there, and `allProjects` needs `templates.edit` and `pipelines.edit` both at All on the global role. Taking projects away needs nothing more |
+| `GET /api/templates`, `GET /api/templates/{id}`, `/versions`, `/versions/{version}` | `templates.view`, judged on the global roles; at Own a caller sees only the libraries they created |
+| `POST /api/templates` | `templates.create`; each project the library applies to also needs `pipelines.edit` there, and `allProjects` needs `templates.create` and `pipelines.edit` both at All on the global roles |
+| `PATCH /api/templates/{id}` | `templates.edit` (the description and the projects the library applies to); adding a project needs `pipelines.edit` there, and `allProjects` needs `templates.edit` and `pipelines.edit` both at All on the global roles. Taking projects away needs nothing more |
 | `DELETE /api/templates/{id}` | `templates.delete` |
 | `POST /api/templates/{id}/versions`, `PUT` and `DELETE /api/templates/{id}/tags/{tag}` | `templates.edit` |
 | `PUT` and `DELETE /api/templates/{id}/draft` | `templates.edit`. As for a pipeline, a draft is seen only by the user who saved it |
@@ -386,7 +390,7 @@ Migration `0013_attempts_leases_favourites_logs.sql` adds the permissions `runs.
 
 Migration `0022_global_template_libraries.sql` makes template libraries global (ADR 0031) and the catalogue judges `templates.view`, `templates.create`, `templates.edit` and `templates.delete` on the global role. A role's grants belong to the role, not to the assignment it is used through, so the smallest correct mapping changes no grant: every role keeps its `templates.*` grants at the same scope, and they now apply through a user's global role. A user whose global role held them keeps the same access, now to every library rather than to one project's. A user who reached templates only through a project role loses them, as with pools; an admin gives such a user a global role that holds the template permissions. Own still means the libraries the user created.
 
-A library applying to a project changes what that project's pipelines may run, so `templates.*` on the global role is not enough to widen it: adding a project needs `pipelines.edit` in that project, and every project needs the template permission and `pipelines.edit` both at All on the global role. Push and pull need `pipelines.edit` in the connection's project too. A library renamed by the migration keeps its old name refused in its project, so the library that kept the name cannot be read there through it ([templates.md](templates.md#upgrade-to-global-libraries-migration-0022)).
+A library applying to a project changes what that project's pipelines may run, so `templates.*` on the global role is not enough to widen it: adding a project needs `pipelines.edit` in that project, and every project needs the template permission and `pipelines.edit` both at All on the global roles. Push and pull need `pipelines.edit` in the connection's project too. A library renamed by the migration keeps its old name refused in its project, so the library that kept the name cannot be read there through it ([templates.md](templates.md#upgrade-to-global-libraries-migration-0022)).
 
 ## Migration 0025 (retention policies)
 
@@ -395,6 +399,10 @@ Migration `0025_retention_policies.sql` adds the permissions `retention.view`, `
 Migration `0055_split_borrowed_perms.sql` (rebrand part B) splits two features off a borrowed permission so a role can grant each on its own. The view cascade (`rbac.View`) takes a permission's area from its first dot-segment, so each split uses a new first segment: Agent binaries moves from `agents.view`/`agents.versions` to [`binaries.view`/`binaries.manage`](#permission-matrix), and the global default retention policy moves from `retention.defaults.edit` (an edit permission with no view, whose `retention` segment also mis-cascaded into the project `retention.view`) to [`retentiondefaults.view`/`retentiondefaults.edit`](#permission-matrix). The migration renames the action grants in place and gives the new view to every role that already held the host permission, so no one loses access.
 
 Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-preferences tab its own permission, so a role can grant them apart. Following the same first-segment rule: Branding moves from `org.branding.manage` to [`branding.view`/`branding.manage`](#permission-matrix) (applying a branding and setting the default move to the narrow routes `PUT /api/org/active-branding` and `PUT /api/org/default-branding`); the sign-in policy moves off `auth.*` to [`security.view`/`security.manage`](#permission-matrix); and the MFA tab stops borrowing `users.view`, becoming [`mfa.view`](#permission-matrix) (the list route `GET /api/mfa/users`) and [`mfa.manage`](#permission-matrix) (another user's two-step reset and resync, off `users.resetpassword`). The migration renames the branding action in place and gives `branding.view` and `security.*` to every role that already held the host permission; `mfa.view`/`mfa.manage` are seeded to no role, so only Admin administers two-step until an admin grants them, which is who could before. Then it raises `rbac_state.version`.
+
+## Migration 0077 (several roles per user)
+
+Migration `0077_several_roles.sql` lets a user hold several roles in one place (ADR 0072). It changes no assignment. The new rule can still give people more, because their global roles now count in the projects where they also hold a role, for approvals too. [configuration.md](configuration.md#upgrading-to-several-roles-per-user-migration-0077) has the query that lists them.
 
 ## Authentication
 
@@ -479,7 +487,7 @@ minzo-server bootstrap-admin --username admin
 
 Log in with the one-time password and choose your own. It works for 72 hours by default; after that, run the command again with `--force`.
 
-The command refuses while any enabled global Admin exists. When every admin is locked out or has forgotten their password, run it on the host with `--force`: it makes the named user an enabled global Admin with the local sign-in on and a new one-time password, keeps their project roles, and ends their sessions and API tokens. The `auth.bootstrap_admin` row records `"forced": true`.
+The command refuses while any enabled global Admin exists. When every admin is locked out or has forgotten their password, run it on the host with `--force`: it makes the named user an enabled global Admin with the local sign-in on and a new one-time password, keeps their other roles, and ends their sessions and API tokens. The `auth.bootstrap_admin` row records `"forced": true`.
 
 ### First-run setup
 
@@ -582,4 +590,4 @@ Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger
 
 ## Open items
 
-None. Milestone M4 settled the eight items this page listed: project roles lower global ones, the API token endpoints and lifetime, the idle timeout's default, the CSRF rule for tokens, the forced first password change, the argon2id parameters, the audit read endpoint and the cookie name. See ADR 0012.
+None. Milestone M4 settled the eight items this page listed: how project and global roles combine (they add up since ADR 0072), the API token endpoints and lifetime, the idle timeout's default, the CSRF rule for tokens, the forced first password change, the argon2id parameters, the audit read endpoint and the cookie name. See ADR 0012.

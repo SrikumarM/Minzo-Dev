@@ -9,7 +9,7 @@ test('scopeOf gives the scope a permission is held at, judged like can', () => {
     { id: 'agents.delete', screen: 'Agents', judged: 'global' },
   ];
   const effective = { global: { 'runs.delete': 'all', 'agents.delete': 'own' }, projects: { web: { 'runs.delete': 'own' } } };
-  assert.equal(scopeOf(cat, effective, 'runs.delete', 'web'), 'own', 'the web role replaces the global one');
+  assert.equal(scopeOf(cat, effective, 'runs.delete', 'web'), 'own', "the project's map decides");
   assert.equal(scopeOf(cat, effective, 'runs.delete', 'api'), 'all');
   assert.equal(scopeOf(cat, effective, 'agents.delete'), 'own');
   assert.equal(scopeOf(cat, effective, 'no.such'), undefined);

@@ -129,6 +129,10 @@ func TestEscalation(t *testing.T) {
 	if r.message() != "you do not hold approvals.decide" {
 		t.Errorf("message %q", r.message())
 	}
+	// Nor next to a role lee does cover.
+	e.role("looker", map[string]string{"users.view": "all"})
+	escalation(e.do(req{method: "PATCH", path: "/api/users/" + itoa(dev.ID), bearer: tok,
+		body: map[string]any{"roles": []map[string]any{{"role": "looker", "project": nil}, {"role": "approver", "project": nil}}}}), "approvals.decide")
 	if u, _ := store.UserByID(ctx, e.pool, dev.ID); len(u.Roles) != 0 {
 		t.Fatalf("dev.tan roles %v", u.Roles)
 	}
@@ -158,8 +162,8 @@ func TestEscalation(t *testing.T) {
 			n++
 		}
 	}
-	if n != 5 {
-		t.Errorf("%d access.denied rows for escalation, want 5", n)
+	if n != 6 {
+		t.Errorf("%d access.denied rows for escalation, want 6", n)
 	}
 }
 
@@ -263,10 +267,10 @@ func TestRoleEditOldGrants(t *testing.T) {
 		want(http.StatusOK)
 }
 
-// TestLastAdmin covers AE5 and R28.
+// TestLastAdmin covers AE5 and R28; the Admin's other roles do not stand in for it.
 func TestLastAdmin(t *testing.T) {
 	e := newEnv(t)
-	admin := e.user("admin", global("admin"))
+	admin := e.user("admin", global("admin"), global("viewer"))
 	tok := e.token(admin)
 	toViewer := map[string]any{"roles": []map[string]any{{"role": "viewer", "project": nil}}}
 	r := e.do(req{method: "PATCH", path: "/api/users/" + itoa(admin.ID), bearer: tok, body: toViewer}).want(http.StatusConflict)
@@ -274,7 +278,7 @@ func TestLastAdmin(t *testing.T) {
 		t.Fatalf("refusal %s", r.Body.String())
 	}
 	e.do(req{method: "POST", path: "/api/users/" + itoa(admin.ID) + "/disable", bearer: tok}).want(http.StatusConflict)
-	if u, _ := store.UserByID(ctx, e.pool, admin.ID); len(u.Roles) != 1 || u.Roles[0].Role != "admin" || u.Disabled {
+	if u, _ := store.UserByID(ctx, e.pool, admin.ID); len(u.Roles) != 2 || u.Roles[0].Role != "admin" || u.Disabled {
 		t.Fatalf("admin changed: %+v", u)
 	}
 	if d := e.audits("access.denied"); len(d) != 2 || d[0].Data["reason"] != "last_admin" {

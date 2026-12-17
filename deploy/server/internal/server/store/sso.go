@@ -394,77 +394,53 @@ func UserByEmail(ctx context.Context, db DB, email string) (User, error) {
 }
 
 // SyncSourcedRoles applies a provider mapping's wanted assignments to a user, under the user's
-// row lock: in each scope (global or a project) it sets the wanted role where the user holds none
-// or one source made, and removes source's assignments the mapping no longer wants. An assignment
-// an admin made is never touched. A project in want that does not exist is skipped. keep reports
-// whether removing an assignment is allowed; it guards the last global Admin.
+// row lock: it adds each one the user does not hold yet and removes source's assignments the mapping
+// no longer wants. An assignment an admin made is never touched, also when the mapping wants the same
+// one. A project in want that does not exist is skipped. keep reports whether removing an assignment
+// is allowed; it guards the last global Admin.
 func SyncSourcedRoles(ctx context.Context, tx pgx.Tx, userID int64, source string, want []Assignment, keep func(Assignment) (bool, error)) (added, removed []Assignment, err error) {
 	if err := lockUser(ctx, tx, userID); err != nil {
 		return nil, nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT ur.role_id, coalesce(p.name, ''), ur.source FROM user_roles ur
-		LEFT JOIN projects p ON p.id = ur.project_id WHERE ur.user_id = $1`, userID)
-	if err != nil {
-		return nil, nil, err
-	}
-	type held struct {
-		a      Assignment
-		source string
-	}
-	cur, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (h held, err error) {
-		err = r.Scan(&h.a.Role, &h.a.Project, &h.source)
-		return h, err
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	scope := map[string]held{}
-	for _, h := range cur {
-		scope[h.a.Project] = h
-	}
-	wanted := map[string]bool{}
 	for _, w := range want {
-		wanted[w.Project] = true
-		h, ok := scope[w.Project]
-		if ok && (h.source != source || h.a == w) {
-			continue
-		}
-		if ok {
-			if k, err := keep(h.a); err != nil || !k {
-				if err != nil {
-					return nil, nil, err
-				}
-				continue
-			}
-			if err := deleteAssignment(ctx, tx, userID, h.a); err != nil {
-				return nil, nil, err
-			}
-			removed = append(removed, h.a)
-		}
 		tag, err := tx.Exec(ctx, `INSERT INTO user_roles (user_id, role_id, project_id, source)
 			SELECT $1, $2, p.id, $4 FROM (SELECT NULL::bigint AS id WHERE $3 = ''
-				UNION ALL SELECT id FROM projects WHERE name = $3 AND $3 <> '') p`, userID, w.Role, w.Project, source)
+				UNION ALL SELECT id FROM projects WHERE name = $3 AND $3 <> '') p
+			ON CONFLICT DO NOTHING`, userID, w.Role, w.Project, source)
 		if err != nil {
-			return nil, nil, conflict(err)
+			return nil, nil, err
 		}
 		if tag.RowsAffected() > 0 {
 			added = append(added, w)
 		}
 	}
-	for _, h := range cur {
-		if h.source != source || wanted[h.a.Project] {
+	rows, err := tx.Query(ctx, `SELECT ur.role_id, coalesce(p.name, '') FROM user_roles ur
+		LEFT JOIN projects p ON p.id = ur.project_id WHERE ur.user_id = $1 AND ur.source = $2`, userID, source)
+	if err != nil {
+		return nil, nil, err
+	}
+	held, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (a Assignment, err error) {
+		err = r.Scan(&a.Role, &a.Project)
+		return a, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, a := range held {
+		if slices.Contains(want, a) {
 			continue
 		}
-		if k, err := keep(h.a); err != nil || !k {
-			if err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-		if err := deleteAssignment(ctx, tx, userID, h.a); err != nil {
+		k, err := keep(a)
+		if err != nil {
 			return nil, nil, err
 		}
-		removed = append(removed, h.a)
+		if !k {
+			continue
+		}
+		if err := deleteAssignment(ctx, tx, userID, a); err != nil {
+			return nil, nil, err
+		}
+		removed = append(removed, a)
 	}
 	return added, removed, nil
 }

@@ -729,7 +729,7 @@ func TestMatrixProjects(t *testing.T) {
 	e := newEnv(t, testProjectRoutes()...)
 	rmLee := e.user("rm.lee", global("developer"), store.Assignment{Role: "release_manager", Project: "platform"})
 	opsWong := e.user("ops.wong", global("viewer"), store.Assignment{Role: "developer", Project: "payments"})
-	lowered := e.user("lowered", global("admin"), store.Assignment{Role: "viewer", Project: "platform"})
+	root := e.user("root", global("admin"), store.Assignment{Role: "viewer", Project: "platform"})
 	other := e.user("other.admin", store.Assignment{Role: "admin", Project: "other"})
 	for _, c := range []struct {
 		u      store.User
@@ -740,8 +740,8 @@ func TestMatrixProjects(t *testing.T) {
 		{rmLee, "/api/projects/payments/test-approve", http.StatusForbidden},
 		{opsWong, "/api/projects/payments/test-pipelines", http.StatusNoContent},
 		{opsWong, "/api/projects/platform/test-pipelines", http.StatusForbidden},
-		{lowered, "/api/projects/platform/test-approve", http.StatusForbidden},
-		{lowered, "/api/projects/payments/test-approve", http.StatusNoContent},
+		{root, "/api/projects/platform/test-approve", http.StatusNoContent},
+		{root, "/api/projects/payments/test-approve", http.StatusNoContent},
 		{other, "/api/projects/other/test-approve", http.StatusNoContent},
 		{other, "/api/projects/platform/test-approve", http.StatusForbidden},
 	} {

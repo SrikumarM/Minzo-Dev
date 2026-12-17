@@ -94,9 +94,9 @@ export const MAX_PROJECTS = 8;
 // The switcher lists at most this many projects at once; the rest are found by typing.
 export const SWITCH_LIMIT = 20;
 
-// grants is the caller's scope map that judges a permission: a project-judged one on the role in
-// project, else the global role (the docs/rbac.md override rule); global-only and any-assignment
-// ones on the global map, which the server already fills by those rules.
+// grants is the caller's scope map that judges a permission: a project-judged one on project's map,
+// which the server fills with the global roles and the ones there, else the global map; global-only and
+// any-assignment ones on the global map, which the server already fills by those rules.
 const grants = (effective, judged, project) =>
   (judged === 'project' && project != null && effective.projects[project]) || effective.global;
 

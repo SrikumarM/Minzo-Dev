@@ -12,40 +12,49 @@ import (
 type Principal struct {
 	User     store.User
 	m        *Matrix
-	global   string            // role id, or "" for none
-	projects map[string]string // project name to role id
+	global   []string            // role ids
+	projects map[string][]string // project name to role ids
 }
 
 // Principal returns the caller u as judged by m.
 func (m *Matrix) Principal(u store.User) *Principal {
-	p := &Principal{User: u, m: m, projects: map[string]string{}}
+	p := &Principal{User: u, m: m, projects: map[string][]string{}}
 	for _, a := range u.Roles {
 		if a.Project == "" {
-			p.global = a.Role
+			p.global = append(p.global, a.Role)
 		} else {
-			p.projects[a.Project] = a.Role
+			p.projects[a.Project] = append(p.projects[a.Project], a.Role)
 		}
 	}
 	return p
 }
 
-// Scope returns how far the caller holds perm in project, or globally when project is "". Inside
-// a project the caller's role there replaces their global role, even when it is lower; a
-// Global-judged permission is judged on the global role wherever it is asked, and an Any-judged
-// one takes the widest scope over every role the caller holds (docs/rbac.md).
+// Scope returns how far the caller holds perm in project, or globally when project is "": the widest
+// scope over their global roles and, for a Project-judged permission, their roles in that project. A
+// Global-judged permission is judged on the global roles wherever it is asked, and an Any-judged one
+// on every role the caller holds (docs/rbac.md, ADR 0072).
 func (p *Principal) Scope(perm Permission, project string) Scope {
 	e, ok := Lookup(perm)
 	if !ok {
 		return None
 	}
-	s := p.m.grants[p.global][perm]
-	switch {
-	case e.Judged == Any:
-		for _, r := range p.projects {
-			s = max(s, p.m.grants[r][perm])
+	s := p.widest(p.global, perm)
+	switch e.Judged {
+	case Any:
+		for _, rs := range p.projects {
+			s = max(s, p.widest(rs, perm))
 		}
-	case e.Judged == Project && p.projects[project] != "":
-		s = p.m.grants[p.projects[project]][perm]
+	case Project:
+		s = max(s, p.widest(p.projects[project], perm))
+	}
+	return s
+}
+
+// widest returns the widest scope that one of roles gives perm.
+func (p *Principal) widest(roles []string, perm Permission) Scope {
+	s := None
+	for _, r := range roles {
+		s = max(s, p.m.grants[r][perm])
 	}
 	return s
 }
@@ -53,13 +62,9 @@ func (p *Principal) Scope(perm Permission, project string) Scope {
 // Can reports whether the caller holds perm in project at any scope.
 func (p *Principal) Can(perm Permission, project string) bool { return p.Scope(perm, project) != None }
 
-// RoleIn returns the caller's effective role in project, by the rule Scope uses: their role
-// there, else their global role, else "".
-func (p *Principal) RoleIn(project string) string {
-	if r, ok := p.projects[project]; ok {
-		return r
-	}
-	return p.global
+// Holds reports whether the caller holds role in project: globally, or there.
+func (p *Principal) Holds(role, project string) bool {
+	return slices.Contains(p.global, role) || slices.Contains(p.projects[project], role)
 }
 
 // CanSomewhere reports whether the caller holds perm globally or in at least one project. Routes
@@ -88,7 +93,7 @@ func (p *Principal) Visibility(perm Permission) store.Visibility {
 }
 
 // Effective returns the caller's scope for each catalogue permission they hold, globally and in
-// each project where they hold a role.
+// each project where they hold a role, their global roles counted there too.
 func (p *Principal) Effective() (global map[Permission]Scope, projects map[string]map[Permission]Scope) {
 	held := func(project string) map[Permission]Scope {
 		out := map[Permission]Scope{}
@@ -107,7 +112,7 @@ func (p *Principal) Effective() (global map[Permission]Scope, projects map[strin
 }
 
 // HasGlobalRole reports whether the caller holds any global role.
-func (p *Principal) HasGlobalRole() bool { return p.global != "" }
+func (p *Principal) HasGlobalRole() bool { return len(p.global) > 0 }
 
 // Projects returns the names of the projects where the caller holds a role, sorted.
 func (p *Principal) Projects() []string {

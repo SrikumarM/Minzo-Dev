@@ -66,7 +66,7 @@ export default function Roles({ session }) {
 
   return (
     <>
-      <PageHeader title="Roles" description="Sets of permissions. A user holds at most one role globally and one in each project." actions={newRole} />
+      <PageHeader title="Roles" description="Sets of permissions. A user can hold several, globally and in each project, and they add up." actions={newRole} />
       <Toolbar searchLabel="Search roles" search={search} onSearch={setSearch} count={roles.data && `${shown(roles.data).length} of ${roles.data.items.length} roles`} />
       <Panel poll={roles} empty={(d) => shown(d).length === 0} emptyText="No role matches the search.">
         {(d) => (

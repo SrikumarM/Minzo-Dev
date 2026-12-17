@@ -14,7 +14,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 ## Prerequisites and access
 
 - The `approvals.decide` permission, and `approvals.view` to see the approval: Release Manager or Admin, globally or in this project.
-- Your role in this project (your project role, else your global role) is listed in the check's `approverRoles`, or your username in `approverUsers`.
+- One of your roles, held globally or in this project, is listed in the check's `approverRoles`, or your username in `approverUsers`.
 - You did **not** queue this run, or rerun it, yourself, unless the check sets `allowRequester: true`. A run started by a push or another trigger has no requester, so the server cannot refuse you there: do not approve the release of your own push. A rerun keeps the run's original requester, so the server cannot refuse the user who clicked Rerun either: do not approve a rerun you started.
 - Access to the change record that the check's instructions ask for (for example the CAB ticket).
 

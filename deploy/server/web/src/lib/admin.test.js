@@ -48,12 +48,13 @@ test('a stored secret not replaced is sent without a value so the server keeps i
 });
 
 test('roles map between the API list and the editor form', () => {
-  const api = [{ role: 'admin', project: null }, { role: 'viewer', project: 'platform' }];
+  const api = [{ role: 'admin', project: null }, { role: 'own', project: null }, { role: 'developer', project: 'platform' }, { role: 'viewer', project: 'platform' },
+    { role: 'viewer', project: 'web' }];
   const form = rolesForm(api);
-  assert.deepEqual(form, { global: 'admin', projects: [{ project: 'platform', role: 'viewer' }] });
-  // A project row still missing its project or its role is not sent.
-  const rows = [{ project: 'platform', role: 'developer' }, { project: 'web', role: '' }, { project: '', role: 'viewer' }];
-  assert.deepEqual(rolesBody({ global: '', projects: rows }), [{ role: 'developer', project: 'platform' }]);
+  assert.deepEqual(form, { global: ['admin', 'own'], projects: [{ project: 'platform', roles: ['developer', 'viewer'] }, { project: 'web', roles: ['viewer'] }] });
+  // A project row still missing its project or its roles is not sent.
+  const rows = [{ project: 'platform', roles: ['developer'] }, { project: 'web', roles: [] }, { project: '', roles: ['viewer'] }];
+  assert.deepEqual(rolesBody({ global: [], projects: rows }), [{ role: 'developer', project: 'platform' }]);
   assert.deepEqual(rolesBody(form), api);
   // a save sends only what the person changed; the order of roles is no change
   const user = { displayName: 'D. Tan', email: 'd@example.internal', roles: api };

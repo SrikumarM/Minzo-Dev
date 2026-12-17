@@ -249,8 +249,8 @@ export function projectDeletionItems(u, size) {
 // projectDeletionBlocker says what keeps a project's delete from running, or '' when nothing does:
 // an unfinished run, a run elsewhere still reading its artifacts, a run that has just finished, or
 // a permission at All scope the delete needs. It is the server's rule (api/projects.go), so the
-// dialog refuses before the call: scope(perm, project) is the caller's scope there, and a project
-// role replaces the global one, so the project must be passed for the project-judged ones.
+// dialog refuses before the call: scope(perm, project) is the caller's scope there, which
+// counts their roles in the project, so the project must be passed for the project-judged ones.
 export function projectDeletionBlocker(u, scope, project) {
   const needs = [
     [u.pipelines, 'pipelines.delete', project],

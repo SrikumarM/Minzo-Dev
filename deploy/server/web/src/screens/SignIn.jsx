@@ -517,7 +517,7 @@ function ProviderForm({ provider, session, onClose }) {
       <fieldset className="mt-2 border-t border-rule pt-3">
         <legend className="pr-2 text-sm font-semibold">Group mappings</legend>
         <p className="mb-3 max-w-[64ch] text-sm text-ink-2">
-          Each sign-in gives the role of the first mapping, per scope, whose group the token names, and removes roles a mapping gave when the group is gone. Roles an admin gave by hand are kept.
+          Each sign-in gives the role of every mapping whose group the token names, and removes roles a mapping gave when the group is gone. Roles an admin gave by hand are kept.
         </p>
         <Field label="Group claim" hint={oauth2 ? 'The userinfo field that lists the groups, such as groups or roles.' : 'The ID token claim that lists the groups, such as groups or roles.'}>
           <input spellCheck={false} value={form.groupClaim} onChange={set('groupClaim')} />

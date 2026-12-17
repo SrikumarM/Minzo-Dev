@@ -55,6 +55,11 @@ func TestApprovals(t *testing.T) {
 		"platform.dev": {Role: "developer", Project: "platform"}} {
 		tok[name] = e.token(e.user(name, role))
 	}
+	// Another role in the project does not take the global one away (ADR 0072).
+	if _, err := e.pool.Exec(ctx, `INSERT INTO user_roles (user_id, role_id, project_id)
+		SELECT $1, 'viewer', id FROM projects WHERE name = 'platform'`, e.userID("rm.ong")); err != nil {
+		t.Fatal(err)
+	}
 	as := func(name, action string, id int64, comment string) resp {
 		return e.do(req{method: "POST", path: "/api/approvals/" + itoa(id) + "/" + action, body: map[string]string{"comment": comment}, bearer: tok[name]})
 	}

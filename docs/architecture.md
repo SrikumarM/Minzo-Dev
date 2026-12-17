@@ -620,3 +620,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | 0069 | A critical delete waits for other people's approval |
 | 0070 | Each user signs in with a local password, single sign-on, or both, set on the user |
 | 0071 | Every critical change can wait for other people's approval |
+| 0072 | A user can hold several roles globally and in each project, and they add up |

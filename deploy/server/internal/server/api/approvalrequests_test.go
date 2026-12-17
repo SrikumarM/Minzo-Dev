@@ -4,12 +4,14 @@ package api
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
 )
 
@@ -366,5 +368,52 @@ func TestUserApproval(t *testing.T) {
 func (e *env) noApproval() {
 	if _, err := e.pool.Exec(ctx, "UPDATE org_settings SET approvals_needed = 0"); err != nil {
 		e.t.Fatal(err)
+	}
+}
+
+// TestRequestApproversMatchCan: the approvers that a change counts in SQL are the users whom the role
+// rules let approve it, whichever roles they hold and where.
+func TestRequestApproversMatchCan(t *testing.T) {
+	e := newEnv(t)
+	e.role("approver", map[string]string{"requests.view": "all", "requests.approve": "all"})
+	store.CreateProject(ctx, e.pool, "web")
+	store.CreateProject(ctx, e.pool, "other")
+	in := func(role, project string) store.Assignment { return store.Assignment{Role: role, Project: project} }
+	me := e.user("me", global("admin"))
+	var us []store.User
+	for i, as := range [][]store.Assignment{
+		{}, {global("viewer")}, {global("approver")}, {global("admin")}, {in("approver", "web")}, {in("approver", "other")},
+		{global("approver"), in("viewer", "web")}, {global("viewer"), in("approver", "web")}, {in("viewer", "web"), in("approver", "web")},
+		{global("viewer"), global("approver"), in("viewer", "other"), in("approver", "other")},
+	} {
+		u, err := store.UserByID(ctx, e.pool, e.user(fmt.Sprint("u", i), as...).ID) // with its roles
+		if err != nil {
+			t.Fatal(err)
+		}
+		us = append(us, u)
+	}
+	matrix, err := rbac.LoadMatrix(ctx, e.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, project := range []string{"", "web", "other"} {
+		want := 0
+		for _, u := range us {
+			if matrix.Principal(u).Can(rbac.RequestsApprove, project) {
+				want++
+			}
+		}
+		if got, err := store.OtherRequestApprovers(ctx, e.pool, me.ID, project, false); err != nil || got != want {
+			t.Errorf("project %q: %d approvers, want %d: %v", project, got, want, err)
+		}
+	}
+	want := 0
+	for _, u := range us {
+		if matrix.Principal(u).CanSomewhere(rbac.RequestsApprove) {
+			want++
+		}
+	}
+	if got, err := store.OtherRequestApprovers(ctx, e.pool, me.ID, "", true); err != nil || got != want {
+		t.Errorf("anywhere: %d approvers, want %d: %v", got, want, err)
 	}
 }

@@ -161,15 +161,14 @@ func TakeRequestResult(ctx context.Context, tx pgx.Tx, id int64) (sealed []byte,
 }
 
 // OtherRequestApprovers counts the enabled users beside user who may approve a change to an object of
-// project, "" for one that belongs to no project, by the rule rbac.Principal.Scope uses: the role in
-// the project, else the global one. With anywhere it counts those who may approve in any project.
+// project, "" for one that belongs to no project, by the rule rbac.Principal.Scope uses: a role in the
+// project or a global one. With anywhere it counts those who may approve in any project.
 func OtherRequestApprovers(ctx context.Context, db DB, user int64, project string, anywhere bool) (n int, err error) {
 	err = db.QueryRow(ctx, `SELECT count(DISTINCT u.id) FROM users u JOIN user_roles ur ON ur.user_id = u.id
 		LEFT JOIN projects p ON p.id = ur.project_id
 		WHERE u.id <> $1 AND NOT u.disabled AND u.deleted_at IS NULL
 		AND (ur.role_id = 'admin' OR EXISTS (SELECT 1 FROM role_grants g WHERE g.role_id = ur.role_id AND g.permission = 'requests.approve'))
-		AND ($3 OR p.name = $2 OR (ur.project_id IS NULL AND NOT EXISTS (
-			SELECT 1 FROM user_roles o JOIN projects op ON op.id = o.project_id WHERE o.user_id = u.id AND op.name = $2)))`,
+		AND ($3 OR ur.project_id IS NULL OR p.name = $2)`,
 		user, project, anywhere).Scan(&n)
 	return n, err
 }

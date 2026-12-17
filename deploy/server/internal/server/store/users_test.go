@@ -225,8 +225,8 @@ func TestReplaceRoles(t *testing.T) {
 	if _, _, err := replace(store.Assignment{Role: "viewer", Project: "nope"}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown project: err = %v", err)
 	}
-	if _, _, err := replace(dev, viewer); !errors.Is(err, store.ErrConflict) {
-		t.Fatalf("two global roles: err = %v", err)
+	if added, removed, err := replace(dev, viewer); err != nil || !slices.Equal(added, []store.Assignment{dev}) || !slices.Equal(removed, []store.Assignment{rm}) {
+		t.Fatalf("two global roles: added %v, removed %v, err = %v", added, removed, err)
 	}
 }
 

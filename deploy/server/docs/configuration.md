@@ -345,6 +345,31 @@ behaviour, set **Organization > Approval requests > Settings** to Off.
    `/api/delete-requests` are now `/api/approval-requests`, and the kinds have new names
    ([api/rest.md](api/rest.md#approval-requests)).
 
+### Upgrading to several roles per user (migration 0077)
+
+| Migration | What it changes |
+|---|---|
+| `0077_several_roles.sql` | Lets a user hold several roles globally and several in each project (ADR 0072). It keeps every assignment. **From then on roles add up: a global role also counts in the projects where the user holds a role.** Before, the role in the project replaced it there. |
+
+1. Back up the database first. There is no rollback script.
+2. Before the upgrade, list the people who hold both kinds of role. Each may get more access in that
+   project, approvals included:
+
+   ```sql
+   SELECT u.username, p.name AS project, pr.role_id AS project_role, gr.role_id AS global_role
+   FROM user_roles pr JOIN projects p ON p.id = pr.project_id
+   JOIN user_roles gr ON gr.user_id = pr.user_id AND gr.project_id IS NULL
+   JOIN users u ON u.id = pr.user_id ORDER BY 1, 2;
+   ```
+
+   When the role in the project was there to give someone less, take their global role away and give
+   them roles in the projects they need. There is no role that takes access away.
+3. Stop every old replica before you start a new one. An old replica counts only one role in each place.
+4. Check the group mappings of each sign-in provider. Before, only the first matching mapping for each
+   place gave its role, and none did where a role was given by hand. Now every matching mapping gives its
+   role, next to those given by hand, so people may get more roles at their next sign-in
+   ([sso.md](sso.md#users-links-and-roles)).
+
 ### Environment variables
 
 | Variable | Default | Required | Description |
