@@ -104,7 +104,7 @@ func TestBrandingAppName(t *testing.T) {
 		return e.do(req{method: method, path: path, cookie: admin, csrf: true, body: map[string]any{"name": "b" + appName, "appName": appName,
 			"font": "geist", "radius": "8px", "light": map[string]any{}, "dark": map[string]any{}}})
 	}
-	for _, ok := range []string{"BatikAir CI/CD", "Twenty chars exactly", "Über Ops 2"} {
+	for _, ok := range []string{"Example CI/CD", "Twenty chars exactly", "Über Ops 2"} {
 		save("POST", "/api/org/brandings", ok).want(http.StatusCreated)
 	}
 	for _, bad := range []string{"", "Twenty-one characters", "Acme  CI", "Acme--CI", "Acme - CI"} {
