@@ -242,9 +242,10 @@ function NewPool({ onClose }) {
 function UpdateAll({ pool, onClose }) {
   const act = useAction();
   const versions = usePoll(() => api('/api/agent-versions'), 0);
-  // Ordered as the server picks the newest, so an untouched Select shows what it would install.
   const choices = newestFirst(versions.data?.items).filter((v) => v.files.some((f) => f.kind === 'binary'));
   const [version, setVersion] = useState('');
+  // an untouched Select shows what the server then installs: its default version, else the newest
+  const chosen = version || (choices.find((v) => v.default) ?? choices[0])?.version || '';
   const submit = async () => {
     const body = version ? { version } : undefined;
     const r = await act.run(() => api(`/api/pools/${pool.id}/agents/update`, { method: 'POST', body }));
@@ -263,11 +264,11 @@ function UpdateAll({ pool, onClose }) {
       <p>
         {version
           ? `Every agent of the pool ${pool.name} that is not already running ${version} is asked to install it, including the ones running something newer.`
-          : `Every agent of the pool ${pool.name} that runs an older version is asked to update to the newest one this server holds.`}
+          : `Every agent of the pool ${pool.name} that runs an older version is asked to update to the version this server installs by default.`}
       </p>
       {choices.length > 1 && (
-        <Field label="Version" hint="The newest uploaded version by default. An older one rolls the pool back.">
-          <select value={version || choices[0]?.version || ''} onChange={(e) => setVersion(e.target.value)}>
+        <Field label="Version" hint="The version this server installs by default is chosen. An older one rolls the pool back.">
+          <select value={chosen} onChange={(e) => setVersion(e.target.value)}>
             {choices.map((v) => (
               <option key={v.version} value={v.version}>
                 {v.version}

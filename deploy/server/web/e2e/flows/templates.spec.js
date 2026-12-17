@@ -71,7 +71,8 @@ test('a global template library keeps versions, tags and restores, and is delete
   await save.getByRole('button', { name: 'Save version' }).click();
   await expect(page.getByText('Saved version 1')).toBeVisible();
 
-  // Tag version 1, then change the file to make version 2.
+  // Tag version 1 in the middle of an edit, which the tag leaves alone, then save it as version 2.
+  await type(page, editor, 'steps:\n  - script: echo two\n');
   await page.getByRole('button', { name: 'Tags' }).click();
   await page.getByRole('button', { name: 'Add tag' }).click();
   const tag = page.getByRole('dialog', { name: 'Add tag' });
@@ -79,8 +80,9 @@ test('a global template library keeps versions, tags and restores, and is delete
   await tag.getByRole('button', { name: 'Save tag' }).click();
   await expect(page.getByRole('cell', { name: 'ref: refs/tags/v1.0.0' })).toBeVisible();
   await page.getByRole('button', { name: 'Files' }).click();
-  await type(page, editor, 'steps:\n  - script: echo two\n');
+  await expect(editor).toContainText('echo two');
   await expect(tree.getByRole('treeitem', { name: /^build\.yml\s*edited/ })).toBeVisible();
+  await editor.click();
   await page.keyboard.press('Control+s');
   await page.getByRole('dialog', { name: 'Save a new version' }).getByRole('button', { name: 'Save version' }).click();
   await expect(page.getByText('Saved version 2')).toBeVisible();

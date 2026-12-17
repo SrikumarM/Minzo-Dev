@@ -31,8 +31,16 @@ export default function Templates({ session }) {
       New template
     </button>
   );
+  const copyName = async (name) => {
+    try {
+      await navigator.clipboard.writeText(name);
+      toast('Library name copied');
+    } catch {
+      toast('The name could not be copied'); // no clipboard on plain http
+    }
+  };
   const rowMenu = (l) => [
-    { label: 'Copy library name', onSelect: () => navigator.clipboard?.writeText(l.name).then(() => toast('Library name copied')) },
+    { label: 'Copy library name', onSelect: () => copyName(l.name) },
     ...(session.can('templates.edit') ? [{ label: 'Edit where it applies', onSelect: () => setDialog({ kind: 'applies', l }) }] : []),
     ...(session.can('templates.delete') ? [{ label: 'Delete library', danger: true, onSelect: () => setDialog({ kind: 'delete', l }) }] : []),
   ];

@@ -15,7 +15,7 @@ import { outline } from '../lib/outline.js';
 import { cssRect } from '../lib/place.js';
 import { projectPath } from '../lib/router.js';
 import { failure } from '../lib/wizard.js';
-import { useAction, usePoll } from '../hooks.js';
+import { useAction, usePoll, useUnsaved } from '../hooks.js';
 import { CodeEditor } from '../ui/CodeEditor.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -86,12 +86,7 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   }, [file.data, mayEdit]);
 
   // Leaving with edits that are in no draft asks first.
-  useEffect(() => {
-    if (!unsaved) return undefined;
-    const stop = (e) => e.preventDefault();
-    window.addEventListener('beforeunload', stop);
-    return () => window.removeEventListener('beforeunload', stop);
-  }, [unsaved]);
+  useUnsaved(unsaved);
 
   // saveDraft keeps the commit the edits started from, so the server can tell a later change of the
   // file by somebody else.

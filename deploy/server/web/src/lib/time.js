@@ -67,7 +67,7 @@ export function dateOf(t, timeZone = settings.timeZone) {
 }
 
 // relative reads "12 min ago" or "in 6 h" under 7 days, and a date beyond.
-export function relative(iso, now = Date.now(), timeZone = settings.timeZone) {
+export function relative(iso, now = serverNow(), timeZone = settings.timeZone) {
   const t = Date.parse(iso);
   const s = Math.round((now - t) / 1000);
   const a = Math.abs(s);

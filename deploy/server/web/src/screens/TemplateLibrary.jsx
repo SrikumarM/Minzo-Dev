@@ -9,12 +9,13 @@
 // version to a folder of a git branch, or pulls that folder as a new version. Libraries are global
 // (ADR 0031): the header shows the projects a library applies to, and Edit changes them. Without
 // templates.edit everything is read-only.
-import { useEffect, useState } from 'react';
-import { ApiError, api } from '../lib/api.js';
+import { useEffect, useRef, useState } from 'react';
+import { GIT_KINDS } from '../lib/admin.js';
+import { api } from '../lib/api.js';
 import { everyPage } from '../lib/dashboard.js';
 import { changes, fileDiffs, withChanges } from '../lib/templates.js';
 import { groupRepos } from '../lib/wizard.js';
-import { useAction, usePoll } from '../hooks.js';
+import { useAction, usePoll, useUnsaved } from '../hooks.js';
 import { BranchSelect } from '../ui/BranchSelect.jsx';
 import { CodeEditor } from '../ui/CodeEditor.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -40,35 +41,36 @@ const TABS = [
   { id: 'history', label: 'History' },
   { id: 'tags', label: 'Tags' },
 ];
-const GIT_KINDS = ['github', 'gitlab', 'ms-git-repos', 'generic-git'];
 const EMPTY = { number: 0, id: '', files: {} };
 
-// version reads one version of the library at base; a library without versions has the empty one.
-const version = (base, ref) =>
-  // files is left out of the JSON when a version has none.
-  api(`${base}/versions/${ref}`).then((v) => ({ ...v, files: v.files ?? {} })).catch((e) => {
-    if (e instanceof ApiError && e.status === 404 && ref === 'head') return EMPTY;
-    throw e;
-  });
+// version reads version number of the library at base; number 0 is a library without versions.
+// files is left out of the JSON when a version has none.
+const version = async (base, number) => {
+  if (number === 0) return EMPTY;
+  const v = await api(`${base}/versions/${number}`);
+  return { ...v, files: v.files ?? {} };
+};
 
 export default function TemplateLibrary({ id, session }) {
   const base = `${templatesPath}/${id}`;
   const lib = usePoll(() => api(base), null, [base]);
-  // The tab and the open file live here: a reload remounts Library.
-  const [tab, setTab] = useState('files');
-  const [open, setOpen] = useState(null);
   return (
     <Panel poll={lib} emptyText="">
       {(l) => (
-        <Library session={session} base={base} l={l} reload={lib.reload} can={(perm) => session.can(perm)} view={{ tab, setTab, open, setOpen }} />
+        <Library session={session} base={base} l={l} reload={lib.reload} can={(perm) => session.can(perm)} />
       )}
     </Panel>
   );
 }
 
-function Library({ session, base, l, reload, can, view: { tab, setTab, open, setOpen } }) {
-  const head = usePoll(() => (l.head > 0 ? version(base, 'head') : Promise.resolve(EMPTY)), null, [base, l.headId]);
+function Library({ session, base, l, reload, can }) {
+  const [tab, setTab] = useState('files');
+  const [open, setOpen] = useState(null);
   const [work, setWork] = useState(null); // null: no edits since the draft or the head; else every file of the working copy
+  // Edits stay on the version they started from, so Save is refused when somebody saved in between.
+  const from = useRef(l.head);
+  if (work === null) from.current = l.head;
+  const head = usePoll(() => version(base, from.current), null, [base, from.current]);
   const [draft, setDraft] = useState(null); // the user's saved draft {base, changes, savedAt, changed}
   const [folders, setFolders] = useState([]); // folders made in the browser that hold no file yet
   const [dialog, setDialog] = useState(null); // {kind, ...}
@@ -85,22 +87,21 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
 
   useEffect(() => setDraft((mayEdit && l.draft) || null), [l, mayEdit]);
 
-  useEffect(() => {
-    if (!unsaved) return undefined;
-    const stop = (e) => e.preventDefault();
-    window.addEventListener('beforeunload', stop);
-    return () => window.removeEventListener('beforeunload', stop);
-  }, [unsaved]);
+  useUnsaved(unsaved);
 
   const edit = (next) => setWork(next);
   const discard = () => {
     setWork(null);
     setFolders([]);
   };
-  const done = (text) => {
+  // told keeps the edits, for a change that does not touch them; done drops them.
+  const told = (text) => {
     toast(text);
-    discard();
     reload();
+  };
+  const done = (text) => {
+    discard();
+    told(text);
   };
   // The draft keeps the version the edits started from, so the server can tell a file somebody else
   // changed since.
@@ -256,8 +257,8 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
       {dialog?.kind === 'restore' && (
         <RestoreDialog base={base} headId={l.headId} v={dialog.v} onClose={() => setDialog(null)} onSaved={(v) => done(`Restored as version ${v.number}`)} />
       )}
-      {dialog?.kind === 'tag' && <TagDialog base={base} l={l} onClose={() => setDialog(null)} onSaved={(t) => done(`Tag ${t.name} points at version ${t.version}`)} />}
-      {dialog?.kind === 'sync' && <SyncDialog projects={session.projects} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.kind === 'tag' && <TagDialog base={base} l={l} onClose={() => setDialog(null)} onSaved={(t) => told(`Tag ${t.name} points at version ${t.version}`)} />}
+      {dialog?.kind === 'sync' && <SyncDialog projects={session.projects} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onPushed={told} onPulled={done} />}
     </>
   );
 }
@@ -326,7 +327,7 @@ function History({ base, l, mayEdit, dirty, onRestore }) {
 function Changes({ base, number }) {
   const diff = usePoll(
     async () => {
-      const [after, before] = await Promise.all([version(base, number), number > 1 ? version(base, number - 1) : EMPTY]);
+      const [after, before] = await Promise.all([version(base, number), version(base, number - 1)]);
       return fileDiffs(before.files, after.files);
     },
     null,
@@ -477,7 +478,7 @@ function TagDialog({ base, l, onClose, onSaved }) {
 
 // SyncDialog pushes the newest version to, or pulls a new version from, a folder of a git branch,
 // through a git connection of a project: a library has no project, so the dialog asks for one.
-function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
+function SyncDialog({ projects, base, l, dirty, onClose, onPushed, onPulled }) {
   const conns = usePoll(() => everyPage('/api/connections'), null, []);
   const [form, setForm] = useState({
     project: l.sync?.project ?? '',
@@ -568,7 +569,7 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
     if (!res) return;
     const r = res.value;
     const where = `${form.repo}@${form.branch}`;
-    onDone(
+    (push ? onPushed : onPulled)(
       push
         ? r.unchanged
           ? `${where} already holds version ${r.version}`

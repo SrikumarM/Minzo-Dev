@@ -8,6 +8,7 @@
 // (GET /api/agents?registeredBy=<id>).
 import { Fragment, useState } from 'react';
 import { api } from '../lib/api.js';
+import { serverNow } from '../lib/clock.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { ShownOnce } from '../ui/Copy.jsx';
@@ -69,7 +70,7 @@ export default function Tokens({ session }) {
       Create token
     </button>
   );
-  const now = Date.now();
+  const now = serverNow();
   const keep = (t) => {
     if (!state) return true;
     const st = tokenState(t, now);
@@ -408,7 +409,8 @@ function CreateToken({ onClose }) {
     const body = {
       ...targetBody(form),
       autoCreate: form.autoCreate,
-      expiresAt: new Date(Date.now() + Number(form.days) * 86400000).toISOString(),
+      // a minute under, so 365 days is not past the server's limit by the time it reads this
+      expiresAt: new Date(serverNow() + Number(form.days) * 86400000 - 60000).toISOString(),
     };
     const res = await act.run(() => api('/api/regtokens', { method: 'POST', body }));
     if (res) setCreated(res.value);

@@ -92,7 +92,8 @@ function ExistingFile({ project, state, onContinue }) {
     if (quiet && !found(res.value) && res.value.candidates?.length) {
       // any file name is allowed; prefer one that reads like a pipeline file
       const list = res.value.candidates;
-      setPath(list.find((c) => /pipeline/i.test(c)) ?? list[0]);
+      const pick = list.find((c) => /pipeline/i.test(c)) ?? list[0];
+      setPath((now) => (now.trim() === at ? pick : now)); // unless another path was typed meanwhile
     }
   };
   useEffect(() => {

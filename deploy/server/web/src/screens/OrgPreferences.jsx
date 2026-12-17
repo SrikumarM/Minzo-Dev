@@ -5,7 +5,7 @@
 // place; each is a small form that PUTs the whole settings row (a save merges its slice onto the
 // rest) or works the brandings list. A change to the name, logo or active branding is applied to
 // the running shell at once by re-reading the public identity endpoint.
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
 import { appNameProblem, paletteOf } from '../lib/branding.js';
@@ -44,7 +44,7 @@ const refreshIdentity = () => api('/api/org/identity').then(applyIdentity).catch
 function LogoThumb({ src, fallback, className }) {
   const [bad, setBad] = useState(false);
   if (!src || bad) return fallback;
-  return <img key={src} src={src} alt="" className={className} onError={() => setBad(true)} />;
+  return <img src={src} alt="" className={className} onError={() => setBad(true)} />;
 }
 
 function Select({ value, onChange, options, disabled }) {
@@ -487,8 +487,9 @@ function BrandingDialog({ row, onClose }) {
   // An edit starts from the branding's own colours (Minzo default's are the shipped ones); a new
   // branding starts from a magenta and an amber.
   const start = edit ? paletteOf(row) : { brand: '#af0061', accent: '#f7aa54' };
-  const [brand, setBrand] = useState(hex(start.brand) ? start.brand : '#af0061');
-  const [accent, setAccent] = useState(hex(start.accent) ? start.accent : '#f7aa54');
+  const first = { brand: hex(start.brand) ? start.brand : '#af0061', accent: hex(start.accent) ? start.accent : '#f7aa54' };
+  const [brand, setBrand] = useState(first.brand);
+  const [accent, setAccent] = useState(first.accent);
   const [font, setFont] = useState(row.font || 'montserrat');
   const [radius, setRadius] = useState(row.radius || '8px');
   // The logo is staged here and sent after the branding is saved, because the upload endpoint needs
@@ -499,7 +500,9 @@ function BrandingDialog({ row, onClose }) {
   const act = useAction();
   const toast = useToast();
   const hasExisting = edit && row.hasLogo && !logoCleared;
-  const preview = logoFile ? URL.createObjectURL(logoFile) : hasExisting ? `/api/org/brandings/${row.id}/logo` : null;
+  const picked = useMemo(() => logoFile && URL.createObjectURL(logoFile), [logoFile]);
+  useEffect(() => () => picked && URL.revokeObjectURL(picked), [picked]);
+  const preview = picked ?? (hasExisting ? `/api/org/brandings/${row.id}/logo` : null);
   // logoProblem is why the server would refuse the picked file (org.go uploadBrandingLogo), said
   // before the save rather than after it.
   const logoProblem = !logoFile
@@ -510,9 +513,11 @@ function BrandingDialog({ row, onClose }) {
         ? `${logoFile.name} is ${Math.ceil(logoFile.size / 1024)} KB; the limit is 256 KB. Make it smaller and upload it again.`
         : '';
   const submit = async () => {
+    // The other colours follow from these two, so they are sent only when one of the two changed.
+    const same = row.id && brand === first.brand && accent === first.accent;
     const light = { brand, live: brand, accent, 'live-tint': mix(brand, 0.86, true) };
     const dark = { brand: mix(brand, 0.35, true), live: mix(brand, 0.35, true), accent };
-    const body = { name, appName, font, radius, light: { ...(row.light || {}), ...light }, dark: { ...(row.dark || {}), ...dark } };
+    const body = { name, appName, font, radius, light: { ...row.light, ...(same ? {} : light) }, dark: { ...row.dark, ...(same ? {} : dark) } };
     const res = await act.run(() => api(edit ? `/api/org/brandings/${id0}` : '/api/org/brandings', { method: edit ? 'PUT' : 'POST', body }));
     if (!res) return;
     const id = edit ? id0 : res.value.id;
@@ -559,7 +564,7 @@ function BrandingDialog({ row, onClose }) {
         <p className="mb-2 text-sm text-ink-2">Replaces the mark beside the name and the browser-tab icon. PNG, JPEG or WebP, up to 256 KB.</p>
         <div className="flex flex-wrap items-center gap-3">
           <span className="grid size-11 place-items-center overflow-hidden rounded-ctl text-on-ink" style={{ background: hex(brand) ? brand : 'var(--brand)' }}>
-            <LogoThumb src={preview} fallback={<Glyph name="mark" />} className="size-full object-cover" />
+            <LogoThumb key={preview} src={preview} fallback={<Glyph name="mark" />} className="size-full object-cover" />
           </span>
           <button type="button" disabled={act.busy} onClick={() => fileRef.current?.click()}>
             {preview ? 'Replace logo' : 'Upload logo'}

@@ -227,7 +227,7 @@ function PolicyForm({ base, d, canEdit, clearable, prodReleases, intro, reload }
     reload();
   };
   const run = async () => {
-    const res = await dry.run(() => api(`${base}/preview`, { method: 'POST', body: { policy: parsed.body } }));
+    const res = await dry.run(() => api(`${base}/preview`, { method: 'POST', body: { policy: body() } }));
     if (res) setPreview(res.value);
   };
 
@@ -272,7 +272,7 @@ function PolicyForm({ base, d, canEdit, clearable, prodReleases, intro, reload }
             Save policy
           </button>
         )}
-        <button type="button" disabled={dry.busy || Boolean(parsed.error)} onClick={run}>
+        <button type="button" disabled={dry.busy || Boolean(error)} onClick={run}>
           {dry.busy && <Dots />}
           Preview deletions
         </button>

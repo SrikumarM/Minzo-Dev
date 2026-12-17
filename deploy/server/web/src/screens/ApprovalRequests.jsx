@@ -42,7 +42,7 @@ export default function ApprovalRequests() {
 }
 
 function Requests({ status }) {
-  const poll = usePoll((signal) => everyPage(`/api/approval-requests?status=${status}`, signal), 15000, [status]);
+  const poll = usePoll((signal) => everyPage(`/api/approval-requests?status=${status}`, signal), status === 'pending' ? 15000 : null, [status]);
   const [deciding, setDeciding] = useState(null); // {r, verb}
   const toast = useToast();
   const done = (text) => {

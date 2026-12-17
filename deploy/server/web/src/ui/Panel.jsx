@@ -21,20 +21,23 @@ export function Panel({ title, count, actions, poll, empty, emptyText, emptyActi
   const id = useId();
   const { data, error, reload } = poll ?? {};
   let body;
-  if (error) {
-    body = (
-      <p className="text-bad" role="alert">
-        {error.message}
-        {error.retry && (
-          <>
-            {' '}
-            <button type="button" className="text" onClick={reload}>
-              Retry
-            </button>
-          </>
-        )}
-      </p>
-    );
+  // a failed refresh that may pass (a lost connection, a restart) stands above what was read before
+  const kept = error?.retry && data !== undefined;
+  const failed = error && (
+    <p className={`text-bad ${kept ? 'mb-2.5' : ''}`} role="alert">
+      {error.message}
+      {error.retry && (
+        <>
+          {' '}
+          <button type="button" className="text" onClick={reload}>
+            Retry
+          </button>
+        </>
+      )}
+    </p>
+  );
+  if (error && !kept) {
+    body = failed;
   } else if (poll && data === undefined) {
     body = shape === 'table' ? <TableSkeleton /> : <ListSkeleton />;
   } else if (empty?.(data)) {
@@ -63,6 +66,7 @@ export function Panel({ title, count, actions, poll, empty, emptyText, emptyActi
           {actions}
         </header>
       )}
+      {kept && failed}
       {/* one card around whichever body shows; a panel with nothing to show draws no empty box */}
       {body != null && body !== false && !plain ? <div className={RULE}>{body}</div> : body}
     </section>

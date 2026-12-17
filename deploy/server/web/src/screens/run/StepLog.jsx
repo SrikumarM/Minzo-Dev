@@ -94,7 +94,7 @@ export function StepLog({ rows, digits, query, current, mark, showTs, wrap, isOp
 
   useLayoutEffect(() => {
     if (follow && frame.current) frame.current.scrollTop = frame.current.scrollHeight;
-  }, [rows.length, follow]);
+  }, [rows, follow]);
 
   useEffect(() => {
     if (!jump || done.current === jump.n || !frame.current) return;

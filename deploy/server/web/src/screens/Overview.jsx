@@ -21,11 +21,11 @@
 // all-projects run route when a server holds hundreds of projects (TD-141).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { allPages, dashboardTab, everyPage, inFlight, overviewRows, overviewTabs, poolTotals, seesApprovals } from '../lib/dashboard.js';
+import { allPages, dashboardTab, inFlight, overviewRows, overviewTabs, poolTotals, seesApprovals } from '../lib/dashboard.js';
 import { projectPath } from '../lib/router.js';
 import { activeWords, activity, alerts, countDelta, durText, durationDelta, health, initials, rateDelta, rateText, rateTone, series, trendDays, windowWord, withFigures, WINDOWS } from '../lib/stats.js';
 import { zone } from '../lib/time.js';
-import { navigate, usePoll } from '../hooks.js';
+import { navigate, useApprovals, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -71,30 +71,27 @@ export default function Overview({ query, session }) {
           runs.push(...items);
         }),
       );
-      const [approvals, pools] = await Promise.all([
-        reviews ? everyPage('/api/approvals?decidable=true', signal).then((d) => d.items, () => []) : [],
-        viewPools ? allPages(get, '/api/pools').catch(() => null) : null,
-      ]);
+      const pools = viewPools ? await allPages(get, '/api/pools').catch(() => null) : null;
       const names = new Map(Object.values(lists).flatMap((l) => l ?? []).map((x) => [x.id, x.name]));
       runs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-      const rows = overviewRows(session.projects, lists, approvals);
       return {
-        rows,
+        lists,
         live: inFlight(runs),
-        pipelines: rows.reduce((n, r) => n + r.pipelines, 0),
-        approvals: approvals.length,
-        failing: rows.reduce((n, r) => n + r.failed, 0),
         pools,
         runs: runs.slice(0, SHOWN).map((r) => ({ ...r, pipeline: names.get(r.pipelineId) ?? '' })),
       };
     },
     EVERY,
-    [session.projects.join('\n'), reviews, viewPools],
+    [session.projects.join('\n'), viewPools],
   );
+  // the approvals the user can decide come from the one shared poll (P5)
+  const approvals = useApprovals();
   const d = poll.data;
+  const rows = d ? overviewRows(session.projects, d.lists, approvals.data ?? []) : [];
+  const sum = (key) => rows.reduce((n, r) => n + r[key], 0);
   const agents = d?.pools && poolTotals(d.pools);
   const counted = [`${session.projects.length} ${session.projects.length === 1 ? 'project' : 'projects'}`];
-  if (d) counted.push(`${d.pipelines} ${d.pipelines === 1 ? 'pipeline' : 'pipelines'}`);
+  if (d) counted.push(`${sum('pipelines')} ${sum('pipelines') === 1 ? 'pipeline' : 'pipelines'}`);
   if (agents) counted.push(`${agents.total} ${agents.total === 1 ? 'agent' : 'agents'}`);
   // The strip: every section in reading order, with the one bubble this screen draws. The tab is
   // the open section's heading, so each card's own heading is left to screen readers (HEAD), which
@@ -116,8 +113,8 @@ export default function Overview({ query, session }) {
           </div>
         }
       />
-      <Alerts failing={d?.failing} waiting={reviews ? d?.approvals : undefined} pools={d?.pools} />
-      <Figures stats={stats} poll={poll} days={days} reviews={reviews} agents={agents} />
+      <Alerts failing={d && sum('failed')} waiting={reviews ? approvals.data?.length : undefined} pools={d?.pools} />
+      <Figures stats={stats} poll={poll} days={days} reviews={reviews} approvals={approvals} agents={agents} />
       <Tabs label="Overview sections" tabs={tabs.map(pill)} value={tab} onChange={show} />
       {tab === 'activity' && (
         <Panel
@@ -134,15 +131,15 @@ export default function Overview({ query, session }) {
       )}
       {tab === 'reviews' && <Reviews className={HEAD} />}
       {tab === 'projects' && (
-        <Panel className={HEAD} title="Projects" scroll poll={poll} shape="table" empty={(x) => x.rows.length === 0} emptyText="You can see no project yet.">
+        <Panel className={HEAD} title="Projects" scroll poll={poll} shape="table" empty={() => rows.length === 0} emptyText="You can see no project yet.">
           {/* no ?? [] : an answer that has not come back leaves the figures undefined, which says
               nothing about a project, where an empty list would call every one of them quiet */}
-          {(x) => (
+          {() => (
             <>
               {/* the order is not obvious from the rows, and the hidden heading can no longer
                   carry the note, so it stands at the top of the card instead */}
               <p className="mb-2.5 text-sm text-ink-2">Sorted by what needs a look.</p>
-              <Projects rows={withFigures(x.rows, stats.data?.projects)} days={days} />
+              <Projects rows={withFigures(rows, stats.data?.projects)} days={days} />
             </>
           )}
         </Panel>
@@ -196,7 +193,7 @@ function Alerts({ failing, waiting, pools }) {
 // against the window before and a sparkline over both windows, and three counters of right now,
 // which have no series to draw. Each tile answers from its own read, so one failing leaves the rest
 // standing; both failing leaves the row out and the panels below say why.
-function Figures({ stats, poll, days, reviews, agents }) {
+function Figures({ stats, poll, days, reviews, approvals, agents }) {
   // The skeleton stands until both reads have settled, so no tile ever says "could not be read"
   // about one that is still on its way; switching the window settles the stats read again.
   const settled = (p) => p.data !== undefined || p.error;
@@ -250,9 +247,9 @@ function Figures({ stats, poll, days, reviews, agents }) {
       />
       <StatTile
         label="Waiting for review"
-        value={reviews ? (poll.data ? poll.data.approvals : dash) : dash}
-        note={reviews ? (poll.data ? 'Reviews you can decide' : UNREAD) : 'Needs access to approvals'}
-        tone={reviews && poll.data?.approvals ? 'wait' : undefined}
+        value={reviews && approvals.data ? approvals.data.length : dash}
+        note={reviews ? (approvals.data ? 'Reviews you can decide' : approvals.error ? UNREAD : 'Loading') : 'Needs access to approvals'}
+        tone={reviews && approvals.data?.length ? 'wait' : undefined}
       />
     </StatTiles>
   );

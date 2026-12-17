@@ -2,6 +2,7 @@
 //
 // Pure helpers for the Dashboard (docs/web-ui.md section 3) and the run page's approvals, and the
 // list reader every screen uses.
+import { serverNow } from './clock.js';
 import { span } from './time.js';
 import { sameName } from './names.js';
 import { path } from './run.js';
@@ -38,7 +39,7 @@ export function firstErrorText(e) {
 }
 
 // expiry is the time left on a pending approval, and soon under one hour (the warning style).
-export function expiry(iso, now = Date.now()) {
+export function expiry(iso, now = serverNow()) {
   const s = (Date.parse(iso) - now) / 1000;
   return { text: s > 0 ? `Expires in ${span(s)}` : 'Expiring now', soon: s < 3600 };
 }

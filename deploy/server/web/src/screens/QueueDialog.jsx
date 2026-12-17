@@ -65,7 +65,7 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
   const editRow = (i, patch) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   return (
-    <Dialog title={`Run ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Queue run" busy={act.busy} submitDisabled={load.busy} error={act.error}>
+    <Dialog title={`Run ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Queue run" busy={act.busy} submitDisabled={load.busy || (params?.branch !== branch && !load.error)} error={act.error}>
       {branches === null ? (
         <Field label="Branch" hint={<Waiting>Loading branches</Waiting>}>
           <select disabled aria-label="Branch">

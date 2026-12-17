@@ -272,7 +272,7 @@ export function BackupOverview() {
           emptyAction={<a href="/backups/database/jobs">Open Jobs</a>}
         >
           {(d) => (
-            <Table label="Last and next backups" head={['Job', 'Last backup', { label: 'Size', num: true }, 'Next run (UTC)']}>
+            <Table label="Last and next backups" head={['Job', 'Last backup', { label: 'Size', num: true }, 'Next run']}>
               {d.items.filter((j) => kindOf(j) === 'database').map((j) => (
                 <tr key={j.id}>
                   <td className="font-semibold">{j.name}</td>
@@ -522,9 +522,13 @@ function Restore({ run, job, database, onClose }) {
   const act = useAction();
   const pick = async (e) => setKey(e.target.files[0] ? await e.target.files[0].text() : '');
   const submit = async () => {
-    const res = await act.run(() => api(`/api/backups/runs/${run.id}/restore`, { method: 'POST', body: { confirm: typed, privateKey: key, acknowledgeMasterKey: ack } }));
+    const res = await act.run(() =>
+      api(`/api/backups/runs/${run.id}/restore`, { method: 'POST', body: { confirm: typed, privateKey: key, acknowledgeMasterKey: ack } }).catch((e) => {
+        if (e.code === 'master_key_mismatch') setAskAck(true);
+        throw e;
+      }),
+    );
     if (res) setStarted(true);
-    else setAskAck(true); // a master key mismatch (409) asks once; showing the box early does no harm
   };
   if (started) {
     return (

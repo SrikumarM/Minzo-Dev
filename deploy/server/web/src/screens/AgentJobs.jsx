@@ -29,11 +29,12 @@ export function JobsTable({ path, pool = false }) {
   const loadMore = () =>
     more.run(async () => {
       const page = await api(`${base}&cursor=${encodeURIComponent(next)}`);
-      setOlder({ base, items: [...mine.items, ...page.items], cursor: page.nextCursor });
+      setOlder({ base, items: [...(mine.cursor === undefined ? poll.data.items : mine.items), ...page.items], cursor: page.nextCursor });
     });
   const rows = (d) => {
-    const seen = new Set();
-    return [...d.items, ...mine.items].filter((j) => !seen.has(j.dispatchId) && seen.add(j.dispatchId));
+    // the loaded rows below page 1 as it is now; new rows push some of them down from it
+    const last = d.items.at(-1)?.dispatchId;
+    return [...d.items, ...mine.items.filter((j) => j.dispatchId < last)];
   };
   return (
     <Panel poll={poll} empty={(d) => d.items.length === 0} emptyText={pool ? 'No job has been queued for this pool yet.' : 'This agent has not run a job yet.'}>

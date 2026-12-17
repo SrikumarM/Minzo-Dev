@@ -9,6 +9,7 @@
 // dialog's state and is gone when it closes.
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
+import { serverNow } from '../lib/clock.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { CopyButton, ShownOnce } from '../ui/Copy.jsx';
@@ -88,7 +89,7 @@ function AccountTab({ me }) {
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState(null);
   const toast = useToast();
-  const now = Date.now();
+  const now = serverNow();
   return (
     <>
       {me.localLogin && (

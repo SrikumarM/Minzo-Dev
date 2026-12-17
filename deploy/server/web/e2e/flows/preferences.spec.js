@@ -141,7 +141,7 @@ test('times follow the zone, style and clock of the organization', async ({ page
   const admin = await asAdmin(playwright);
   const org = await (await admin.get('/api/org/settings')).json();
   const save = async (defaults) => {
-    const res = await admin.put('/api/org/settings', { data: { ...org, defaults } });
+    const res = await admin.put('/api/org/settings', { data: { defaults, locks: org.locks } });
     expect(res.ok(), `PUT org settings: ${res.status()} ${await res.text()}`).toBe(true);
   };
   await save({ ...org.defaults, timeZone: 'Asia/Jakarta', timestamps: 'absolute', dateFormat: 'iso', timeFormat: '12h' });

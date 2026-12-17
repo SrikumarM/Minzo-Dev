@@ -59,7 +59,6 @@ import { everyPage, seesApprovals } from './lib/dashboard.js';
 import { decides } from './lib/requests.js';
 import { useIdentity } from './lib/identity.js';
 
-const WORDMARK = 'Minzo Dev';
 // BRAND sets the wordmark beside the mark, in the sidebar and on the sign-in page: bold at the
 // size boards 03 and 17 draw it, with no extra width (design/dashboard boards 03, 17).
 export const BRAND = 'flex items-center gap-2.5 px-2 text-base font-bold tracking-[-0.01em] text-ink';
@@ -119,6 +118,9 @@ const SCREENS = {
   guidePage: Guide,
   notfound: NotFound,
 };
+
+// The query value a screen reads only when it opens, so a link with another one opens it again.
+const OPENS = { audit: 'row', agents: 'pool' };
 
 // Browser storage holds the last project and the sidebar state (lib/nav.js), and may be unavailable.
 const LAST = 'ci.lastProject';
@@ -235,7 +237,7 @@ export default function App() {
     <SessionContext.Provider value={value}>
       <Toasts corner={<UploadCard />}>
         <Shell route={route} session={value} onSignedOut={() => setSession(null)}>
-          <Screen project={route.params.project} id={route.params.id} page={route.params.page} query={route.query} session={value} />
+          <Screen key={route.query.get(OPENS[route.name])} project={route.params.project} id={route.params.id} page={route.params.page} query={route.query} session={value} />
         </Shell>
       </Toasts>
     </SessionContext.Provider>

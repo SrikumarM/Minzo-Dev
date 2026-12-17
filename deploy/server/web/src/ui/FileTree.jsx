@@ -258,9 +258,10 @@ function FileDialog({ files, from, base, onClose, onDone }) {
   const [error, setError] = useState('');
   const submit = () => {
     const p = path.trim();
+    if (p === from) return onClose();
     // A renamed file leaves its old path, which then cannot clash with the new one.
     const others = Object.fromEntries(Object.entries(files).filter(([f]) => f !== from));
-    const problem = p === from ? '' : pathProblem(p, others);
+    const problem = pathProblem(p, others);
     if (problem) setError(problem);
     else onDone(p);
   };

@@ -50,7 +50,8 @@ const failedCall = (m) => {
 export const test = base.extend({
   allowRetry: [false, { option: true }],
   allowCalls: [[], { option: true }],
-  page: async ({ page, allowRetry, allowCalls }, use) => {
+  allowDialogs: [false, { option: true }], // the flow answers the browser's own dialogs itself
+  page: async ({ page, allowRetry, allowCalls, allowDialogs }, use) => {
     // The signed-out shell asks GET /api/me first and expects its 401, and the sign-in page asks
     // GET /api/setup, a 404 once the installation has its administrator.
     const allowed = ['401 /api/me', '404 /api/setup', ...allowCalls];
@@ -61,10 +62,12 @@ export const test = base.extend({
       if (!call || !allowed.some((a) => call.startsWith(a))) errors.push(`console: ${m.text()} (${m.location().url})`);
     });
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-    page.on('dialog', (d) => {
-      errors.push(`dialog: ${d.message()}`);
-      d.dismiss();
-    });
+    if (!allowDialogs) {
+      page.on('dialog', (d) => {
+        errors.push(`dialog: ${d.message()}`);
+        d.dismiss();
+      });
+    }
     await use(page);
     if (!allowRetry) await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
     expect(errors).toEqual([]);

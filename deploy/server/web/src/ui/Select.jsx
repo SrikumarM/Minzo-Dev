@@ -12,7 +12,7 @@
 // Props: label, hideLabel (keep the label for screen readers only), value (Select: the chosen
 // value or ''; MultiSelect: an array of values), onChange(value or array), and either options
 // ([{value, label}]) or source (a list route such as /api/pools) with toOption(item) => {value, label}.
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { usePoll } from '../hooks.js';
 import { everyPage } from '../lib/dashboard.js';
 import { Glyph } from './Glyph.jsx';
@@ -50,6 +50,10 @@ function Combo({ label, hideLabel = false, options, source, toOption, picked, on
   const q = (query ?? '').trim().toLowerCase();
   const matches = all.filter((o) => !(multi && picked.includes(o.value)) && o.label.toLowerCase().includes(q));
   const current = matches[Math.min(active, matches.length - 1)];
+
+  useEffect(() => {
+    if (open && active > 0) document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
 
   const close = () => {
     setOpen(false);

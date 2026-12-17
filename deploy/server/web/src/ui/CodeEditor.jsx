@@ -60,7 +60,7 @@ const theme = EditorView.theme({
   // zooms on its own; the line height is relative, so it tracks the font. 12.5px is the fallback.
   '&': { backgroundColor: 'var(--panel)', color: 'var(--ink)', fontSize: 'var(--cm-font-size, 12.5px)', border: '1px solid var(--edge)', borderRadius: '6px' },
   '&.cm-focused': { outline: '2px solid var(--live)', outlineOffset: '1px' },
-  '.cm-scroller': { overflow: 'auto', fontFamily: "'JetBrains Mono Variable', ui-monospace, monospace", lineHeight: '1.6em' },
+  '.cm-scroller': { overflow: 'auto', fontFamily: "'Geist Mono Variable', ui-monospace, monospace", lineHeight: '1.6em' },
   '.cm-content': { caretColor: 'var(--ink)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ink)' },
   '.cm-gutters': { backgroundColor: 'var(--paper)', color: 'var(--ink-2)', borderRight: '1px solid var(--rule)' },

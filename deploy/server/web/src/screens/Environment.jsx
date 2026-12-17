@@ -65,7 +65,11 @@ export default function Environment({ project, id, session }) {
       {tab === 'deployments' && <Deployments key={id} id={id} env={name} />}
       {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} project={project} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
       {tab === 'resources' && <Resources id={id} env={name} edit={editResources} addPool={editResources && session.can('environments.pools.add')} />}
-      {tab === 'settings' && <Settings key={id} id={id} env={env} onSaved={envs.reload} />}
+      {tab === 'settings' && (
+        <Panel poll={envs} plain>
+          {() => env && <Settings key={id} id={id} env={env} onSaved={envs.reload} />}
+        </Panel>
+      )}
     </>
   );
 }
@@ -74,7 +78,7 @@ export default function Environment({ project, id, session }) {
 // kept, their history and artifacts, past the time limit (ADR 0061). Empty inherits the production
 // default; 0 keeps nothing beyond the other leases. The tab shows only to environments.edit.
 function Settings({ id, env, onSaved }) {
-  const [keep, setKeep] = useState(env?.keepReleases == null ? '' : String(env.keepReleases));
+  const [keep, setKeep] = useState(env.keepReleases == null ? '' : String(env.keepReleases));
   const act = useAction();
   const toast = useToast();
   const text = keep.trim();
@@ -86,7 +90,7 @@ function Settings({ id, env, onSaved }) {
     const ok = await act.run(() => api(`/api/environments/${id}`, { method: 'PATCH', body: { keepReleases: text === '' ? null : n } }));
     if (ok) {
       toast('Environment settings saved');
-      onSaved?.();
+      onSaved();
     }
   };
   return (

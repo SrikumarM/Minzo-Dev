@@ -523,11 +523,12 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
   const loadMore = () =>
     more.run(async () => {
       const page = await api(`${base}&cursor=${encodeURIComponent(next)}`);
-      setOlder({ base, items: [...mine.items, ...page.items], cursor: page.nextCursor });
+      setOlder({ base, items: [...(mine.cursor === undefined ? poll.data.items : mine.items), ...page.items], cursor: page.nextCursor });
     });
   const runs = (d) => {
-    const seen = new Set();
-    return [...d.items, ...mine.items].filter((r) => !seen.has(r.id) && seen.add(r.id));
+    // the loaded rows below page 1 as it is now; new rows push some of them down from it
+    const last = d.items.at(-1)?.id;
+    return [...d.items, ...mine.items.filter((r) => r.id < last)];
   };
   const n = activeFilters(filters);
   const canRetain = session.can('runs.retain', project);

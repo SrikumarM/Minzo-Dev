@@ -9,8 +9,20 @@ import { match } from './lib/router.js';
 
 const MOVED = 'ci:navigate';
 
+let guarded = null; // the address of the page on screen while its edits are saved nowhere (useUnsaved)
+const leaves = (pathname) => !guarded || pathname === guarded.pathname || confirm('Leave this page? Your unsaved edits will be lost.');
+
+// Back and Forward. This listener is the first one for popstate, so the router does not see a move the
+// user refused. The address has already changed by then, so staying puts this page's address back.
+addEventListener('popstate', (e) => {
+  if (leaves(location.pathname)) return;
+  e.stopImmediatePropagation();
+  history.pushState(null, '', guarded.href);
+});
+
 // navigate shows path without a page load; replace keeps the history entry count.
 export function navigate(path, { replace = false } = {}) {
+  if (!replace && !leaves(new URL(path, location.href).pathname)) return;
   history[replace ? 'replaceState' : 'pushState'](null, '', path);
   dispatchEvent(new Event(MOVED));
 }
@@ -31,6 +43,21 @@ export function useRoute() {
   const href = useSyncExternalStore(subscribe, here);
   const url = new URL(href, location.origin);
   return { ...match(url.pathname), path: url.pathname, query: url.searchParams };
+}
+
+// useUnsaved asks before the user leaves a page while on is true: by a link, by Back or Forward, and
+// by closing or reloading the tab. A move within the page (the same path) does not ask.
+export function useUnsaved(on) {
+  useEffect(() => {
+    if (!on) return undefined;
+    guarded = new URL(location.href);
+    const close = (e) => e.preventDefault();
+    addEventListener('beforeunload', close);
+    return () => {
+      guarded = null;
+      removeEventListener('beforeunload', close);
+    };
+  }, [on]);
 }
 
 // usePageState is useState kept in the browser's history entry: it survives a reload and Back, and is

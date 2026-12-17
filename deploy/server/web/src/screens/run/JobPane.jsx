@@ -188,16 +188,20 @@ function StepPane({ dispatch, log, seq, line, target, multi, onBack }) {
   const onServer = log.paged && (entry.cursor !== null || entry.dropped) && !loading;
   useEffect(() => {
     setRemote(null);
-    if (!searching || !query || !onServer) return;
+    if (!searching || !query || !onServer) return undefined;
+    let live = true; // a late answer to an older search is dropped
     const t = setTimeout(async () => {
       try {
         const res = await api(`/api/dispatches/${dispatch.id}/logs?step=${seq}&q=${encodeURIComponent(query)}`);
-        setRemote({ q: query, lines: res.lines, more: res.more });
+        if (live) setRemote({ q: query, lines: res.lines, more: res.more });
       } catch (error) {
-        setRemote({ q: query, lines: [], more: false, error });
+        if (live) setRemote({ q: query, lines: [], more: false, error });
       }
     }, 250);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [query, searching, onServer]);
   const local = useMemo(() => (searching && !onServer ? searchLines(lines, query) : []), [searching, onServer, lines, query]);
   const matches = onServer ? (remote?.q === query ? remote.lines : []) : local;

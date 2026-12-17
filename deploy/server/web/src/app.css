@@ -157,7 +157,6 @@
   --color-current: currentColor;
 
   --font-*: initial;
-  --font-sans: 'Geist Variable', system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', ui-monospace, Consolas, monospace;
 
   --text-*: initial;
@@ -179,7 +178,6 @@
   --radius-*: initial;
   --radius-chip: 3px;
   --radius-ctl: 6px;
-  --radius-panel: 10px;
 
   --shadow-*: initial;
   --shadow-card: var(--card);
@@ -190,6 +188,12 @@
   --breakpoint-sm: 640px;
   --breakpoint-shell: 901px;
   --breakpoint-lg: 1080px;
+}
+
+/* Not inline: a branding changes these two (lib/branding.js), so the classes must read the variable. */
+@theme {
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --radius-panel: 10px;
 }
 
 @layer base {

@@ -79,6 +79,38 @@ test('Save draft keeps the edits over a reload without a commit, for this user o
   }
 });
 
+test.describe('unsaved edits', () => {
+  test.use({ allowDialogs: true });
+
+  test('leaving with them asks first, by a link and by Back, and staying keeps them', async ({ page }) => {
+    const id = seed().pipelines.broken;
+    await page.goto(`/p/web/pipelines/${id}`);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = page.getByRole('textbox', { name: 'YAML of broken.yml' });
+    await expect(editor).toContainText('Run unit tests');
+    await type(page, editor, 'steps:\n  - bash: echo kept\n');
+
+    const asked = [];
+    let leave = false;
+    page.on('dialog', (d) => {
+      asked.push(d.message());
+      return leave ? d.accept() : d.dismiss();
+    });
+    await page.getByRole('link', { name: 'Back to broken' }).click();
+    await expect.poll(() => asked.length).toBe(1);
+    await expect(page).toHaveURL(/\/edit$/);
+    await page.evaluate(() => history.back());
+    await expect.poll(() => asked.length).toBe(2);
+    await expect(page).toHaveURL(/\/edit$/);
+    await expect(editor).toContainText('echo kept');
+
+    leave = true;
+    await page.getByRole('link', { name: 'Back to broken' }).click();
+    await expect(page).toHaveURL(new RegExp(`/pipelines/${id}$`));
+    expect(asked).toEqual(Array(3).fill('Leave this page? Your unsaved edits will be lost.'));
+  });
+});
+
 test('the parameters of a template call fill in from the template, with Tab between the blanks', async ({ page, request }) => {
   const lib = await (await request.post('/api/templates', { headers: H, data: { name: 'params-lib', allProjects: true } })).json();
   const deploy = 'parameters:\n  - name: environmentName\n  - name: resourceType\n    default: pool\n    values: [pool, virtualMachine]\n  - name: BuildId\n  - name: wait\n    type: boolean\n    default: false\njobs:\n  - job: deploy\n    steps:\n      - script: echo\n';

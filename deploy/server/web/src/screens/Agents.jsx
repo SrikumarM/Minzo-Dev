@@ -271,13 +271,13 @@ function AgentDetail({ agent, edit, canUpdate, onUpdate, onSaved, onClose }) {
 function UpdateAgent({ agent, onClose }) {
   const act = useAction();
   const versions = usePoll(() => api('/api/agent-versions'), 0);
-  // Only versions with a binary for this agent's platform, ordered the way the server picks the
-  // newest, so the default shown is the one an untouched Select would actually install.
+  // Only versions with a binary for this agent's platform.
   const choices = newestFirst(versions.data?.items).filter((v) =>
     v.files.some((f) => f.kind === 'binary' && f.os === agent.os.toLowerCase() && f.arch === arch(agent.arch)),
   );
   const [version, setVersion] = useState('');
-  const chosen = version || choices[0]?.version || '';
+  // an untouched Select shows what the server then installs: its default version, else the newest
+  const chosen = version || (choices.find((v) => v.default) ?? choices[0])?.version || '';
   const back = chosen && compareVersions(chosen, agent.version) < 0;
   const submit = async () => {
     const body = version ? { version } : undefined;
@@ -297,7 +297,7 @@ function UpdateAgent({ agent, onClose }) {
         {agent.name} runs {agent.version}. It restarts when it installs the version it is given, and runs no job until then.
       </p>
       {choices.length > 1 && (
-        <Field label="Version" hint="The newest uploaded version by default. An older one rolls the agent back.">
+        <Field label="Version" hint="The version this server installs by default is chosen. An older one rolls the agent back.">
           <select value={chosen} onChange={(e) => setVersion(e.target.value)}>
             {choices.map((v) => (
               <option key={v.version} value={v.version}>
