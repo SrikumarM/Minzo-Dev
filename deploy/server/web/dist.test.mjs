@@ -24,7 +24,7 @@ test('one script and one stylesheet, with no data: URI', () => {
   for (const f of css) assert.doesNotMatch(readFileSync(`dist/assets/${f}`, 'utf8'), /url\(\s*['"]?data:/, `dist/assets/${f}: a data: URI`);
 });
 
-test('the stylesheet and the script reference no external origin, and the two fonts ship', () => {
+test('the stylesheet and the script reference no external origin', () => {
   // The CSP allows 'self' only (web/embed.go); an @import url(http...) or an absolute URL would be blocked.
   for (const f of assets.filter((f) => f.endsWith('.js') || f.endsWith('.css'))) {
     const text = readFileSync(`dist/assets/${f}`, 'utf8');
@@ -37,6 +37,6 @@ test('the stylesheet and the script reference no external origin, and the two fo
   }
 });
 
-test('Archivo and JetBrains Mono ship as .woff2 files in dist/assets', () => {
-  for (const face of ['archivo', 'jetbrains-mono']) assert.ok(assets.some((f) => f.startsWith(face) && f.endsWith('.woff2')), `dist/assets: no ${face}*.woff2`);
+test('Geist, Geist Mono and Montserrat ship as .woff2 files in dist/assets', () => {
+  for (const face of ['geist-latin', 'geist-mono', 'montserrat']) assert.ok(assets.some((f) => f.startsWith(face) && f.endsWith('.woff2')), `dist/assets: no ${face}*.woff2`);
 });

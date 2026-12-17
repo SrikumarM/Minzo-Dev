@@ -3,8 +3,8 @@
 #
 # Runs the web UI's JavaScript steps in a pinned Node image, never with host Node:
 #   scripts/web.sh lock    regenerates web/package-lock.json from web/package.json
-#   scripts/web.sh build   installs from the lockfile, runs the self-checks, builds web/dist with
-#                          Vite and Tailwind CSS, then checks the output (web/dist.test.mjs: no
+#   scripts/web.sh build   installs from the lockfile, builds web/dist with Vite and Tailwind CSS,
+#                          then checks the output (web/dist.test.mjs: no
 #                          inline script or style, one script, one stylesheet, no data: URI)
 #   scripts/web.sh e2e [playwright test arguments]
 #                          builds web/dist, starts TestWebHarness (scripts/dev.sh) in the
