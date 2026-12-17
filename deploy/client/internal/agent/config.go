@@ -71,36 +71,65 @@ const (
 	FolderSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 )
 
-// ConfigDir returns the config directory configure writes: MZ_AGENT_CONFIG_DIR when set, else
-// /etc/<product>, %ProgramData%\<product>, or on macOS ~/<product>, because there the agent runs
-// as the build user (product.Name, minzo for an agent installed as minzo-client).
+// ConfigDir returns the config directory configure writes: MZ_AGENT_CONFIG_DIR when set, else the
+// program's own folder when it holds an agent.json, as a self-contained install's does (ADR 0066),
+// so its commands need no variable; else DefaultDir.
 func ConfigDir(getenv func(string) string) string {
+	exe, _ := exeDir() // with no folder to look in, the default is left
+	return configDir(getenv, exe)
+}
+
+func configDir(getenv func(string) string, exe string) string {
 	if d := getenv("MZ_AGENT_CONFIG_DIR"); d != "" {
 		return d
 	}
-	return defaultDir(getenv, product.Name)
+	def := DefaultDir(getenv)
+	if _, err := os.Stat(filepath.Join(exe, ConfigFile)); exe == "" || err != nil || sameFolder(exe, def) {
+		return def
+	}
+	return exe
 }
 
-func defaultDir(getenv func(string) string, name string) string {
+// sameFolder reports whether a and b are one folder, also when their letter case differs on Windows:
+// a program kept in the default folder is a default install, whose service has the plain name.
+func sameFolder(a, b string) bool {
+	x, errX := os.Stat(a)
+	y, errY := os.Stat(b)
+	return errX == nil && errY == nil && os.SameFile(x, y)
+}
+
+// DefaultDir is the config directory of a default install: /etc/<product>, %ProgramData%\<product>,
+// or on macOS ~/<product>, because there the agent runs as the build user (product.Name, minzo for
+// an agent installed as minzo-client).
+func DefaultDir(getenv func(string) string) string {
 	switch runtime.GOOS {
 	case "windows":
-		return filepath.Join(programData(getenv), name)
+		return filepath.Join(programData(getenv), product.Name)
 	case "darwin":
-		return filepath.Join(getenv("HOME"), name)
+		return filepath.Join(getenv("HOME"), product.Name)
 	}
-	return "/etc/" + name
+	return "/etc/" + product.Name
+}
+
+// exeDir is the folder of the running program, with links resolved.
+func exeDir() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return "", err
+	}
+	return filepath.Dir(exe), nil
 }
 
 // DefaultWork returns the default work folder.
 func DefaultWork(_ func(string) string) string {
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
+	exe, err := exeDir()
 	if err != nil {
 		return "_work"
 	}
-	return filepath.Join(filepath.Dir(exe), "_work")
+	return filepath.Join(exe, "_work")
 }
 
 // ResolveWork makes a relative work path relative to the agent executable, not the caller's
@@ -109,14 +138,11 @@ func ResolveWork(work string) (string, error) {
 	if filepath.IsAbs(work) {
 		return filepath.Clean(work), nil
 	}
-	exe, err := os.Executable()
+	exe, err := exeDir()
 	if err != nil {
 		return "", err
 	}
-	if exe, err = filepath.EvalSymlinks(exe); err != nil {
-		return "", err
-	}
-	return filepath.Abs(filepath.Join(filepath.Dir(exe), work))
+	return filepath.Abs(filepath.Join(exe, work))
 }
 
 func programData(getenv func(string) string) string {

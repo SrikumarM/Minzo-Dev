@@ -254,7 +254,7 @@ application name; the shipped `Minzo Dev` is `minzo`) and name the file after it
 on a branded server is named for the brand. `configure` also stores the server's application name in
 `agent.json` (`brand`), and `service install` puts it in the service's display name and description,
 for example `Acme agent`. The names are fixed when the agent is installed: the updater replaces
-the file in place, so changing the branding later renames nothing. The install scripts too keep the name of an agent that is already in the folder. To rename one, remove its service from the agent's folder (`sudo MZ_AGENT_CONFIG_DIR="$PWD" ./<product>-client service uninstall`; on Windows `$env:MZ_AGENT_CONFIG_DIR = "$PWD"; .\<product>-client.exe service uninstall` in an elevated PowerShell), delete the old `<product>-client` file, and run the install script again there. Without `MZ_AGENT_CONFIG_DIR` the command removes the host's default agent service instead. `service install` and `uninstall` never replace or remove a systemd unit or launchd plist the agent did not write, or a Windows service that does not run a `*-client.exe`, and refuse a Linux service account that is root, so a product name such as `docker` cannot take over another service. Control characters in the application name are dropped before it reaches the service definition.
+the file in place, so changing the branding later renames nothing. The install scripts too keep the name of an agent that is already in the folder. To rename one, remove its service from the agent's folder (`sudo ./<product>-client service uninstall`; on Windows `.\<product>-client.exe service uninstall` in an elevated PowerShell), delete the old `<product>-client` file, and run the install script again there. An agent older than 1.0.7 needs `MZ_AGENT_CONFIG_DIR` set to its folder for this, or the command removes the host's default agent service instead. `service install` and `uninstall` never replace or remove a systemd unit or launchd plist the agent did not write, or a Windows service that does not run a `*-client.exe`, and refuse a Linux service account that is root, so a product name such as `docker` cannot take over another service. Control characters in the application name are dropped before it reaches the service definition.
 Some names stay `minzo` on every install, because agents of every version depend on them: the
 download names (`minzo-client-linux-amd64` and so on), the `minzo-client <version>` line that
 `version` prints and the updater checks, and the `MZ_`/`MINZO_TOKEN` environment variables that
@@ -263,7 +263,10 @@ pipelines and scripts read.
 `service status`, `start`, `stop` and `restart` act on the service named for the config folder —
 `minzo` for a default install, `minzo.<pool>.<name>` for a self-contained one, or the branded
 `<product>` names above — so the same command
-controls the right agent whichever install it is, and on any OS. `status` prints to the console and
+controls the right agent whichever install it is, and on any OS. The config folder is found without
+help: since agent 1.0.7 the program looks for `agent.json` in its own folder before the OS default, so
+`./minzo-client service status` in an agent's folder is enough. An older agent needs
+`MZ_AGENT_CONFIG_DIR="$PWD"` in front, or it answers that the unit `minzo` could not be found. `status` prints to the console and
 returns `0` even when the service is stopped; `start`, `stop` and `restart` need root on Linux. On
 Windows all four need Administrator, and on macOS none needs root.
 They are a thin wrapper over the OS tools below.
@@ -524,8 +527,8 @@ one per pool — use the **self-contained** install instead, which is what `inst
 agent.
 
 Which install you get is decided by one fact: **is the config folder the OS default, or a folder you
-chose?** A chosen folder — `MZ_AGENT_CONFIG_DIR` set, which the scripts do — selects the self-contained
-shape. Nothing about a default-folder install changes.
+chose?** A chosen folder — `MZ_AGENT_CONFIG_DIR` set, which the scripts do, or a program with its
+`agent.json` beside it — selects the self-contained shape. Nothing about a default-folder install changes.
 
 | | Default (fleet) install | Self-contained install |
 |---|---|---|
@@ -549,9 +552,11 @@ mkdir ~/agent-docker  && cd ~/agent-docker  && curl -fsSL https://ci.example.int
 ```
 
 The service is named `minzo.<pool>.<name>` — the pool and agent name from `agent.json`, both already
-limited to `A-Za-z0-9._-`, so manage it the usual way:
+limited to `A-Za-z0-9._-`, so manage it from the agent's folder or the usual way:
 
 ```bash
+./minzo-client service status
+sudo ./minzo-client service restart
 sudo systemctl status minzo.linux.web-01
 sudo journalctl -u minzo.linux.web-01 -f
 ```
@@ -575,7 +580,7 @@ command line, because neither inherits the install-time environment; the macOS p
 
 ## Credentials storage
 
-`configure` writes these files to the config folder: `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS. `MZ_AGENT_CONFIG_DIR` overrides it, for containers and tests. Each file is written to a temporary file and renamed into place.
+`configure` writes these files to the config folder: `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS. A program with an `agent.json` beside it uses its own folder instead, and `MZ_AGENT_CONFIG_DIR` overrides both. Each file is written to a temporary file and renamed into place.
 
 | File | Contents | Protection |
 |---|---|---|

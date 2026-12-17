@@ -214,3 +214,36 @@ func TestUsage(t *testing.T) {
 		t.Fatalf("run without files: %d %q", code, errs)
 	}
 }
+
+// The install scripts put agent.json beside the program, so a command typed there finds its agent
+// without MZ_AGENT_CONFIG_DIR.
+func TestServiceNameFromProgramFolder(t *testing.T) {
+	if _, out, _ := run(nil, "service", "name"); out != "minzo\n" {
+		t.Fatalf("default install: %q", out)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(exe) // go test's own temporary folder
+	url, _, _ := fakeRegister(t)
+	_, args := dirs(t)
+	if code, _, errs := run(map[string]string{"MZ_AGENT_CONFIG_DIR": dir}, append([]string{"configure", "--url", url, "--name", "web-01"}, args...)...); code != 0 {
+		t.Fatalf("configure: %s", errs)
+	}
+	t.Cleanup(func() {
+		for _, f := range []string{agent.ConfigFile, agent.KeyFile, agent.EnvFile} {
+			os.Remove(filepath.Join(dir, f))
+		}
+	})
+	if _, out, _ := run(nil, "service", "name"); out != "minzo.linux.web-01\n" {
+		t.Fatalf("self-contained install: %q", out)
+	}
+	// another user of the host cannot read the key, and the name needs none
+	if err := os.Remove(filepath.Join(dir, agent.KeyFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := run(nil, "service", "name"); out != "minzo.linux.web-01\n" {
+		t.Fatalf("without the key: %q", out)
+	}
+}

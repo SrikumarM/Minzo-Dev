@@ -78,7 +78,7 @@ The two credentials are independent:
 
 3. **Re-run configure with the same name, pool, environment and tags.** The server replaces the public key and keeps the agent id. Pass `--environment` and `--tags` again: the agent's environment memberships become exactly the ones you pass.
 
-   The commands use the default install. A self-contained install, the kind the install scripts make, has its service named `minzo.<pool>.<name>` and needs `MZ_AGENT_CONFIG_DIR` set to its folder, and a branded agent uses its product name in place of `minzo` ([../agents.md](../agents.md#self-contained-install-several-agents-on-one-host)).
+   The commands use the default install. A self-contained install, the kind the install scripts make, has its service named `minzo.<pool>.<name>` and its program is run from its own folder, as `./minzo-client` (before agent 1.0.7 also with `MZ_AGENT_CONFIG_DIR` set to that folder), and a branded agent uses its product name in place of `minzo` ([../agents.md](../agents.md#self-contained-install-several-agents-on-one-host)).
 
    Linux:
 

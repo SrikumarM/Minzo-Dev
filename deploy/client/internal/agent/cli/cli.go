@@ -268,7 +268,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	// A self-contained install (ADR 0066), chosen by a non-default config folder, runs as the
 	// installing human on Linux; the default install runs as the minzo service account (user empty).
 	user := ""
-	if !sameDir(dir, defaultConfigDir(getenv)) {
+	if !sameDir(dir, agent.DefaultDir(getenv)) {
 		user = installUser(getenv)
 	}
 	service.SetBrand(c.Brand)
@@ -280,8 +280,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	return exitOK
 }
 
-// runDir is the config folder for `run`: --config-dir if given, else MZ_AGENT_CONFIG_DIR or the OS
-// default. ok is false for any other arguments, which are a usage error.
+// runDir is the config folder for `run`: --config-dir if given, else agent.ConfigDir. ok is false for any other arguments, which are a usage error.
 func runDir(rest []string, getenv func(string) string) (dir string, ok bool) {
 	switch {
 	case len(rest) == 0:
@@ -296,23 +295,14 @@ func runDir(rest []string, getenv func(string) string) (dir string, ok bool) {
 // config folder) and the per-agent <product>.<pool>.<name> for a self-contained install (ADR 0066),
 // read from agent.json in dir.
 func serviceName(dir string, getenv func(string) string) string {
-	if sameDir(dir, defaultConfigDir(getenv)) {
+	if sameDir(dir, agent.DefaultDir(getenv)) {
 		return service.Name
 	}
-	if c, _, err := agent.Load(dir); err == nil {
+	// The error is left out: Load fills c before it reads the key, which only the agent's user may read.
+	if c, _, _ := agent.Load(dir); c.Pool != "" && c.Name != "" {
 		return service.InstanceName(c.Pool, c.Name)
 	}
 	return service.Name
-}
-
-// defaultConfigDir is the OS default config folder, ignoring MZ_AGENT_CONFIG_DIR.
-func defaultConfigDir(getenv func(string) string) string {
-	return agent.ConfigDir(func(k string) string {
-		if k == "MZ_AGENT_CONFIG_DIR" {
-			return ""
-		}
-		return getenv(k)
-	})
 }
 
 func sameDir(a, b string) bool { return filepath.Clean(a) == filepath.Clean(b) }

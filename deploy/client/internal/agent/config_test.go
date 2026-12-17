@@ -112,6 +112,30 @@ func TestConfigDir(t *testing.T) {
 	if runtime.GOOS == "linux" && (ConfigDir(env(nil)) != "/etc/minzo" || !strings.HasSuffix(DefaultWork(env(nil)), "/_work")) {
 		t.Fatal("Linux defaults")
 	}
+
+	// The program's own folder counts only when it holds an agent.json, and never over the variable.
+	root := t.TempDir()
+	at := env(map[string]string{"ProgramData": root, "HOME": root})
+	exe := filepath.Join(root, "agent")
+	if err := os.Mkdir(exe, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if d := configDir(at, exe); d != DefaultDir(at) {
+		t.Fatalf("no agent.json beside the program: %s", d)
+	}
+	if err := os.WriteFile(filepath.Join(exe, ConfigFile), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d := configDir(at, exe); d != exe {
+		t.Fatalf("agent.json beside the program: %s", d)
+	}
+	if d := configDir(env(map[string]string{"MZ_AGENT_CONFIG_DIR": "/tmp/x"}), exe); d != "/tmp/x" {
+		t.Fatalf("the variable over the program's folder: %s", d)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(exe, link); err == nil && (!sameFolder(exe, link) || sameFolder(exe, root)) { // Windows needs a privilege for links
+		t.Fatal("sameFolder")
+	}
 }
 
 // TestDescriptors pins the Windows protection of KTD11: SYSTEM and Administrators only, protected
