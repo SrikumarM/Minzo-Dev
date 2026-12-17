@@ -111,7 +111,7 @@ docker run -d --name pipelines-e2e-s3 --label "$label" --network "$net" --networ
 	-e AWS_ACCESS_KEY_ID=e2e -e AWS_SECRET_ACCESS_KEY=e2e-secret-key \
 	chrislusf/seaweedfs:3.97 server -s3 -dir=/data >/dev/null
 docker create --name pipelines-e2e-githost --label "$label" --network "$net" --network-alias githost \
-	golang:1.27 sh /githost/start.sh >/dev/null
+	golang:1.27.5 sh /githost/start.sh >/dev/null
 docker cp "$out/githost" pipelines-e2e-githost:/githost
 docker start pipelines-e2e-githost >/dev/null
 # TCP, not the socket: during initdb the entrypoint runs a socket-only server and restarts it.

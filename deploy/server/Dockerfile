@@ -18,7 +18,7 @@ RUN npm ci --ignore-scripts
 COPY web/ ./
 RUN npm run build
 
-FROM golang:1.27 AS build
+FROM golang:1.27.5 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -29,7 +29,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
 	-ldflags "-s -w -X minzo.dev/minzo/internal/version.Version=${VERSION}" \
 	-o /out/minzo-server ./cmd/minzo-server
 
-# The same Debian release and git as the golang:1.27 build and test image. The server runs git
+# The same Debian release and git as the golang:1.27.5 build and test image. The server runs git
 # for its mirrors in /var/lib/minzo/git (MZ_GIT_CACHE_DIR), owned by the server user so a fresh
 # volume there is writable; /var/lib/minzo/backups (MZ_BACKUP_DIR) likewise, 0700, for local backup
 # destinations (ADR 0050). Their parent is MZ_STATE_DIR and is owned by the server user too, so an

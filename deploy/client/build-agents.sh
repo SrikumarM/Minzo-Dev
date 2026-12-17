@@ -6,8 +6,8 @@
 # minzo-client-windows-amd64-<VERSION>.exe, the Linux package minzo-client-linux-amd64-<VERSION>.tar.gz
 # and the two install scripts install-agent-<VERSION>.sh/.ps1. Nothing unversioned is kept.
 # The Windows one carries its version details (cmd/minzo-client/versioninfo.rc.in) and, when
-# cmd/minzo-client/minzo.ico exists, its icon. Run it in the golang:1.27 image from this folder:
-#   docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
+# cmd/minzo-client/minzo.ico exists, its icon. Run it in the golang:1.27.5 image from this folder:
+#   docker run --rm -v "$PWD:/src" -w /src golang:1.27.5 sh build-agents.sh
 # VERSION (default 1.0.1) is stamped into both, for example -e VERSION=1.0.2; its leading numbers
 # make the Windows file version.
 # The Windows binary embeds MinGit (git-for-windows), so a Windows agent runs checkout with no

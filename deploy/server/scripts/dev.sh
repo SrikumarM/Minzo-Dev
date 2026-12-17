@@ -22,7 +22,7 @@ if [ "$#" -eq 0 ]; then
 	exit 2
 fi
 
-image="${MZ_DEV_IMAGE:-golang:1.27}"
+image="${MZ_DEV_IMAGE:-golang:1.27.5}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
 # While scripts/testdb.sh has the test database and store running, join their network so the

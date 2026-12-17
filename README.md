@@ -762,14 +762,14 @@ imported is refused (`409`), and agents only update to a newer one.
 
 ```sh
 cd deploy/client
-docker run --rm -e VERSION=1.0.3 -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
+docker run --rm -e VERSION=1.0.3 -v "$PWD:/src" -w /src golang:1.27.5 sh build-agents.sh
 ```
 
 On Windows Git Bash, stop the path mangling of `/src` and `-w` with `MSYS_NO_PATHCONV=1` and a
 Windows-style volume path:
 
 ```sh
-MSYS_NO_PATHCONV=1 docker run --rm -e VERSION=1.0.3 -v "$(pwd -W):/src" -w /src golang:1.27 sh build-agents.sh
+MSYS_NO_PATHCONV=1 docker run --rm -e VERSION=1.0.3 -v "$(pwd -W):/src" -w /src golang:1.27.5 sh build-agents.sh
 ```
 
 The Windows binary embeds MinGit, so a Windows agent runs `checkout` with no separate Git install (the
@@ -856,7 +856,7 @@ Component-level detail is in [docs/architecture.md](docs/architecture.md).
 ## Development
 
 Every command runs in Docker, so the host needs only Docker and, on Windows, Git Bash.
-`scripts/dev.sh` runs one command in the `golang:1.27` image. Each module's own tests:
+`scripts/dev.sh` runs one command in the `golang:1.27.5` image. Each module's own tests:
 
 ```sh
 cd deploy/server && scripts/dev.sh go test ./...

@@ -619,12 +619,12 @@ An agent built before the key sign-in (ADR 0033) has a secret instead, `mzs_` fo
 
 ## Building and publishing agent binaries
 
-`deploy/client/build-agents.sh` builds the versioned agent files you import on the dashboard. Run it from `deploy/client` in the `golang:1.27` image:
+`deploy/client/build-agents.sh` builds the versioned agent files you import on the dashboard. Run it from `deploy/client` in the `golang:1.27.5` image:
 
 ```sh
-docker run --rm -e VERSION=1.0.3 -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
+docker run --rm -e VERSION=1.0.3 -v "$PWD:/src" -w /src golang:1.27.5 sh build-agents.sh
 # Windows Git Bash: stop the /src path mangling
-MSYS_NO_PATHCONV=1 docker run --rm -e VERSION=1.0.3 -v "$(pwd -W):/src" -w /src golang:1.27 sh build-agents.sh
+MSYS_NO_PATHCONV=1 docker run --rm -e VERSION=1.0.3 -v "$(pwd -W):/src" -w /src golang:1.27.5 sh build-agents.sh
 ```
 
 It writes only versioned files into `deploy/client/dist/` (wiped and recreated each run, so the client folder itself stays clean):

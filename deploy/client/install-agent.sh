@@ -17,7 +17,7 @@
 # sudo log (echo "$MZ_TOKEN" | sudo ./install-agent.sh https://ci.internal.lan - linux-pool).
 # Build the binaries first with build-agents.sh in this folder (static, no cgo, version 1.0.0 unless
 # VERSION is set; the Windows one carries its version details):
-#   docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
+#   docker run --rm -v "$PWD:/src" -w /src golang:1.27.5 sh build-agents.sh
 # It writes minzo-client-linux-amd64 and minzo-client-windows-amd64.exe here. Copy the same two files to
 # the server repository's agents/ folder.
 # Needs bash; git 2.31 or later for jobs that check out code; python on PATH for PythonRun@1; docker for
