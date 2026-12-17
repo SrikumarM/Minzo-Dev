@@ -103,7 +103,7 @@ export function Jobs({ run, timeline, history = [], picked, onPick, pipeline, on
             </button>
           )}
           <div className="min-w-0">
-            <h2 className="text-lg font-bold font-stretch-[112%] [overflow-wrap:anywhere]">{run ? `Jobs in run #${run.buildNumber}` : 'Jobs'}</h2>
+            <h2 className="text-lg font-bold [overflow-wrap:anywhere]">{run ? `Jobs in run #${run.buildNumber}` : 'Jobs'}</h2>
             {sub && (
               <p className="truncate text-sm text-ink-2" title={sub}>
                 {sub}

@@ -57,7 +57,7 @@ export function Panel({ title, count, actions, poll, empty, emptyText, emptyActi
           {title && (
             <h2 id={id} className={H2}>
               {title}
-              {count != null && <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{count}</span>}
+              {count != null && <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums">{count}</span>}
             </h2>
           )}
           {actions}

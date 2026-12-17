@@ -109,7 +109,7 @@ export default function Templates({ session }) {
 }
 
 // AppliesDialog changes the projects library l applies to (shared with the library page).
-export function AppliesDialog({ base, l, projects, onClose, onSaved }) {
+function AppliesDialog({ base, l, projects, onClose, onSaved }) {
   const [where, setWhere] = useState({ allProjects: l.allProjects, projects: l.projects });
   const act = useAction();
   const submit = async () => {
@@ -144,7 +144,7 @@ export function AppliesTo({ l }) {
 
 // Applicability edits {allProjects, projects}: an All projects switch, else the projects the
 // caller can see, picked by typing.
-export function Applicability({ value, onChange, projects }) {
+function Applicability({ value, onChange, projects }) {
   return (
     <fieldset className="mb-1">
       <legend className="mb-1.5 text-sm font-semibold">Applies to</legend>

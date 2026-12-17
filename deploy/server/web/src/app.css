@@ -204,7 +204,6 @@
     background: var(--paper);
     color: var(--ink);
     font: 400 14px/1.45 var(--font-sans);
-    font-stretch: 100%;
   }
   h1,
   h2,

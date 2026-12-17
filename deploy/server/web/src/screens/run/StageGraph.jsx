@@ -7,10 +7,10 @@
 // artifacts and the checks it passed, and a toggle that expands it to its jobs and its rerun buttons:
 // a completed stage "Rerun just this stage" with "Rerun all jobs" behind an arrow, the last stage
 // "Rerun Stage", a failed stage "Rerun failed jobs" and "Rerun all jobs" (lib/run.js rerunButtons).
-// A stage that ran more than once says "Attempt 2 of 2" and offers a select of the earlier attempts
-// to see their jobs, whose logs open like the current one's. ?stage={name} on the run page (a lamp
-// of the runs list) opens that card expanded and scrolls it into view. Below 640px the cards stack and the line runs down beside them, so the page
-// never scrolls sideways (R8).
+// A stage that ran more than once says "Attempt 2 of 2"; the Jobs view has the earlier attempts.
+// ?stage={name} on the run page (a lamp of the runs list) opens that card expanded and scrolls it
+// into view. Below 640px the cards stack and the line runs down beside them, so the page never
+// scrolls sideways (R8).
 // Props: plan (the run's plan), timeline (current attempts), history (every attempt of every stage,
 // the timeline's own stages while no stage was rerun), focus (a stage name to open), approvals (every approval of this run),
 // artifacts (the run's), onJob({dispatchId, seq}), onReview (opens the approvals), rerun
@@ -163,11 +163,11 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
     <li ref={card} className={`rounded-ctl border bg-panel ${focused ? 'border-ink' : 'border-rule'}`} data-stage={key(p.name)} aria-current={focused ? 'true' : undefined}>
       <div data-head className="flex items-center gap-2.5 px-3.5 pt-3 pb-1">
         <Icon name={lamp} size={22} />
-        <h3 className="min-w-0 flex-1 text-base font-bold font-stretch-[108%] [overflow-wrap:anywhere]">
+        <h3 className="min-w-0 flex-1 text-base font-bold [overflow-wrap:anywhere]">
           {first ? (
             <button
               type="button"
-              className="text min-w-0 justify-start text-left text-base font-bold font-stretch-[108%] whitespace-normal no-underline hover:underline [overflow-wrap:anywhere]"
+              className="text min-w-0 justify-start text-left text-base font-bold whitespace-normal no-underline hover:underline [overflow-wrap:anywhere]"
               aria-label={`Open jobs of stage ${named(p.name)}`}
               onClick={() => onJob(first)}
             >

@@ -64,7 +64,7 @@ export function Page({ title, children }) {
             {appName}
           </p>
           <p className="!mb-2 text-xs font-bold tracking-[0.2em] !text-live uppercase">Self-hosted CI/CD</p>
-          <h1 className="mb-6 text-[30px] leading-tight font-extrabold tracking-[-0.015em] font-stretch-[116%]">{title}</h1>
+          <h1 className="mb-6 text-[30px] leading-tight font-extrabold tracking-[-0.015em]">{title}</h1>
           {children}
         </section>
         <aside className="relative isolate flex flex-col justify-end overflow-hidden bg-log px-8 py-10 text-log-ink sm:px-12 sm:py-14" aria-label={`About ${appName}`}>
@@ -73,7 +73,7 @@ export function Page({ title, children }) {
           <div aria-hidden="true" className="absolute -top-8 -right-8 -z-10 size-[290px] rounded-full border border-log-ink/15" />
           <div aria-hidden="true" className="absolute top-8 right-8 -z-10 size-[160px] rounded-full border border-log-ink/20" />
           <p className="mb-3 text-xs font-bold tracking-[0.2em] text-log-dim uppercase">{appName}</p>
-          <p className="mb-4 text-[34px] leading-[1.08] font-extrabold tracking-[-0.02em] font-stretch-[116%] max-sm:text-[28px]">Build, test and deploy on hardware you own.</p>
+          <p className="mb-4 text-[34px] leading-[1.08] font-extrabold tracking-[-0.02em] max-sm:text-[28px]">Build, test and deploy on hardware you own.</p>
           <p className="mb-8 max-w-[44ch] text-log-dim">One place to run your pipelines, watch every job live and release with approvals.</p>
           <ul className="grid gap-4">
             {POINTS.map(([head, text]) => (

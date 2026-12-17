@@ -15,7 +15,7 @@ const DEFAULT = { appName: 'Minzo Dev', logoUrl: null, product: 'minzo' };
 let state = { ...DEFAULT };
 const subs = new Set();
 
-export function subscribe(fn) {
+function subscribe(fn) {
   subs.add(fn);
   return () => subs.delete(fn);
 }

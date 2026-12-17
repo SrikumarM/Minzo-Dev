@@ -139,7 +139,7 @@ function GuideHome({ session }) {
                   <section key={g.category} className={i ? 'mt-[34px]' : undefined} aria-labelledby={`guide-${g.category}`}>
                     <h2 id={`guide-${g.category}`} className={`${H2} mb-2.5`}>
                       {g.category}
-                      <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{g.tasks.length}</span>
+                      <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums">{g.tasks.length}</span>
                     </h2>
                     <ul className={RULE} aria-label={`${g.category} tasks`}>
                       {g.tasks.map((t) => (
@@ -162,7 +162,7 @@ function GuideHome({ session }) {
                 <section className={shown.length ? 'mt-[34px]' : undefined} aria-labelledby="guide-refs">
                   <h2 id="guide-refs" className={`${H2} mb-2.5`}>
                     {WRITING}
-                    <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{refs.length}</span>
+                    <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums">{refs.length}</span>
                   </h2>
                   <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(230px,100%),1fr))] gap-3">
                     {refs.map((r) => (
@@ -200,7 +200,7 @@ function PluginTasks({ mayImport }) {
       <div className="mb-2.5 flex items-center justify-between gap-3">
         <h2 id="guide-plugins" className={H2}>
           Plugin tasks
-          <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{plugins.length}</span>
+          <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums">{plugins.length}</span>
         </h2>
         {mayImport && (
           <button type="button" onClick={() => setImporting(true)}>
@@ -442,7 +442,7 @@ function Blocks({ blocks = [] }) {
 // Each block keeps its own space above it, except the first in its list or list item; prose keeps
 // a readable measure, and headings take the wide face of the screen's own headings.
 const FLOW = 'mt-3 first:mt-0';
-const MINOR = 'scroll-mt-16 text-[15px] font-bold font-stretch-[108%] focus:outline-none';
+const MINOR = 'scroll-mt-16 text-[15px] font-bold focus:outline-none';
 const HEADING = {
   h2: `scroll-mt-16 ${H2} focus:outline-none`,
   h3: MINOR,

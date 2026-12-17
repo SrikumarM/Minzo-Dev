@@ -3,8 +3,9 @@
 // Library (docs/web-ui.md section 12): variable groups and secure files of the project, created and
 // edited in dialogs. A secret variable shows "Secret" and never a value; no route returns one.
 import { useState } from 'react';
-import { ApiError, api } from '../lib/api.js';
-import { bytes, groupBody, groupRows } from '../lib/admin.js';
+import { api } from '../lib/api.js';
+import { groupBody, groupRows } from '../lib/admin.js';
+import { bytes } from '../lib/run.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -201,22 +202,12 @@ function GroupForm({ group, project, onClose }) {
   );
 }
 
-// upload posts a secure file as multipart/form-data, which api() does not send.
-async function upload(project, name, file) {
+function upload(project, name, file) {
   const body = new FormData();
   body.append('project', project);
   body.append('name', name);
   body.append('file', file);
-  let res;
-  try {
-    res = await fetch('/api/secure-files', { method: 'POST', headers: { 'X-Requested-With': 'minzo' }, body });
-  } catch {
-    throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
-  }
-  const data = await res.json().catch(() => null);
-  if (res.ok) return data;
-  const m = data?.error?.message ?? `the server answered HTTP ${res.status}`;
-  throw new ApiError(res.status, data?.error?.code ?? '', m.charAt(0).toUpperCase() + m.slice(1) + '.');
+  return api('/api/secure-files', { method: 'POST', body });
 }
 
 function Files({ project, can, adding, added }) {

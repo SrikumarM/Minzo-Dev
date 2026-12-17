@@ -32,7 +32,7 @@ function keyOf(text) {
 // enclosing frames, innermost last. A sequence item ("- job: build") pushes an item frame at the
 // dash's indent, carrying its lead key, so a sibling key at the same column as the lead does not
 // pop away the knowledge that the cursor is inside that item.
-export function stackAt(lines) {
+function stackAt(lines) {
   const stack = [];
   const pop = (indent) => {
     while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();

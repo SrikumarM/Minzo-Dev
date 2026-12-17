@@ -30,7 +30,7 @@ import { agentCommand } from '../lib/identity.js';
 import { renewExpiry, tokenState } from '../lib/admin.js';
 
 // listed shows names as quiet chips, or a dash for none.
-export const listed = (l) =>
+const listed = (l) =>
   l.length ? (
     <span className="inline-flex flex-wrap gap-1">
       {l.map((n) => (
@@ -45,8 +45,8 @@ export const listed = (l) =>
 // noMatch is a list's empty search, inside the card its panel draws.
 const noMatch = (text) => <Empty>{text}</Empty>;
 const usesText = (t) => (t.maxUses == null ? t.uses : `${t.uses} of ${t.maxUses}`);
-export const counted = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-export const matches = (t, search) => t.name.toLowerCase().includes(search.trim().toLowerCase());
+const counted = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+const matches = (t, search) => t.name.toLowerCase().includes(search.trim().toLowerCase());
 
 export default function Tokens({ session }) {
   const list = usePoll(() => everyPage('/api/regtokens'), 15000);
@@ -240,7 +240,7 @@ const PRESETS = [7, 30, 90, 365];
 const DEFAULT_DAYS = 30;
 const day = (ms) => new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(ms);
 
-export const SOON = 'Expiring soon';
+const SOON = 'Expiring soon';
 
 // RenewToken sets a token's expiry to now plus the chosen days and keeps its value. A preset that
 // would not move the expiry later is unavailable, as the server refuses a renewal that shortens

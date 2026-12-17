@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   build, checkKey, choose, defaultName, describe, downloadName, editKey, failure, guard, loadEdit, nameError, numbered, parse, reached, repoName,
-  listMode, saveAndRunAllowed, saveEdit, filterRepos, statusLine, suggest, yamlPathFor,
+  listMode, saveAndRunAllowed, saveEdit, filterRepos, statusLine, suggest,
 } from './wizard.js';
 
 const q = (s) => new URLSearchParams(s);
@@ -59,9 +59,7 @@ test('suggestions filter the candidates in the server order', () => {
   assert.deepEqual(suggest(undefined, 'a'), []);
 });
 
-test('a starter commits pipeline.yml, an existing file keeps the checked path', () => {
-  assert.equal(yamlPathFor('go', 'ignored'), 'pipeline.yml');
-  assert.equal(yamlPathFor('existing', 'ci/x.yml'), 'ci/x.yml');
+test('the download is named after the file, not its folder', () => {
   assert.equal(downloadName('ci/x.yml'), 'x.yml');
 });
 

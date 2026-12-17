@@ -89,7 +89,6 @@ export function groupRepos(items) {
 
 // DEFAULT_PATH is the YAML path of a starter, which the user commits.
 export const DEFAULT_PATH = 'pipeline.yml';
-export const yamlPathFor = (template, checked) => (template === 'existing' ? checked : DEFAULT_PATH);
 
 // checkKey names what a file check was about, so an edited branch or path makes it stale.
 export const checkKey = (connection, repo, branch, path) => [connection, repo, branch, path].join('\n');

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { currentSkew, getTick, liveSeconds, noteServerTime, serverNow, subscribeTick, tickers } from './clock.js';
+import { currentSkew, getTick, noteServerTime, serverNow, subscribeTick, tickers } from './clock.js';
 import { elapsed, span } from './time.js';
 
 test('the format is seconds, then minutes and seconds, then hours and minutes', () => {
@@ -24,9 +24,6 @@ test('a skew of a few seconds moves the clock, and rounding noise does not', () 
 test('a duration never reads negative, whatever the clocks say', () => {
   const start = '2026-11-02T09:00:10Z';
   const before = Date.parse('2026-11-02T09:00:00Z'); // the browser is behind the server
-  assert.equal(liveSeconds(start, null, before), 0);
-  assert.equal(liveSeconds(start, null, Date.parse('2026-11-02T09:00:25.900Z')), 15);
-  assert.equal(liveSeconds(start, '2026-11-02T09:01:10Z', before), 60); // finished: the server's figure
   assert.equal(elapsed(start, null, before), '0 s');
   assert.equal(elapsed(null, null), '-');
 });

@@ -260,7 +260,7 @@ function RequireToggle({ field, value, label, hint, manage, reload }) {
 }
 
 // RequireMfaSetting sits on the MFA tab (rebrand): the requireMfa switch that was on the old Policy tab.
-export function RequireMfaSetting({ session }) {
+function RequireMfaSetting({ session }) {
   const poll = usePoll(() => api('/api/auth/settings'), null);
   return (
     <Panel title="MFA requirement" poll={poll} className="mb-9">

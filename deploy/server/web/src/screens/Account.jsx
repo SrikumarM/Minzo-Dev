@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // My account (docs/web-ui.md section 4): change password, two-step sign-in (ADR 0048), API tokens and
-// preferences. It is a popup (rebrand), not a page: it opens from the account card at the sidebar foot
+// preferences. It is a popup (rebrand), not a page: it opens from the account menu in the top bar
 // (everyone) and from your own row's three-dots menu on Users (admins). Its parent renders MyAccount
 // while open, never the OverflowMenu, whose popover unmounts on select. The inner flows (enrol
 // two-step, create token, edit a notification) are their own modals that stack over this one, so the

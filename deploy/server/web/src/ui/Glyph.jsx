@@ -56,7 +56,6 @@ import {
   Regex,
   Replace,
   ReplaceAll,
-  RotateCcwKey,
   ScrollText,
   Search,
   Server,
@@ -75,7 +74,6 @@ import {
 
 const GLYPHS = {
   retention: Archive,
-  'retention-defaults': Settings2,
   organization: Building2,
   backups: DatabaseBackup,
   'sign-in': LockKeyhole,
@@ -143,7 +141,6 @@ const GLYPHS = {
   'replace-all': ReplaceAll,
   view: Eye,
   enable: UserCheck,
-  'reset-password': RotateCcwKey,
   resync: RefreshCw,
   'mfa-off': ShieldOff,
 };

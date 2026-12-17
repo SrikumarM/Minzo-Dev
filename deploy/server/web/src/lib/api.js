@@ -35,13 +35,15 @@ export class ApiError extends Error {
 // sentence turns a server message ("missing permission x") into UI copy ("Missing permission x.").
 export const sentence = (m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? '' : '.');
 
+// api sends body as JSON; a FormData or a File goes as it is, and the browser names its content type.
 export async function api(path, { method = 'GET', body, signal } = {}) {
   const headers = { 'X-Requested-With': 'minzo' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const raw = body === undefined || body instanceof FormData || body instanceof Blob;
+  if (!raw) headers['Content-Type'] = 'application/json';
   let res;
   const sentAt = Date.now();
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
+    res = await fetch(path, { method, headers, body: raw ? body : JSON.stringify(body), signal });
   } catch (e) {
     // A caller (usePoll on cleanup) aborted this request: let the AbortError through so the poll
     // swallows it quietly, rather than reporting it as a lost connection and offering Retry.

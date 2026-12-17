@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditRows, bytes, capabilitiesText, changes, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, moveMapping, parseCapabilities, policyBody, policyForm, poolAgents, poolChoices, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesFor, rolesForm, splitList, renewExpiry, tokenState,
+  auditRows, capabilitiesText, changes, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, moveMapping, parseCapabilities, policyBody, policyForm, poolAgents, poolChoices, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesFor, rolesForm, splitList, renewExpiry, tokenState,
 } from './admin.js';
 
 test('auditRows joins the loaded pages once each and keeps only the area', () => {
@@ -74,12 +74,6 @@ test('a place offers the roles that can be given there, and the ones already hel
   assert.deepEqual(moveMapping(map, '', roles), { group: 'g', role: '', project: '' });
   assert.deepEqual(moveMapping({ ...map, role: 'viewer' }, '', roles), { group: 'g', role: 'viewer', project: '' });
   assert.equal(moveMapping({ group: 'g', role: 'ops', project: '' }, 'web', roles).role, '');
-});
-
-test('bytes reads file sizes in the largest whole unit', () => {
-  assert.equal(bytes(512), '512 bytes');
-  assert.equal(bytes(1536), '1.5 KB');
-  assert.equal(bytes(1048576), '1.0 MB');
 });
 
 const blank = { name: 'gh', url: 'https://github.com', method: 'token', token: 't', username: '', password: '', replaceAuth: false,

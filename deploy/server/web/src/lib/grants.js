@@ -2,7 +2,6 @@
 //
 // The role editor's rules over a grant set ({perm: "all" | "own"}, as GET /api/roles sends it)
 // and the permission catalogue (GET /api/permissions), plan R14, R15, R23. Pure: node --test loads it.
-import { roleSlug } from './names.js';
 import { sidebar } from './nav.js';
 
 // viewOf is the view permission of perm's area, as the server judges it (rbac.View): runs.view for
@@ -94,4 +93,3 @@ export function fitting(catalogue, grants, assignable) {
   return Object.fromEntries(Object.entries(grants).filter(([id]) => usable.includes(id)));
 }
 
-export const roleId = roleSlug;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitting, grant, heldCount, menus, offered, reach, roleId, setPerms } from './grants.js';
+import { fitting, grant, heldCount, menus, offered, reach, setPerms } from './grants.js';
 
 // A slice of GET /api/permissions, in its order.
 const e = (id, area, screen, judged, ownable) => ({ id, area, screen, label: id, judged, ownable });
@@ -118,16 +118,6 @@ test('a role for projects only is offered, and sends, no permission judged globa
     assert.deepEqual(fitting(CATALOGUE, held, place), held);
     assert.deepEqual(offered(CATALOGUE, place), CATALOGUE);
   }
-});
-
-test('a role name proposes its id', () => {
-  assert.equal(roleId('Contractor'), 'contractor');
-  assert.equal(roleId(' Release Manager '), 'release_manager');
-  assert.equal(roleId('QA - night shift (2)'), 'qa_night_shift_2');
-  assert.equal(roleId('2nd line'), 'nd_line');
-  assert.equal(roleId('Ünïcode'), 'n_code');
-  assert.equal(roleId('x'.repeat(70)).length, 64);
-  assert.equal(roleId('***'), '');
 });
 
 test('the backup permissions appear in the editor under Backups > Database backups', () => {

@@ -71,7 +71,7 @@ function TestRuns({ runId, runs }) {
   return (
     <section className={SECTION} aria-labelledby="run-test-runs">
       <h2 id="run-test-runs" className={`${H2} mb-2`}>
-        Test runs <span className="ml-1 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{runs.length}</span>
+        Test runs <span className="ml-1 text-base font-semibold text-ink-2 tabular-nums">{runs.length}</span>
       </h2>
       <Table
         label="Test run results"

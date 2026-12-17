@@ -518,14 +518,11 @@ function BrandingDialog({ row, onClose }) {
     const id = edit ? id0 : res.value.id;
     if (!edit) setCreatedId(id);
     if (logoFile) {
-      const ok = await act.run(async () => {
-        const r = await fetch(`/api/org/brandings/${id}/logo`, { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': logoFile.type }, body: logoFile });
-        if (!r.ok) {
-          const m = (await r.json().catch(() => ({})))?.error?.message;
-          throw new Error(m ? `The branding was saved, but not the logo: ${m}.` : `The branding was saved, but not the logo (HTTP ${r.status}).`);
-        }
-        return true;
-      });
+      const ok = await act.run(() =>
+        api(`/api/org/brandings/${id}/logo`, { method: 'POST', body: logoFile }).catch((e) => {
+          throw new Error(`The branding was saved, but not the logo. ${e.message}`);
+        }),
+      );
       if (!ok) return; // the branding saved; the logo did not. Keep the dialog open with the error.
     } else if (edit && logoCleared && row.hasLogo) {
       if (!(await act.run(() => api(`/api/org/brandings/${id}/logo`, { method: 'DELETE' })))) return;

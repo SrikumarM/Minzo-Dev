@@ -7,7 +7,8 @@
 // hold, and a delete while the role is in use; its message shows where the action was taken.
 import { Fragment, useState } from 'react';
 import { api } from '../lib/api.js';
-import { fitting, grant, heldCount, menus, offered, reach, roleId, setPerms } from '../lib/grants.js';
+import { fitting, grant, heldCount, menus, offered, reach, setPerms } from '../lib/grants.js';
+import { roleSlug } from '../lib/names.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -139,14 +140,14 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
   const [f, setF] = useState(() => {
     if (kind === 'new') return { name: '', id: '', description: '', assignable: 'both', grants: {} };
     const name = kind === 'clone' ? `${role.name} copy` : role.name;
-    return { name, id: kind === 'clone' ? roleId(name) : role.id, description: role.description, assignable: role.assignable, grants: { ...role.grants } };
+    return { name, id: kind === 'clone' ? roleSlug(name) : role.id, description: role.description, assignable: role.assignable, grants: { ...role.grants } };
   });
   const [idTyped, setIdTyped] = useState(false);
   const act = useAction();
   const creating = kind === 'new' || kind === 'clone';
   const readOnly = kind === 'view';
   // The id follows the name until the person types an id of their own.
-  const setName = (name) => setF({ ...f, name, ...(creating && !idTyped ? { id: roleId(name) } : {}) });
+  const setName = (name) => setF({ ...f, name, ...(creating && !idTyped ? { id: roleSlug(name) } : {}) });
   const setGrant = (perm, scope) => setF({ ...f, grants: grant(catalogue, f.grants, perm, scope) });
   const setGrants = (grants) => setF({ ...f, grants });
   const shown = offered(catalogue, f.assignable);
@@ -244,7 +245,7 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
                       <span className="text-ink-2">
                         <Glyph name={s.icon} />
                       </span>
-                      <span className="text-[15px] font-bold font-stretch-[108%]">{s.screen}</span>
+                      <span className="text-[15px] font-bold">{s.screen}</span>
                       <span className="ml-auto flex items-center gap-2.5 text-xs text-ink-2">
                         <span className="tabular-nums">
                           {heldCount(f.grants, sids)}/{sids.length}

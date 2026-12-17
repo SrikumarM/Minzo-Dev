@@ -15,9 +15,9 @@ export function Repositories({ run }) {
   const rows = repositoryRows(run);
   return (
     <section id="resources" aria-labelledby="resources-title" className="mt-5 scroll-mt-4 overflow-hidden rounded-panel border border-rule bg-panel shadow-card">
-      <h2 id="resources-title" className="px-4 pt-4 pb-3 text-lg font-bold font-stretch-[112%]">
+      <h2 id="resources-title" className="px-4 pt-4 pb-3 text-lg font-bold">
         Repositories
-        <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{rows.length}</span>
+        <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums">{rows.length}</span>
       </h2>
       {rows.length === 0 ? (
         <p className="border-t border-rule px-4 py-4 text-ink-2">This run pinned no repository.</p>

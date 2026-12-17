@@ -21,7 +21,7 @@
 // all-projects run route when a server holds hundreds of projects (TD-141).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { allPages, dashboardTab, everyPage, overviewRows, overviewStats, overviewTabs, poolTotals, seesApprovals } from '../lib/dashboard.js';
+import { allPages, dashboardTab, everyPage, inFlight, overviewRows, overviewTabs, poolTotals, seesApprovals } from '../lib/dashboard.js';
 import { projectPath } from '../lib/router.js';
 import { activeWords, activity, alerts, countDelta, durText, durationDelta, health, initials, rateDelta, rateText, rateTone, series, trendDays, windowWord, withFigures, WINDOWS } from '../lib/stats.js';
 import { zone } from '../lib/time.js';
@@ -80,9 +80,7 @@ export default function Overview({ query, session }) {
       const rows = overviewRows(session.projects, lists, approvals);
       return {
         rows,
-        // overviewStats is read here only for what is in flight right now; every figure over the
-        // window comes from GET /api/runs/stats, which is not capped by LIMIT.
-        live: overviewStats(runs),
+        live: inFlight(runs),
         pipelines: rows.reduce((n, r) => n + r.pipelines, 0),
         approvals: approvals.length,
         failing: rows.reduce((n, r) => n + r.failed, 0),

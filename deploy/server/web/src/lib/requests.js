@@ -6,7 +6,7 @@ import { changes, facts as fields } from './audit.js';
 import { bytes } from './run.js';
 
 // GROUPS are the kinds as the settings list them. A kind this build does not know is listed last.
-export const GROUPS = [
+const GROUPS = [
   {
     label: 'People and access',
     kinds: {

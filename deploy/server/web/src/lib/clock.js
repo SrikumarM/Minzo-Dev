@@ -26,13 +26,6 @@ export function noteServerTime(dateHeader, sentAt, receivedAt = Date.now()) {
 export const serverNow = () => Date.now() + skew;
 export const currentSkew = () => skew;
 
-// liveSeconds is the seconds from start to end, or to now while it runs, never below 0 (a start the
-// browser's clock has not reached yet reads 0, not a negative or a jump).
-export function liveSeconds(start, end, now = serverNow()) {
-  const ms = (end ? Date.parse(end) : now) - Date.parse(start);
-  return Math.max(0, Math.floor(ms / 1000));
-}
-
 // subscribeTick and getTick are the store of React's useSyncExternalStore: the snapshot is a counter
 // that grows once a second while someone listens. The interval starts with the first listener and
 // stops with the last.

@@ -83,7 +83,7 @@ const cap = (w) => w[0].toUpperCase() + w.slice(1);
 
 // shortcut: days are the browser's calendar days, not the zone chosen in Preferences, change
 // overviewStats to take a zone when a user on a VDI in another zone needs the two to agree.
-export function TrendChart({ days, capped }) {
+export function TrendChart({ days }) {
   // past a week the label row thins out; the bars themselves scale to the plot's height already.
   const dense = days.length > WEEK;
   const total = (d) => d.ok + d.failed + d.other;
@@ -154,7 +154,6 @@ export function TrendChart({ days, capped }) {
           </span>
         ))}
       </figcaption>
-      {capped && <p className="mt-2 text-xs text-ink-2">At least one project has more runs than were read, so its older days may be short.</p>}
     </figure>
   );
 }

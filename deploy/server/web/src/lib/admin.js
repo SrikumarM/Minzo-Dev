@@ -90,12 +90,6 @@ export function changes(before, after) {
   return Object.fromEntries(Object.entries(after).filter(([k, v]) => text(v) !== text(before[k])));
 }
 
-export function bytes(n) {
-  if (n < 1024) return `${n} bytes`;
-  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1048576).toFixed(1)} MB`;
-}
-
 // A token under this far from its expiry is flagged as expiring soon.
 const SOON = 14 * 86400000;
 
@@ -145,7 +139,7 @@ export const PASSWORD_FIELDS = [
   { key: 'passwordRequireDigit', label: 'Require a digit', bool: true },
   { key: 'passwordRequireSymbol', label: 'Require a symbol', bool: true },
 ];
-export const SESSION_FIELDS = [
+const SESSION_FIELDS = [
   { key: 'sessionIdleMinutes', label: 'Sign out after no use for', unit: 'minutes', min: 5, max: 10080 },
   { key: 'sessionAbsoluteHours', label: 'Sign out after sign-in, however active', unit: 'hours', min: 1, max: 720 },
   { key: 'lockoutThreshold', label: 'Lock an account after failed sign-ins', unit: 'attempts, 0 turns lockout off', min: 0, max: 100 },
@@ -166,7 +160,7 @@ export const POLICY_GROUPS = [
 ];
 
 // POLICY_FIELDS is the flat list of every field, kept for callers that read all of them.
-export const POLICY_FIELDS = [...PASSWORD_FIELDS, ...SESSION_FIELDS, ...API_FIELDS];
+const POLICY_FIELDS = [...PASSWORD_FIELDS, ...SESSION_FIELDS, ...API_FIELDS];
 
 // policyForm is the form state for a group's fields (a bool stays a bool, a number becomes its text).
 export const policyForm = (settings, fields = POLICY_FIELDS) =>

@@ -59,7 +59,7 @@ import { everyPage, seesApprovals } from './lib/dashboard.js';
 import { decides } from './lib/requests.js';
 import { useIdentity } from './lib/identity.js';
 
-export const WORDMARK = 'Minzo Dev';
+const WORDMARK = 'Minzo Dev';
 // BRAND sets the wordmark beside the mark, in the sidebar and on the sign-in page: bold at the
 // size boards 03 and 17 draw it, with no extra width (design/dashboard boards 03, 17).
 export const BRAND = 'flex items-center gap-2.5 px-2 text-base font-bold tracking-[-0.01em] text-ink';
@@ -261,7 +261,7 @@ const ROW =
   'group relative flex min-h-8 items-center gap-2.5 rounded-ctl border border-transparent font-medium text-ink-2 no-underline hover:bg-tint hover:text-ink aria-[current=page]:bg-live-tint aria-[current=page]:font-semibold aria-[current=page]:text-live aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-1.5 aria-[current=page]:before:left-0 aria-[current=page]:before:w-[3px] aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-accent max-sm:min-h-11';
 const ROW_OPEN = `${ROW} justify-between px-2.5 py-1`;
 const ROW_RAIL = `${ROW} mx-auto size-10 justify-center p-0`;
-// the initials of a name: the first letters of its first and last word, or the first two of a single word
+
 // Mark is the product mark beside the wordmark: the uploaded logo when the organization set one
 // (rebrand R3), else the house-drawn Minzo mark.
 function Mark({ logoUrl }) {
@@ -269,6 +269,7 @@ function Mark({ logoUrl }) {
   return <Glyph name="mark" />;
 }
 
+// the initials of a name: the first letters of its first and last word, or the first two of a single word
 const initials = (name) => {
   const words = name.trim().split(/\s+/);
   return (words.length > 1 ? [...words[0]][0] + [...words.at(-1)][0] : [...words[0]].slice(0, 2).join('')).toUpperCase();

@@ -121,12 +121,11 @@ export const can = (catalogue, effective, perm, project) => Boolean(scopeOf(cata
 // ignore case (R3), so a remembered or typed spelling still finds its project.
 export const stored = (projects, name) => (name ? projects.find((p) => p.toLowerCase() === String(name).toLowerCase()) : undefined);
 
-const shows = (catalogue, effective, { screen, also, rest, perm, or }, project) =>
+const shows = (catalogue, effective, { screen, also, rest, perm }, project) =>
   (rest === undefined || project != null) &&
-  ((or && can(catalogue, effective, or, project)) ||
-    (perm
-      ? can(catalogue, effective, perm, project)
-      : catalogue.some((e) => [screen, ...(also ?? [])].includes(e.screen) && e.id.endsWith('.view') && can(catalogue, effective, e.id, project))));
+  (perm
+    ? can(catalogue, effective, perm, project)
+    : catalogue.some((e) => [screen, ...(also ?? [])].includes(e.screen) && e.id.endsWith('.view') && can(catalogue, effective, e.id, project)));
 
 const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || (a < b ? -1 : a > b ? 1 : 0);
 
@@ -138,10 +137,9 @@ export function sidebar(catalogue, effective, project) {
   const ok = (i) => shows(catalogue, effective, i, project);
   const item = (i) => {
     const swapped = i.without && !can(catalogue, effective, i.without[0], project);
-    return { screen: i.screen, also: i.also, label: i.label ?? i.screen, icon: i.icon, href: swapped ? i.without[1] : (i.path ?? '/p/' + encodeURIComponent(project) + i.rest), routes: i.routes };
+    return { screen: i.screen, also: i.also, label: i.screen, icon: i.icon, href: swapped ? i.without[1] : (i.path ?? '/p/' + encodeURIComponent(project) + i.rest), routes: i.routes };
   };
   const groups = GROUPS.map(({ id, label, items }) => ({ id, label, items: items.filter(ok).map(item) })).filter((g) => g.items.length);
-  // My account left the nav (rebrand): it is the account card at the sidebar's foot (app.jsx).
   return { groups, bottom: ok(GUIDE) ? [item(GUIDE)] : [] };
 }
 

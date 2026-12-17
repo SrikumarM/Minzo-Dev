@@ -50,7 +50,7 @@ function Head({ status, result, title, onBack, children }) {
       <span className="log-lamps flex shrink-0">
         <Status status={status} result={result} compact size={26} />
       </span>
-      <h2 className="min-w-0 flex-1 text-lg font-bold font-stretch-[112%] [overflow-wrap:anywhere] sm:truncate" title={title}>
+      <h2 className="min-w-0 flex-1 text-lg font-bold [overflow-wrap:anywhere] sm:truncate" title={title}>
         {title}
       </h2>
       {children}
@@ -66,7 +66,7 @@ export function JobPane({ run, job, dispatch, label, seq, line, target, multi, o
       {seq == null ? (
         <JobSummary run={run} job={job} dispatch={dispatch} label={label} onOpen={onOpen} onBack={onBack} onArtifacts={onArtifacts} />
       ) : (
-        <StepPane key={seq} run={run} dispatch={dispatch} log={log} seq={seq} line={line} target={target} multi={multi} onBack={onBack} />
+        <StepPane key={seq} dispatch={dispatch} log={log} seq={seq} line={line} target={target} multi={multi} onBack={onBack} />
       )}
     </section>
   );
@@ -130,7 +130,7 @@ function JobSummary({ run, job, dispatch, label, onOpen, onBack, onArtifacts }) 
   );
 }
 
-function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
+function StepPane({ dispatch, log, seq, line, target, multi, onBack }) {
   const toast = useToast();
   const rec = dispatch.steps.find((s) => s.seq === seq);
   const live = log.steps[seq];

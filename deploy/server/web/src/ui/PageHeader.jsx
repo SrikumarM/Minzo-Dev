@@ -4,9 +4,7 @@
 // actions at the right; the primary one is a button with className="primary". The project's name
 // above the title of a project screen is the shell's context bar (ui/ProjectSwitch.jsx).
 // Props: title, description (node), actions (node), back (node: a Back button left of the title). H1 is the h1's class string, for the screens
-// that set their own header (the run page); ProjectLink is the context bar, for the run page, whose
-// project is not in its address.
-export { ProjectSwitch as ProjectLink } from './ProjectSwitch.jsx';
+// that set their own header (the run page).
 
 export const H1 = 'text-display font-bold tracking-[-0.01em]';
 

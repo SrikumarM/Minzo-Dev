@@ -141,20 +141,6 @@ export function autoPick(timeline) {
   return null;
 }
 
-// locate finds a picked dispatch in the timeline with its path, "stage > job > step".
-export function locate(timeline, { dispatchId, seq }) {
-  for (const s of timeline.stages) {
-    for (const j of s.jobs) {
-      const d = j.dispatches.find((x) => x.id === dispatchId);
-      if (!d) continue;
-      const step = d.steps.find((x) => x.seq === seq);
-      const where = d.resource ? `${jobName(j)} on ${d.resource}` : jobName(j);
-      return { dispatch: d, path: path(s.name, where, step?.name) };
-    }
-  }
-  return null;
-}
-
 const several = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // banner is the run page's approvals banner (R82), or null with nothing pending: the user's
@@ -170,14 +156,6 @@ export function banner(approvals) {
   return mine.length
     ? { text: `${several(n, 'approval needs', 'approvals need')} your review before this run can continue to ${where}`, review: true }
     : { text: `Waiting for ${several(n, 'approval', 'approvals')} before ${where}`, review: false };
-}
-
-// jobsLine is a stage card's progress (R71): "n of m jobs completed", or Failed. planned counts
-// the plan's jobs, for a stage that has not started any.
-export function jobsLine(stage, planned) {
-  if (stage.status === 'completed' && stage.result === 'Failed') return 'Failed';
-  const done = stage.jobs.filter((j) => j.status === 'completed').length;
-  return `${done} of ${stage.jobs.length || planned} jobs completed`;
 }
 
 // approvalsLine is "n of m approved" over a stage's approvals, or null when it had none (R71).

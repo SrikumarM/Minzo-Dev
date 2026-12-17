@@ -84,7 +84,7 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
   const inner = (
     <>
       <header className="flex items-center justify-between gap-3 border-b border-rule px-[22px] pt-5 pb-3">
-        <h2 id={id} className="text-xl font-extrabold font-stretch-[112%]">
+        <h2 id={id} className="text-xl font-extrabold">
           {request ? 'Sent for approval' : title}
         </h2>
         <div className="-mr-2 flex shrink-0 items-center">

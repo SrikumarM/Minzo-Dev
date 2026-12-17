@@ -6,7 +6,7 @@
 // them in place of the live log, under a banner that says so, with a search, details and pages done
 // in the browser. Nothing loaded is written to the live log; closing the view drops it.
 import { useState } from 'react';
-import { ApiError, api } from '../../lib/api.js';
+import { api } from '../../lib/api.js';
 import { bytes } from '../../lib/run.js';
 import { settings } from '../../lib/prefs.js';
 import { absolute } from '../../lib/time.js';
@@ -22,22 +22,12 @@ import { Events } from './Events.jsx';
 
 const n = (v) => v.toLocaleString('en');
 
-// upload posts the file and key as multipart/form-data, which api() does not send. The key goes in
-// the body, never a header.
-async function upload(file, privateKey) {
+// upload sends the file with its key in the body, never a header.
+function upload(file, privateKey) {
   const body = new FormData();
   body.append('privateKey', privateKey);
   body.append('file', file);
-  let res;
-  try {
-    res = await fetch('/api/audit/exports/upload', { method: 'POST', headers: { 'X-Requested-With': 'minzo' }, body });
-  } catch {
-    throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
-  }
-  const data = await res.json().catch(() => null);
-  if (res.ok) return data;
-  const m = data?.error?.message ?? `the server answered HTTP ${res.status}`;
-  throw new ApiError(res.status, data?.error?.code ?? '', m.charAt(0).toUpperCase() + m.slice(1) + '.');
+  return api('/api/audit/exports/upload', { method: 'POST', body });
 }
 
 export function LoadDialog({ onLoaded, onClose }) {

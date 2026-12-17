@@ -191,7 +191,7 @@ export function Errors({ run, timeline, onOpen }) {
   if (compile.length === 0 && issues.length === 0) return null;
   return (
     <section className="mt-5 rounded-panel border border-rule bg-panel px-5 py-4 shadow-card max-sm:px-4" aria-labelledby="run-errors">
-      <h2 id="run-errors" className="mb-2 text-lg font-bold font-stretch-[112%]">
+      <h2 id="run-errors" className="mb-2 text-lg font-bold">
         Errors
       </h2>
       <ul className="border-t border-rule">
@@ -224,7 +224,7 @@ export function GitStatus({ run }) {
   if (run.gitStatus.length === 0) return null;
   return (
     <section className="mt-5 rounded-panel border border-rule bg-panel px-5 py-4 shadow-card max-sm:px-4" aria-labelledby="run-git-status">
-      <h2 id="run-git-status" className="mb-2 text-lg font-bold font-stretch-[112%]">
+      <h2 id="run-git-status" className="mb-2 text-lg font-bold">
         Git status
       </h2>
       <ul className="border-t border-rule">

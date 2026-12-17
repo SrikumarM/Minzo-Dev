@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   after, approvalsLine, approvalsOfAttempt, artifactsLine, attemptSpan, FINAL_RECHECK_MS, finalFresh, attemptLine, attemptsOf, autoPick, banner, bytes, cardLine, checksLine, currentStages, deploymentRows, deploysTo,
-  dispatchGrid, edgeTone, errorIssues, firstLog, isLastStage, jobName, jobsLine, locate, myPin, named, passedLine, path, repositoryRows, repositorySummary, rerunButtons, retentionText, runPollMs,
+  dispatchGrid, edgeTone, errorIssues, firstLog, isLastStage, jobName, myPin, named, passedLine, path, repositoryRows, repositorySummary, rerunButtons, retentionText, runPollMs,
   shortRef, shownAttempt, sortLeases, stageColumns, targetLine, track, when, WAITING_POLL_MS, RUN_POLL_MS, pollMs, hasQueuedDispatch, STREAM_BACKSTOP_MS, QUEUE_POLL_MS,
 } from './run.js';
 
@@ -118,13 +118,6 @@ test('autoPick opens the running step, else the first failed step, else nothing'
   assert.equal(autoPick(tl([{ id: 4, status: 'completed', steps: [{ seq: 1, result: 'Succeeded' }] }])), null);
 });
 
-test('locate names where a dispatch log is', () => {
-  const timeline = { stages: [{ name: 'Deploy', jobs: [{ name: 'IIS', dispatches: [{ id: 5, resource: 'web-01', steps: [{ seq: 1, name: 'Stop pool' }] }] }] }] };
-  assert.equal(locate(timeline, { dispatchId: 5, seq: 1 }).path, 'Deploy > IIS on web-01 > Stop pool');
-  assert.equal(locate(timeline, { dispatchId: 5, seq: null }).path, 'Deploy > IIS on web-01');
-  assert.equal(locate(timeline, { dispatchId: 9, seq: 1 }), null);
-});
-
 test('the implicit __default stage and job read as Default, and paths leave them out', () => {
   assert.equal(named('__default'), 'Default');
   assert.equal(named('Build'), 'Build');
@@ -157,13 +150,6 @@ test('AE21: banner words one or several pending approvals, actionable or not', (
 });
 
 const job = (status, result = null) => ({ status, result });
-
-test('jobsLine reads "n of m jobs completed", or Failed for a failed stage', () => {
-  assert.equal(jobsLine({ status: 'running', jobs: [job('completed', 'Succeeded'), job('running')] }, 2), '1 of 2 jobs completed');
-  assert.equal(jobsLine({ status: 'completed', result: 'Succeeded', jobs: [job('completed', 'Succeeded')] }, 1), '1 of 1 jobs completed');
-  assert.equal(jobsLine({ status: 'completed', result: 'Failed', jobs: [job('completed', 'Failed'), job('completed', 'Succeeded')] }, 2), 'Failed');
-  assert.equal(jobsLine({ status: 'pending', jobs: [] }, 3), '0 of 3 jobs completed', 'a stage not started counts its planned jobs');
-});
 
 test('approvalsLine reads "n of m approved" for a stage that had approvals', () => {
   assert.equal(approvalsLine([ap('approved'), ap('pending')]), '1 of 2 approved');

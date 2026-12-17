@@ -22,8 +22,9 @@ import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
-import { H1, ProjectLink } from '../ui/PageHeader.jsx';
+import { H1 } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
+import { ProjectSwitch } from '../ui/ProjectSwitch.jsx';
 import { RunSkeleton } from '../ui/Skeleton.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
@@ -163,7 +164,7 @@ function RunPage({ id, session, query }) {
         </div>
       )}
       <header className="mb-5">
-        <ProjectLink project={run.project} />
+        <ProjectSwitch project={run.project} />
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-0 flex-[1_1_420px] items-start gap-3">
             <a
