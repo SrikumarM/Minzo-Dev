@@ -30,7 +30,8 @@ func system(exe, work, config, name, user string) Systemd {
 	if unitName == "" {
 		unitName = Name
 	}
-	return Systemd{Exe: exe, Work: work, Config: config, User: user, SvcName: name,
+	_, selinux := os.Stat("/sys/fs/selinux/enforce") // there only while SELinux is on
+	return Systemd{Exe: exe, Work: work, Config: config, User: user, SvcName: name, SELinux: selinux == nil,
 		UnitPath: "/etc/systemd/system/" + unitName + ".service",
 		Command: func(name string, args ...string) error {
 			cmd := exec.Command(name, args...)

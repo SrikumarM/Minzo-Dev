@@ -138,6 +138,8 @@ type Systemd struct {
 	SvcName string
 	// UnitPath is where the unit is written, normally /etc/systemd/system/minzo.service.
 	UnitPath string
+	// SELinux says the host has SELinux on, so Install labels the program for systemd.
+	SELinux bool
 	// Command runs a program and returns its error.
 	Command func(name string, args ...string) error
 	// Lookup returns the uid and gid of a user, or an error when it does not exist.
@@ -173,6 +175,12 @@ func (s Systemd) run(name string, args ...string) error {
 func (s Systemd) Install() error {
 	if err := s.ours(); err != nil {
 		return err
+	}
+	if s.SELinux {
+		// SELinux forbids systemd to start a program labelled as a home file (203/EXEC). The folder gets
+		// the label too: a self-update's new file takes its folder's label. chcon prints why it fails,
+		// which must not stop an install that may work without it.
+		_ = s.run("chcon", "-t", "bin_t", filepath.Dir(s.Exe), s.Exe)
 	}
 	if s.User != "" {
 		return s.installSelfContained()

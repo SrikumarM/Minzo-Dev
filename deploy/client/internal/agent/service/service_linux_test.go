@@ -3,6 +3,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,6 +67,36 @@ func TestSystemdInstall(t *testing.T) {
 	}
 	if owner(target) != 0 {
 		t.Fatal("install followed a link and gave its target to minzo")
+	}
+}
+
+// TestSystemdInstallSELinux: with SELinux on, both kinds of install label the program and its folder,
+// and a chcon that fails does not stop them. The other tests check that nothing runs with it off.
+func TestSystemdInstallSELinux(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("changing owners needs root; the test image runs as root")
+	}
+	for _, user := range []string{"", "ci"} {
+		s, cmds := fakeSystem(t)
+		s.User, s.SELinux = user, true
+		s.Lookup = func(string) (int, int, error) { return 4242, 4242, nil }
+		record := s.Command
+		s.Command = func(name string, args ...string) error {
+			_ = record(name, args...)
+			if name == "chcon" {
+				return errors.New("exit status 1")
+			}
+			return nil
+		}
+		if err := s.Install(); err != nil {
+			t.Fatalf("user %q: %v", user, err)
+		}
+		if got := strings.Join(*cmds, "; "); got != "chcon -t bin_t /usr/local/bin /usr/local/bin/minzo-client; systemctl daemon-reload" {
+			t.Errorf("user %q: commands %q", user, got)
+		}
+		if _, err := os.Stat(s.UnitPath); err != nil {
+			t.Errorf("user %q: %v", user, err)
+		}
 	}
 }
 

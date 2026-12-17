@@ -370,6 +370,18 @@ What it does:
 
 Running it again updates the unit. Without `systemctl` or `useradd` it fails and suggests running `minzo-client run` under your own supervisor. `minzo-client service uninstall` runs `systemctl disable --now minzo` and deletes the unit; when there is no unit it does nothing.
 
+**SELinux.** Oracle Linux, RHEL and Fedora turn SELinux on, and it forbids systemd to start a program that is labelled as a home file, such as an agent under `/home`: the service stops with `203/EXEC` and `Permission denied`, while `minzo-client run` by hand works. Since agent 1.0.6, `service install` runs `chcon -t bin_t` on the program and its folder when SELinux is on, in every kind of Linux install; a self-update's new file takes the label from the folder. A `chcon` that fails prints its reason and does not stop the install. For an older agent, run it yourself in the agent's folder, then restart the service:
+
+```bash
+sudo chcon -t bin_t "$PWD" "$PWD"/*-client
+```
+
+A full relabel of the system, or `restorecon` on the folder, brings the old label back. To keep it through that too, save it as a rule (`semanage` is in the `policycoreutils-python-utils` package):
+
+```bash
+sudo semanage fcontext -a -t bin_t "$PWD(/[^/]*-client)?"
+```
+
 The unit runs `minzo-client run` as `minzo` with `Restart=on-failure` and `RestartPreventExitStatus=3`, so a refused credential does not restart in a loop. `KillMode=mixed` and `TimeoutStopSec=300` give a running job its stop grace and report ([Running jobs](#running-jobs)); systemd then kills what is left in the service's cgroup. The repository ships the unit for the default paths as [deploy/client/minzo.service](../deploy/client/minzo.service).
 
 ```bash
@@ -383,7 +395,7 @@ Manual install on an existing host follows the same steps: download the binary, 
 Linux prerequisites:
 
 - outbound HTTPS to the server and to the object-storage endpoint
-- `git` 2.31 or later on `PATH`, for checkout; 2.35 or later for a sparse checkout
+- `git` 2.31 or later on `PATH`, only for jobs that check out code (a deployment job does not unless it has a `checkout` step); 2.35 or later for a sparse checkout
 - `bash`
 - `python` on `PATH` for `PythonRun@1`. There is no `python3` fallback, so on Debian and Ubuntu install `python-is-python3` or set `pythonInterpreter`
 - Docker, only for container jobs. Add `minzo` to the `docker` group yourself, as the cloud-init example does.
@@ -549,7 +561,8 @@ Get-Service minzo.windows.web-01
 Restart-Service minzo.windows.web-01
 ```
 
-On Linux `minzo-client service install` runs as root (it writes `/etc/systemd/system`) but writes a unit
+On Linux `minzo-client service install` runs as root (it writes `/etc/systemd/system`, and labels the
+program when [SELinux](#systemd) is on) but writes a unit
 that runs as `$SUDO_USER`, and gives that user the folder so the service can read its own key; it
 creates no `minzo` system account and drops `NoNewPrivileges`/`ProtectSystem`, so a pipeline step can
 `sudo`. The folder (`--config-dir`) is baked into the unit's `ExecStart` and into the Windows service's
