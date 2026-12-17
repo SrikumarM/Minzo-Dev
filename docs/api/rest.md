@@ -3692,11 +3692,11 @@ Permission: `branding.manage`. Body `{"brandingId": "3"}`. Sets the organization
 
 ### POST /api/org/brandings
 
-Permission: `branding.manage`. Body `{name, appName, font, radius, light, dark}`: `name` and `appName` each 1 to 60 characters (`name` unique without regard to case), `font` one of `geist`, `montserrat` or `system`, `radius` a pixel value such as `8px`, `light` and `dark` objects of token name to colour (at most 40 each). `201` with the new row, or `409 name_taken`. The logo is set separately with `POST /api/org/brandings/{id}/logo`. Audited as `org.branding_create`.
+Permission: `branding.manage`. Body `{name, appName, font, radius, light, dark}`: `name` 1 to 60 characters, unique without regard to case, `appName` 1 to 20 characters with no two spaces or symbols in a row (new agents are named after it), `font` one of `geist`, `montserrat` or `system`, `radius` a pixel value such as `8px`, `light` and `dark` objects of token name to colour (at most 40 each). `201` with the new row, or `409 name_taken`. The logo is set separately with `POST /api/org/brandings/{id}/logo`. Audited as `org.branding_create`.
 
 ### PUT /api/org/brandings/{id}
 
-Permission: `branding.manage`. Body as the create. Edits any branding, seeded ones included. `200`, `404` for an unknown id, or `409 name_taken`. Audited as `org.branding_update`.
+Permission: `branding.manage`. Body as the create; an `appName` saved before its 20-character rule is accepted while it is unchanged. Edits any branding, seeded ones included. `200`, `404` for an unknown id, or `409 name_taken`. Audited as `org.branding_update`.
 
 ### DELETE /api/org/brandings/{id}
 

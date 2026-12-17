@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -369,6 +370,24 @@ func (in brandingInput) check() (store.Branding, error) {
 	return b, nil
 }
 
+// checkAppName holds a new or changed application name to what productSlug can keep: it names agents
+// too, so it is never cut and never has two spaces or symbols in a row. lib/branding.js
+// appNameProblem says the same in the form.
+func checkAppName(name string) error {
+	if utf8.RuneCountInString(name) > 20 {
+		return badRequest("appName must be at most 20 characters, spaces and symbols included")
+	}
+	symbol := false
+	for _, r := range name {
+		was := symbol
+		symbol = !unicode.In(r, unicode.L, unicode.M, unicode.N)
+		if was && symbol {
+			return badRequest("appName must not have two spaces or symbols in a row")
+		}
+	}
+	return nil
+}
+
 func (s *Server) createBranding(c *call) error {
 	var in brandingInput
 	if err := decode(c, &in); err != nil {
@@ -376,6 +395,9 @@ func (s *Server) createBranding(c *call) error {
 	}
 	b, err := in.check()
 	if err != nil {
+		return err
+	}
+	if err := checkAppName(b.AppName); err != nil {
 		return err
 	}
 	var id int64
@@ -418,6 +440,11 @@ func (s *Server) updateBranding(c *call) error {
 		old, err := store.GetBranding(c.ctx(), tx, id)
 		if err != nil {
 			return err
+		}
+		if b.AppName != old.AppName { // a name saved before this rule stays until someone changes it
+			if err := checkAppName(b.AppName); err != nil {
+				return err
+			}
 		}
 		if err := store.UpdateBranding(c.ctx(), tx, b); err != nil {
 			return err

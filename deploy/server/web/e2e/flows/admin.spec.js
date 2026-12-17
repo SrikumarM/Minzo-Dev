@@ -146,6 +146,24 @@ test.describe('as admin', () => {
     await shot(page, 'projects');
   });
 
+  test('a branding refuses an application name that would make a bad agent name', async ({ page }) => {
+    await page.goto('/organization?tab=branding');
+    await page.getByRole('button', { name: 'Create branding' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create branding' });
+    const name = dialog.getByLabel(/^Application name/);
+    const save = dialog.getByRole('button', { name: 'Create branding' });
+    await name.fill('Acme Continuous Delivery');
+    await expect(dialog.getByRole('alert')).toContainText('at most 20 characters');
+    await expect(save).toBeDisabled();
+    await name.fill('Acme  CI');
+    await expect(dialog.getByRole('alert')).toHaveText('Use only one space or symbol in a row.');
+    await expect(save).toBeDisabled();
+    await shot(page, 'branding-name');
+    await name.fill('Acme CI/CD');
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await expect(save).toBeEnabled();
+  });
+
   test('Check on the Audit log says nothing was altered, with the count and head', async ({ page }) => {
     await page.goto('/organization/audit');
     await page.getByRole('button', { name: /^Check (now|again)$/ }).click();

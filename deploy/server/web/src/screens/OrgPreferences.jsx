@@ -8,7 +8,7 @@
 import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
-import { paletteOf } from '../lib/branding.js';
+import { appNameProblem, paletteOf } from '../lib/branding.js';
 import { apply as applyIdentity } from '../lib/identity.js';
 import { use as applyPrefs } from '../lib/prefs.js';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -500,6 +500,8 @@ function BrandingDialog({ row, onClose }) {
   const edit = Boolean(id0);
   const [name, setName] = useState(row.name || 'New branding');
   const [appName, setAppName] = useState(row.appName || '');
+  // A name saved before the rule stays until it is changed.
+  const nameProblem = appName === row.appName ? '' : appNameProblem(appName);
   // An edit starts from the branding's own colours (Minzo default's are the shipped ones); a new
   // branding starts from a magenta and an amber.
   const start = edit ? paletteOf(row) : { brand: '#af0061', accent: '#f7aa54' };
@@ -556,14 +558,22 @@ function BrandingDialog({ row, onClose }) {
       onSubmit={submit}
       submitLabel={edit ? 'Save branding' : 'Create branding'}
       busy={act.busy}
-      submitDisabled={!name.trim() || !appName.trim() || Boolean(logoProblem)}
+      submitDisabled={!name.trim() || !appName.trim() || Boolean(nameProblem || logoProblem)}
       error={act.error}
     >
       <Field label="Name" hint="How this branding is listed here.">
         <input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
       </Field>
-      <Field label="Application name" hint="Shown in the sidebar, on the sign-in page and in the browser tab while this branding is active.">
-        <input type="text" value={appName} maxLength={60} placeholder="Minzo Dev" onChange={(e) => setAppName(e.target.value)} />
+      <Field
+        label="Application name"
+        hint="Shown in the sidebar, on the sign-in page and in the browser tab while this branding is active. Up to 20 characters. New agents are named after it: Acme CI/CD gives acme-ci-cd."
+      >
+        <input type="text" value={appName} aria-invalid={Boolean(nameProblem)} placeholder="Minzo Dev" onChange={(e) => setAppName(e.target.value)} />
+        {nameProblem && (
+          <span className="text-sm text-bad" role="alert">
+            {nameProblem}
+          </span>
+        )}
       </Field>
       <fieldset className="mb-3.5">
         <legend className="text-sm font-semibold">Application logo</legend>

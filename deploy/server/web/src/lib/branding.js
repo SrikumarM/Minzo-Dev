@@ -67,3 +67,12 @@ export const paletteOf = (b) => ({ brand: b?.light?.brand || SHIPPED.brand, acce
 
 // fontFamily is exported so the preferences font override can set --font-sans to the same families.
 export const fontFamily = (name) => FONTS[name] || null;
+
+// appNameProblem is why the server would refuse a new application name (org.go checkAppName), or ''.
+// An empty one is not a problem to show yet.
+export const appNameProblem = (name) =>
+  [...name].length > 20
+    ? `Use at most 20 characters, spaces and symbols included; this is ${[...name].length}.`
+    : /[^\p{L}\p{M}\p{N}]{2}/u.test(name)
+      ? 'Use only one space or symbol in a row.'
+      : '';

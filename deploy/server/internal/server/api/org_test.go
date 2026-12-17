@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
 	"strconv"
 	"testing"
 
@@ -92,4 +93,29 @@ func TestProductSlug(t *testing.T) {
 			t.Errorf("productSlug(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// A new or changed application name is at most 20 characters with no two spaces or symbols in a row;
+// a longer one saved before the rule does not stop an edit of the rest.
+func TestBrandingAppName(t *testing.T) {
+	e := newEnv(t)
+	admin := e.session(e.user("admin", store.Assignment{Role: "admin"}))
+	save := func(method, path, appName string) resp {
+		return e.do(req{method: method, path: path, cookie: admin, csrf: true, body: map[string]any{"name": "b" + appName, "appName": appName,
+			"font": "geist", "radius": "8px", "light": map[string]any{}, "dark": map[string]any{}}})
+	}
+	for _, ok := range []string{"BatikAir CI/CD", "Twenty chars exactly", "Über Ops 2"} {
+		save("POST", "/api/org/brandings", ok).want(http.StatusCreated)
+	}
+	for _, bad := range []string{"", "Twenty-one characters", "Acme  CI", "Acme--CI", "Acme - CI"} {
+		save("POST", "/api/org/brandings", bad).want(http.StatusBadRequest)
+	}
+	long := "An application name from before"
+	id, err := store.CreateBranding(ctx, e.pool, store.Branding{Name: "old", AppName: long, Font: "geist", Radius: "10px",
+		Light: json.RawMessage("{}"), Dark: json.RawMessage("{}")}, e.user("maker").ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save("PUT", "/api/org/brandings/"+itoa(id), long).want(http.StatusOK)
+	save("PUT", "/api/org/brandings/"+itoa(id), long+" it").want(http.StatusBadRequest)
 }
