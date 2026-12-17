@@ -19,7 +19,7 @@ import (
 
 const usage = "usage: minzo-migrate convert -i <input.yml> -o <output.yml> [--templates-dir <dir>]"
 
-var todoLine = regexp.MustCompile(`^\s*# TODO\(ci-migrate\): (.*)$`)
+var todoLine = regexp.MustCompile(`^\s*# TODO\(minzo-migrate\): (.*)$`)
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
