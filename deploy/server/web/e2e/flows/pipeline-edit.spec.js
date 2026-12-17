@@ -276,6 +276,14 @@ test('find and replace floats at the top right, counts the matches and replaces 
   await page.keyboard.press('Control+h');
   await panel.getByRole('textbox', { name: 'Replace with' }).fill('test');
   await shot(page, 'editor-replace');
+  // pressed again in the panel, the keys keep the search and the replacement
+  for (const key of ['Control+h', 'ControlOrMeta+f']) {
+    await panel.getByRole('textbox', { name: 'Replace with' }).click();
+    await page.keyboard.press(key);
+    await expect(find).toBeFocused();
+    await expect(find).toHaveValue('dev');
+    await expect(panel.getByRole('textbox', { name: 'Replace with' })).toHaveValue('test');
+  }
   await panel.getByRole('button', { name: 'Replace this match' }).click();
   await expect(lines.nth(3)).toHaveText('last: test');
   await expect(count).toHaveText('1 of 1');
@@ -293,6 +301,7 @@ test('find and replace floats at the top right, counts the matches and replaces 
   await lines.nth(2).getByText('devices').dblclick();
   await page.keyboard.press('ControlOrMeta+f');
   await expect(find).toHaveValue('devices');
+  await expect(panel.getByRole('textbox', { name: 'Replace with' })).toHaveValue('test');
   await expect(count).toHaveText('1 of 1');
 
   // in a narrow editor the panel has a strip of its own above the text

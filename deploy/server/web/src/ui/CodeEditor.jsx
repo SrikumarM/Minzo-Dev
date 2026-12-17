@@ -29,7 +29,7 @@ import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, c
 import { cursorMatchingBracket, defaultKeymap, deleteLine, deleteToLineEnd, deleteToLineStart, history, historyKeymap, indentLess, indentSelection, lineComment, lineUncomment, moveLineDown, moveLineUp, redoSelection, toggleComment, undoSelection } from '@codemirror/commands';
 import { bracketMatching, defaultHighlightStyle, foldAll, foldGutter, foldKeymap, getIndentUnit, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, lintKeymap } from '@codemirror/lint';
-import { getSearchQuery, gotoLine, highlightSelectionMatches, openSearchPanel, search, searchKeymap, searchPanelOpen, selectMatches, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
+import { getSearchQuery, gotoLine, highlightSelectionMatches, openSearchPanel, search, searchKeymap, searchPanelOpen, selectMatches, selectNextOccurrence, selectSelectionMatches, setSearchQuery, SearchQuery } from '@codemirror/search';
 import { yaml } from '@codemirror/lang-yaml';
 import { tags } from '@lezer/highlight';
 import { boxMove, boxRanges } from '../lib/editorbox.js';
@@ -320,6 +320,23 @@ const stillCursor = () => {
   return m === 'reduce' || (m !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 };
 
+// openFind opens the find panel on the selected text, as CodeMirror's command does, but keeps the
+// replacement, which that command empties. Pressed inside the panel it only goes to the find field:
+// the selection is then the last match, which must not become the search.
+function openFind(view) {
+  const field = view.dom.querySelector('.cm-find [main-field]');
+  if (field?.closest('.cm-find').contains(view.root.activeElement)) {
+    field.focus();
+    field.select();
+    return true;
+  }
+  const { replace } = getSearchQuery(view.state);
+  openSearchPanel(view);
+  const { search, caseSensitive, wholeWord, regexp } = getSearchQuery(view.state);
+  if (replace) view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search, caseSensitive, wholeWord, regexp, replace })) });
+  return true;
+}
+
 // stats is what the status bar shows of a state.
 function stats(state) {
   const { ranges, main } = state.selection;
@@ -456,7 +473,8 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         { key: 'Mod-Shift-Backspace', preventDefault: true, run: deleteToLineStart },
         { key: 'Mod-Shift-Delete', preventDefault: true, run: deleteToLineEnd },
         { key: 'Mod-g', preventDefault: true, run: gotoLine },
-        { key: 'Mod-h', mac: 'Mod-Alt-f', scope: 'editor search-panel', preventDefault: true, run: (v) => (setReplacing(true), openSearchPanel(v)) },
+        { key: 'Mod-f', scope: 'editor search-panel', preventDefault: true, run: openFind },
+        { key: 'Mod-h', mac: 'Mod-Alt-f', scope: 'editor search-panel', preventDefault: true, run: (v) => (setReplacing(true), openFind(v)) },
         { key: 'Alt-0', preventDefault: true, run: foldAll },
         { key: 'Shift-Alt-0', preventDefault: true, run: unfoldAll },
       ]),
