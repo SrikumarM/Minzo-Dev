@@ -93,3 +93,11 @@ func Glob(pattern, name string) bool {
 	}
 	return pi == len(p)
 }
+
+// FullRef writes a short branch name as refs/heads/<name>; a full ref stays as it is.
+func FullRef(ref string) string {
+	if strings.HasPrefix(ref, "refs/") {
+		return ref
+	}
+	return "refs/heads/" + ref
+}

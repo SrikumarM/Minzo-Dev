@@ -102,20 +102,6 @@ export default function OrgPreferences({ session }) {
   );
 }
 
-// putSettings sends the whole row with patch merged in, because PUT replaces.
-const putSettings = (d, patch) =>
-  api('/api/org/settings', {
-    method: 'PUT',
-    body: {
-      appName: d.appName,
-      activeBrandingId: d.activeBrandingId,
-      defaultBrandingId: d.defaultBrandingId,
-      defaults: d.defaults,
-      locks: d.locks,
-      ...patch,
-    },
-  });
-
 function Appearance({ d, manage, reload }) {
   // Seed textSize so a settings row saved before this field existed shows the shipped default
   // (scale 1), not the first option (compact), in the picker.
@@ -130,7 +116,7 @@ function Appearance({ d, manage, reload }) {
     // Regional values stay organization-wide (rebrand: folded in here from the Regional tab), so force
     // their locks on top of whatever the appearance rows set.
     const merged = { ...locks, timeZone: true, timeFormat: true, dateFormat: true, timestamps: true };
-    if (!(await act.run(() => putSettings(d, { defaults: def, locks: merged })))) return;
+    if (!(await act.run(() => api('/api/org/settings', { method: 'PUT', body: { defaults: def, locks: merged } })))) return;
     await refreshIdentity();
     // Re-apply the signed-in user's effective preferences so a changed default theme/font/etc. shows
     // at once, without a reload; prefs.use normalizes and sets the root data-theme/font.

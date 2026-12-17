@@ -9,6 +9,7 @@ package template
 import (
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"minzo.dev/minzo/internal/pipeline/diag"
@@ -195,7 +196,7 @@ func (e *expander) pin(root *ytree.Node, s *scope) []PinnedRepo {
 				continue
 			}
 			if v.Kind != ytree.Scalar {
-				e.l.Errorf(n.Pos, "ref must be a branch, tag or commit, not %s", describe(v))
+				e.l.Errorf(n.Pos, "ref must be a branch, tag or commit, not %s", ytree.Describe(v))
 				continue
 			}
 			ref = v.Value
@@ -229,12 +230,12 @@ const (
 func (e *expander) extends(root, ext *ytree.Node, s *scope) *ytree.Node {
 	out := &ytree.Node{Kind: ytree.Map, Pos: root.Pos}
 	for _, p := range root.Pairs {
-		if !contains(extendsRootKeys, p.Key.Value) {
+		if !slices.Contains(extendsRootKeys, p.Key.Value) {
 			e.l.Errorf(p.Key.Pos, "a pipeline that uses extends may hold only %s; move '%s' into the template", strings.Join(extendsRootKeys[:len(extendsRootKeys)-1], ", "), p.Key.Value)
 			continue
 		}
 		switch {
-		case contains(rawRootKeys, p.Key.Value):
+		case slices.Contains(rawRootKeys, p.Key.Value):
 			out.Pairs = append(out.Pairs, ytree.Pair{Key: p.Key, Value: e.raw(p.Key.Value, p.Value, s)})
 		case p.Key.Value != "extends":
 			if v := e.value(p.Value, s, p.Key.Value, false); v != nil {
@@ -248,7 +249,7 @@ func (e *expander) extends(root, ext *ytree.Node, s *scope) *ytree.Node {
 	}
 	for _, p := range ext.Pairs {
 		if p.Key.Value != "template" && p.Key.Value != "parameters" {
-			e.l.Errorf(p.Key.Pos, "unknown key '%s' in extends%s", p.Key.Value, didYouMean(p.Key.Value, []string{"template", "parameters"}))
+			e.l.Errorf(p.Key.Pos, "unknown key '%s' in extends%s", p.Key.Value, diag.DidYouMean(p.Key.Value, []string{"template", "parameters"}))
 		}
 	}
 	tpl, s2 := e.include(ext, s, true)
@@ -264,7 +265,7 @@ func (e *expander) extends(root, ext *ytree.Node, s *scope) *ytree.Node {
 			e.l.Errorf(p.Key.Pos, "an extends template cannot extend another template")
 		case k == "resources":
 			e.l.Errorf(p.Key.Pos, "a template cannot declare resources; declare them in the pipeline file")
-		case contains([]string{"stages", "jobs", "steps"}, k):
+		case slices.Contains([]string{"stages", "jobs", "steps"}, k):
 			kinds++
 			if kinds > 1 {
 				e.l.Errorf(p.Key.Pos, "an extends template holds one of stages, jobs or steps, not several")
@@ -380,7 +381,7 @@ func (e *expander) call(item *ytree.Node, s *scope, key string, register bool, o
 			body = p.Value
 		case k == "resources":
 			e.l.Errorf(p.Key.Pos, "a template cannot declare resources; declare them in the pipeline file")
-		case contains(bodyKeys, k) || k == "extends":
+		case slices.Contains(bodyKeys, k) || k == "extends":
 			e.l.Errorf(p.Key.Pos, "this template is called from a '%s' list, so it must hold '%s', not '%s'", key, key, k)
 		default:
 			e.l.Errorf(p.Key.Pos, "a %s template may hold only parameters and %s, not '%s'", strings.TrimSuffix(key, "s"), key, k)
@@ -436,7 +437,7 @@ func (e *expander) items(in []*ytree.Node, s *scope, key string, register bool, 
 			}
 		}
 		c = chain{}
-		if item.Kind == ytree.Map && item.Get("template") != nil && contains(bodyKeys, key) {
+		if item.Kind == ytree.Map && item.Get("template") != nil && slices.Contains(bodyKeys, key) {
 			e.call(item, s, key, register, out)
 			continue
 		}
@@ -536,10 +537,10 @@ func (e *expander) mapping(n *ytree.Node, s *scope, kind mapKind) *ytree.Node {
 		switch {
 		case body == nil || body.IsNull():
 		case body.Kind != ytree.Map:
-			e.l.Errorf(at.Pos, "this directive is in a mapping, so its body must be a mapping, not %s", describe(body))
+			e.l.Errorf(at.Pos, "this directive is in a mapping, so its body must be a mapping, not %s", ytree.Describe(body))
 		default:
 			for _, p := range body.Pairs {
-				if kind == mapRoot && contains(rawRootKeys, p.Key.Value) {
+				if kind == mapRoot && slices.Contains(rawRootKeys, p.Key.Value) {
 					e.l.Errorf(p.Key.Pos, "'%s' cannot come from a ${{ }} directive; the server reads it before templates expand", p.Key.Value)
 					continue
 				}
@@ -569,7 +570,7 @@ func (e *expander) mapping(n *ytree.Node, s *scope, kind mapKind) *ytree.Node {
 		case dInsert:
 			merge(e.value(p.Value, s, "", false), p.Key)
 		default:
-			if kind == mapRoot && contains(rawRootKeys, p.Key.Value) {
+			if kind == mapRoot && slices.Contains(rawRootKeys, p.Key.Value) {
 				add(p.Key, e.raw(p.Key.Value, p.Value, s))
 				break
 			}
@@ -578,7 +579,7 @@ func (e *expander) mapping(n *ytree.Node, s *scope, kind mapKind) *ytree.Node {
 				break
 			}
 			if k.Kind != ytree.Scalar {
-				e.l.Errorf(p.Key.Pos, "a key must be text, not %s", describe(k))
+				e.l.Errorf(p.Key.Pos, "a key must be text, not %s", ytree.Describe(k))
 				break
 			}
 			add(k, e.value(p.Value, s, k.Value, kind == mapRoot || kind == mapScoped))
@@ -613,7 +614,7 @@ func (e *expander) body(p ytree.Pair, s *scope, kind mapKind) *ytree.Node {
 	case p.Value.IsNull():
 		return nil
 	case p.Value.Kind != ytree.Map:
-		e.l.Errorf(p.Key.Pos, "this directive is in a mapping, so its body must be a mapping, not %s", describe(p.Value))
+		e.l.Errorf(p.Key.Pos, "this directive is in a mapping, so its body must be a mapping, not %s", ytree.Describe(p.Value))
 		return nil
 	}
 	return e.mapping(p.Value, s, kind)
@@ -643,7 +644,7 @@ func (e *expander) collection(d directive, at *ytree.Node, s *scope) []*ytree.No
 	case n.IsNull():
 		return nil
 	}
-	e.l.Errorf(at.Pos, "each needs a list or a mapping, not %s", describe(n))
+	e.l.Errorf(at.Pos, "each needs a list or a mapping, not %s", ytree.Describe(n))
 	return nil
 }
 

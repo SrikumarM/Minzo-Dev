@@ -273,7 +273,7 @@ func (w *Worker) ref(ctx context.Context, e store.TriggerEvent) error {
 // push to the default branch first refreshes the pipeline's rules (R8).
 func (w *Worker) own(ctx context.Context, e store.TriggerEvent, pl store.Pipeline, m *gitprovider.Mirror, ev gitprovider.RefEvent, sha string) error {
 	c := ev.Change
-	if c.Kind == gitprovider.ChangeBranch && c.Ref == fullRef(pl.DefaultBranch) {
+	if c.Kind == gitprovider.ChangeBranch && c.Ref == compiler.FullRef(pl.DefaultBranch) {
 		if err := w.refresh(ctx, pl); err != nil {
 			return err
 		}
@@ -283,7 +283,7 @@ func (w *Worker) own(ctx context.Context, e store.TriggerEvent, pl store.Pipelin
 		return err // a commit without the pipeline file starts no run (R27)
 	}
 	req := Request{Pipeline: pl, Reason: "IndividualCI", Branch: c.Ref, SHA: sha}
-	t, from, base := trig.Trigger, c.Before, fullRef(pl.DefaultBranch)
+	t, from, base := trig.Trigger, c.Before, compiler.FullRef(pl.DefaultBranch)
 	if c.Kind == gitprovider.ChangePull {
 		req.Reason, req.PullRequest = "PullRequest", &c.Pull
 		// A pull request's paths are its whole diff (docs/git-hosts.md section 3.4).
@@ -622,7 +622,7 @@ func (w *Worker) refresh(ctx context.Context, pl store.Pipeline) error {
 	if err != nil {
 		return err
 	}
-	branch := fullRef(pl.DefaultBranch)
+	branch := compiler.FullRef(pl.DefaultBranch)
 	for {
 		prev, err := store.RulesOf(ctx, w.db, pl.ID)
 		if err != nil {
@@ -723,7 +723,7 @@ func (w *Worker) readRules(ctx context.Context, pl store.Pipeline, m *gitprovide
 func (w *Worker) writeRules(ctx context.Context, pl store.Pipeline, sha string, r *rules, ids []int64, msg string) (bool, error) {
 	written := false
 	err := store.InTx(ctx, w.db, func(tx pgx.Tx) error {
-		ref, err := store.ShareRef(ctx, tx, pl.RepositoryID, gitprovider.ChangeBranch, fullRef(pl.DefaultBranch))
+		ref, err := store.ShareRef(ctx, tx, pl.RepositoryID, gitprovider.ChangeBranch, compiler.FullRef(pl.DefaultBranch))
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}

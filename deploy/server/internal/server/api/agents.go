@@ -215,17 +215,21 @@ func (s *Server) agents(c *call) error {
 	if err != nil {
 		return err
 	}
-	// One map for the whole page: agentRelease reads the database, so asking it per agent would be
-	// a query per row.
-	rels := s.agentReleases(c.ctx(), "")
+	writeJSON(c.w, http.StatusOK, paged(s.agentItems(c.ctx(), as), limit, func(a agentJSON) int64 { return a.ID }))
+	return nil
+}
+
+// agentItems is as with updateAvailable. One map serves them all: agentRelease reads the database, so
+// asking it per agent would be a query per row.
+func (s *Server) agentItems(ctx context.Context, as []store.Agent) []agentJSON {
+	rels := s.agentReleases(ctx, "")
 	items := make([]agentJSON, len(as))
 	for i, a := range as {
 		items[i] = toAgent(a)
 		rel, ok := release(rels, a.OS, a.Arch)
 		items[i].UpdateAvailable = ok && olderVersion(a.Version, rel.Version)
 	}
-	writeJSON(c.w, http.StatusOK, paged(items, limit, func(a agentJSON) int64 { return a.ID }))
-	return nil
+	return items
 }
 
 // updateAgent enables or disables an agent and replaces its user capabilities as a whole; an
@@ -282,7 +286,7 @@ func (s *Server) updateAgent(c *call) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, toAgent(a))
+	writeJSON(c.w, http.StatusOK, s.agentItems(c.ctx(), []store.Agent{a})[0])
 	return nil
 }
 

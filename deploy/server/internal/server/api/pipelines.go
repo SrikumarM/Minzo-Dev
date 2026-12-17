@@ -4,7 +4,6 @@ package api
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -12,7 +11,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -271,6 +269,9 @@ func (s *Server) createPipeline(c *call) error {
 	if b.YAMLPath == "" {
 		return badRequest("send yamlPath")
 	}
+	if err := checkYAMLPath(b.YAMLPath); err != nil {
+		return err
+	}
 	b.DefaultBranch = strings.TrimPrefix(b.DefaultBranch, "refs/heads/")
 	branch := "refs/heads/" + b.DefaultBranch
 	if gitprovider.CheckRef(branch) != nil {
@@ -394,15 +395,7 @@ func (s *Server) pipelineRefBranches(c *call) error {
 	if err != nil {
 		return badRequest("repo: %v", err)
 	}
-	release, err := s.admitCheck(c)
-	if err != nil {
-		return err
-	}
-	defer release()
-	ctx, cancel := context.WithTimeout(c.ctx(), 2*time.Minute)
-	defer cancel()
-	// ls-remote needs no mirror folder, so the repository may not exist yet: 0 names none.
-	return s.writeBranches(ctx, c, p.Repo, s.opts.Mirrors.Mirror(0, remote))
+	return s.remoteBranches(c, p.Repo, remote)
 }
 
 // historyRoutes declares the run history routes (plan R59-R75, ADR 0022); table appends them (plan
@@ -457,6 +450,15 @@ func (s *Server) movePipeline(c *call) error {
 	return nil
 }
 
+// checkYAMLPath refuses a path that cannot name a file of the repository.
+func checkYAMLPath(file string) error {
+	if file == "" || file == "." || file == ".." || file != path.Clean(file) || path.IsAbs(file) || strings.HasPrefix(file, "../") ||
+		len(file) > 255 || strings.ContainsAny(file, "\n\r\x00") {
+		return badRequest("yamlPath must be a clean path inside the repository")
+	}
+	return nil
+}
+
 // editPipeline changes a pipeline's name, YAML path and default branch; an omitted field keeps its
 // value. The statusName, and so the check name on the git host, stays. A new path or branch queues
 // a rules refresh, as registering does, so triggers, schedules and the poll set follow the file
@@ -470,29 +472,30 @@ func (s *Server) editPipeline(c *call) error {
 	if err != nil {
 		return err
 	}
-	name, yamlPath, branch := p.Name, p.YAMLPath, p.DefaultBranch
-	if b.Name != nil {
-		name = *b.Name
-	}
-	if b.YAMLPath != nil {
-		yamlPath = *b.YAMLPath
-	}
-	if b.DefaultBranch != nil {
-		branch = strings.TrimPrefix(*b.DefaultBranch, "refs/heads/")
-	}
-	if n := utf8.RuneCountInString(name); n < 1 || n > 100 {
-		return badRequest("name must be 1 to 100 characters")
-	}
-	if yamlPath == "" || yamlPath != path.Clean(yamlPath) || path.IsAbs(yamlPath) || strings.HasPrefix(yamlPath, "../") ||
-		len(yamlPath) > 255 || strings.ContainsAny(yamlPath, "\n\r\x00") {
-		return badRequest("yamlPath must be a clean path inside the repository")
-	}
-	if gitprovider.CheckRef("refs/heads/"+branch) != nil {
-		return badRequest("defaultBranch must be a branch name")
-	}
+	var name, yamlPath, branch string
 	err = s.tx(c, func(tx pgx.Tx) error {
-		if _, err := store.LockPipeline(c.ctx(), tx, p.ID); err != nil {
+		// the locked row, so a field the body omits keeps what another edit just gave it
+		if p, err = store.LockPipeline(c.ctx(), tx, p.ID); err != nil {
 			return err
+		}
+		name, yamlPath, branch = p.Name, p.YAMLPath, p.DefaultBranch
+		if b.Name != nil {
+			name = *b.Name
+		}
+		if b.YAMLPath != nil {
+			yamlPath = *b.YAMLPath
+		}
+		if b.DefaultBranch != nil {
+			branch = strings.TrimPrefix(*b.DefaultBranch, "refs/heads/")
+		}
+		if n := utf8.RuneCountInString(name); n < 1 || n > 100 {
+			return badRequest("name must be 1 to 100 characters")
+		}
+		if err := checkYAMLPath(yamlPath); err != nil {
+			return err
+		}
+		if gitprovider.CheckRef("refs/heads/"+branch) != nil {
+			return badRequest("defaultBranch must be a branch name")
 		}
 		err := store.UpdatePipelineSettings(c.ctx(), tx, p.ID, name, yamlPath, branch)
 		if errors.Is(err, store.ErrConflict) {

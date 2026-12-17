@@ -127,7 +127,7 @@ type StatusRun struct {
 	// approval, else for a lock, in plan order, while none of its job instances runs (R37).
 	Wait            string // "", approval or lock
 	WaitEnvironment string
-	ApprovalExpired bool // an environment approval of the run expired (R38)
+	ApprovalExpired bool // an environment approval of its current attempt expired (R38)
 }
 
 // StatusRuns returns the runs of pipeline on commit sha, newest first. A redeploy run is not a
@@ -139,7 +139,8 @@ func StatusRuns(ctx context.Context, db DB, pipeline int64, sha string) ([]Statu
 			EXISTS (SELECT 1 FROM run_jobs j WHERE j.run_id = r.id AND j.superseded_at IS NULL AND j.status <> 'pending'),
 			coalesce((SELECT s.name FROM run_stages s WHERE s.run_id = r.id AND s.superseded_at IS NULL AND s.result = 'Failed' ORDER BY s.position LIMIT 1), ''),
 			r.created_at, coalesce(w.waiting_reason, ''), coalesce(w.name, ''),
-			EXISTS (SELECT 1 FROM approvals a WHERE a.run_id = r.id AND a.kind = 'environment' AND a.status = 'expired')
+			EXISTS (SELECT 1 FROM approvals a JOIN run_stages s ON s.id = a.stage_id
+				WHERE a.run_id = r.id AND a.kind = 'environment' AND a.status = 'expired' AND s.superseded_at IS NULL)
 		FROM runs r LEFT JOIN LATERAL (SELECT s.waiting_reason, e.name FROM run_stages s
 			JOIN environments e ON e.id = s.waiting_environment_id
 			WHERE s.run_id = r.id AND s.superseded_at IS NULL AND s.status = 'waiting'

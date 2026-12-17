@@ -57,7 +57,6 @@ func (d Diagnostic) String() string {
 type List struct {
 	items  []Diagnostic
 	seen   map[Diagnostic]bool
-	full   bool
 	errors bool // also counts errors dropped by the cap
 }
 
@@ -70,7 +69,6 @@ func (l *List) Add(d Diagnostic) {
 		l.errors = true
 	}
 	if len(l.items) >= MaxReported {
-		l.full = true
 		return
 	}
 	if l.seen == nil {
@@ -95,6 +93,3 @@ func (l *List) Items() []Diagnostic { return l.items }
 
 // HasErrors reports whether any error was added, including one dropped by the cap.
 func (l *List) HasErrors() bool { return l.errors }
-
-// Full reports whether diagnostics were dropped because the list reached MaxReported.
-func (l *List) Full() bool { return l.full }

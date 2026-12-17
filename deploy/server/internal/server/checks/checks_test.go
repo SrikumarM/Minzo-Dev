@@ -25,7 +25,7 @@ func list(items ...string) []Check {
 func TestValidate(t *testing.T) {
 	got, err := Validate(list(
 		`branch_control {"allowedBranches": ["main", "refs/heads/release/*"]}`,
-		`required_template {"repository": "platform/pipeline-templates", "paths": ["pipelines/dotnet-iis.yml"], "refs": ["refs/tags/v*"]}`,
+		`required_template {"repository": "platform/pipeline-templates", "paths": ["pipelines/dotnet-iis.yml"], "refs": ["refs/tags/v*", "main"]}`,
 		`approval {"approverRoles": ["release_manager"]}`,
 		`exclusive_lock {}`), known)
 	if err != nil {
@@ -33,7 +33,7 @@ func TestValidate(t *testing.T) {
 	}
 	for i, want := range []string{
 		`{"allowedBranches":["refs/heads/main","refs/heads/release/*"]}`,
-		`{"repository":"platform/pipeline-templates","paths":["pipelines/dotnet-iis.yml"],"refs":["refs/tags/v*"]}`,
+		`{"repository":"platform/pipeline-templates","paths":["pipelines/dotnet-iis.yml"],"refs":["refs/tags/v*","refs/heads/main"]}`,
 		`{"approverRoles":["release_manager"],"approverUsers":[],"minApprovals":1,"allowRequester":false,"timeoutMinutes":1440,"instructions":""}`,
 		`{}`,
 	} {

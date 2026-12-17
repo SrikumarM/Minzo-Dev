@@ -34,7 +34,7 @@ var (
 	scriptKeys     = []string{"workingDirectory", "failOnStderr"}
 	psKeys         = []string{"workingDirectory", "failOnStderr", "errorActionPreference", "ignoreLASTEXITCODE"}
 	checkoutKeys   = []string{"clean", "fetchDepth", "fetchTags", "persistCredentials", "submodules", "path", "sparseCheckoutDirectories", "sparseCheckoutPatterns", "workspaceRepo"}
-	hookNames      = map[string]string{"preDeploy": "preDeploy", "deploy": "deploy", "routeTraffic": "routeTraffic", "postRouteTraffic": "postRouteTraffic", "failure": "onFailure", "success": "onSuccess"}
+	outcomeHooks   = map[string]string{"failure": "onFailure", "success": "onSuccess"}
 )
 
 // rejected maps "level.key" to the reason docs/yaml-reference.md gives for rejecting it.

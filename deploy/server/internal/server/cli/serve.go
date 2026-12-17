@@ -200,11 +200,11 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 			case <-t.C:
 				// The stored idle timeout, not MZ_SESSION_TTL: housekeeping must not delete a
 				// session the policy still accepts (ADR 0057).
-				idle := cfg.SessionTTL
-				if st, err := store.GetAuthSettings(ctx, pool); err == nil {
-					idle = st.Idle()
+				st, err := store.GetAuthSettings(ctx, pool)
+				if err == nil {
+					err = store.DeleteExpired(ctx, pool, st.Idle())
 				}
-				if err := store.DeleteExpired(ctx, pool, idle); err != nil && ctx.Err() == nil {
+				if err != nil && ctx.Err() == nil {
 					log.Error("housekeeping", "err", err)
 				}
 			}

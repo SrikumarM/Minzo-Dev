@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/mail"
 	"time"
@@ -112,6 +113,11 @@ func (s *Server) testOrgSMTP(c *call) error {
 		} else {
 			out["error"] = "the test message could not be sent"
 		}
+	}
+	data := maps.Clone(out)
+	data["to"] = in.To
+	if err := c.audit(s.pool, "org.smtp_test", "org", "smtp", data); err != nil {
+		return err
 	}
 	writeJSON(c.w, http.StatusOK, out)
 	return nil

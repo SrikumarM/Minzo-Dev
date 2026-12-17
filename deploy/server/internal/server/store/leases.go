@@ -23,7 +23,6 @@ const (
 	LeaseEnvironment     = "environment"
 	LeaseEnvironmentKeep = "environment_keep"
 	LeaseRedeploySource  = "redeploy_source"
-	LeasePinnedResource  = "pinned_resource"
 )
 
 // derivedLeases is the one definition of why a run keeps its artifacts and logs besides a pin,
@@ -35,8 +34,8 @@ const (
 //
 //   - recent: the newest $2 selectable Succeeded runs of the pipeline (R31).
 //   - environment: ref is the environment; the newest run of its pipeline whose started deployment
-//     jobs to it all passed (rank 1, the current deployment), and for each environment resource the
-//     run of its newest passed lifecycle dispatch.
+//     jobs to it all passed (rank 1, the current deployment), and for each environment resource, or
+//     each agent of one that is a pool, the run of its newest passed lifecycle dispatch.
 //   - environment_keep: ranks 2..N of the same ranking, the extra releases ADR 0061 keeps. n is the
 //     effective N per (pipeline, environment): environments.keep_releases, else keep_prod_releases
 //     at the project then the global level when the environment is production, else 1. Rank 1 is
@@ -81,9 +80,12 @@ func derivedLeases(one string) string {
 				WHERE jsonb_typeof(e.value -> 'run') = 'number' AND ` + eq("(e.value ->> 'run')::bigint") + after + `
 			UNION ALL SELECT run_id, CASE WHEN rn = 1 THEN 'environment' ELSE 'environment_keep' END, NULL, env, keep_n
 				FROM env_rel WHERE (rn = 1 OR rn <= keep_n) AND ` + eq("run_id") + `
-			UNION ALL SELECT l.run_id, 'environment', NULL, en.name, NULL FROM environment_resources er
-				JOIN environments en ON en.id = er.environment_id,
+			UNION ALL SELECT DISTINCT l.run_id, 'environment', NULL::bigint, en.name, NULL::bigint FROM environment_resources er
+				JOIN environments en ON en.id = er.environment_id
+				-- each agent of a pool resource is a target of its own (ADR 0067)
+				LEFT JOIN agents ag ON ag.pool_id = er.pool_id,
 				LATERAL (SELECT d.run_id FROM dispatches d WHERE d.environment_resource_id = er.id AND d.hook = 'lifecycle'
+					AND (er.pool_id IS NULL OR d.target_name = ag.name)
 					AND d.result IN ('Succeeded', 'SucceededWithIssues') AND d.run_id IS NOT NULL ORDER BY d.id DESC LIMIT 1) l
 				WHERE ` + eq("l.run_id") + `)`
 }

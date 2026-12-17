@@ -186,3 +186,16 @@ func (c *converter) convert(n *yaml.Node, aliased bool) *Node {
 	}
 	return out
 }
+
+// Describe names n in an error message: "a mapping", "a list", "an empty value" or its quoted text.
+func Describe(n *Node) string {
+	switch {
+	case n.Kind == Map:
+		return "a mapping"
+	case n.Kind == List:
+		return "a list"
+	case n.IsNull():
+		return "an empty value"
+	}
+	return "'" + n.Value + "'"
+}

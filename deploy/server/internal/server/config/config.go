@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// Config holds the settings the server uses so far. Later milestones add theirs.
+// Config holds the settings the server reads from its environment.
 type Config struct {
 	DatabaseURL    string
 	Listen         string

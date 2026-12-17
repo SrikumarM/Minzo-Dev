@@ -162,7 +162,7 @@ func (d *Dispatcher) addConnections(ctx context.Context, tx pgx.Tx, c *store.Cla
 		var a gitprovider.Auth
 		// The connection may have changed since the job started: a polling or status-reporting git
 		// connection's token stays on the server (docs/git-hosts.md section 7.1).
-		if ok && gitprovider.IsGit(conn.Kind) && (conn.ReportStatus || conn.TriggerMode == "poll" || conn.TriggerMode == "both") {
+		if ok && gitprovider.KeptOnServer(conn) {
 			ok, problem = false, "it polls its host or reports status, so a step cannot use it"
 		}
 		if ok {

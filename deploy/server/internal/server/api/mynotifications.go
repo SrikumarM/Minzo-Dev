@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/notify"
@@ -36,20 +35,6 @@ func (s *Server) myNotificationRoutes() []route {
 		r("DELETE", "/api/me/notifications/{id}", s.deleteMyNotification),
 		r("POST", "/api/me/notifications/{id}/test", s.testMyNotification),
 	}
-}
-
-// checkPersonalEvents returns events in catalogue order when each is a personal event.
-func checkPersonalEvents(events []string) ([]string, error) {
-	var out []string
-	for _, e := range personalEvents {
-		if slices.Contains(events, e) {
-			out = append(out, e)
-		}
-	}
-	if len(out) == 0 || len(out) != len(slices.Compact(slices.Sorted(slices.Values(events)))) {
-		return nil, badRequest("events must name one or more of %s", strings.Join(personalEvents, ", "))
-	}
-	return out, nil
 }
 
 func (s *Server) myNotifications(c *call) error {
@@ -85,7 +70,7 @@ func (s *Server) createMyNotification(c *call) error {
 	if b.Kind == notify.KindWebhook || !slices.Contains(notify.Kinds, b.Kind) {
 		return badRequest("kind must be one of email, slack, teams, discord, googlechat, telegram")
 	}
-	events, err := checkPersonalEvents(b.Events)
+	events, err := checkEvents(b.Events, personalEvents)
 	if err != nil {
 		return err
 	}
@@ -148,22 +133,25 @@ func (s *Server) updateMyNotification(c *call) error {
 	if err != nil {
 		return err
 	}
-	old := channelView(ch)
-	data, err := s.applyChannel(&ch, b.channelFields)
-	if err != nil {
-		return err
-	}
-	delete(data, "project")
-	data["personal"], data["name"] = true, ch.Name
-	now := channelView(ch)
 	var events []string
 	if b.Events != nil {
-		if events, err = checkPersonalEvents(*b.Events); err != nil {
+		if events, err = checkEvents(*b.Events, personalEvents); err != nil {
 			return err
 		}
-		data["events"] = events
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
+		var err error
+		if ch, err = store.LockChannel(c.ctx(), tx, ch.ID); err != nil {
+			return err
+		}
+		old := channelView(ch)
+		data, err := s.applyChannel(&ch, b.channelFields)
+		if err != nil {
+			return err
+		}
+		delete(data, "project")
+		data["personal"], data["name"] = true, ch.Name
+		now := channelView(ch)
 		if err := store.UpdateChannel(c.ctx(), tx, ch); err != nil {
 			return err
 		}
@@ -172,6 +160,7 @@ func (s *Server) updateMyNotification(c *call) error {
 			if err != nil {
 				return err
 			}
+			data["events"] = events
 			slices.Sort(was[ch.ID])
 			old["events"], now["events"] = was[ch.ID], slices.Sorted(slices.Values(events))
 			if err := store.SetChannelEvents(c.ctx(), tx, ch.ID, events); err != nil {

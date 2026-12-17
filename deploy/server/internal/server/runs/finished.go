@@ -92,7 +92,7 @@ func (w *Worker) release(ctx context.Context, e store.TriggerEvent, run store.Ru
 	if t := trig.Trigger; err != nil || !found || t == nil || !t.Batch || !compiler.MatchRef(t, run.SourceBranch) {
 		return err
 	}
-	if ok, err := pathsMatch(ctx, m, trig.Trigger.Paths, run.SourceSHA, ref.SHA, fullRef(pl.DefaultBranch)); err != nil || !ok {
+	if ok, err := pathsMatch(ctx, m, trig.Trigger.Paths, run.SourceSHA, ref.SHA, compiler.FullRef(pl.DefaultBranch)); err != nil || !ok {
 		return err
 	}
 	return w.start(ctx, e, req, skip, nil)

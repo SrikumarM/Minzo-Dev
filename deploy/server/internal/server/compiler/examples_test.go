@@ -4,6 +4,7 @@ package compiler
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"os"
 	"path/filepath"
@@ -61,7 +62,7 @@ func TestExamples(t *testing.T) {
 			for _, d := range res.Diagnostics {
 				t.Logf("diagnostic: %s", d)
 			}
-			got, err := plan.Encode(res.Plan)
+			got, err := encodePlan(res.Plan)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,7 +141,7 @@ func TestCompileIsDeterministic(t *testing.T) {
 	var plans [][]byte
 	for _, text := range []string{string(data), string(data), strings.ReplaceAll(string(data), "\n", "\r\n"), "\xef\xbb\xbf" + string(data)} {
 		p, _ := compileOK(t, map[string]string{"self:pipeline.yml": text})
-		b, err := plan.Encode(p)
+		b, err := encodePlan(p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,4 +152,17 @@ func TestCompileIsDeterministic(t *testing.T) {
 			t.Fatalf("compile %d gave a different Plan", i)
 		}
 	}
+}
+
+// encodePlan writes p as indented JSON. Lists keep their order and map keys are sorted, so the
+// same Plan always gives the same bytes.
+func encodePlan(p *plan.Plan) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(p); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }

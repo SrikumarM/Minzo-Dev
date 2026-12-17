@@ -56,6 +56,8 @@ func TestPipelineDraft(t *testing.T) {
 	for _, bad := range []map[string]any{{"commit": "abc", "yaml": "x"}, {"commit": head, "yaml": "x", "branch": "a..b"}, {"commit": head, "yaml": "a\x00b"}} {
 		e.call("PUT", base+"/draft", bad).want(http.StatusBadRequest)
 	}
+	// A pipeline file may be larger than the body limit of the other routes.
+	e.call("PUT", base+"/draft", map[string]any{"commit": head, "yaml": strings.Repeat("# 64 characters of comment, a line that makes the file large...\n", 2<<20/64)}).want(http.StatusOK)
 	edited := "# edited\n" + minimalPipeline
 	e.call("PUT", base+"/draft", map[string]any{"commit": head, "yaml": "first"}).want(http.StatusOK)
 	e.call("PUT", base+"/draft", map[string]any{"commit": head, "yaml": edited}).want(http.StatusOK) // replaces it

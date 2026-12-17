@@ -10,9 +10,8 @@ import (
 
 // The special packets of git's pkt-line format (gitprotocol-common, gitprotocol-v2).
 const (
-	flushPkt       = "0000"
-	delimPkt       = "0001"
-	responseEndPkt = "0002"
+	flushPkt = "0000"
+	delimPkt = "0001"
 )
 
 // maxPkt is the longest pkt-line, its four length characters included.

@@ -382,12 +382,7 @@ func (s *Server) serveUploadedFile(w http.ResponseWriter, r *http.Request, name 
 // serveAgentDirFile streams the copy of file in MZ_AGENT_DIR, the fallback for a server whose
 // bucket holds no uploads yet: the binaries the server image was built with.
 func (s *Server) serveAgentDirFile(w http.ResponseWriter, r *http.Request, name string, checksum bool, file string) {
-	path, ok := AgentFiles[file]
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	f, err := os.Open(filepath.Join(s.opts.AgentDir, path))
+	f, err := os.Open(filepath.Join(s.opts.AgentDir, file))
 	if err != nil {
 		http.NotFound(w, r)
 		return

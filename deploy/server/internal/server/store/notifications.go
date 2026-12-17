@@ -93,6 +93,14 @@ func ChannelByID(ctx context.Context, db DB, id int64) (NotificationChannel, err
 	return c, one(err)
 }
 
+// LockChannel is ChannelByID with the channel locked, for an update that keeps what it does not name.
+func LockChannel(ctx context.Context, tx pgx.Tx, id int64) (NotificationChannel, error) {
+	if err := affected(tx.Exec(ctx, "SELECT FROM notification_channels WHERE id = $1 FOR UPDATE", id)); err != nil {
+		return NotificationChannel{}, err
+	}
+	return ChannelByID(ctx, tx, id)
+}
+
 // CreateChannel inserts c in its project, or for its user when c.UserID is set, and returns it with
 // its id. ErrNotFound: no such project; ErrConflict: the project or user has a channel of that name
 // in any case.

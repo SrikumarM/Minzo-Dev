@@ -708,10 +708,10 @@ func TestMatrix(t *testing.T) {
 		}
 		got := call(row, nil)
 		want := http.StatusUnauthorized
-		// Keyed by method and pattern: /api/org/logo is a public GET but an admin-only POST and
+		// Keyed by method and pattern: a branding's logo is a public GET but an admin-only POST and
 		// DELETE, so the pattern alone cannot say what an anonymous caller should get.
 		switch row.method + " " + row.pattern {
-		case "POST /api/auth/login", "GET /api/auth/sso", "GET /api/org/identity", "GET /api/org/logo", "GET /api/org/brandings/{id}/logo":
+		case "POST /api/auth/login", "GET /api/auth/sso", "GET /api/org/identity", "GET /api/org/brandings/{id}/logo":
 			want = http.StatusOK
 		case "POST /api/auth/oidc/{id}/start":
 			want = http.StatusNotFound

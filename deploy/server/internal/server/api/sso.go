@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
@@ -311,7 +312,7 @@ func (s *Server) saveOIDCProvider(c *call) error {
 	// OAuth 2.0 provider's token URL receives the code of everyone who signs in with it, so a caller who
 	// could not give the Admin role could take one with a provider, or a server, of their own.
 	if p.Enabled && (p.LinkByEmail || p.OAuth2()) && s.coversRoles(c, []store.Assignment{globalAdmin}) != nil {
-		return refusal(http.StatusForbidden, "escalation", "an OAuth 2.0 provider, and one that links to existing users by email, can open "+
+		return refused(http.StatusForbidden, "escalation", "an OAuth 2.0 provider, and one that links to existing users by email, can open "+
 			"every account, so only someone who holds every permission of the Admin role can save one while it is enabled")
 	}
 	var old store.OIDCProvider
@@ -472,36 +473,41 @@ func (s *Server) authSettings(c *call) error {
 // range store.AuthRanges gives it: these settings replaced constants a holder of auth.manage
 // could not weaken, and none of them may be switched off or widened without limit.
 func (s *Server) setAuthSettings(c *call) error {
-	before, err := store.GetAuthSettings(c.ctx(), s.pool)
-	if err != nil {
-		return err
-	}
-	b := before
-	if err := decode(c, &b); err != nil {
-		return err
-	}
-	if err := store.CheckAuthSettings(b); err != nil {
-		return badRequest("%s", err.Error())
-	}
-	keys := store.AuthChanges(before, b)
-	// The route is Authenticated; each field of this row belongs to a different tab and permission.
 	// A floor first: only a sign-in manager writes at all, so a caller with no manage cannot store a
-	// no-op (which still writes and audits). Then each changed key needs its own manage: the MFA
-	// requirement mfa.manage, every policy field security.manage (rebrand). Enforced before the write,
-	// so a refused key changes nothing.
+	// no-op (which still writes and audits).
 	if !c.p.Can(rbac.SecurityManage, "") && !c.p.Can(rbac.MfaManage, "") {
 		return missing(rbac.SecurityManage)
 	}
-	for _, k := range keys {
-		need := rbac.SecurityManage
-		if k == "requireMfa" {
-			need = rbac.MfaManage
-		}
-		if !c.p.Can(need, "") {
-			return missing(need)
-		}
+	var body json.RawMessage
+	if err := decode(c, &body); err != nil {
+		return err
 	}
-	err = s.tx(c, func(tx pgx.Tx) error {
+	var b store.AuthSettings
+	err := s.tx(c, func(tx pgx.Tx) error {
+		before, err := store.LockAuthSettings(c.ctx(), tx)
+		if err != nil {
+			return err
+		}
+		b = before
+		if err := unmarshal(bytes.NewReader(body), &b); err != nil {
+			return err
+		}
+		if err := store.CheckAuthSettings(b); err != nil {
+			return badRequest("%s", err.Error())
+		}
+		// The route is Authenticated; each field of this row belongs to a different tab and permission, so
+		// each changed key needs its own manage: the MFA requirement mfa.manage, every policy field
+		// security.manage (rebrand). Enforced before the write, so a refused key changes nothing.
+		keys := store.AuthChanges(before, b)
+		for _, k := range keys {
+			need := rbac.SecurityManage
+			if k == "requireMfa" {
+				need = rbac.MfaManage
+			}
+			if !c.p.Can(need, "") {
+				return missing(need)
+			}
+		}
 		if err := store.SetAuthSettings(c.ctx(), tx, b); err != nil {
 			return err
 		}
@@ -544,7 +550,7 @@ func (s *Server) oidcStart(c *call) error {
 		return err
 	}
 	if s.opts.PublicURL == "" {
-		return refusal(http.StatusConflict, "no_public_url", "single sign-on needs MZ_PUBLIC_URL, the address the provider redirects back to")
+		return refused(http.StatusConflict, "no_public_url", "single sign-on needs MZ_PUBLIC_URL, the address the provider redirects back to")
 	}
 	ctx, cancel := context.WithTimeout(c.ctx(), 20*time.Second)
 	defer cancel()

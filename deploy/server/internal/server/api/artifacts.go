@@ -506,9 +506,9 @@ func (s *Server) readableRun(ctx context.Context, run store.Run, id int64) (stor
 		return target, err
 	}
 	switch {
-	case target.ID != run.ID && run.IsFork():
+	case run.IsFork():
 		return target, forbidden("fork", "a pull request run from a fork reads only its own artifacts")
-	case target.ID != run.ID && target.IsFork():
+	case target.IsFork():
 		return target, forbidden("fork", "artifacts of a pull request run from a fork are readable only by that run")
 	case target.Project != run.Project:
 		// shortcut: no run reads another project's artifacts, add a grant on the source project,

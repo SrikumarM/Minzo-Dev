@@ -123,6 +123,11 @@ func TestCreatePipeline(t *testing.T) {
 	for _, b := range []map[string]any{body("none", "team/none", "main"), body("dev", "team/app", "dev")} {
 		e.call("POST", "/api/projects/platform/pipelines", b).want(http.StatusUnprocessableEntity)
 	}
+	for _, path := range []string{"/pipeline.yml", "./pipeline.yml", "a/../pipeline.yml", ""} {
+		b := body("path", "team/app", "main")
+		b["yamlPath"] = path
+		e.call("POST", "/api/projects/platform/pipelines", b).want(http.StatusBadRequest)
+	}
 	b := body("reg", "team/app", "main")
 	b["connection"] = "registry"
 	e.call("POST", "/api/projects/platform/pipelines", b).want(http.StatusUnprocessableEntity)

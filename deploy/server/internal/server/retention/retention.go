@@ -61,11 +61,13 @@ func (p *Purger) Run(ctx context.Context) {
 }
 
 // days resolves the window for this pass: the admin setting when set, else MZ_LOG_RETENTION_DAYS.
-func (p *Purger) days(ctx context.Context) int {
-	if d, set, err := store.LogRetentionDays(ctx, p.db); err == nil && set {
-		return d
+// A setting that cannot be read ends the pass: the fallback could be shorter and delete logs for good.
+func (p *Purger) days(ctx context.Context) (int, error) {
+	d, set, err := store.LogRetentionDays(ctx, p.db)
+	if set || err != nil {
+		return d, err
 	}
-	return p.o.Days
+	return p.o.Days, nil
 }
 
 // Pass purges every finished dispatch older than the window, one at a time: its log lines in
@@ -73,9 +75,9 @@ func (p *Purger) days(ctx context.Context) int {
 // completed. A dispatch whose run still waits keeps its variables and is visited again next pass.
 // A window of 0 keeps log lines for ever, so the pass does nothing.
 func (p *Purger) Pass(ctx context.Context) error {
-	days := p.days(ctx)
-	if days == 0 {
-		return nil
+	days, err := p.days(ctx)
+	if days == 0 || err != nil {
+		return err
 	}
 	var lines, purged int64
 	var after int64

@@ -229,7 +229,7 @@ Environments belong to a project, so their routes are judged in the environment'
 
 ## Enforcement
 
-- Every `/api/*` route is declared in one table with the catalogue permission it needs, or that it needs only a signed-in caller, and whether it is judged globally or in a project. The public routes are login, the sign-in routes a signed-out browser needs (the provider list, the single sign-on start and the second-factor step), the organization's name, look and logos for the sign-in page (`GET /api/org/identity`, `GET /api/org/logo`, `GET /api/org/brandings/{id}/logo`) and the three first-run setup routes.
+- Every `/api/*` route is declared in one table with the catalogue permission it needs, or that it needs only a signed-in caller, and whether it is judged globally or in a project. The public routes are login, the sign-in routes a signed-out browser needs (the provider list, the single sign-on start and the second-factor step), the organization's name, look and logos for the sign-in page (`GET /api/org/identity`, `GET /api/org/brandings/{id}/logo`) and the three first-run setup routes.
 - Every request passes the same gates, in this order:
   1. authentication: no valid session or token gives `401 unauthorized`. The user read also returns the role version, and a replica whose cached roles are older reloads them before judging the request
   2. the CSRF header, for a mutation authenticated by the session cookie ([CSRF header](#csrf-header))
@@ -277,7 +277,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/users/{id}/mfa-resync`, `…/mfa-reset` | `mfa.manage` |
 | `/api/auth/providers…` | `auth.view` to read, `auth.manage` to change or test |
 | `GET /api/auth/settings`, `PUT /api/auth/settings` | signed-in, then judged in the handler: a read needs `auth.view`, `security.view` or `mfa.view`; a change of `requireMfa` needs `mfa.manage`, of any other field `security.manage` |
-| `/api/org/settings`, `/api/org/smtp`, `/api/org/mcp`, `/api/org/logo` | `org.view` to read (the logo is public), `org.settings.manage` to change |
+| `/api/org/settings`, `/api/org/smtp`, `/api/org/mcp` | `org.view` to read, `org.settings.manage` to change |
 | `/api/org/brandings…`, `PUT /api/org/active-branding`, `PUT /api/org/default-branding` | `branding.view` to read (a branding's logo is public), `branding.manage` to change |
 | `/api/backups/destinations…`, `/api/backups/jobs…`, `GET /api/backups/database` | `backups.view` to read, `backups.manage` to change, test or run |
 | `POST /api/backups/runs/{id}/restore` | `backups.restore` |
@@ -578,7 +578,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Connections | `connection.create`, `connection.update`, `connection.delete` |
 | Notifications | `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` (with `ok` and the error), `notification.subscription.create`, `notification.subscription.update`, `notification.subscription.delete`. A webhook URL is audited as `"***"` |
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
-| Organization | `org.settings_update`, `org.smtp_update`, `org.mcp_update`, `org.logo_update`, `org.logo_delete`, `org.branding_create`, `org.branding_update`, `org.branding_delete`, `org.branding_logo_update`, `org.branding_logo_delete` |
+| Organization | `org.settings_update`, `org.smtp_update`, `org.smtp_test` (with the address, `ok` and the error), `org.mcp_update`, `org.branding_create`, `org.branding_update`, `org.branding_delete`, `org.branding_logo_update`, `org.branding_logo_delete` |
 | Backups | `backup.destination.create`, `backup.destination.update`, `backup.destination.delete`, `backup.destination.test`, `backup.job.create`, `backup.job.update`, `backup.job.delete`, `backup.job.run`, `backup.restore_start`, `backup.restore`, `backup.restore_failed` |
 | Retention | `retention.update`, `retention.pass` (system) |
 | Audit log | `audit.export_view` (an audit log backup was loaded) |

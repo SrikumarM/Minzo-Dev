@@ -272,7 +272,7 @@ func (s *Server) updateEnvironment(c *call) error {
 			return err
 		}
 		if b.Production != nil {
-			if _, err = store.SetEnvironmentProduction(c.ctx(), tx, e.ID, *b.Production); err != nil {
+			if err = store.SetEnvironmentProduction(c.ctx(), tx, e.ID, *b.Production); err != nil {
 				return err
 			}
 		}

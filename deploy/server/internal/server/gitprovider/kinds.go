@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // The git connection kinds.
@@ -49,6 +50,12 @@ func AConnection(kind string) string {
 // IsGit reports whether kind is a git connection kind.
 func IsGit(kind string) bool {
 	return kind == GitHub || kind == GitLab || kind == MSGit || kind == GenericGit
+}
+
+// KeptOnServer reports whether c is a git connection that polls its host or reports status: its token
+// stays on the server, so no step may use it (R12, docs/git-hosts.md section 7.1).
+func KeptOnServer(c store.Connection) bool {
+	return IsGit(c.Kind) && (c.ReportStatus || c.TriggerMode == "poll" || c.TriggerMode == "both")
 }
 
 // InputTakes reports whether a step input of type connection:<input> may name a connection of

@@ -116,20 +116,12 @@ func DecodeBranchControl(raw json.RawMessage) (BranchControl, error) {
 		return b, err
 	}
 	for i, e := range b.AllowedBranches {
-		b.AllowedBranches[i] = fullRef(e)
+		b.AllowedBranches[i] = compiler.FullRef(e)
 	}
 	return b, nil
 }
 
-// fullRef returns ref as a full ref: one without refs/ becomes refs/heads/<ref>.
-func fullRef(ref string) string {
-	if strings.HasPrefix(ref, "refs/") {
-		return ref
-	}
-	return "refs/heads/" + ref
-}
-
-// DecodeRequiredTemplate reads a required_template config.
+// DecodeRequiredTemplate reads a required_template config; a ref without refs/ becomes refs/heads/<ref>.
 func DecodeRequiredTemplate(raw json.RawMessage) (RequiredTemplate, error) {
 	var t RequiredTemplate
 	if err := strict(raw, &t); err != nil {
@@ -141,7 +133,13 @@ func DecodeRequiredTemplate(raw json.RawMessage) (RequiredTemplate, error) {
 	if err := entries("paths", t.Paths); err != nil {
 		return t, err
 	}
-	return t, entries("refs", t.Refs)
+	if err := entries("refs", t.Refs); err != nil {
+		return t, err
+	}
+	for i, e := range t.Refs {
+		t.Refs[i] = compiler.FullRef(e)
+	}
+	return t, nil
 }
 
 // DecodeApproval reads an approval config and fills the defaults: minApprovals 1, allowRequester
@@ -196,7 +194,7 @@ func Template(env string, config json.RawMessage, p *plan.Plan) error {
 			continue
 		}
 		r := p.Resources.Repositories[i]
-		ref := fullRef(r.Ref)
+		ref := compiler.FullRef(r.Ref)
 		switch {
 		case !strings.EqualFold(r.Endpoint, t.Connection):
 			miss = fmt.Sprintf("%s comes from connection '%s', not '%s'", t.Repository, r.Endpoint, t.Connection)

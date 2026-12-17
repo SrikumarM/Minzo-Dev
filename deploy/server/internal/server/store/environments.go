@@ -73,14 +73,10 @@ func ListEnvironments(ctx context.Context, db DB, v Visibility, project string, 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Environment, error) { return scanEnvironment(row) })
 }
 
-// SetEnvironmentProduction sets whether a deploy to environment id is a production deploy, and
-// returns the environment as it now stands. A project may flag several, for regional production
+// SetEnvironmentProduction sets whether a deploy to environment id is a production deploy. A project may flag several, for regional production
 // environments, so this never clears the flag on the project's other rows.
-func SetEnvironmentProduction(ctx context.Context, db DB, id int64, production bool) (Environment, error) {
-	if err := affected(db.Exec(ctx, "UPDATE environments SET production = $2 WHERE id = $1", id, production)); err != nil {
-		return Environment{}, err
-	}
-	return EnvironmentByID(ctx, db, id)
+func SetEnvironmentProduction(ctx context.Context, db DB, id int64, production bool) error {
+	return affected(db.Exec(ctx, "UPDATE environments SET production = $2 WHERE id = $1", id, production))
 }
 
 // SetEnvironmentKeepReleases sets how many of the newest passing releases to environment id are

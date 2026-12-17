@@ -115,7 +115,7 @@ func (b *builder) trigger(n *ytree.Node, key string) *Trigger {
 	switch n.Kind {
 	case ytree.Scalar:
 		if n.Value != "none" {
-			b.errorf(n.Pos, "%s must be none, a list of branches or a mapping, not %s", key, describe(n))
+			b.errorf(n.Pos, "%s must be none, a list of branches or a mapping, not %s", key, ytree.Describe(n))
 		}
 		t.None = true
 	case ytree.List:

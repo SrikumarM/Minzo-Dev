@@ -4,6 +4,7 @@ package retention
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -59,7 +60,7 @@ func NewArtifactPruner(pool *pgxpool.Pool, st objects.Store, log *slog.Logger, o
 func (p *ArtifactPruner) Run(ctx context.Context) {
 	for {
 		wait := p.o.Tick
-		n, err := p.pass(ctx)
+		n, err := p.Pass(ctx)
 		if err != nil && ctx.Err() == nil {
 			p.log.Error("artifact retention pass", "err", err)
 		} else if n >= p.o.PassRuns {
@@ -77,23 +78,15 @@ func (p *ArtifactPruner) Run(ctx context.Context) {
 const pageSize = 1000
 
 // shortcut: the retention window and kept-runs count are global admin settings, not per project, move them into retention_policies when a project needs its own (TD-251)
-// cacheDays is how long a cache entry is kept after its save when no retention policy says (R14, ADR 0037).
-const cacheDays = 7
-
 // Pass prunes the artifacts of every expired run that is not kept, each run in its own transaction
-// under its row lock, when the window is not 0. It deletes the cache entries saved more than cacheDays
-// ago, or as the policy says, and the least recently used entries beyond a cache size cap. Then it sweeps every deletion mark that is due, whatever Days says. A run or an object it
+// under its row lock, when the window is not 0. It deletes the cache entries saved longer ago than
+// the policy says, and the least recently used entries beyond a cache size cap. Then it sweeps every deletion mark that is due, whatever Days says. A run or an object it
 // fails on is left for the next pass. It prunes at most PassRuns runs and pauses Pause between
 // transactions, so one pass cannot run unbounded or hog the database from the scheduler; the
 // candidates left over wait for the next tick (or Backlog, when Run drives it).
-func (p *ArtifactPruner) Pass(ctx context.Context) error {
-	_, err := p.pass(ctx)
-	return err
-}
-
-// pass is Pass, returning how many candidate runs it considered, so Run can tell a pass that
-// stopped at its cap (and should re-fire after Backlog) from one that drained the candidates.
-func (p *ArtifactPruner) pass(ctx context.Context) (int, error) {
+// It returns how many candidate runs it considered, so Run can tell a pass that stopped at its cap
+// (and should re-fire after Backlog) from one that drained the candidates.
+func (p *ArtifactPruner) Pass(ctx context.Context) (int, error) {
 	var pruned, runs int
 	days, keep, err := store.ArtifactRetention(ctx, p.pool)
 	if err != nil {
@@ -112,16 +105,24 @@ func (p *ArtifactPruner) pass(ctx context.Context) (int, error) {
 			}
 			after = ids[len(ids)-1]
 			for _, id := range ids {
+				marked := 0
 				err := store.InTx(ctx, p.pool, func(tx pgx.Tx) error {
 					if _, err := store.LockRun(ctx, tx, id); err != nil {
 						return err
 					}
 					keys, err := store.PruneRun(ctx, tx, id)
-					pruned += len(keys)
+					marked = len(keys)
 					return err
 				})
-				if err != nil {
-					return runs, err
+				if ctx.Err() != nil {
+					return runs, ctx.Err()
+				}
+				// the run pruner may have deleted the run meanwhile; any other failure waits for the next pass
+				if err != nil && !errors.Is(err, store.ErrNotFound) {
+					p.log.Warn("artifact retention: run not pruned; the next pass tries again", "run", id, "err", err)
+				}
+				if err == nil {
+					pruned += marked
 				}
 				runs++
 				select {
@@ -135,7 +136,7 @@ func (p *ArtifactPruner) pass(ctx context.Context) (int, error) {
 			}
 		}
 	}
-	expired, err := store.ExpireCache(ctx, p.pool, cacheDays)
+	expired, err := store.ExpireCache(ctx, p.pool)
 	if err != nil {
 		return runs, err
 	}

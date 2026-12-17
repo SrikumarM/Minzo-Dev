@@ -202,3 +202,8 @@ func TestMessageCacheSteps(t *testing.T) {
 		t.Fatalf("post step %v, want %v", got, post)
 	}
 }
+
+// jobMessage is message with the containers worked out from the job.
+func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hooks []string, target string) jobMessage {
+	return rc.message(in, id, vars, hooks, target, rc.containers(in.job, jobSteps(in.job, hooks), vars))
+}

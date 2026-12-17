@@ -172,7 +172,7 @@ func RunByID(ctx context.Context, db DB, id int64) (Run, error) {
 	return r, one(err)
 }
 
-// RunFilter narrows ListRunsFiltered; a zero field keeps every run.
+// RunFilter narrows ListRuns; a zero field keeps every run.
 type RunFilter struct {
 	Pipeline     int64
 	Q            string // substring of the pipeline or run name, or a whole build number; a whole number is a run number too
@@ -186,19 +186,15 @@ type RunFilter struct {
 // MaxRunScan is how many runs a text filter looks at in one page.
 const MaxRunScan = 5000
 
-// ListRuns returns up to limit runs of project that vis sees, newest first, of pipeline id pipeline
-// (0: any), with an id below before (0: from the newest).
+// ListRuns returns up to limit runs of project that vis sees and f keeps, newest first, with an id
+// below before (0: from the newest). A Q filter matches a pipeline or run name as a substring and a
+// build number or run number exactly; it looks at the newest MaxRunScan runs the other conditions
+// leave, from before, then keeps the matches.
 // shortcut: without a pipeline the query walks runs across projects, add a project column when the
 // runs list nears 100 ms (TD-89).
-func ListRuns(ctx context.Context, db DB, project string, vis Visibility, pipeline, before int64, limit int) ([]Run, error) {
-	return ListRunsFiltered(ctx, db, project, vis, RunFilter{Pipeline: pipeline}, before, limit)
-}
-
-// ListRunsFiltered is ListRuns narrowed by f. A Q filter matches a pipeline or run name as a substring and a build number or run number exactly; it looks at the newest MaxRunScan runs the other
-// conditions leave, from before, then keeps the matches.
 // shortcut: q is a substring scan of the visible runs with no index, add a trigram index when a
 // pipeline passes 10,000 runs (TD-127).
-func ListRunsFiltered(ctx context.Context, db DB, project string, vis Visibility, f RunFilter, before int64, limit int) ([]Run, error) {
+func ListRuns(ctx context.Context, db DB, project string, vis Visibility, f RunFilter, before int64, limit int) ([]Run, error) {
 	q := strings.TrimPrefix(strings.TrimSpace(f.Q), "#")
 	number, _ := strconv.ParseInt(q, 10, 64)
 	scan := limit

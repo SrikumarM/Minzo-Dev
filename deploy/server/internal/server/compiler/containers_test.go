@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"minzo.dev/minzo/internal/pipeline/plan"
 )
 
 const containerResources = `parameters:
@@ -203,7 +201,7 @@ jobs:
 // unchanged.
 func TestPlanWithoutContainersUnchanged(t *testing.T) {
 	p, _ := compileOK(t, pipeline("  - script: a\n"))
-	b, err := plan.Encode(p)
+	b, err := encodePlan(p)
 	if err != nil {
 		t.Fatal(err)
 	}

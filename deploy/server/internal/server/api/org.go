@@ -34,7 +34,6 @@ func (s *Server) orgRoutes() []route {
 	img := func(rt route) route { rt.image = true; return rt }
 	return []route{
 		r("GET", "/api/org/identity", rbac.Public, s.orgIdentity),
-		img(r("GET", "/api/org/logo", rbac.Public, s.orgLogo)),
 		r("GET", "/api/org/settings", rbac.OrgView, s.orgSettings),
 		critical("org.settings", r("PUT", "/api/org/settings", rbac.OrgSettingsManage, s.setOrgSettings)),
 		// Outgoing email (SMTP) settings, moved off the environment into the database (migration 0060).
@@ -44,8 +43,6 @@ func (s *Server) orgRoutes() []route {
 		// The MCP endpoint switch, moved off MZ_MCP_ENABLED into the database (migration 0063).
 		r("GET", "/api/org/mcp", rbac.OrgView, s.orgMCP),
 		critical("org.settings", r("PUT", "/api/org/mcp", rbac.OrgSettingsManage, s.setOrgMCP)),
-		r("POST", "/api/org/logo", rbac.OrgSettingsManage, s.uploadOrgLogo),
-		r("DELETE", "/api/org/logo", rbac.OrgSettingsManage, s.deleteOrgLogo),
 		// Applying a branding and setting the organization default are branding actions, not
 		// org-settings ones (rebrand): their own narrow routes under branding.manage, so a role can
 		// manage brandings without the appearance and regional defaults.
@@ -55,7 +52,7 @@ func (s *Server) orgRoutes() []route {
 		r("POST", "/api/org/brandings", rbac.BrandingManage, s.createBranding),
 		r("PUT", "/api/org/brandings/{id}", rbac.BrandingManage, s.updateBranding),
 		r("DELETE", "/api/org/brandings/{id}", rbac.BrandingManage, s.deleteBranding),
-		// Each branding carries its own logo (served same-origin, like the org logo). The GET is
+		// Each branding carries its own logo, served same-origin. The GET is
 		// public so the active branding's mark paints on the sign-in page before any session.
 		img(r("GET", "/api/org/brandings/{id}/logo", rbac.Public, s.brandingLogo)),
 		r("POST", "/api/org/brandings/{id}/logo", rbac.BrandingManage, s.uploadBrandingLogo),
@@ -139,14 +136,6 @@ func productSlug(appName string) string {
 	return s
 }
 
-func (s *Server) orgLogo(c *call) error {
-	data, typ, err := store.Logo(c.ctx(), s.pool)
-	if err != nil || data == nil {
-		return notFound("logo")
-	}
-	return serveImage(c, data, typ)
-}
-
 // serveImage writes image bytes with a content hash ETag and no-cache revalidation, so a changed
 // logo shows at once while an unchanged one answers 304.
 func serveImage(c *call, data []byte, typ string) error {
@@ -174,13 +163,9 @@ func (s *Server) orgSettings(c *call) error {
 }
 
 func (s *Server) setOrgSettings(c *call) error {
-	var in store.OrgSettings
+	var in struct{ Defaults, Locks json.RawMessage }
 	if err := decode(c, &in); err != nil {
 		return err
-	}
-	name := in.AppName
-	if n := utf8.RuneCountInString(name); n < 1 || n > 60 {
-		return badRequest("appName must be 1 to 60 characters")
 	}
 	if err := checkDefaults(in.Defaults); err != nil {
 		return err
@@ -193,19 +178,16 @@ func (s *Server) setOrgSettings(c *call) error {
 		if err != nil {
 			return err
 		}
-		if err := store.UpdateOrgSettings(c.ctx(), tx, in, c.p.User.ID); err != nil {
+		if err := store.UpdateOrgSettings(c.ctx(), tx, in.Defaults, in.Locks, c.p.User.ID); err != nil {
 			return err
 		}
 		now, err := store.GetOrgSettings(c.ctx(), tx)
 		if err != nil {
 			return err
 		}
-		return c.audit(tx, "org.settings_update", "org", "settings", changed(map[string]any{"appName": name}, old, now))
+		return c.audit(tx, "org.settings_update", "org", "settings", changed(map[string]any{}, old, now))
 	})
 	if err != nil {
-		if fkViolation(err) {
-			return badRequest("activeBrandingId or defaultBrandingId is not a branding")
-		}
 		return err
 	}
 	return s.orgSettings(c)
@@ -247,45 +229,6 @@ func (s *Server) setOrgMCP(c *call) error {
 		return err
 	}
 	return s.orgMCP(c)
-}
-
-func (s *Server) uploadOrgLogo(c *call) error {
-	data, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, maxLogoBytes+1))
-	if err != nil {
-		return badRequest("the logo is larger than 256 KB")
-	}
-	typ := sniffImage(data)
-	if typ == "" {
-		return badRequest("the logo must be a PNG, JPEG or WebP image")
-	}
-	if len(data) > maxLogoBytes {
-		return badRequest("the logo is larger than 256 KB")
-	}
-	err = s.tx(c, func(tx pgx.Tx) error {
-		if err := store.SetLogo(c.ctx(), tx, data, typ, c.p.User.ID); err != nil {
-			return err
-		}
-		return c.audit(tx, "org.logo_update", "org", "logo", map[string]any{"type": typ, "bytes": len(data)})
-	})
-	if err != nil {
-		return err
-	}
-	writeJSON(c.w, http.StatusOK, map[string]any{"logoUrl": "/api/org/logo", "logoType": typ})
-	return nil
-}
-
-func (s *Server) deleteOrgLogo(c *call) error {
-	err := s.tx(c, func(tx pgx.Tx) error {
-		if err := store.SetLogo(c.ctx(), tx, nil, "", c.p.User.ID); err != nil {
-			return err
-		}
-		return c.audit(tx, "org.logo_delete", "org", "logo", nil)
-	})
-	if err != nil {
-		return err
-	}
-	c.w.WriteHeader(http.StatusNoContent)
-	return nil
 }
 
 // listBrandings carries the active and default branding ids beside the list, so the Branding tab

@@ -162,7 +162,7 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 					return false, err
 				// The git rule first: such a connection's token must never reach a step, whatever the
 				// input asks for.
-				case gitprovider.IsGit(c.Kind) && (c.ReportStatus || c.TriggerMode == "poll" || c.TriggerMode == "both"):
+				case gitprovider.KeptOnServer(c):
 					msg = fmt.Sprintf("connection '%s' polls its host or reports status, so a step cannot use it", name)
 				case !gitprovider.InputTakes(kind, c.Kind):
 					msg = fmt.Sprintf("connection '%s' is %s, not %s", name, gitprovider.AConnection(c.Kind), kind)

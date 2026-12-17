@@ -111,7 +111,8 @@ there (TD-284).
 
 Go to **Backups > Database backups > Jobs > Add backup job**.
 
-- **Destination**: one of the destinations.
+- **Destination**: one of the destinations. It stays once the job has a backup: to move, delete the
+  job and make a new one.
 - **Schedule**: a five-field cron, read in **UTC**. `0 2 * * *` is every day at 02:00 UTC.
 - **Keep the newest backups**: after each successful backup, older successful backups of the job
   are deleted from the bucket.

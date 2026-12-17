@@ -261,7 +261,7 @@ func TestOfflineTargets(t *testing.T) {
 		}
 	}
 	p, _ := compileOK(t, deployment("", " { name: staging, resourceType: virtualMachine }", runOnceScript))
-	if b, err := plan.Encode(p); err != nil || strings.Contains(string(b), "offlineTargets") {
+	if b, err := encodePlan(p); err != nil || strings.Contains(string(b), "offlineTargets") {
 		t.Fatalf("a plan without offlineTargets carries it (%v):\n%s", err, b)
 	}
 	compileFails(t, deployment("", " { name: staging, resourceType: pool, offlineTargets: ignore }", runOnceScript),
@@ -559,4 +559,22 @@ func TestRenamedTaskCompiles(t *testing.T) {
 	if got := fmt.Sprint(ds); !strings.Contains(got, "pipeline.yml:3:5: warning: ContainerImage@1 is now Docker@1") {
 		t.Errorf("diagnostics %s, want the rename warning", got)
 	}
+}
+
+// TestStrategyBounds: each slot is a job, so a strategy makes at most as many jobs as a stage holds.
+func TestStrategyBounds(t *testing.T) {
+	job := func(strategy string) map[string]string {
+		return map[string]string{"self:pipeline.yml": "pool: linux-docker-builds\nstrategy:\n" + strategy + "steps: [ {script: a} ]\n"}
+	}
+	matrix := func(n int) string {
+		var b strings.Builder
+		b.WriteString("  matrix:\n")
+		for i := range n {
+			fmt.Fprintf(&b, "    leg%d: { n: '%d' }\n", i, i)
+		}
+		return b.String()
+	}
+	compileOK(t, job("  parallel: 256\n"))
+	compileFails(t, job("  parallel: 257\n"), "pipeline.yml:3:13: parallel makes at most 256 jobs")
+	compileFails(t, job(matrix(257)), "pipeline.yml:4:5: a matrix makes at most 256 jobs")
 }

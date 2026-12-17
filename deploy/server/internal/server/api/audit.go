@@ -240,7 +240,7 @@ func (s *Server) verifyAudit(c *call) error {
 		anchor = &a
 	}
 	if !verifying.TryLock() {
-		return refusal(http.StatusConflict, "busy", "a verify is already running")
+		return refused(http.StatusConflict, "busy", "a verify is already running")
 	}
 	defer verifying.Unlock()
 	r, err := auditchain.Verify(c.ctx(), s.pool, anchor)

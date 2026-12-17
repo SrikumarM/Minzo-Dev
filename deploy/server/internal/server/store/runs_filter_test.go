@@ -10,10 +10,10 @@ import (
 	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
-// TestListRunsFiltered covers ADR 0026: each filter of the runs list on its own and together, the
+// TestListRunsFilter covers ADR 0026: each filter of the runs list on its own and together, the
 // q rules (names, build number, whole run number, case), the states, paging under a filter, Own
 // scope, and the facets, over the same runs.
-func TestListRunsFiltered(t *testing.T) {
+func TestListRunsFilter(t *testing.T) {
 	pool := storetest.New(t)
 	app := runPipeline(t, pool)
 	lib := mustPipeline(t, pool, store.NewPipeline{Project: "platform", Name: "Library",
@@ -55,7 +55,7 @@ func TestListRunsFiltered(t *testing.T) {
 	all := store.Visibility{Global: "all"}
 	list := func(vis store.Visibility, f store.RunFilter, before int64, limit int) []int64 {
 		t.Helper()
-		rs, err := store.ListRunsFiltered(ctx, pool, "platform", vis, f, before, limit)
+		rs, err := store.ListRuns(ctx, pool, "platform", vis, f, before, limit)
 		if err != nil {
 			t.Fatal(err)
 		}

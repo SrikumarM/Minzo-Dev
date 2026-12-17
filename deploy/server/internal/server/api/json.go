@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"minzo.dev/minzo/internal/pipeline/ytree"
 	"minzo.dev/minzo/internal/server/store"
 )
 
@@ -23,10 +24,24 @@ const maxBody = 1 << 20
 // bodies over 1 MiB are rejected.
 func decode(c *call, v any) error { return readJSON(c.w, c.r, v) }
 
+// decodeYAML is decode for a body that carries a pipeline file of up to ytree.MaxBytes; JSON writes
+// a line end and a quote as two bytes.
+func decodeYAML(c *call, v any) error {
+	return unmarshal(http.MaxBytesReader(c.w, c.r.Body, 2*ytree.MaxBytes+maxBody), v)
+}
+
 func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	return unmarshal(http.MaxBytesReader(w, r.Body, maxBody), v)
+}
+
+func unmarshal(r io.Reader, v any) error {
+	d := json.NewDecoder(r)
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
+		var big *http.MaxBytesError
+		if errors.As(err, &big) {
+			return badRequest("the request body is over %d MiB", big.Limit>>20)
+		}
 		return badRequest("invalid JSON body: %v", err)
 	}
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {

@@ -34,7 +34,7 @@ func TestReadPkts(t *testing.T) {
 
 func TestWritePkts(t *testing.T) {
 	got := string(writePkts([]pkt{{data: "command=fetch\n"}, {data: delimPkt, special: true}, {data: "done"},
-		{data: flushPkt, special: true}, {data: responseEndPkt, special: true}}))
+		{data: flushPkt, special: true}, {data: "0002", special: true}}))
 	if want := "0012command=fetch\n00010008done00000002"; got != want {
 		t.Fatalf("writePkts = %q, want %q", got, want)
 	}

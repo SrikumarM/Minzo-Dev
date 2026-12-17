@@ -4,7 +4,6 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -152,12 +151,7 @@ func toRoleDef(r store.Role) roleDefJSON {
 	return roleDefJSON{ID: r.ID, Name: r.Name, Description: r.Description, Assignable: r.Assignable, Grants: scopes(r.Grants)}
 }
 
-// refusal is a refused request whose code also names the rule in the access.denied row.
-func refusal(status int, code, format string, args ...any) *apiError {
-	return &apiError{status: status, code: code, msg: fmt.Sprintf(format, args...), reason: code}
-}
-
-var errLocked = refusal(http.StatusConflict, "locked", "the admin role holds every permission and cannot be edited or deleted")
+var errLocked = refused(http.StatusConflict, "locked", "the admin role holds every permission and cannot be edited or deleted")
 
 // covers returns the permissions of grants that the caller does not hold in project at the same
 // or wider scope (plan R27, ADR 0022 Guards). Admin holds everything at All, so it covers all.
@@ -189,7 +183,7 @@ func escalation(missing []string) error {
 	}
 	slices.Sort(missing)
 	missing = slices.Compact(missing)
-	e := refusal(http.StatusForbidden, "escalation", "you do not hold %s", strings.Join(missing, ", "))
+	e := refused(http.StatusForbidden, "escalation", "you do not hold %s", strings.Join(missing, ", "))
 	e.perm = strings.Join(missing, ",")
 	return e
 }
@@ -264,7 +258,7 @@ func inUse(id string, uses []string) error {
 	if len(uses) == 0 {
 		return nil
 	}
-	return refusal(http.StatusConflict, "in_use", "role %s is in use: %s", id, strings.Join(uses, "; "))
+	return refused(http.StatusConflict, "in_use", "role %s is in use: %s", id, strings.Join(uses, "; "))
 }
 
 // misplaced refuses with 409 in_use when someone holds r, which the caller locked, in a place r no longer

@@ -118,6 +118,13 @@ func RequestAgentUpdate(ctx context.Context, db DB, id int64, version string) er
 		update_error = '', update_requested_at = now(), update_finished_at = NULL WHERE id = $1`, id, version))
 }
 
+// FailAgentUpdate ends the request of agent id for version with why, so the agent takes jobs again.
+func FailAgentUpdate(ctx context.Context, db DB, id int64, version, why string) error {
+	_, err := db.Exec(ctx, `UPDATE agents SET update_requested_version = NULL, update_status = 'failed', update_error = $3,
+		update_failed_version = $2, update_finished_at = now() WHERE id = $1 AND update_requested_version = $2`, id, version, why)
+	return err
+}
+
 // RequestPoolUpdate asks every agent of pool id for which target answers a version to update to
 // it, and returns how many it asked.
 func RequestPoolUpdate(ctx context.Context, tx pgx.Tx, poolID int64, target func(os, arch, version string) (string, bool)) (int64, error) {
@@ -559,12 +566,6 @@ func Heartbeat(ctx context.Context, tx pgx.Tx, b Beat) (BeatResult, error) {
 		out.Cancel = append(out.Cancel, *b.DispatchID)
 	}
 	return out, nil
-}
-
-// MarkStaleOffline marks offline every online agent whose last heartbeat is older than timeout.
-func MarkStaleOffline(ctx context.Context, db DB, timeout time.Duration) (int64, error) {
-	ids, err := MarkStaleOfflineIDs(ctx, db, timeout)
-	return int64(len(ids)), err
 }
 
 // nullMap sends a nil map as SQL NULL, so coalesce keeps the stored value.

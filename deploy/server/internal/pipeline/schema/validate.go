@@ -85,7 +85,7 @@ func (b *builder) graph(kind string, names []string, keys []any, deps [][]string
 			j, ok := index[expr.Fold(target)]
 			switch {
 			case !ok:
-				b.errorf(b.at[keys[i]].depPos(d), "%s '%s' depends on '%s', which does not exist%s", kind, names[i], target, didYouMean(target, names))
+				b.errorf(b.at[keys[i]].depPos(d), "%s '%s' depends on '%s', which does not exist%s", kind, names[i], target, diag.DidYouMean(target, names))
 			case j == i:
 				b.errorf(b.at[keys[i]].depPos(d), "%s '%s' depends on itself", kind, names[i])
 			default:

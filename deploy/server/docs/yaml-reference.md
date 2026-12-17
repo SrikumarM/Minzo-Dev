@@ -942,7 +942,7 @@ jobs:
 | `pool` | string \| mapping | stage, then root `pool` | See [pool](#pool). |
 | `strategy.matrix` | mapping | — | Named legs; each leg is a mapping of variables. One copy of the job per leg. |
 | `strategy.maxParallel` | number | all legs | Most legs running at the same time. The Plan writes the leg count when it is not set. |
-| `strategy.parallel` | number | — | Runs N identical copies (slots) of the job. |
+| `strategy.parallel` | number | — | Runs N identical copies (slots) of the job, at most 256. |
 | `container` | string \| mapping | — | The job container: a `resources.containers` alias, an image reference (any other string, such as `ubuntu:24.04`), or a mapping with the keys of a [container resource](#container-resources) except `container`. Every step runs in it unless its `target` says otherwise. Since 2026-10-29. |
 | `services` | mapping | — | `name: containerAlias`. Each service starts on the job's network with `name` as its host name, before the job container. A name uses letters, digits, `_` and `-`, and is not `job`. Since 2026-10-29. |
 | `workspace.clean` | `outputs` \| `resources` \| `all` | — | What to delete before the job starts. See below. |

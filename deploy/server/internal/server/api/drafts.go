@@ -57,7 +57,7 @@ func (s *Server) pipelineDraft(c *call, p store.Pipeline, m *gitprovider.Mirror,
 // savePipelineDraft keeps the caller's edits of the pipeline file without committing them.
 func (s *Server) savePipelineDraft(c *call) error {
 	var b struct{ Branch, Commit, YAML string }
-	if err := decode(c, &b); err != nil {
+	if err := decodeYAML(c, &b); err != nil {
 		return err
 	}
 	p, err := s.projectPipeline(c, rbac.PipelinesEdit)

@@ -38,7 +38,7 @@ func conflictErr(format string, args ...any) error {
 
 // refused is a 400 or 409 with a code of its own, such as confirm_mismatch or active_runs; the
 // code is also the reason in the access.denied row of a 409.
-func refused(status int, code, format string, args ...any) error {
+func refused(status int, code, format string, args ...any) *apiError {
 	return &apiError{status: status, code: code, msg: fmt.Sprintf(format, args...), reason: code}
 }
 
@@ -77,5 +77,5 @@ var (
 		msg: "this one-time password has expired; ask an administrator for a new one"}
 	errPasswordDue = &apiError{status: http.StatusForbidden, code: "password_change_required",
 		msg: "change your one-time password first", reason: "password_change_required"}
-	errLocalOff = refusal(http.StatusConflict, "local_off", "this account has no local password; an administrator can turn on its local sign-in")
+	errLocalOff = refused(http.StatusConflict, "local_off", "this account has no local password; an administrator can turn on its local sign-in")
 )

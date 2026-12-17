@@ -45,10 +45,8 @@ func PruneRun(ctx context.Context, tx pgx.Tx, run int64) ([]string, error) {
 		return nil, err
 	}
 	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || len(keys) == 0 {
-		return keys, err
+	if err != nil {
+		return nil, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO object_deletions (object_key, due_at) SELECT k, now() FROM unnest($1::text[]) k
-		ON CONFLICT (object_key) DO UPDATE SET due_at = least(object_deletions.due_at, now())`, keys)
-	return keys, err
+	return keys, queueObjects(ctx, tx, keys)
 }

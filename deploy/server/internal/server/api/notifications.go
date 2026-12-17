@@ -254,13 +254,17 @@ func (s *Server) updateNotificationChannel(c *call) error {
 	if err != nil {
 		return err
 	}
-	old := channelView(ch)
-	data, err := s.applyChannel(&ch, b)
-	if err != nil {
-		return err
-	}
-	data["name"] = ch.Name
 	err = s.tx(c, func(tx pgx.Tx) error {
+		var err error
+		if ch, err = store.LockChannel(c.ctx(), tx, ch.ID); err != nil {
+			return err
+		}
+		old := channelView(ch)
+		data, err := s.applyChannel(&ch, b)
+		if err != nil {
+			return err
+		}
+		data["name"] = ch.Name
 		if err := store.UpdateChannel(c.ctx(), tx, ch); err != nil {
 			return err
 		}
@@ -344,8 +348,7 @@ func (s *Server) sendTest(c *call, ch store.NotificationChannel) error {
 		}
 		data["error"] = out["error"]
 	}
-	if err := store.Audit(c.ctx(), s.pool, store.Event{ActorID: c.p.User.ID, Action: "notification.channel.test",
-		TargetType: "notification_channel", TargetID: itoa(ch.ID), Data: data}); err != nil {
+	if err := c.audit(s.pool, "notification.channel.test", "notification_channel", itoa(ch.ID), data); err != nil {
 		return err
 	}
 	writeJSON(c.w, http.StatusOK, out)
@@ -380,21 +383,27 @@ func (s *Server) notificationSubscriptions(c *call) error {
 	return nil
 }
 
-// checkEvents returns events without repeats, in catalogue order, when each is a known event.
-func checkEvents(events []string, pipeline bool) ([]string, error) {
+// checkEvents returns events without repeats, in the order of known, when each is one of known.
+func checkEvents(events, known []string) ([]string, error) {
 	var out []string
-	for _, e := range store.NotificationEvents {
+	for _, e := range known {
 		if slices.Contains(events, e) {
 			out = append(out, e)
 		}
 	}
 	if len(out) == 0 || len(out) != len(slices.Compact(slices.Sorted(slices.Values(events)))) {
-		return nil, badRequest("events must name one or more of %s", strings.Join(store.NotificationEvents, ", "))
-	}
-	if pipeline && slices.Contains(out, store.EventAgentOffline) {
-		return nil, badRequest("agent.offline applies to the whole project, not to one pipeline")
+		return nil, badRequest("events must name one or more of %s", strings.Join(known, ", "))
 	}
 	return out, nil
+}
+
+// checkSubscription is checkEvents for a subscription, of one pipeline or of the whole project.
+func checkSubscription(events []string, pipeline bool) ([]string, error) {
+	out, err := checkEvents(events, store.NotificationEvents)
+	if err == nil && pipeline && slices.Contains(out, store.EventAgentOffline) {
+		return nil, badRequest("agent.offline applies to the whole project, not to one pipeline")
+	}
+	return out, err
 }
 
 func (s *Server) createNotificationSubscription(c *call) error {
@@ -407,7 +416,7 @@ func (s *Server) createNotificationSubscription(c *call) error {
 		return err
 	}
 	project := c.r.PathValue("p")
-	events, err := checkEvents(b.Events, b.PipelineID != nil)
+	events, err := checkSubscription(b.Events, b.PipelineID != nil)
 	if err != nil {
 		return err
 	}
@@ -468,7 +477,7 @@ func (s *Server) updateNotificationSubscription(c *call) error {
 	if err != nil {
 		return err
 	}
-	events, err := checkEvents(b.Events, sub.PipelineID != nil)
+	events, err := checkSubscription(b.Events, sub.PipelineID != nil)
 	if err != nil {
 		return err
 	}

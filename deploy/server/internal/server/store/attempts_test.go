@@ -149,6 +149,9 @@ func TestRerunStagePreconditions(t *testing.T) {
 func TestRerunStageRows(t *testing.T) {
 	pool := storetest.New(t)
 	run := completedRun(t, pool, nil, "Failed", "Skipped", "Failed")
+	if _, err := pool.Exec(ctx, "UPDATE runs SET reconcile_failures = 5 WHERE id = $1", run.ID); err != nil {
+		t.Fatal(err)
+	}
 	res, err := rerun(pool, run.ID, "Build", "all")
 	if err != nil || res.StageAttempt != 2 || res.RunAttempt != 2 || !slices.Equal(res.Cascaded, []string{"Deploy"}) {
 		t.Fatalf("%+v, %v", res, err)
@@ -174,7 +177,7 @@ func TestRerunStageRows(t *testing.T) {
 		t.Fatalf("history %+v %+v", allStages, allJobs)
 	}
 	var audit int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE id = $1 AND status = 'running' AND attempt = 2 AND first_finished_at IS NOT NULL AND status_stale", run.ID).Scan(&audit); err != nil || audit != 1 {
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE id = $1 AND status = 'running' AND attempt = 2 AND first_finished_at IS NOT NULL AND status_stale AND reconcile_failures = 0", run.ID).Scan(&audit); err != nil || audit != 1 {
 		t.Fatalf("run not reopened: %d, %v", audit, err)
 	}
 }

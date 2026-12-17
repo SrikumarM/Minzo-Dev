@@ -227,7 +227,7 @@ func RerunStage(ctx context.Context, tx pgx.Tx, id int64, name, mode string) (Re
 	}
 	// Reopen the run. The stale mark makes the next reconcile post the running state to the host.
 	if _, err := tx.Exec(ctx, `UPDATE runs SET status = 'running', result = NULL, finished_at = NULL, cancel_requested_at = NULL,
-			canceled_by_user_id = NULL, waiting_reason = NULL, status_stale = true, attempt = attempt + 1,
+			canceled_by_user_id = NULL, waiting_reason = NULL, reconcile_failures = 0, status_stale = true, attempt = attempt + 1,
 			first_finished_at = coalesce(first_finished_at, finished_at) WHERE id = $1`, id); err != nil {
 		return res, err
 	}

@@ -365,6 +365,7 @@ type fakeSMTP struct {
 	mu   sync.Mutex
 	cmds []string
 	data string
+	rude bool // closes the connection at QUIT without an answer
 }
 
 func startSMTP(t *testing.T, starttls bool, rejectRcpt string) *fakeSMTP {
@@ -418,7 +419,9 @@ func startSMTP(t *testing.T, starttls bool, rejectRcpt string) *fakeSMTP {
 				f.mu.Unlock()
 				w("250 queued")
 			case verb == "QUIT":
-				w("221 bye")
+				if !f.rude {
+					w("221 bye")
+				}
 				return
 			default:
 				w("250 ok")
@@ -463,6 +466,15 @@ func TestSendMail(t *testing.T) {
 		if !strings.Contains(head, want) {
 			t.Errorf("header lacks %q:\n%s", want, head)
 		}
+	}
+}
+
+// A server that took the message and then drops the connection has the message: no error, so no repeat.
+func TestSendMailDroppedQuit(t *testing.T) {
+	f := startSMTP(t, false, "")
+	f.rude = true
+	if err := sendMail(context.Background(), f.smtp(t, nil), []string{"dev@example.com"}, "s", "b"); err != nil {
+		t.Fatal(err)
 	}
 }
 

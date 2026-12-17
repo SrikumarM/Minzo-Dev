@@ -100,7 +100,7 @@ func (s *Server) pipelineYAML(c *call) error {
 // shortcut: the server pushes straight to the branch, so a branch that only takes pull requests refuses it; add "commit to a new branch and open a pull request" when teams protect their branches (TD-144).
 func (s *Server) commitPipelineYAML(c *call) error {
 	var b struct{ Branch, Commit, YAML, Message string }
-	if err := decode(c, &b); err != nil {
+	if err := decodeYAML(c, &b); err != nil {
 		return err
 	}
 	p, err := s.projectPipeline(c, rbac.PipelinesEdit)

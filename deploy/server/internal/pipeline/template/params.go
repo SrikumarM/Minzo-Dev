@@ -4,6 +4,7 @@ package template
 
 import (
 	"cmp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -56,8 +57,8 @@ func (e *expander) decls(n *ytree.Node, root bool) ([]decl, bool) {
 				d.name = p.Value.Value
 			case "type":
 				d.typ = p.Value.Value
-				if !contains(paramTypes, d.typ) {
-					fail(p.Value.Pos, "unknown parameter type '%s'%s", d.typ, didYouMean(d.typ, paramTypes))
+				if !slices.Contains(paramTypes, d.typ) {
+					fail(p.Value.Pos, "unknown parameter type '%s'%s", d.typ, diag.DidYouMean(d.typ, paramTypes))
 				} else if d.typ == "stringList" && !root {
 					fail(p.Value.Pos, "type stringList is allowed only for parameters of the pipeline file, not of a template")
 				}
@@ -71,7 +72,7 @@ func (e *expander) decls(n *ytree.Node, root bool) ([]decl, bool) {
 			case "displayName":
 				d.display = p.Value.Value
 			default:
-				fail(p.Key.Pos, "unknown key '%s' in a parameter declaration%s", k, didYouMean(k, declKeys))
+				fail(p.Key.Pos, "unknown key '%s' in a parameter declaration%s", k, diag.DidYouMean(k, declKeys))
 			}
 		}
 		if d.name == "" {
@@ -128,7 +129,7 @@ func (e *expander) bind(decls []decl, values *ytree.Node, at diag.Pos, what stri
 		}
 		for _, p := range values.Pairs {
 			if !containsFold(names, p.Key.Value) {
-				e.l.Errorf(p.Key.Pos, "unknown parameter '%s' for %s%s", p.Key.Value, what, didYouMean(p.Key.Value, names))
+				e.l.Errorf(p.Key.Pos, "unknown parameter '%s' for %s%s", p.Key.Value, what, diag.DidYouMean(p.Key.Value, names))
 				ok = false
 				continue
 			}
@@ -168,7 +169,7 @@ func (e *expander) bindRoot(decls []decl, values map[string]string, file string)
 	sort.Strings(set) // report in a stable order
 	for _, name := range set {
 		if !containsFold(names, name) {
-			e.l.Errorf(diag.Pos{File: file, Line: 1, Col: 1}, "the run sets parameter '%s', which the pipeline does not declare%s", name, didYouMean(name, names))
+			e.l.Errorf(diag.Pos{File: file, Line: 1, Col: 1}, "the run sets parameter '%s', which the pipeline does not declare%s", name, diag.DidYouMean(name, names))
 			ok = false
 		}
 	}
@@ -226,7 +227,7 @@ func (e *expander) fromRunValue(d decl, text string) *ytree.Node {
 // check converts v to the declared type and checks it against values. Errors point at v.
 func (e *expander) check(d decl, v *ytree.Node) (*ytree.Node, bool) {
 	bad := func(want string) (*ytree.Node, bool) {
-		e.l.Errorf(v.Pos, "parameter '%s' must be %s, not %s", d.name, want, describe(v))
+		e.l.Errorf(v.Pos, "parameter '%s' must be %s, not %s", d.name, want, ytree.Describe(v))
 		return v, false
 	}
 	switch d.typ {
@@ -267,7 +268,7 @@ func (e *expander) check(d decl, v *ytree.Node) (*ytree.Node, bool) {
 		}
 		for _, it := range v.Items {
 			if it.Kind != want {
-				e.l.Errorf(it.Pos, "parameter '%s' must be a list of %ss; this item is %s", d.name, map[ytree.Kind]string{ytree.Map: "mapping", ytree.Scalar: "string"}[want], describe(it))
+				e.l.Errorf(it.Pos, "parameter '%s' must be a list of %ss; this item is %s", d.name, map[ytree.Kind]string{ytree.Map: "mapping", ytree.Scalar: "string"}[want], ytree.Describe(it))
 				return v, false
 			}
 		}
@@ -285,7 +286,7 @@ func (e *expander) check(d decl, v *ytree.Node) (*ytree.Node, bool) {
 	}
 	for _, it := range items {
 		if it.Kind != ytree.Scalar || !containsFold(allowed, it.Value) {
-			e.l.Errorf(it.Pos, "parameter '%s' must be one of '%s', not %s", d.name, strings.Join(allowed, "', '"), describe(it))
+			e.l.Errorf(it.Pos, "parameter '%s' must be one of '%s', not %s", d.name, strings.Join(allowed, "', '"), ytree.Describe(it))
 			return v, false
 		}
 	}
@@ -316,29 +317,8 @@ func moveTo(n *ytree.Node, at diag.Pos) {
 	}
 }
 
-func describe(n *ytree.Node) string {
-	switch {
-	case n.Kind == ytree.Map:
-		return "a mapping"
-	case n.Kind == ytree.List:
-		return "a list"
-	case n.IsNull():
-		return "an empty value"
-	}
-	return "'" + n.Value + "'"
-}
-
 func str(s string, at diag.Pos) *ytree.Node {
 	return &ytree.Node{Kind: ytree.Scalar, Pos: at, Value: s, Tag: ytree.TagStr}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func containsFold(list []string, s string) bool {
@@ -362,11 +342,4 @@ func lookupFold(m map[string]string, key string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func didYouMean(word string, candidates []string) string {
-	if s := diag.Suggest(word, candidates); s != "" {
-		return "; did you mean '" + s + "'?"
-	}
-	return ""
 }

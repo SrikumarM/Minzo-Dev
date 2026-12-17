@@ -132,19 +132,18 @@ func (s *Server) storeBackupDestination(c *call, d store.BackupDestination) erro
 			return err
 		}
 		d.ID, action = id, "backup.destination.update"
-		// A destination's jobs have backups in it: moving it would orphan them and let pruning drop their history.
-		old, err = store.GetBackupDestination(c.ctx(), s.pool, id)
-		if errors.Is(err, store.ErrNotFound) {
-			return notFound("destination")
-		}
-		if err != nil {
-			return err
-		}
-		if old.Jobs > 0 && (old.Type != d.Type || old.Path != d.Path || old.Bucket != d.Bucket || old.Prefix != d.Prefix) {
-			return refused(http.StatusConflict, "in_use", "a backup job uses this destination; its type, folder, bucket and prefix cannot change while jobs keep backups there")
-		}
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
+		if d.ID != 0 {
+			var err error
+			if old, err = store.LockBackupDestination(c.ctx(), tx, d.ID); err != nil {
+				return err
+			}
+			// A destination's jobs have backups in it: moving it would orphan them and let pruning drop their history.
+			if old.Jobs > 0 && (old.Type != d.Type || old.Path != d.Path || old.Bucket != d.Bucket || old.Prefix != d.Prefix) {
+				return refused(http.StatusConflict, "in_use", "a backup job uses this destination; its type, folder, bucket and prefix cannot change while jobs keep backups there")
+			}
+		}
 		id, err := store.SaveBackupDestination(c.ctx(), tx, d)
 		if err != nil {
 			return err
@@ -193,7 +192,7 @@ func (s *Server) deleteBackupDestination(c *call) error {
 	})
 	switch {
 	case errors.Is(err, store.ErrConflict):
-		return refused(http.StatusConflict, "in_use", "a backup job uses this destination; delete the job or move it to another destination first")
+		return refused(http.StatusConflict, "in_use", "a backup job uses this destination; delete the job first")
 	case errors.Is(err, store.ErrNotFound):
 		return notFound("destination")
 	case err != nil:
@@ -339,6 +338,14 @@ func (s *Server) saveBackupJob(c *call) error {
 				return err
 			}
 			j.Kind = old.Kind // an update keeps it
+			// A restore and the pruning look a job's backups up in its destination, so moving the job would lose them.
+			if j.DestinationID != old.DestinationID {
+				if stored, err := store.HasBackups(c.ctx(), tx, j.ID); err != nil {
+					return err
+				} else if stored {
+					return refused(http.StatusConflict, "in_use", "this job keeps backups at its destination; create a new job for the other destination")
+				}
+			}
 		}
 		id, err := store.SaveBackupJob(c.ctx(), tx, j)
 		if err != nil {

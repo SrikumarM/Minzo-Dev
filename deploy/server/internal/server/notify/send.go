@@ -309,7 +309,8 @@ func sendMail(ctx context.Context, s SMTP, to []string, subject, body string) er
 	if err := w.Close(); err != nil {
 		return mailError("the mail server refused the message", err)
 	}
-	return c.Quit()
+	_ = c.Quit() // the server has the mail; an error here would send it again
+	return nil
 }
 
 // unwrapOp drops the local and remote addresses a net error repeats.
@@ -368,13 +369,13 @@ func (s *Sender) smtpConfig(ctx context.Context) (SMTP, error) {
 	}
 	es, err := store.GetEmailSettings(ctx, s.db)
 	if err != nil {
-		return SMTP{}, err
+		return SMTP{}, transient("the email settings could not be read: %v", err)
 	}
 	cfg := SMTP{Host: es.Host, Port: es.Port, From: es.From, Username: es.Username, TLS: es.TLS}
 	if len(es.PasswordEnc) > 0 {
 		pw, err := s.sealer.Open(secrets.SMTPPasswordPurpose, es.PasswordEnc)
 		if err != nil {
-			return SMTP{}, err
+			return SMTP{}, permanent("the stored mail password cannot be opened with this master key; set it again")
 		}
 		cfg.Password = string(pw)
 	}
@@ -391,7 +392,7 @@ func (s *Sender) EmailConfigured(ctx context.Context) bool {
 func (s *Sender) SendTest(ctx context.Context, to string) error {
 	cfg, err := s.smtpConfig(ctx)
 	if err != nil {
-		return permanent("the email settings could not be read: %v", err)
+		return err
 	}
 	return sendMail(ctx, cfg, []string{to}, "Minzo test email", "This is a test email from Minzo. Your outgoing-email settings work.")
 }
@@ -401,7 +402,7 @@ func (s *Sender) Send(ctx context.Context, ch store.NotificationChannel, e Event
 	if ch.Kind == KindEmail {
 		cfg, err := s.smtpConfig(ctx)
 		if err != nil {
-			return permanent("the email settings could not be read: %v", err)
+			return err
 		}
 		subject, body := Mail(e)
 		return sendMail(ctx, cfg, ch.Recipients, subject, body)

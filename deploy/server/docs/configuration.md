@@ -406,6 +406,16 @@ their own requests. The grants of your roles stay as they are.
 2. Approve or reject waiting requests to create or change a role before the upgrade. Afterwards an approval
    of one answers `409`, because the request does not say where the role can be given. Reject it and ask again.
 
+### Upgrading to the cleanup of December 2026 (migration 0079)
+
+| Migration | What it changes |
+|---|---|
+| `0079_drop_duplicate_index.sql` | Drops `run_jobs_deployment_env_idx`, a copy of `run_jobs_environment_idx`. No data changes. |
+
+Scripts that call the API: `GET`, `POST` and `DELETE /api/org/logo` are gone, because every branding has its
+own logo (`/api/org/brandings/{id}/logo`), and `PUT /api/org/settings` takes only `defaults` and `locks`
+([rest.md](api/rest.md#put-apiorgsettings)).
+
 ### Environment variables
 
 | Variable | Default | Required | Description |

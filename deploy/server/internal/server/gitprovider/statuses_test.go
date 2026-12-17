@@ -427,6 +427,16 @@ func TestRecomputeRunStates(t *testing.T) {
 			e.finish(r, "Succeeded")
 			return r
 		}, "failed", "Approval expired"},
+		{"a pull request run whose stage passed when run again after its approval expired", func(sha string) store.Run {
+			r := e.pullRun(9, sha, false)
+			e.stages(r, []string{"Deploy"}, "Skipped")
+			expired(r)
+			e.sql("UPDATE run_stages SET superseded_at = now() WHERE run_id = $1", r.ID)
+			e.sql(`INSERT INTO run_stages (run_id, name, position, attempt, status, result)
+				VALUES ($1, 'Deploy', 0, 2, 'completed', 'Succeeded')`, r.ID)
+			e.finish(r, "Succeeded")
+			return r
+		}, "succeeded", "Succeeded"},
 		{"a canceled pull request run whose approval expired", func(sha string) store.Run {
 			r := e.pullRun(8, sha, false)
 			e.stages(r, []string{"Deploy"}, "Skipped")

@@ -193,3 +193,15 @@ func TestOverride(t *testing.T) {
 		t.Fatalf("the admin setting of 0 did not keep logs over the env fallback of 30: %d lines left", f.lines(kept))
 	}
 }
+
+// TestUnreadableSetting: a pass that cannot read the admin's window deletes nothing, rather than
+// falling back to MZ_LOG_RETENTION_DAYS.
+func TestUnreadableSetting(t *testing.T) {
+	f := newFixture(t)
+	old := f.dispatch(f.newRun(true), "31 days", 5)
+	f.exec("ALTER TABLE retention_settings RENAME TO retention_settings_gone")
+	p := New(f.pool, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Days: 30, Chunk: 10_000})
+	if err := p.Pass(ctx); err == nil || f.lines(old) != 5 {
+		t.Fatalf("pass: %v, %d lines left; want an error and 5", err, f.lines(old))
+	}
+}

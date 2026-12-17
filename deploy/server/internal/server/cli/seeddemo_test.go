@@ -104,7 +104,7 @@ func TestSeedDemoLeavesSeededStatesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A new watchdog is in grace; this is the step it runs once grace is over.
-	if _, err := store.MarkStaleOffline(ctx, pool, 720*time.Hour); err != nil {
+	if _, err := store.MarkStaleOfflineIDs(ctx, pool, 720*time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	if after := stateOf(t, pool); after != before {

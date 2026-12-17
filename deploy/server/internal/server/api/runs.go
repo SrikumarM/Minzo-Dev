@@ -296,7 +296,7 @@ func (s *Server) listRuns(c *call) error {
 	if err != nil {
 		return err
 	}
-	rs, err := store.ListRunsFiltered(c.ctx(), s.pool, project, c.p.Visibility(rbac.RunsView), f, before, limit)
+	rs, err := store.ListRuns(c.ctx(), s.pool, project, c.p.Visibility(rbac.RunsView), f, before, limit)
 	if err != nil {
 		return err
 	}

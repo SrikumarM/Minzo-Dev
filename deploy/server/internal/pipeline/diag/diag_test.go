@@ -20,8 +20,8 @@ func TestListDedupesAndCaps(t *testing.T) {
 	for i := 0; i < 2*MaxReported; i++ {
 		l.Errorf(Pos{File: "a.yml", Line: i + 1, Col: 1}, "bad")
 	}
-	if got := len(l.Items()); got != MaxReported || !l.Full() {
-		t.Fatalf("got %d diagnostics (full=%v), want exactly %d", got, l.Full(), MaxReported)
+	if got := len(l.Items()); got != MaxReported {
+		t.Fatalf("got %d diagnostics, want exactly %d", got, MaxReported)
 	}
 	if !l.HasErrors() {
 		t.Fatal("HasErrors() = false")
@@ -37,7 +37,7 @@ func TestWarningsAloneAreNotErrors(t *testing.T) {
 		t.Fatal("a warning must not count as an error")
 	}
 	l.Errorf(Pos{File: "pipeline.yml", Line: 1000, Col: 1}, "bad")
-	if !l.HasErrors() || !l.Full() {
+	if !l.HasErrors() {
 		t.Fatal("an error dropped by the cap must still fail the compile")
 	}
 }

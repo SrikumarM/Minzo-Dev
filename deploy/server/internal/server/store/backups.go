@@ -49,6 +49,14 @@ func GetBackupDestination(ctx context.Context, db DB, id int64) (BackupDestinati
 	return d, one(err)
 }
 
+// LockBackupDestination is GetBackupDestination with the row locked, so no job can start to use it meanwhile.
+func LockBackupDestination(ctx context.Context, tx pgx.Tx, id int64) (BackupDestination, error) {
+	if err := affected(tx.Exec(ctx, "SELECT FROM backup_destinations WHERE id = $1 FOR UPDATE", id)); err != nil {
+		return BackupDestination{}, err
+	}
+	return GetBackupDestination(ctx, tx, id)
+}
+
 // SaveBackupDestination inserts d when d.ID is 0, else updates it, and returns its id.
 // ErrConflict: the name is taken; ErrNotFound: no destination d.ID.
 func SaveBackupDestination(ctx context.Context, db DB, d BackupDestination) (int64, error) {
@@ -251,7 +259,7 @@ func FailInterruptedBackups(ctx context.Context, db DB) error {
 	return err
 }
 
-// ExpiredBackups returns the succeeded runs of job beyond its newest keep, oldest first.
+// ExpiredBackups returns the succeeded runs of job beyond its newest keep, newest first.
 // shortcut: failed runs are never pruned, keep the newest few hundred when a history grows long (TD-274)
 func ExpiredBackups(ctx context.Context, db DB, job int64, keep int) ([]BackupRun, error) {
 	rows, err := db.Query(ctx, "SELECT "+backupRunCols+` FROM backup_runs WHERE job_id = $1 AND status = 'succeeded'
@@ -260,6 +268,13 @@ func ExpiredBackups(ctx context.Context, db DB, job int64, keep int) ([]BackupRu
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (BackupRun, error) { return scanBackupRun(r) })
+}
+
+// HasBackups reports whether job has a stored backup, or one that may still be stored.
+func HasBackups(ctx context.Context, db DB, job int64) (bool, error) {
+	var has bool
+	err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM backup_runs WHERE job_id = $1 AND (object_key IS NOT NULL OR finished_at IS NULL))", job).Scan(&has)
+	return has, err
 }
 
 // AuditWatermark returns the highest chain sequence audit job has stored in a succeeded run, 0 when

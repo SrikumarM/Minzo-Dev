@@ -120,7 +120,7 @@ func TestCacheExpiry(t *testing.T) {
 	if _, err := pool.Exec(ctx, "UPDATE cache_entries SET created_at = now() - interval '6 days' WHERE object_key = $1", live); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := store.ExpireCache(ctx, pool, 7); err != nil || n != 1 {
+	if n, err := store.ExpireCache(ctx, pool); err != nil || n != 1 {
 		t.Fatalf("expire: %d %v", n, err)
 	}
 	if _, ok := dueAt(t, pool, old); !ok {

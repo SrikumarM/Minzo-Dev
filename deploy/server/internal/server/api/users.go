@@ -151,7 +151,7 @@ func (s *Server) replaceRoles(c *call, tx pgx.Tx, userID int64, want []store.Ass
 	}
 	changed := slices.Concat(added, removed)
 	if userID == c.p.User.ID && len(changed) > 0 && !c.p.Holds(rbac.AdminRole, "") {
-		return nil, refusal(http.StatusForbidden, "self_assignment", "only an Admin can change their own role assignments")
+		return nil, refused(http.StatusForbidden, "self_assignment", "only an Admin can change their own role assignments")
 	}
 	if err := s.coversRoles(c, changed); err != nil {
 		return nil, err
@@ -191,7 +191,7 @@ func approverRole(c *call, tx pgx.Tx, as []store.Assignment) error {
 			return err
 		}
 		if len(envs) > 0 {
-			return refusal(http.StatusForbidden, "approver_role", "only an Admin or a holder of role %s can give it or act on its holders: "+
+			return refused(http.StatusForbidden, "approver_role", "only an Admin or a holder of role %s can give it or act on its holders: "+
 				"the approval check of %s names it", a.Role, envs[0])
 		}
 	}
@@ -206,7 +206,7 @@ var globalAdmin = store.Assignment{Role: rbac.AdminRole}
 func lastAdmin(c *call, tx pgx.Tx) error {
 	n, err := store.CountEnabledGlobalAdmins(c.ctx(), tx)
 	if err == nil && n == 0 {
-		return refusal(http.StatusConflict, "last_admin", "this change would leave no enabled user with a global Admin assignment")
+		return refused(http.StatusConflict, "last_admin", "this change would leave no enabled user with a global Admin assignment")
 	}
 	return err
 }
@@ -215,7 +215,7 @@ func lastAdmin(c *call, tx pgx.Tx) error {
 // u: the installation's first account never may, so that losing it always takes a second person.
 func ownAccount(c *call, u store.User, verb string) error {
 	if u.ID == c.p.User.ID && u.Initial {
-		return refusal(http.StatusConflict, "own_account", "the first administrator cannot %s their own account; another administrator can", verb)
+		return refused(http.StatusConflict, "own_account", "the first administrator cannot %s their own account; another administrator can", verb)
 	}
 	return nil
 }
@@ -351,7 +351,7 @@ func (s *Server) updateUser(c *call) error {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
-		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+		if u, err = lockUser(c, tx, u.ID); err != nil {
 			return err
 		}
 		if u.LocalLogin {
@@ -472,7 +472,7 @@ func (s *Server) resetPassword(c *call) error {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
-		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+		if u, err = lockUser(c, tx, u.ID); err != nil {
 			return err
 		}
 		if err := s.coversRoles(c, u.Roles); err != nil {
@@ -499,6 +499,15 @@ func (s *Server) resetPassword(c *call) error {
 	return nil
 }
 
+// lockUser locks user id, or answers 404 when another admin deleted the user since it was loaded.
+func lockUser(c *call, tx pgx.Tx, id int64) (store.User, error) {
+	u, err := store.LockUser(c.ctx(), tx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return u, notFound("user")
+	}
+	return u, err
+}
+
 // setDisabled disables or enables a user; disabling ends their sessions and API tokens. Both need
 // every grant the user holds, so a user administrator cannot lock out a more powerful account;
 // disable also needs every approver role the user holds (ADR 0022 Guards); and disabling the
@@ -514,7 +523,7 @@ func (s *Server) setDisabled(disabled bool) func(*call) error {
 			if err := store.XactLock(c.ctx(), tx, store.LockBootstrap); err != nil {
 				return err
 			}
-			if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+			if u, err = lockUser(c, tx, u.ID); err != nil {
 				return err
 			}
 			if err := s.coversRoles(c, u.Roles); err != nil {
@@ -567,16 +576,16 @@ func (s *Server) deleteUser(c *call) error {
 		return err
 	}
 	if u.ID == c.p.User.ID && !slices.Contains(u.Roles, globalAdmin) {
-		return refusal(http.StatusConflict, "own_account", "you cannot delete your own account")
+		return refused(http.StatusConflict, "own_account", "you cannot delete your own account")
 	}
 	if b.Confirm != u.Username { // a username never changes, so no lock is needed to compare it
-		return refusal(http.StatusBadRequest, "confirm_mismatch", "confirm must be the username %q exactly", u.Username)
+		return refused(http.StatusBadRequest, "confirm_mismatch", "confirm must be the username %q exactly", u.Username)
 	}
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		if err := store.XactLock(c.ctx(), tx, store.LockBootstrap); err != nil {
 			return err
 		}
-		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+		if u, err = lockUser(c, tx, u.ID); err != nil {
 			return err
 		}
 		if err := s.coversRoles(c, u.Roles); err != nil {

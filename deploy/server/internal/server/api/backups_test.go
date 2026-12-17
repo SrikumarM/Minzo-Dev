@@ -159,6 +159,12 @@ func TestBackupRoutes(t *testing.T) {
 	}
 	run := itoa(int64(runs[0].(map[string]any)["id"].(float64)))
 
+	// a job with backups keeps its destination, where they are
+	d2 := do("POST", "/api/backups/destinations", map[string]any{"name": "s3b", "bucket": "b-two"}).want(http.StatusCreated).json()
+	if do("PUT", "/api/backups/jobs/"+id, bad("destinationId", int64(d2["id"].(float64)))).want(http.StatusConflict).code() != "in_use" {
+		t.Fatal("a job with a backup was moved")
+	}
+
 	// restore: the confirmation, then only a succeeded backup
 	list := do("GET", "/api/backups/jobs", nil).want(http.StatusOK).json()
 	db := list["database"].(string)
@@ -171,7 +177,7 @@ func TestBackupRoutes(t *testing.T) {
 
 	// audit rows for every change
 	var n int
-	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE action LIKE 'backup.%'").Scan(&n); err != nil || n != 3 {
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE action LIKE 'backup.%'").Scan(&n); err != nil || n != 4 {
 		t.Fatalf("audit rows %d %v", n, err)
 	}
 	do("DELETE", "/api/backups/jobs/"+id, nil).want(http.StatusNoContent)

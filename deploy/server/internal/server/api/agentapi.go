@@ -326,8 +326,18 @@ func (s *Server) heartbeat(c *agentCall) error {
 	if b.Status == protocol.StatusIdle && res.UpdateVersion != "" && res.UpdateVersion != b.Version && (res.UpdateStatus == "pending" || res.UpdateStatus == "updating") {
 		// The version asked for, not the newest: an agent handed a build it was not asked for
 		// never matches update_requested_version and stays drained for ever (ADR 0058).
-		if rel, e := s.agentRelease(c.r.Context(), c.key.OS, c.key.Arch, res.UpdateVersion); e == nil {
+		rel, err := s.agentRelease(c.r.Context(), c.key.OS, c.key.Arch, res.UpdateVersion)
+		var gone *apiError
+		switch {
+		case err == nil:
 			out.Update = &rel
+		case errors.As(err, &gone) && gone.code == "no_such_version":
+			// A server upgrade or an upload took the version away: end the request, or no job ever reaches this agent.
+			if err := store.FailAgentUpdate(c.r.Context(), s.pool, c.key.ID, res.UpdateVersion, gone.msg); err != nil {
+				return err
+			}
+		default:
+			s.log.Warn("an agent update could not be offered; the next heartbeat tries again", "agent", c.key.ID, "err", err)
 		}
 	}
 	writeJSON(c.w, http.StatusOK, out)

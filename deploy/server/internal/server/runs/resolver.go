@@ -6,9 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/server/compiler"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/plugins"
 	"minzo.dev/minzo/internal/server/store"
@@ -76,7 +76,7 @@ func (s *session) Pin(repo ytree.Repo, ref string) (string, error) {
 		p.sha = ref
 		err = p.mirror.EnsureCommit(s.ctx, ref, nil)
 	default:
-		p.ref = fullRef(ref)
+		p.ref = compiler.FullRef(ref)
 		if err = p.mirror.Fetch(s.ctx); err == nil {
 			p.sha, err = p.mirror.RevParse(s.ctx, p.ref)
 		}
@@ -125,7 +125,7 @@ func (s *session) CheckConnection(name, kind string) error {
 		return err
 	case !gitprovider.InputTakes(kind, c.Kind):
 		return fmt.Errorf("connection '%s' is %s, not %s", name, gitprovider.AConnection(c.Kind), kind)
-	case gitprovider.IsGit(c.Kind) && (c.ReportStatus || c.TriggerMode == "poll" || c.TriggerMode == "both"):
+	case gitprovider.KeptOnServer(c):
 		return fmt.Errorf("connection '%s' polls its host or reports status, so a step cannot use it", name)
 	}
 	return nil
@@ -157,12 +157,4 @@ func (s *session) dbErr(err error) error {
 		s.err = err
 	}
 	return err
-}
-
-// fullRef writes a short branch name as refs/heads/<name>; a full ref stays as it is.
-func fullRef(ref string) string {
-	if strings.HasPrefix(ref, "refs/") {
-		return ref
-	}
-	return "refs/heads/" + ref
 }

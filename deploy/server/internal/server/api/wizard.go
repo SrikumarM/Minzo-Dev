@@ -379,7 +379,7 @@ func (r *checkResolver) CheckConnection(name, kind string) error {
 	switch {
 	case !gitprovider.InputTakes(kind, conn.Kind):
 		return fmt.Errorf("connection '%s' is %s, not %s", name, gitprovider.AConnection(conn.Kind), kind)
-	case gitprovider.IsGit(conn.Kind) && (conn.ReportStatus || conn.TriggerMode == "poll" || conn.TriggerMode == "both"):
+	case gitprovider.KeptOnServer(conn):
 		return fmt.Errorf("connection '%s' polls its host or reports status, so a step cannot use it", name)
 	}
 	return nil
@@ -595,6 +595,19 @@ func (s *Server) pipelineChecks(c *call) error {
 	return s.writeBranches(ctx, c, b.Repo, probe)
 }
 
+// remoteBranches answers the branches of repo, read from its host as a check is.
+func (s *Server) remoteBranches(c *call, repo string, remote gitprovider.Remote) error {
+	release, err := s.admitCheck(c)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(c.ctx(), 2*time.Minute)
+	defer cancel()
+	// ls-remote needs no mirror folder, so the repository may not exist yet: 0 names none.
+	return s.writeBranches(ctx, c, repo, s.opts.Mirrors.Mirror(0, remote))
+}
+
 // writeBranches answers the branches of the repository at probe, read by ls-remote: the host's
 // default branch, or the first of main, master and the list when the host named no usable HEAD;
 // at most maxCheckBranches names, the default branch among them, and truncated when the list was
@@ -681,15 +694,7 @@ func (s *Server) environmentBranches(c *call) error {
 	if err != nil {
 		return badRequest("repo: %v", err)
 	}
-	release, err := s.admitCheck(c)
-	if err != nil {
-		return err
-	}
-	defer release()
-	ctx, cancel := context.WithTimeout(c.ctx(), 2*time.Minute)
-	defer cancel()
-	// ls-remote needs no mirror folder, so the repository may not exist yet: 0 names none.
-	return s.writeBranches(ctx, c, b.Repo, s.opts.Mirrors.Mirror(0, remote))
+	return s.remoteBranches(c, b.Repo, remote)
 }
 
 // checkConnection loads the git connection a check names, which the caller must be able to see.
@@ -786,8 +791,8 @@ func validCheckTarget(branch, file string) error {
 	if gitprovider.CheckRef("refs/heads/"+branch) != nil {
 		return badRequest("branch must be a branch name")
 	}
-	if file != path.Clean(file) || path.IsAbs(file) || strings.HasPrefix(file, "../") || len(file) > 255 || strings.ContainsAny(file, "\n\r\x00") {
-		return badRequest("yamlPath must be a clean path inside the repository")
+	if err := checkYAMLPath(file); err != nil {
+		return err
 	}
 	if ext := strings.ToLower(path.Ext(file)); ext != ".yml" && ext != ".yaml" {
 		return badRequest("yamlPath must name a .yml or .yaml file")

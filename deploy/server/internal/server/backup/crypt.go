@@ -227,20 +227,11 @@ func (w *writer) seal(final bool) error {
 
 var errNotBackup = errors.New("not a Minzo backup file")
 
-// readMagic reads the file's first bytes and returns the format they name.
-func readMagic(r io.Reader) (int, error) {
-	m := make([]byte, len(magic))
-	if _, err := io.ReadFull(r, m); err != nil || string(m) != magic {
-		return 0, errNotBackup
-	}
-	return format, nil
-}
-
 // ReadHeader reads the cleartext header and the sealed file key from r, leaving r at the first chunk.
 func ReadHeader(r io.Reader) (h Header, raw, sealed []byte, err error) {
-	magicFormat, err := readMagic(r)
-	if err != nil {
-		return h, nil, nil, err
+	m := make([]byte, len(magic))
+	if _, err := io.ReadFull(r, m); err != nil || string(m) != magic {
+		return h, nil, nil, errNotBackup
 	}
 	read := func() ([]byte, error) {
 		var n uint32
@@ -266,8 +257,8 @@ func ReadHeader(r io.Reader) (h Header, raw, sealed []byte, err error) {
 	// The magic is outside the HPKE info and the chunks' additional data, so this check is the only
 	// thing binding it to the header: a file that starts as one format and claims another is
 	// refused, rather than read as whichever of the two suits it.
-	if h.Format != magicFormat {
-		return h, nil, nil, fmt.Errorf("the backup file starts as format %d but its header says format %d", magicFormat, h.Format)
+	if h.Format != format {
+		return h, nil, nil, fmt.Errorf("the backup file starts as format %d but its header says format %d", format, h.Format)
 	}
 	return h, raw, sealed, nil
 }

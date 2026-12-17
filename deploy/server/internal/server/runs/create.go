@@ -252,7 +252,7 @@ func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]strin
 			}
 			e.Run = pinned.ID
 		default:
-			newest, err := store.NewestSucceededRun(ctx, c.DB, project, r.Source, fullRef(cmp.Or(r.Branch, src.DefaultBranch)))
+			newest, err := store.NewestSucceededRun(ctx, c.DB, project, r.Source, compiler.FullRef(cmp.Or(r.Branch, src.DefaultBranch)))
 			if err == nil {
 				e.Run = newest.ID
 			} else if !errors.Is(err, store.ErrNotFound) {
@@ -449,7 +449,7 @@ func Predefined(run store.Run, pl store.Pipeline, conn store.Connection, publicU
 // withBranch sets the ref a run builds: the default branch for "", refs/heads/ before a short name,
 // and refs/pull/<n>/head for a pull request (AS1).
 func withBranch(req Request) Request {
-	req.Branch = fullRef(cmp.Or(req.Branch, req.Pipeline.DefaultBranch))
+	req.Branch = compiler.FullRef(cmp.Or(req.Branch, req.Pipeline.DefaultBranch))
 	if pr := req.PullRequest; pr != nil {
 		req.Branch = fmt.Sprintf("refs/pull/%d/head", pr.Number)
 	}

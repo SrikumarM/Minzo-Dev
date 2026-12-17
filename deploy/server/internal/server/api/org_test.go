@@ -11,21 +11,9 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
-// seedLogo gives the install a one-pixel PNG so the public logo route answers 200.
-func seedLogo(f *fixtures) {
-	f.e.pool.Exec(ctx, "UPDATE org_settings SET logo = $1, logo_type = 'image/png' WHERE id", []byte("\x89PNG\r\n\x1a\n"))
-}
-
 // orgMatrixRows covers the organization tier routes (rebrand R2–R4): the public identity and logo,
 // and the settings and brandings only a holder of the org permissions may reach.
 func orgMatrixRows() []matrixRow {
-	minzoID := func(f *fixtures) int64 {
-		var id int64
-		if err := f.e.pool.QueryRow(ctx, "SELECT id FROM brandings WHERE lower(name) = 'minzo default'").Scan(&id); err != nil {
-			f.e.t.Fatal(err)
-		}
-		return id
-	}
 	custom := func(f *fixtures) int64 {
 		id, err := store.CreateBranding(ctx, f.e.pool,
 			store.Branding{Name: "cust" + f.next(), AppName: "Cust App", Font: "geist", Radius: "10px", Light: json.RawMessage("{}"), Dark: json.RawMessage("{}")}, f.target.ID)
@@ -34,19 +22,14 @@ func orgMatrixRows() []matrixRow {
 		}
 		return id
 	}
-	settingsBody := func(f *fixtures) map[string]any {
-		id := strconv.FormatInt(minzoID(f), 10)
-		return map[string]any{"appName": "Minzo Dev", "activeBrandingId": id, "defaultBrandingId": id,
-			"defaults": map[string]any{}, "locks": map[string]any{}}
-	}
+	settingsBody := map[string]any{"defaults": map[string]any{}, "locks": map[string]any{}}
 	brandBody := func(f *fixtures) map[string]any {
 		return map[string]any{"name": "nb" + f.next(), "appName": "NB App", "font": "geist", "radius": "10px", "light": map[string]any{}, "dark": map[string]any{}}
 	}
 	return []matrixRow{
 		{"GET", "/api/org/identity", "yyyyyyyy", static("/api/org/identity", nil)},
-		{"GET", "/api/org/logo", "yyyyyyyy", func(f *fixtures, _ store.User) (string, any) { seedLogo(f); return "/api/org/logo", nil }},
 		{"GET", "/api/org/settings", "ynnnnnnn", static("/api/org/settings", nil)},
-		{"PUT", "/api/org/settings", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/org/settings", settingsBody(f) }},
+		{"PUT", "/api/org/settings", "ynnnnnnn", static("/api/org/settings", settingsBody)},
 		{"GET", "/api/org/smtp", "ynnnnnnn", static("/api/org/smtp", nil)},
 		{"PUT", "/api/org/smtp", "ynnnnnnn", static("/api/org/smtp", map[string]any{"host": "", "port": 587, "tls": "starttls", "from": "", "username": ""})},
 		// email is off here, so admin gets 200 {"ok": false}; everyone else 403 at the gate
@@ -54,8 +37,6 @@ func orgMatrixRows() []matrixRow {
 		// a JSON body is not a valid image, so admin gets 400 past the gates; everyone else 403
 		{"GET", "/api/org/mcp", "ynnnnnnn", static("/api/org/mcp", nil)},
 		{"PUT", "/api/org/mcp", "ynnnnnnn", static("/api/org/mcp", map[string]any{"enabled": true})},
-		{"POST", "/api/org/logo", "vnnnnnnn", static("/api/org/logo", map[string]string{"not": "an image"})},
-		{"DELETE", "/api/org/logo", "ynnnnnnn", static("/api/org/logo", nil)},
 		{"GET", "/api/org/brandings", "ynnnnnnn", static("/api/org/brandings", nil)},
 		{"PUT", "/api/org/active-branding", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/org/active-branding", map[string]any{"brandingId": strconv.FormatInt(custom(f), 10)}
@@ -118,4 +99,24 @@ func TestBrandingAppName(t *testing.T) {
 	}
 	save("PUT", "/api/org/brandings/"+itoa(id), long).want(http.StatusOK)
 	save("PUT", "/api/org/brandings/"+itoa(id), long+" it").want(http.StatusBadRequest)
+}
+
+// Saving the preferences leaves the branding that was applied meanwhile alone.
+func TestOrgSettingsKeepBranding(t *testing.T) {
+	e := newEnv(t)
+	u := e.user("admin", global("admin"))
+	admin := e.token(u)
+	id, err := store.CreateBranding(ctx, e.pool, store.Branding{Name: "cust", AppName: "Cust App", Font: "geist", Radius: "10px",
+		Light: json.RawMessage("{}"), Dark: json.RawMessage("{}")}, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(path string, body any) resp {
+		return e.do(req{method: "PUT", path: path, bearer: admin, body: body})
+	}
+	put("/api/org/active-branding", map[string]any{"brandingId": itoa(id)}).want(http.StatusOK)
+	put("/api/org/settings", map[string]any{"defaults": map[string]any{"theme": "dark"}, "locks": map[string]any{}}).want(http.StatusOK)
+	if s, err := store.GetOrgSettings(ctx, e.pool); err != nil || s.ActiveBrandingID != id {
+		t.Fatalf("settings %+v, %v; want branding %d", s, err, id)
+	}
 }

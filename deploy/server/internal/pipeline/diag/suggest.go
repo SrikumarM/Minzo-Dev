@@ -92,3 +92,11 @@ func editDistance(a, b string) int {
 	}
 	return prev[len(b)]
 }
+
+// DidYouMean is the end of an "unknown name" message: the closest candidate, or "" when none is close.
+func DidYouMean(word string, candidates []string) string {
+	if s := Suggest(word, candidates); s != "" {
+		return "; did you mean '" + s + "'?"
+	}
+	return ""
+}

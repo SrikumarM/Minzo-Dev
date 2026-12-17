@@ -262,7 +262,7 @@ func (s *Server) myMFA(c *call) error {
 func (s *Server) startMFA(c *call) error {
 	u := c.p.User
 	if !u.LocalLogin {
-		return refusal(http.StatusConflict, "sso_account", "this account signs in through single sign-on, whose provider asks for the second factor")
+		return refused(http.StatusConflict, "sso_account", "this account signs in through single sign-on, whose provider asks for the second factor")
 	}
 	secret := auth.NewTOTPSecret()
 	err := store.StartMFA(c.ctx(), s.pool, u.ID, s.opts.Sealer.Seal(mfaSecretPurpose, secret))
@@ -330,7 +330,7 @@ func (s *Server) disableMFA(c *call) error {
 	}
 	u := c.p.User
 	if u.RequireMFA {
-		return refusal(http.StatusConflict, "mfa_required", "an administrator requires a second factor for local accounts")
+		return refused(http.StatusConflict, "mfa_required", "an administrator requires a second factor for local accounts")
 	}
 	if err := s.limit(c.ctx(), u.ID, u.Username, auth.ClientAddr(c.r, s.proxies), false); err != nil {
 		return err
@@ -357,7 +357,7 @@ func (s *Server) disableMFA(c *call) error {
 
 // errOwnMFA refuses the admin paths on the caller's own factor: they skip the password and code
 // the My account paths ask for, so a stolen admin session could otherwise drop the factor.
-var errOwnMFA = refusal(http.StatusConflict, "own_account", "manage your own second factor on My account")
+var errOwnMFA = refused(http.StatusConflict, "own_account", "manage your own second factor on My account")
 
 // resetMFA removes a user's second factor, for a user who lost the device and the recovery codes,
 // and ends the user's sessions. Like a password reset it takes over the account, so it needs the
@@ -371,7 +371,7 @@ func (s *Server) resetMFA(c *call) error {
 		return errOwnMFA
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
-		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+		if u, err = lockUser(c, tx, u.ID); err != nil {
 			return err
 		}
 		if err := s.coversRoles(c, u.Roles); err != nil {
@@ -477,7 +477,7 @@ func (s *Server) resetMyMFA(c *call) error {
 	}
 	u := c.p.User
 	if !u.LocalLogin {
-		return refusal(http.StatusConflict, "sso_account", "this account signs in through single sign-on, whose provider asks for the second factor")
+		return refused(http.StatusConflict, "sso_account", "this account signs in through single sign-on, whose provider asks for the second factor")
 	}
 	if err := s.limit(c.ctx(), u.ID, u.Username, auth.ClientAddr(c.r, s.proxies), false); err != nil {
 		return err
@@ -540,7 +540,7 @@ func (s *Server) adminResyncMFA(c *call) error {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
-		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+		if u, err = lockUser(c, tx, u.ID); err != nil {
 			return err
 		}
 		if err := s.coversRoles(c, u.Roles); err != nil {

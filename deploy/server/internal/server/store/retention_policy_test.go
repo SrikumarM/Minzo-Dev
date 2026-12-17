@@ -241,13 +241,13 @@ func TestCachePolicy(t *testing.T) {
 	}
 	add("old", 1, 10, nil)
 	add("young", 1, 2, nil)
-	if n, err := store.ExpireCache(ctx, pool, 7); err != nil || n != 1 || !slices.Equal(keys(), []string{"young"}) {
+	if n, err := store.ExpireCache(ctx, pool); err != nil || n != 1 || !slices.Equal(keys(), []string{"young"}) {
 		t.Fatalf("default 7 days: %d %v %v", n, keys(), err)
 	}
 	if err := store.SetPolicy(ctx, pool, store.RetentionScope{}, store.Policy{CacheDays: ip(1)}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := store.ExpireCache(ctx, pool, 7); n != 1 || len(keys()) != 0 {
+	if n, _ := store.ExpireCache(ctx, pool); n != 1 || len(keys()) != 0 {
 		t.Fatalf("policy 1 day: %d %v", n, keys())
 	}
 	if err := store.SetPolicy(ctx, pool, store.RetentionScope{}, store.Policy{CacheDays: ip(0), CacheMaxMB: ip(10)}, 0); err != nil {
@@ -256,7 +256,7 @@ func TestCachePolicy(t *testing.T) {
 	three := 3
 	add("a-used-long-ago", 6, 30, nil) // saved 30 days ago, never restored
 	add("b-restored", 6, 30, &three)   // saved 30 days ago, restored 3 days ago: more recently used
-	if n, _ := store.ExpireCache(ctx, pool, 7); n != 0 {
+	if n, _ := store.ExpireCache(ctx, pool); n != 0 {
 		t.Fatalf("cache_days 0 never expires: %d", n)
 	}
 	if n, err := store.EvictCache(ctx, pool); err != nil || n != 1 || !slices.Equal(keys(), []string{"b-restored"}) {

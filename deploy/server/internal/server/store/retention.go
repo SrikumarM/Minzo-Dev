@@ -202,19 +202,17 @@ func EffectivePolicy(ctx context.Context, db DB, s RetentionScope) (effective, i
 
 // effPolicy is the one SQL definition of the policy in force for each pipeline, shared by the run
 // pruner, its dry run and the cache passes, so none can disagree. It defines the CTE eff
-// (pipeline_id, keep_runs, keep_days, cache_days, cache_max_mb); cacheDays is the SQL for the
-// default cache age.
-func effPolicy(cacheDays string) string {
-	return `eff AS (SELECT p.id AS pipeline_id,
+// (pipeline_id, keep_runs, keep_days, cache_days, cache_max_mb). A cache entry is kept 7 days when no
+// policy says (R14, ADR 0037).
+const effPolicy = `eff AS (SELECT p.id AS pipeline_id,
 			coalesce(pp.keep_runs, jp.keep_runs, gp.keep_runs, 0) AS keep_runs,
 			coalesce(pp.keep_days, jp.keep_days, gp.keep_days, 0) AS keep_days,
-			coalesce(pp.cache_days, jp.cache_days, gp.cache_days, ` + cacheDays + `) AS cache_days,
+			coalesce(pp.cache_days, jp.cache_days, gp.cache_days, 7) AS cache_days,
 			coalesce(pp.cache_max_mb, jp.cache_max_mb, gp.cache_max_mb, 0) AS cache_max_mb
 		FROM pipelines p
 		LEFT JOIN retention_policies pp ON pp.pipeline_id = p.id
 		LEFT JOIN retention_policies jp ON jp.project_id = p.project_id
 		LEFT JOIN retention_policies gp ON gp.project_id IS NULL AND gp.pipeline_id IS NULL)`
-}
 
 // RetentionActive reports whether any level of the policy limits runs, so a pass can end at once.
 func RetentionActive(ctx context.Context, db DB) (bool, error) {
@@ -232,7 +230,7 @@ func RetentionActive(ctx context.Context, db DB) (bool, error) {
 // current deployment, a redeploy source, a pinned resource) and any run that is not completed.
 // The pruner and the dry run both read this one query.
 func RetentionCandidates(ctx context.Context, db DB, scope RetentionScope, after int64, limit int) ([]int64, error) {
-	rows, err := db.Query(ctx, `WITH `+derivedLeases("")+`, `+effPolicy("7")+`,
+	rows, err := db.Query(ctx, `WITH `+derivedLeases("")+`, `+effPolicy+`,
 		blocked AS (SELECT run_id FROM held UNION SELECT run_id FROM run_leases),
 		ranked AS (SELECT r.id, r.finished_at, e.keep_runs, e.keep_days,
 				row_number() OVER (PARTITION BY r.pipeline_id ORDER BY r.id DESC) AS rn
@@ -309,14 +307,14 @@ func CandidateRuns(ctx context.Context, db DB, ids, list []int64, vis Visibility
 }
 
 // ExpireCache deletes the cache entries saved more than their pipeline's cache_days ago
-// (defaultDays where the policy sets none; 0: never) and marks their objects due for deletion now,
+// (0: never) and marks their objects due for deletion now,
 // so the sweep deletes them (R14). It returns how many entries it deleted.
-func ExpireCache(ctx context.Context, db DB, defaultDays int) (int64, error) {
-	tag, err := db.Exec(ctx, `WITH `+effPolicy("$1::int")+`,
+func ExpireCache(ctx context.Context, db DB) (int64, error) {
+	tag, err := db.Exec(ctx, `WITH `+effPolicy+`,
 		gone AS (DELETE FROM cache_entries c USING eff e WHERE e.pipeline_id = c.pipeline_id AND e.cache_days > 0
 			AND c.created_at < now() - make_interval(days => e.cache_days) RETURNING c.object_key)
 		INSERT INTO object_deletions (object_key, due_at) SELECT object_key, now() FROM gone
-		ON CONFLICT (object_key) DO UPDATE SET due_at = least(object_deletions.due_at, now())`, defaultDays)
+		ON CONFLICT (object_key) DO UPDATE SET due_at = least(object_deletions.due_at, now())`)
 	return tag.RowsAffected(), err
 }
 
@@ -325,7 +323,7 @@ func ExpireCache(ctx context.Context, db DB, defaultDays int) (int64, error) {
 // cache entries beyond that size (an entry is used when saved or restored) and marks their objects
 // due for deletion now. It returns how many entries it deleted.
 func EvictCache(ctx context.Context, db DB) (int64, error) {
-	tag, err := db.Exec(ctx, `WITH `+effPolicy("7")+`,
+	tag, err := db.Exec(ctx, `WITH `+effPolicy+`,
 		ranked AS (SELECT c.id, e.cache_max_mb, sum(c.size) OVER (PARTITION BY c.pipeline_id
 				ORDER BY coalesce(c.last_used_at, c.created_at) DESC, c.id DESC) AS running
 			FROM cache_entries c JOIN eff e ON e.pipeline_id = c.pipeline_id WHERE e.cache_max_mb > 0),

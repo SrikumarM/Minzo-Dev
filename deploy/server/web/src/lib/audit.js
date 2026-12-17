@@ -245,6 +245,7 @@ const SAY = {
   'org.logo_update': 'Changed the logo.',
   'org.mcp_update': 'Changed the MCP setting.',
   'org.settings_update': 'Changed the organization settings.',
+  'org.smtp_test': 'Tested the email settings.',
   'org.smtp_update': 'Changed the email settings.',
   'pipeline.yaml.commit': 'Committed the YAML of pipeline',
   'request.approve': 'Approved:',

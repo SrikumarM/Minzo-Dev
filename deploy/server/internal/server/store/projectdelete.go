@@ -35,12 +35,6 @@ func (u ProjectUse) InUse() bool {
 		len(u.Resources) > 0 || len(u.SyncConnections) > 0 || u.SSOMappings > 0
 }
 
-// Blocked reports whether the delete is refused however it is asked: a run has not finished, a run
-// elsewhere still reads the project's artifacts, or a run_finished event of it is not handled yet.
-func (u ProjectUse) Blocked() bool {
-	return u.ActiveRuns > 0 || u.DownstreamActive > 0 || u.Finishing > 0
-}
-
 // ProjectNameByID returns the stored spelling of project id. ErrNotFound: no such project.
 func ProjectNameByID(ctx context.Context, db DB, id int64) (string, error) {
 	var name string

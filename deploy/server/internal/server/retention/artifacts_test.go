@@ -72,7 +72,7 @@ func TestArtifactRetention(t *testing.T) {
 	}
 	f.redeployOf(old[0])
 	p := pruner(f, objs, 30, 2)
-	if err := p.Pass(ctx); err != nil {
+	if _, err := p.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for i, run := range old {
@@ -81,7 +81,7 @@ func TestArtifactRetention(t *testing.T) {
 		}
 	}
 	f.due()
-	if err := p.Pass(ctx); err != nil {
+	if _, err := p.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := objs.Get(fmt.Sprint("k/", old[1])); ok {
@@ -131,13 +131,13 @@ func TestArtifactSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := NewArtifactPruner(f.pool, failing, slog.New(slog.NewTextHandler(io.Discard, nil)), ArtifactOptions{})
-	if err := p.Pass(ctx); err != nil {
+	if _, err := p.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := objs.Get("orphan"); !ok {
 		t.Fatal("a failed delete removed the object")
 	}
-	if err := p.Pass(ctx); err != nil {
+	if _, err := p.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := objs.Get("orphan"); ok {
@@ -196,7 +196,7 @@ func TestArtifactRetentionPins(t *testing.T) {
 	}
 	// A redeploy of raced lands between the candidate query and its prune.
 	f.redeployOf(raced)
-	if err := pruner(f, objs, 30, 2).Pass(ctx); err != nil {
+	if _, err := pruner(f, objs, 30, 2).Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for _, run := range []int64{byRunning, byKept, bySource, raced, kept, source} {
@@ -229,14 +229,14 @@ func TestArtifactRetentionCap(t *testing.T) {
 	}
 	p := NewArtifactPruner(f.pool, objs, slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ArtifactOptions{PassRuns: 2, Pause: time.Millisecond})
-	n, err := p.pass(ctx)
+	n, err := p.Pass(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 || pruned() != 2 {
 		t.Fatalf("first pass considered %d and pruned %d runs, want 2 and 2 (the cap)", n, pruned())
 	}
-	if _, err := p.pass(ctx); err != nil {
+	if _, err := p.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if pruned() != 4 {
@@ -256,14 +256,14 @@ func TestCacheRetention(t *testing.T) {
 		objs.Put(key, []byte("x"))
 	}
 	p := pruner(f, objs, 0, 10)
-	if err := p.Pass(ctx); err != nil {
+	if _, err := p.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if n := f.count("SELECT count(*) FROM cache_entries WHERE object_key = 'cache/old'"); n != 0 {
 		t.Error("the old entry was kept")
 	}
 	f.due()
-	if err := p.Pass(ctx); err != nil {
+	if _, err := p.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := objs.Get("cache/old"); ok {

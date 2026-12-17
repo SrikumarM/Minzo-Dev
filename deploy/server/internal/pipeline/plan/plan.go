@@ -6,8 +6,6 @@
 package plan
 
 import (
-	"bytes"
-	"encoding/json"
 	"strings"
 
 	"minzo.dev/minzo/internal/protocol"
@@ -233,17 +231,4 @@ type Step struct {
 	// A checkout step: the repository alias and the options as written.
 	Repository string            `json:"repository,omitempty"`
 	Checkout   map[string]string `json:"checkout,omitempty"`
-}
-
-// Encode writes p as indented JSON. Lists keep their order and map keys are sorted, so the
-// same Plan always gives the same bytes.
-func Encode(p *Plan) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(p); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
 }

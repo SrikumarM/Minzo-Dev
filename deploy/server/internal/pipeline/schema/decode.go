@@ -102,13 +102,13 @@ func (b *builder) errorf(at diag.Pos, format string, args ...any) { b.l.Errorf(a
 func (b *builder) fields(n *ytree.Node, level string, allowed []string, what string) map[string]*ytree.Node {
 	out := map[string]*ytree.Node{}
 	if n.Kind != ytree.Map {
-		b.errorf(n.Pos, "%s must be a mapping, not %s", what, describe(n))
+		b.errorf(n.Pos, "%s must be a mapping, not %s", what, ytree.Describe(n))
 		return out
 	}
 	for _, p := range n.Pairs {
 		k := p.Key.Value
 		switch {
-		case contains(allowed, k):
+		case slices.Contains(allowed, k):
 			out[k] = p.Value
 		case rejected[level+"."+k] != "":
 			b.errorf(p.Key.Pos, "'%s.%s' is not supported: %s", level, k, rejected[level+"."+k])
@@ -132,7 +132,7 @@ func (b *builder) root(n *ytree.Node) *plan.Plan {
 	}
 	var shape *ytree.Pair
 	for i, p := range n.Pairs {
-		if !contains([]string{"stages", "jobs", "steps"}, p.Key.Value) {
+		if !slices.Contains([]string{"stages", "jobs", "steps"}, p.Key.Value) {
 			continue
 		}
 		if shape != nil {
@@ -530,7 +530,7 @@ func (b *builder) matrix(n *ytree.Node) *plan.Strategy {
 				}
 				for _, vp := range p.Value.Pairs {
 					if vp.Value.Kind != ytree.Scalar {
-						b.errorf(vp.Value.Pos, "matrix variable '%s' must be text, not %s", vp.Key.Value, describe(vp.Value))
+						b.errorf(vp.Value.Pos, "matrix variable '%s' must be text, not %s", vp.Key.Value, ytree.Describe(vp.Value))
 						continue
 					}
 					b.checkVarName(vp.Key)
@@ -539,10 +539,17 @@ func (b *builder) matrix(n *ytree.Node) *plan.Strategy {
 				}
 				s.Matrix = append(s.Matrix, leg)
 			}
+			if len(s.Matrix) > MaxJobsPerStage {
+				b.errorf(v.Pos, "a matrix makes at most %d jobs", MaxJobsPerStage)
+			}
 		}
 		s.MaxParallel = b.number(f["maxParallel"], len(s.Matrix))
 	} else if v := f["parallel"]; v != nil {
 		s.Parallel = b.number(v, 1)
+		if s.Parallel > MaxJobsPerStage { // each slot is a job: an unbounded number would exhaust the scheduler
+			b.errorf(v.Pos, "parallel makes at most %d jobs", MaxJobsPerStage)
+			s.Parallel = 1
+		}
 		if f["maxParallel"] != nil {
 			s.MaxParallel = b.number(f["maxParallel"], s.Parallel)
 		}
@@ -622,7 +629,7 @@ func (b *builder) deployment(j *plan.Job, f map[string]*ytree.Node, poolNode *yt
 				of := b.fields(on, "on", onKeys, "on")
 				for _, name := range onKeys {
 					if v := of[name]; v != nil {
-						d.Hooks[hookNames[name]] = b.hook(v, "on."+name)
+						d.Hooks[outcomeHooks[name]] = b.hook(v, "on."+name)
 					}
 				}
 			}
@@ -631,7 +638,7 @@ func (b *builder) deployment(j *plan.Job, f map[string]*ytree.Node, poolNode *yt
 		case "matrix", "parallel":
 			b.errorf(p.Key.Pos, "'strategy.%s' is not allowed on a deployment", k)
 		default:
-			b.errorf(p.Key.Pos, "unknown deployment strategy '%s'%s", k, didYouMean(k, []string{"runOnce", "rolling"}))
+			b.errorf(p.Key.Pos, "unknown deployment strategy '%s'%s", k, diag.DidYouMean(k, []string{"runOnce", "rolling"}))
 		}
 	}
 	if d.Strategy == "" {
@@ -742,7 +749,7 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 	}
 	var kind *ytree.Pair
 	for i, p := range n.Pairs {
-		if !contains(stepKinds, p.Key.Value) {
+		if !slices.Contains(stepKinds, p.Key.Value) {
 			continue
 		}
 		if kind != nil {
@@ -785,7 +792,6 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 	f := b.fields(n, level, allowed, "a '"+k+"' step")
 
 	s = &plan.Step{
-		Name:                    "",
 		Condition:               b.condition(f["condition"]),
 		ContinueOnError:         b.boolean(f["continueOnError"], false),
 		Enabled:                 b.boolean(f["enabled"], true),
@@ -822,7 +828,7 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 		return b.checkout(s, f, value), false
 	}
 	if value.Kind != ytree.Scalar {
-		b.errorf(value.Pos, "'%s' must be text, not %s", k, describe(value))
+		b.errorf(value.Pos, "'%s' must be text, not %s", k, ytree.Describe(value))
 		return nil, false
 	}
 	ts := &TaskStep{RefPos: kind.Key.Pos, At: n.Pos, Server: server, PipelineAliases: b.pipelines}
@@ -831,7 +837,7 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 			return
 		}
 		if v.Kind != ytree.Scalar {
-			b.errorf(v.Pos, "'%s' must be text, not %s", name, describe(v))
+			b.errorf(v.Pos, "'%s' must be text, not %s", name, ytree.Describe(v))
 			return
 		}
 		at := v.Pos
@@ -871,7 +877,7 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 			return nil, true
 		}
 		ts.Ref = "ArtifactDownload@1"
-		if value.Value != "current" && !contains(b.pipelines, value.Value) {
+		if value.Value != "current" && !slices.Contains(b.pipelines, value.Value) {
 			b.errorf(value.Pos, "download '%s' needs a pipeline resource named '%s', or 'current' or 'none'", value.Value, value.Value)
 		}
 		in("buildType", value, kind.Key)
@@ -918,9 +924,9 @@ func (b *builder) checkout(s *plan.Step, f map[string]*ytree.Node, value *ytree.
 	switch {
 	case alias == "none":
 		return nil
-	case alias != "self" && !contains(b.repos, alias):
+	case alias != "self" && !slices.Contains(b.repos, alias):
 		b.errorf(value.Pos, "checkout '%s' needs a repository resource named '%s', or 'self' or 'none'", alias, alias)
-	case contains(b.libraries, alias):
+	case slices.Contains(b.libraries, alias):
 		b.errorf(value.Pos, "checkout '%s' names a template library, which has no files to check out; use it only in template references", alias)
 	}
 	s.Kind, s.Repository = plan.StepCheckout, alias
@@ -1053,7 +1059,7 @@ func (b *builder) variables(n *ytree.Node) []plan.Variable {
 			return
 		}
 		if v.Kind != ytree.Scalar {
-			b.errorf(v.Pos, "variable '%s' must be text, not %s", k.Value, describe(v))
+			b.errorf(v.Pos, "variable '%s' must be text, not %s", k.Value, ytree.Describe(v))
 			return
 		}
 		val, runtime := v.Value, false
@@ -1166,7 +1172,7 @@ func (b *builder) resources(n *ytree.Node) ([]plan.Pipeline, []plan.Container) {
 			if t := pf["tags"]; t != nil {
 				p.Tags = b.stringList(t, "tags")
 			}
-			if contains(b.pipelines, p.Alias) {
+			if slices.Contains(b.pipelines, p.Alias) {
 				b.errorf(pf["pipeline"].Pos, "pipeline resource '%s' is declared twice", p.Alias)
 			}
 			b.pipelines = append(b.pipelines, p.Alias)
@@ -1208,7 +1214,7 @@ func (b *builder) name(n *ytree.Node, what string) string {
 
 func (b *builder) text(n *ytree.Node, what string) string {
 	if n.Kind != ytree.Scalar {
-		b.errorf(n.Pos, "%s must be text, not %s", what, describe(n))
+		b.errorf(n.Pos, "%s must be text, not %s", what, ytree.Describe(n))
 		return ""
 	}
 	return n.Value
@@ -1231,7 +1237,7 @@ func (b *builder) boolean(n *ytree.Node, def bool) bool {
 	case n.Kind == ytree.Scalar && strings.EqualFold(n.Value, "false"):
 		return false
 	}
-	b.errorf(n.Pos, "must be true or false, not %s", describe(n))
+	b.errorf(n.Pos, "must be true or false, not %s", ytree.Describe(n))
 	return def
 }
 
@@ -1244,7 +1250,7 @@ func (b *builder) number(n *ytree.Node, def int) int {
 			return v
 		}
 	}
-	b.errorf(n.Pos, "must be a whole number, not %s", describe(n))
+	b.errorf(n.Pos, "must be a whole number, not %s", ytree.Describe(n))
 	return def
 }
 
@@ -1252,10 +1258,10 @@ func (b *builder) oneOf(n *ytree.Node, def string, allowed ...string) string {
 	if n == nil {
 		return def
 	}
-	if n.Kind == ytree.Scalar && contains(allowed, n.Value) {
+	if n.Kind == ytree.Scalar && slices.Contains(allowed, n.Value) {
 		return n.Value
 	}
-	b.errorf(n.Pos, "must be %s, not %s", strings.Join(allowed, " or "), describe(n))
+	b.errorf(n.Pos, "must be %s, not %s", strings.Join(allowed, " or "), ytree.Describe(n))
 	return def
 }
 
@@ -1271,7 +1277,7 @@ func (b *builder) stringList(n *ytree.Node, what string) []string {
 			out = append(out, b.text(it, what+" entry"))
 		}
 	default:
-		b.errorf(n.Pos, "%s must be text or a list, not %s", what, describe(n))
+		b.errorf(n.Pos, "%s must be text or a list, not %s", what, ytree.Describe(n))
 	}
 	return out
 }
@@ -1308,32 +1314,4 @@ func data(n *ytree.Node) any {
 		return l
 	}
 	return n.Value
-}
-
-func describe(n *ytree.Node) string {
-	switch {
-	case n.Kind == ytree.Map:
-		return "a mapping"
-	case n.Kind == ytree.List:
-		return "a list"
-	case n.IsNull():
-		return "an empty value"
-	}
-	return "'" + n.Value + "'"
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
-func didYouMean(word string, candidates []string) string {
-	if s := diag.Suggest(word, candidates); s != "" {
-		return "; did you mean '" + s + "'?"
-	}
-	return ""
 }

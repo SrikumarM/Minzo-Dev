@@ -238,3 +238,29 @@ func TestHeartbeatOffersTheRequestedVersion(t *testing.T) {
 		t.Fatalf("an agent asked for 1.5.0 was offered %+v", got)
 	}
 }
+
+// TestAgentUpdateVersionGone: the requested build was replaced on the server before the agent asked
+// for it. The request fails, and the agent takes jobs again instead of staying drained for ever.
+func TestAgentUpdateVersionGone(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64"), []byte("release"), 0o755)
+	sidecar := filepath.Join(dir, "minzo-client-linux-amd64.version")
+	os.WriteFile(sidecar, []byte("1.2.0"), 0o644)
+	e := newEnvWith(t, Options{AgentDir: dir, AgentVersion: "1.0.0"})
+	admin := e.token(e.user("admin", global("admin")))
+	store.CreatePool(ctx, e.pool, "linux", "", false)
+	id, secret := e.agent(e.regToken(store.RegToken{Name: "t", AllowedPools: []string{"linux"}}), "a1", "linux")
+	idle := protocol.HeartbeatRequest{Status: protocol.StatusIdle, Version: "1.0.0"}
+	e.heartbeat(secret, idle).want(http.StatusOK)
+	e.do(req{method: "POST", path: "/api/agents/" + itoa(id) + "/update", bearer: admin}).want(http.StatusAccepted)
+
+	os.WriteFile(sidecar, []byte("1.3.0"), 0o644)
+	if got := e.heartbeat(secret, idle).want(http.StatusOK).json(); got["update"] != nil {
+		t.Fatalf("handed out %v", got["update"])
+	}
+	if a, err := store.AgentByID(ctx, e.pool, id); err != nil || a.UpdateStatus != "failed" || a.UpdateError == "" {
+		t.Fatalf("agent %+v, %v", a, err)
+	}
+	store.CreateDispatch(ctx, e.pool, store.NewDispatch{PoolID: e.poolID("linux")})
+	e.do(req{method: "GET", path: agentAPI + "/jobs/next?wait=1", bearer: secret}).want(http.StatusOK)
+}

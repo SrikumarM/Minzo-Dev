@@ -4,7 +4,6 @@ package api
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -802,15 +801,7 @@ func (s *Server) templateBranches(c *call) error {
 	if err != nil {
 		return badRequest("%v", err)
 	}
-	release, err := s.admitCheck(c)
-	if err != nil {
-		return err
-	}
-	defer release()
-	ctx, cancel := context.WithTimeout(c.ctx(), 2*time.Minute)
-	defer cancel()
-	// ls-remote needs no mirror folder, so the repository may not exist yet: 0 names none.
-	return s.writeBranches(ctx, c, repo, s.opts.Mirrors.Mirror(0, remote))
+	return s.remoteBranches(c, repo, remote)
 }
 
 // pushTemplates commits the library's head version into the folder of a branch as one commit by

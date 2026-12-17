@@ -50,10 +50,10 @@ Field names in the response examples follow the data model. The examples show th
 | Timestamps | RFC 3339, UTC: `2026-10-20T08:40:02Z` |
 | Auth, browser | Session cookie from `POST /api/auth/login` (`HttpOnly`, `Secure`, `SameSite=Strict`) |
 | Auth, scripts | `Authorization: Bearer <api token>` |
-| CSRF | Login and the other routes that need no sign-in (the two logo images excepted), and every mutation (`POST`, `PUT`, `PATCH`, `DELETE`) authenticated by the session cookie, send `X-Requested-With: minzo`. Calls with an API token do not need it |
+| CSRF | Login and the other routes that need no sign-in (a branding's logo image excepted), and every mutation (`POST`, `PUT`, `PATCH`, `DELETE`) authenticated by the session cookie, send `X-Requested-With: minzo`. Calls with an API token do not need it |
 | Permissions | Every route declares its permission, a catalogue id such as `runs.view` ([GET /api/permissions](#get-apipermissions)), checked by `rbac.Require`. See [../rbac.md](../rbac.md#enforcement) |
 | Own scope | A role grants a permission at All or at Own. At Own, a list keeps only the caller's own items, an item outside the caller's view scope answers `404 not_found` as if it did not exist, and an action on a visible item the caller does not own answers `403 own_scope` ([../rbac.md](../rbac.md#scopes-all-and-own)) |
-| Bodies | At most 1 MiB. Unknown fields are rejected with `400 bad_request` |
+| Bodies | At most 1 MiB, also `400 bad_request` when larger; the routes that take a pipeline's YAML text to commit or keep as a draft, at most 41 MiB; a file upload names its own limit. Unknown fields are rejected with `400 bad_request` |
 | Names | A project, pool, environment or folder segment is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique without regard to case: a second name that differs only by case is `409 conflict` with the words "names ignore case". Wherever a request names one (a path, a `project` query or body field, an agent registration, a token's pools and environments, a plan's `pool:` and `environment:`), any case reaches the same object, and answers show the stored spelling |
 
 A typical script call:
@@ -533,7 +533,7 @@ Permission: `pipelines.create`. The caller becomes the pipeline's creator, so it
 | `folder` | Optional; `""` (the root) when absent. Up to 8 names separated by `/`, each following the project name rule (1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit), at most 255 characters in all. A segment that matches a stored folder without regard to case is stored in that folder's spelling |
 | `repo` | Repository path under the connection URL ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)); `project/repo` on `ms-git-repos` |
 | `defaultBranch` | Required. `main` or `refs/heads/main`; stored and returned short |
-| `yamlPath` | Required. Path of the pipeline file in the repository |
+| `yamlPath` | Required. Path of the pipeline file in the repository: a clean path, at most 255 characters |
 | `statusName` | Optional, 1 to 100 characters. It defaults to `name` |
 | `settings.variables` | Optional. Pipeline-settings variables, name to value ([../variables.md](../variables.md#queue-time-and-pipeline-settings-variables)) |
 
@@ -543,7 +543,7 @@ Before it answers, the server checks the repository and the default branch with 
 
 Response `201 Created`: the pipeline object, as in the list. Errors:
 
-- `400 bad_request`: a `folder` that breaks its rule, a `name` or `statusName` of the wrong length, a missing `yamlPath`, an invalid `defaultBranch`, or an invalid `repo` path.
+- `400 bad_request`: a `folder` that breaks its rule, a `name` or `statusName` of the wrong length, a `yamlPath` that is missing or not a clean path (`/ci.yml`, `./ci.yml`, `../ci.yml`), an invalid `defaultBranch`, or an invalid `repo` path.
 - `404 not_found`: the project has no such connection, or the caller cannot see it under `connections.view` (at Own, a connection they did not create). Before M14b this was `422`.
 - `409 conflict`: the name exists in the project, or another pipeline on the same host repository uses the `statusName`.
 - `422 unprocessable`: the connection is not a git kind, the repository cannot be read (unreachable host, wrong token, unknown repository), or it has no such branch.
@@ -641,7 +641,7 @@ Permission: `pipelines.edit`. Commits the pipeline's YAML file to a branch of it
 {"branch": "main", "commit": "3f2a…", "yaml": "trigger:\n  - main\n…", "message": "Run the tests on Linux"}
 ```
 
-`commit` is the full SHA the editor read the file at; the new commit's parent is that commit and the push is a fast-forward, so a branch that has new commits since is `409 conflict` and nothing on the host changes. `branch` defaults to the default branch. `message` defaults to "Update `<yamlPath>`", at most 2,000 bytes. `yaml` is at most the YAML size limit; it is not compiled first. The commit's author and committer are the caller: their display name, else their username, and their email, else `<username>@ci.invalid`. The host's branch policies apply: a protected branch or a token without write access refuses the push, which is `502 bad_gateway` with the host's reason (TD-144). The push fires the host's webhook like any push, so the triggers it matches start runs; a commit to the default branch also queues a rules refresh. Response `200 OK` with `{"branch": "main", "commit": "<new SHA>"}`; the caller's draft of the pipeline is removed. Audited as `pipeline.yaml.commit`, with the project, the name, the repository, the branch, the path and the commit.
+`commit` is the full SHA the editor read the file at; the new commit's parent is that commit and the push is a fast-forward, so a branch that has new commits since is `409 conflict` and nothing on the host changes. `branch` defaults to the default branch. `message` defaults to "Update `<yamlPath>`", at most 2,000 bytes. `yaml` is at most 20 MiB, the YAML size limit of a run; it is not compiled first. The commit's author and committer are the caller: their display name, else their username, and their email, else `<username>@ci.invalid`. The host's branch policies apply: a protected branch or a token without write access refuses the push, which is `502 bad_gateway` with the host's reason (TD-144). The push fires the host's webhook like any push, so the triggers it matches start runs; a commit to the default branch also queues a rules refresh. Response `200 OK` with `{"branch": "main", "commit": "<new SHA>"}`; the caller's draft of the pipeline is removed. Audited as `pipeline.yaml.commit`, with the project, the name, the repository, the branch, the path and the commit.
 
 Errors: `400 bad_request` (a field that breaks its rule, or a `yaml` equal to the file at `commit`), `403 forbidden` (no `pipelines.edit`), `403 own_scope` (`pipelines.edit` at Own on a pipeline the caller did not create), `404 not_found`, `409 conflict` (the branch moved), `502 bad_gateway` (the host refused the push or could not be reached).
 
@@ -3426,7 +3426,7 @@ Permission: `backups.manage`. Body `{"name", "kind", "destinationId", "cron", "k
 
 ### PUT /api/backups/jobs/{id}
 
-Permission: `backups.manage`. Replaces the job with the body, checked as on create. The job keeps its kind: `kind` in the body is ignored. Answers `200`.
+Permission: `backups.manage`. Replaces the job with the body, checked as on create. The job keeps its kind: `kind` in the body is ignored. A job that has a backup, or one that runs or waits, keeps its destination, where its backups are: another `destinationId` is `409 in_use`. Delete the job and make a new one to move it. Answers `200`.
 
 ### DELETE /api/backups/jobs/{id}
 
@@ -3588,16 +3588,12 @@ Public, no session. The application name, the logo URL (`null` when none is set)
 
 It exposes only the name, the logo and token values, never counts, user lists or anything sensitive.
 
-### GET /api/org/logo
-
-Public, no session. The stored logo bytes with their media type and an `ETag`; `304` on a matching `If-None-Match`, `404` when no logo is set. Served same-origin because the Content-Security-Policy's `img-src` allows only `'self'`.
-
 ### GET /api/org/settings
 
-Permission: `org.view`. The identity, defaults, locks and the active and default branding ids:
+Permission: `org.view`. The defaults, locks and the active and default branding ids:
 
 ```json
-{ "appName": "Minzo Dev", "hasLogo": false, "activeBrandingId": "1", "defaultBrandingId": "1",
+{ "activeBrandingId": "1", "defaultBrandingId": "1",
   "defaults": { "theme": "system", "font": "org", "textSize": "default", "landingPage": "dashboard", "pageSize": 10,
     "timeZone": "", "timeFormat": "auto", "dateFormat": "medium", "timestamps": "relative" },
   "locks": { "timeZone": true, "timeFormat": true, "dateFormat": true, "timestamps": true,
@@ -3606,7 +3602,7 @@ Permission: `org.view`. The identity, defaults, locks and the active and default
 
 ### PUT /api/org/settings
 
-Permission: `org.settings.manage`. Body as the answer (without `hasLogo`). `appName` is 1 to 60 characters; the defaults are validated with the same enums as a user's preferences; `activeBrandingId` and `defaultBrandingId` must name brandings. Answers the whole row. A locked field stops users overriding that preference on their own account. Audited as `org.settings_update`.
+Permission: `org.settings.manage`. Body `{"defaults": {…}, "locks": {…}}`, both as in the answer above and both whole. The defaults are validated with the same enums as a user's preferences. The brandings have their own routes below. Answers the whole row. A locked field stops users overriding that preference on their own account. Audited as `org.settings_update`.
 
 ### GET /api/org/smtp
 
@@ -3639,7 +3635,7 @@ Permission: `org.settings.manage`. Sends a test email, using the stored settings
 { "to": "someone@example.internal" }
 ```
 
-Answers `200` with `{"ok": true}` on success, or `{"ok": false, "error": "why"}` when the message could not be sent. A malformed `to` is `400`.
+Answers `200` with `{"ok": true}` on success, or `{"ok": false, "error": "why"}` when the message could not be sent. A malformed `to` is `400`. Audited as `org.smtp_test`, with the address, `ok` and the error.
 
 ### GET /api/org/mcp
 
@@ -3654,14 +3650,6 @@ On by default. The switch is stored in the database (migration 0063), so every r
 ### PUT /api/org/mcp
 
 Permission: `org.settings.manage`. Body `{"enabled": false}` turns the endpoint off, `true` turns it on; a body without `enabled` is `400`. Answers as `GET /api/org/mcp`. Audited as `org.mcp_update`.
-
-### POST /api/org/logo
-
-Permission: `org.settings.manage`. The request body is the raw image bytes; the type is read from the magic bytes and must be PNG, JPEG or WebP (SVG is refused), at most 256 KB. Answers `{"logoUrl": "/api/org/logo", "logoType": "image/png"}`. Audited as `org.logo_update`.
-
-### DELETE /api/org/logo
-
-Permission: `org.settings.manage`. Clears the logo; the wordmark falls back to the product mark. `204`. Audited as `org.logo_delete`.
 
 ### GET /api/org/brandings
 

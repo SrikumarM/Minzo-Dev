@@ -8,7 +8,6 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Branding is one named look: a font, a corner radius and the light and dark token overrides it
@@ -28,18 +27,10 @@ type Branding struct {
 // OrgSettings is the one-row organization document (rebrand R2–R4): the application identity, the
 // appearance and regional defaults with their per-field locks, and the active and default branding.
 type OrgSettings struct {
-	AppName           string          `json:"appName"`
-	HasLogo           bool            `json:"hasLogo"`
-	LogoType          string          `json:"logoType,omitempty"`
 	ActiveBrandingID  int64           `json:"activeBrandingId,string"`
 	DefaultBrandingID int64           `json:"defaultBrandingId,string"`
 	Defaults          json.RawMessage `json:"defaults"`
 	Locks             json.RawMessage `json:"locks"`
-}
-
-func isUnique(err error) bool {
-	var pe *pgconn.PgError
-	return errors.As(err, &pe) && pe.Code == "23505"
 }
 
 // ListBrandings returns every branding, the seeded ones first, then by name.
@@ -77,10 +68,7 @@ func CreateBranding(ctx context.Context, db DB, b Branding, byUser int64) (int64
 	var id int64
 	err := db.QueryRow(ctx, `INSERT INTO brandings (name, app_name, font, radius, light, dark, created_by_user_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, b.Name, b.AppName, b.Font, b.Radius, b.Light, b.Dark, byUser).Scan(&id)
-	if isUnique(err) {
-		return 0, ErrConflict
-	}
-	return id, err
+	return id, conflict(err)
 }
 
 // UpdateBranding changes a branding's name, font, radius and token maps. Seeded rows may be edited
@@ -88,11 +76,8 @@ func CreateBranding(ctx context.Context, db DB, b Branding, byUser int64) (int64
 func UpdateBranding(ctx context.Context, db DB, b Branding) error {
 	tag, err := db.Exec(ctx, `UPDATE brandings SET name = $2, app_name = $3, font = $4, radius = $5, light = $6, dark = $7, updated_at = now()
 		WHERE id = $1`, b.ID, b.Name, b.AppName, b.Font, b.Radius, b.Light, b.Dark)
-	if isUnique(err) {
-		return ErrConflict
-	}
 	if err != nil {
-		return err
+		return conflict(err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -156,28 +141,22 @@ func SetBrandingLogo(ctx context.Context, db DB, id int64, data []byte, typ stri
 // GetOrgSettings returns the single settings row.
 func GetOrgSettings(ctx context.Context, db DB) (OrgSettings, error) {
 	var s OrgSettings
-	var logoType *string
 	// A null active/default branding (its row was deleted) resolves to the seeded Minzo default.
-	err := db.QueryRow(ctx, `SELECT app_name, logo IS NOT NULL, logo_type,
-		COALESCE(active_branding_id, (SELECT id FROM brandings WHERE is_seeded AND lower(name) = 'minzo default')),
+	err := db.QueryRow(ctx, `SELECT COALESCE(active_branding_id, (SELECT id FROM brandings WHERE is_seeded AND lower(name) = 'minzo default')),
 		COALESCE(default_branding_id, (SELECT id FROM brandings WHERE is_seeded AND lower(name) = 'minzo default')),
 		defaults, locks FROM org_settings WHERE id`).
-		Scan(&s.AppName, &s.HasLogo, &logoType, &s.ActiveBrandingID, &s.DefaultBrandingID, &s.Defaults, &s.Locks)
+		Scan(&s.ActiveBrandingID, &s.DefaultBrandingID, &s.Defaults, &s.Locks)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
-	}
-	if logoType != nil {
-		s.LogoType = *logoType
 	}
 	return s, err
 }
 
-// UpdateOrgSettings replaces the identity, defaults, locks and branding selection. It does not
-// touch the logo; SetLogo does that.
-func UpdateOrgSettings(ctx context.Context, db DB, s OrgSettings, byUser int64) error {
-	tag, err := db.Exec(ctx, `UPDATE org_settings SET app_name = $1, active_branding_id = $2, default_branding_id = $3,
-		defaults = $4, locks = $5, updated_at = now(), updated_by_user_id = $6 WHERE id`,
-		s.AppName, s.ActiveBrandingID, s.DefaultBrandingID, s.Defaults, s.Locks, byUser)
+// UpdateOrgSettings replaces the defaults and locks. The brandings have their own writes
+// (SetActiveBranding, SetDefaultBranding).
+func UpdateOrgSettings(ctx context.Context, db DB, defaults, locks json.RawMessage, byUser int64) error {
+	tag, err := db.Exec(ctx, `UPDATE org_settings SET defaults = $1, locks = $2, updated_at = now(), updated_by_user_id = $3 WHERE id`,
+		defaults, locks, byUser)
 	if err != nil {
 		return err
 	}
@@ -232,29 +211,4 @@ func setBranding(ctx context.Context, db DB, col string, id, byUser int64) error
 		return ErrNotFound
 	}
 	return nil
-}
-
-// Logo returns the stored logo bytes and its media type, both empty when none is set.
-func Logo(ctx context.Context, db DB) ([]byte, string, error) {
-	var data []byte
-	var typ *string
-	err := db.QueryRow(ctx, `SELECT logo, logo_type FROM org_settings WHERE id`).Scan(&data, &typ)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", ErrNotFound
-	}
-	if typ == nil {
-		return nil, "", err
-	}
-	return data, *typ, err
-}
-
-// SetLogo stores the logo bytes and media type, or clears both when data is nil.
-func SetLogo(ctx context.Context, db DB, data []byte, typ string, byUser int64) error {
-	var t *string
-	var d []byte
-	if data != nil {
-		t, d = &typ, data
-	}
-	_, err := db.Exec(ctx, `UPDATE org_settings SET logo = $1, logo_type = $2, updated_at = now(), updated_by_user_id = $3 WHERE id`, d, t, byUser)
-	return err
 }

@@ -160,7 +160,7 @@ func TestProjectUseOf(t *testing.T) {
 		u.Folders != 2 || u.Channels != 1 || u.Libraries != 1 || u.RoleUsers != 3 {
 		t.Errorf("counts %+v", u)
 	}
-	if u.Runs != 0 || u.ActiveRuns != 0 || u.DownstreamActive != 0 || u.Finishing != 0 || u.Blocked() {
+	if u.Runs != 0 || u.ActiveRuns != 0 || u.DownstreamActive != 0 || u.Finishing != 0 {
 		t.Errorf("runs %+v", u)
 	}
 	// SHOP in another case is this project: names are unique ignoring case.
@@ -183,7 +183,7 @@ func TestProjectUseOf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u, err := store.ProjectUseOf(ctx, pool, empty.ID, "fresh"); err != nil || u.InUse() || u.Blocked() {
+	if u, err := store.ProjectUseOf(ctx, pool, empty.ID, "fresh"); err != nil || u.InUse() {
 		t.Errorf("a fresh project: %+v, %v", u, err)
 	}
 }

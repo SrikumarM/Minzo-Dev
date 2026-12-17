@@ -77,7 +77,7 @@ func TestLeases(t *testing.T) {
 	}
 
 	want := map[int64][]string{
-		source.ID: {store.LeaseRedeploySource}, resource.ID: {store.LeasePinnedResource}, deployed.ID: {store.LeaseEnvironment},
+		source.ID: {store.LeaseRedeploySource}, resource.ID: {"pinned_resource"}, deployed.ID: {store.LeaseEnvironment},
 		pinned.ID: {store.LeasePin}, plain.ID: nil, recentA.ID: {store.LeaseRecent}, recentB.ID: {store.LeaseRecent},
 	}
 	for id, kinds := range want {
@@ -218,5 +218,35 @@ func TestPinCapUnderConcurrency(t *testing.T) {
 	var n int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM run_leases").Scan(&n); err != nil || n != store.MaxPinsPerPipeline {
 		t.Fatalf("%d pins, %v", n, err)
+	}
+}
+
+// TestLeasePerPoolAgent: each agent of a pool resource keeps the run it last took, also when the
+// newest run went to another agent of the pool.
+func TestLeasePerPoolAgent(t *testing.T) {
+	pool := storetest.New(t)
+	pl := runPipeline(t, pool)
+	deploy := mustPool(t, pool, "deploy")
+	env := mustEnvironment(t, pool, "platform", "staging")
+	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"deploy"}})
+	registerTagged(t, pool, tok, "a1", "deploy", nil)
+	registerTagged(t, pool, tok, "a2", "deploy", nil)
+	res, err := addPoolResource(pool, env.ID, deploy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := func(agent string) store.Run {
+		r := deployRun(t, pool, pl, "staging", leg{"Succeeded", []target{{res.ID, "Succeeded", agent}}})
+		finishRun(t, pool, r.ID, "Succeeded", 0)
+		return r
+	}
+	replaced, first, second := to("a1"), to("a1"), to("a2")
+	for _, c := range []struct {
+		run  store.Run
+		held bool
+	}{{replaced, false}, {first, true}, {second, true}} {
+		if got := leaseKinds(t, pool, c.run.ID, 0); slices.Contains(got, store.LeaseEnvironment) != c.held {
+			t.Errorf("run %d leases %v, want an environment lease: %v", c.run.ID, got, c.held)
+		}
 	}
 }

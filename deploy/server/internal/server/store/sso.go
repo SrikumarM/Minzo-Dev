@@ -127,7 +127,7 @@ func CheckAuthSettings(s AuthSettings) error {
 }
 
 // AuthChanges names the keys that differ between before and after, in AuthRanges order with the
-// two switches first; the auth.settings_update audit row carries them.
+// switches first; the auth.settings_update audit row carries them.
 func AuthChanges(before, after AuthSettings) []string {
 	keys := []string{}
 	for _, b := range authBools {
@@ -169,6 +169,14 @@ func GetAuthSettings(ctx context.Context, db DB) (AuthSettings, error) {
 	}
 	err := db.QueryRow(ctx, "SELECT "+authCols+" FROM auth_settings").Scan(dest...)
 	return s, err
+}
+
+// LockAuthSettings is GetAuthSettings with the row locked, for a change that keeps what it does not name.
+func LockAuthSettings(ctx context.Context, tx pgx.Tx) (AuthSettings, error) {
+	if _, err := tx.Exec(ctx, "SELECT FROM auth_settings FOR UPDATE"); err != nil {
+		return AuthSettings{}, err
+	}
+	return GetAuthSettings(ctx, tx)
 }
 
 // SetAuthSettings replaces the sign-in settings and the policy. A value outside its range is
