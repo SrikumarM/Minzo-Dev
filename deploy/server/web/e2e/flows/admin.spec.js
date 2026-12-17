@@ -130,7 +130,10 @@ test.describe('as admin', () => {
     await dialog.getByRole('button', { name: 'Create role' }).click();
     await expect(toast(page, 'Role Web helper created')).toBeVisible();
     const row = page.getByRole('row').filter({ hasText: 'web_helper' });
-    await expect(row.getByText('Project only', { exact: true })).toBeVisible();
+    const places = (r) => r.getByRole('cell').nth(1);
+    await expect(places(row)).toHaveText('Project');
+    await expect(places(page.getByRole('row').filter({ hasText: 'release_manager' }))).toHaveText('GlobalProject');
+    await shot(page, 'roles-list');
 
     await page.goto('/user-management/users');
     await page.getByRole('button', { name: 'New user' }).click();
@@ -172,7 +175,7 @@ test.describe('as admin', () => {
     await edit.getByRole('button', { name: 'Save role' }).click();
     await expect(edit.getByRole('alert')).toContainText('helper.goh');
     await edit.getByRole('button', { name: 'Cancel' }).click();
-    await expect(row.getByText('Project only', { exact: true })).toBeVisible();
+    await expect(places(row)).toHaveText('Project');
   });
 
   test('AE5: the last Admin cannot set their own global role to Viewer, and nothing changes', async ({ page }) => {

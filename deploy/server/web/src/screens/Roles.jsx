@@ -31,6 +31,23 @@ const PLACES = [
 ];
 const placeOf = (id) => PLACES.find((p) => p.id === id);
 
+// Places shows where a role can be given, one chip for each place.
+function Places({ assignable }) {
+  return (
+    <span className="inline-flex gap-1">
+      {[['global', 'Global', 'global'], ['project', 'Project', 'projects']].map(
+        ([id, label, icon]) =>
+          ['both', id].includes(assignable) && (
+            <span key={id} className="inline-flex items-center gap-1 rounded-chip bg-tint px-[7px] py-px text-xs font-semibold whitespace-nowrap text-ink-2">
+              <Glyph name={icon} size={12} />
+              {label}
+            </span>
+          ),
+      )}
+    </span>
+  );
+}
+
 // screenIds is every permission id shown under one editor screen (across its areas).
 const screenIds = (s) => s.areas.flatMap((a) => a.entries.map((e) => e.id));
 
@@ -78,7 +95,7 @@ export default function Roles({ session }) {
       <Toolbar searchLabel="Search roles" search={search} onSearch={setSearch} count={roles.data && `${shown(roles.data).length} of ${roles.data.items.length} roles`} />
       <Panel poll={roles} empty={(d) => shown(d).length === 0} emptyText="No role matches the search.">
         {(d) => (
-          <Table label="Roles" head={['Role', { label: 'Permissions', num: true }, { label: 'Users', num: true }, '']}>
+          <Table label="Roles" head={['Role', 'Can be used', { label: 'Permissions', num: true }, { label: 'Users', num: true }, '']}>
             {shown(d).map((r) => {
               const locked = r.id === ADMIN;
               return (
@@ -88,10 +105,12 @@ export default function Roles({ session }) {
                       <span className="font-semibold">{r.name}</span>
                       <span className="font-mono text-xs text-ink-2">{r.id}</span>
                       {locked && <Chip lamp="disabled">Locked</Chip>}
-                      {r.assignable !== 'both' && <span className="rounded-chip bg-tint px-[7px] py-px text-xs font-semibold text-ink-2">{placeOf(r.assignable).label}</span>}
                     </span>
                     {r.description && <span className="mt-0.5 block max-w-[72ch] text-[12.5px] text-ink-2">{r.description}</span>}
                     {locked && <span className="mt-0.5 block max-w-[72ch] text-[12.5px] text-ink-2">{LOCKED}</span>}
+                  </td>
+                  <td>
+                    <Places assignable={r.assignable} />
                   </td>
                   <td className="num">{locked ? 'All' : Object.keys(r.grants ?? {}).length}</td>
                   <td className="num">{r.holders?.length ?? 0}</td>
