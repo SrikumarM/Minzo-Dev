@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // CodeEditor: a YAML code editor on CodeMirror 6 (ADR 0027). Highlighting, line numbers, folding,
-// bracket matching, search and replace, multiple cursors, undo, comment toggling and Tab indentation
+// bracket matching, search and replace (drawn by EditorFind.jsx), multiple cursors, undo, comment toggling and Tab indentation
 // come from the setup below (the codemirror package's basicSetup, copied and adjusted: no
 // rectangularSelection and no crosshairCursor, so box selection has one trigger, Alt+Shift, not also
 // plain Alt-drag, and plain Alt no longer turns the pointer into a "+"). This file adds column (box)
@@ -21,6 +21,7 @@
 // /api/tasks list, for task-name and input completion), templates (the parameters of the templates the
 // text calls, from the last check; they complete and fill in a call's parameters).
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { EditorView } from 'codemirror';
 import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, drawSelection, dropCursor, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, highlightWhitespace, hoverTooltip, keymap, lineNumbers, ViewPlugin } from '@codemirror/view';
@@ -28,7 +29,7 @@ import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, c
 import { cursorMatchingBracket, defaultKeymap, deleteLine, deleteToLineEnd, deleteToLineStart, history, historyKeymap, indentLess, indentSelection, lineComment, lineUncomment, moveLineDown, moveLineUp, redoSelection, toggleComment, undoSelection } from '@codemirror/commands';
 import { bracketMatching, defaultHighlightStyle, foldAll, foldGutter, foldKeymap, getIndentUnit, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, lintKeymap } from '@codemirror/lint';
-import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap, searchPanelOpen, selectMatches, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
+import { getSearchQuery, gotoLine, highlightSelectionMatches, openSearchPanel, search, searchKeymap, searchPanelOpen, selectMatches, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
 import { yaml } from '@codemirror/lang-yaml';
 import { tags } from '@lezer/highlight';
 import { boxMove, boxRanges } from '../lib/editorbox.js';
@@ -36,7 +37,9 @@ import { change, duplicate, insertLine, newline, tab } from '../lib/editorcomman
 import { activeGuide, guideLevels } from '../lib/indentguides.js';
 import { format, problems } from '../lib/yamlformat.js';
 import { completionsAt, contextAt } from '../lib/pipelineSchema.js';
+import { findCount } from '../lib/editorfind.js';
 import { loadZoom, saveZoom, stepZoom, ZOOM_DEFAULT } from '../lib/editorzoom.js';
+import { EditorFind, findTheme } from './EditorFind.jsx';
 import { Glyph } from './Glyph.jsx';
 import { Tip } from './Tip.jsx';
 
@@ -368,6 +371,10 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   const height = useRef(new Compartment());
   const [stat, setStat] = useState({ ln: 1, col: 1, sel: 0, cursors: 1 });
   const [showSpaces, setShowSpaces] = useState(false);
+  // The open find panel ({dom, query, count}), or null. CodeMirror opens and closes it; its content is
+  // a portal into dom, below.
+  const [find, setFind] = useState(null);
+  const [replacing, setReplacing] = useState(false);
   const [full, setFull] = useState(false);
 
   // heightExt sets the editor's size: normally capped at 75vh with the caller's minHeight; full
@@ -449,7 +456,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         { key: 'Mod-Shift-Backspace', preventDefault: true, run: deleteToLineStart },
         { key: 'Mod-Shift-Delete', preventDefault: true, run: deleteToLineEnd },
         { key: 'Mod-g', preventDefault: true, run: gotoLine },
-        { key: 'Mod-h', mac: 'Mod-Alt-f', preventDefault: true, run: openSearchPanel },
+        { key: 'Mod-h', mac: 'Mod-Alt-f', scope: 'editor search-panel', preventDefault: true, run: (v) => (setReplacing(true), openSearchPanel(v)) },
         { key: 'Alt-0', preventDefault: true, run: foldAll },
         { key: 'Shift-Alt-0', preventDefault: true, run: unfoldAll },
       ]),
@@ -500,6 +507,20 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
           }),
         ]
       : [];
+    const findPanel = (v) => {
+      const dom = document.createElement('div');
+      dom.className = 'cm-find';
+      const show = (state) => setFind({ dom, query: getSearchQuery(state), count: findCount(state, getSearchQuery(state)) });
+      return {
+        dom,
+        top: true,
+        mount: () => show(v.state),
+        update: (u) => {
+          if (u.docChanged || u.selectionSet || getSearchQuery(u.state) !== getSearchQuery(u.startState)) show(u.state);
+        },
+        destroy: () => setFind(null),
+      };
+    };
     // In a shadow root CodeMirror styles itself with constructed style sheets instead of a <style>
     // element, which the server's Content-Security-Policy (style-src 'self') refuses.
     const root = host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' });
@@ -524,6 +545,8 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
           lint,
           lintGutter(),
           theme,
+          search({ createPanel: findPanel }),
+          findTheme,
           height.current.of(heightExt(false)),
           EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false' }),
           editable.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
@@ -654,6 +677,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         </Tip>
       </div>
       <div ref={host} data-editor="yaml" className={full ? 'min-h-0 flex-1' : undefined} />
+      {find && createPortal(<EditorFind view={view.current} query={find.query} count={find.count} readOnly={readOnly} replacing={replacing} onReplacing={setReplacing} />, find.dom)}
       <div role="group" aria-label="Editor status" className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-ink-2 tabular-nums">
         <span>
           Ln {stat.ln}, Col {stat.col}

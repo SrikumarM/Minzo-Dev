@@ -243,6 +243,67 @@ test('indent guides follow the nesting, the status bar shows the caret and the k
   await expect(editor).toBeVisible();
 });
 
+test('find and replace floats at the top right, counts the matches and replaces them', async ({ page }) => {
+  const { editor, lines } = await open(page, 'env: dev\nstage: Dev\nname: devices\nlast: dev\n');
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('ControlOrMeta+f');
+  const panel = page.getByRole('search', { name: 'Find in the file' });
+  const find = panel.getByRole('textbox', { name: 'Find', exact: true });
+  const count = panel.getByRole('status');
+  await expect(find).toBeFocused();
+  await page.keyboard.type('dev');
+  await expect(count).toHaveText('4 found');
+  await page.keyboard.press('Enter');
+  await expect(count).toHaveText('1 of 4');
+  await page.keyboard.press('Shift+Enter');
+  await expect(count).toHaveText('4 of 4');
+
+  // over the text at the right, and the text does not move
+  const cm = await page.locator('.cm-editor').boundingBox();
+  const box = await panel.boundingBox();
+  expect(box.y - cm.y).toBeLessThan(16);
+  expect(cm.x + cm.width - (box.x + box.width)).toBeLessThan(32);
+  expect((await lines.nth(0).boundingBox()).y).toBeLessThan(box.y + box.height);
+
+  await panel.getByRole('button', { name: 'Match case' }).click();
+  await expect(count).toHaveText('3 of 3');
+  await panel.getByRole('button', { name: 'Whole word' }).click();
+  await expect(count).toHaveText('2 of 2');
+  await shot(page, 'editor-find');
+
+  // Ctrl+H from inside the panel opens the replace row
+  await find.click();
+  await page.keyboard.press('Control+h');
+  await panel.getByRole('textbox', { name: 'Replace with' }).fill('test');
+  await shot(page, 'editor-replace');
+  await panel.getByRole('button', { name: 'Replace this match' }).click();
+  await expect(lines.nth(3)).toHaveText('last: test');
+  await expect(count).toHaveText('1 of 1');
+  await panel.getByRole('button', { name: 'Replace all' }).click();
+  await expect(lines.nth(0)).toHaveText('env: test');
+  await expect(lines.nth(2)).toHaveText('name: devices');
+  await expect(count).toHaveText('No matches');
+  await expect(panel.getByRole('button', { name: 'Next match' })).toBeDisabled();
+
+  // Esc closes it and the text has the keys again; Ctrl+F takes the selected word
+  await find.click();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  await lines.nth(2).getByText('devices').dblclick();
+  await page.keyboard.press('ControlOrMeta+f');
+  await expect(find).toHaveValue('devices');
+  await expect(count).toHaveText('1 of 1');
+
+  // in a narrow editor the panel has a strip of its own above the text
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrow = await panel.boundingBox();
+  expect((await lines.nth(0).boundingBox()).y).toBeGreaterThanOrEqual(narrow.y + narrow.height);
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await shot(page, 'editor-find-phone');
+});
+
 test('full screen fills the viewport, the outline jumps to a line, and Visualize draws a stage arrow', async ({ page }) => {
   const yaml = `pool: linux
 stages:
