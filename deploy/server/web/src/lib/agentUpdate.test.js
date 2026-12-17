@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { updateBusy, updateChip } from './agentUpdate.js';
+import { agentsEvery, updateBusy, updateChip } from './agentUpdate.js';
 
 test('updateChip', () => {
   assert.deepEqual(updateChip({ updateStatus: 'failed' }), { lamp: 'failed', label: 'Failed' });
@@ -23,4 +23,10 @@ test('updateChip', () => {
 
 test('updateBusy: only an update on its way hides the Update button', () => {
   assert.deepEqual(['pending', 'updating', 'done', 'failed', ''].map((updateStatus) => updateBusy({ updateStatus })), [true, true, false, false, false]);
+});
+
+test('agentsEvery: fast while an update moves, not while it waits for an offline agent', () => {
+  const every = (updateStatus, status = 'idle') => agentsEvery([{ status: 'idle', updateStatus: '' }, { status, updateStatus }]);
+  assert.deepEqual([every('pending'), every('updating'), every('updating', 'offline')], [3000, 3000, 3000]);
+  assert.deepEqual([every('pending', 'offline'), every('done'), every('failed'), agentsEvery()], [15000, 15000, 15000, 15000]);
 });

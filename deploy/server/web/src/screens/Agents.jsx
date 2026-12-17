@@ -8,7 +8,7 @@ import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { capabilitiesText, parseCapabilities } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
-import { updateBusy, updateChip } from '../lib/agentUpdate.js';
+import { agentsEvery, updateBusy, updateChip } from '../lib/agentUpdate.js';
 import { compareVersions, newestFirst } from '../lib/agentVersions.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -43,11 +43,10 @@ export default function Agents({ session, query: address }) {
   const [filter, setFilter] = useState({ pool: address?.get('pool') || '', status: '' });
   const [search, setSearch] = useState('');
   const query = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
-  const polled = usePoll(() => everyPage(`/api/agents?${query}`), 15000, [query]);
+  const last = useRef(undefined); // the last list read
+  const polled = usePoll(async (signal) => (last.current = await everyPage(`/api/agents?${query}`, signal)), agentsEvery(last.current?.items), [query]);
   // A filter change restarts the poll with no data, which would swap the panel's body, filters
   // included, for "Loading" and drop keyboard focus; the previous list stays until the new one lands.
-  const last = useRef(undefined);
-  if (polled.data) last.current = polled.data;
   const agents = { ...polled, data: polled.data ?? (polled.error ? undefined : last.current) };
   const [open, setOpen] = useState(null); // the id of the agent whose dialog is open
   const [updating, setUpdating] = useState(null); // the agent the update dialog asks about

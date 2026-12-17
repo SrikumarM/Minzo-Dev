@@ -74,6 +74,30 @@ test('Update agent in the dialog and the Update button in the list ask for the a
   expect(posts).toHaveLength(2);
 });
 
+test('an update changes state on screen without a reload', async ({ page }) => {
+  let updateStatus = '';
+  await page.route('**/api/agents?*', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    const done = updateStatus === 'done';
+    for (const a of body.items) if (a.name === 'spare-01') Object.assign(a, { status: 'idle', updateStatus, updateAvailable: !done, updateError: '' });
+    await route.fulfill({ response: res, body: JSON.stringify(body) });
+  });
+  await page.route('**/api/agents/*/update', (route) => {
+    updateStatus = 'pending';
+    return route.fulfill({ status: 202, body: '' });
+  });
+  await page.goto('/agents');
+  const row = page.getByRole('row').filter({ hasText: 'spare-01' });
+  await row.getByRole('button', { name: 'Update spare-01' }).click();
+  await expect(row).toContainText('Pending');
+  await expect(row.getByRole('button', { name: 'Update spare-01' })).toHaveCount(0);
+  updateStatus = 'updating';
+  await expect(row).toContainText('Updating'); // within the 5 s of an expect, so the fast poll ran
+  updateStatus = 'done';
+  await expect(row).toContainText('Current');
+});
+
 test('a pool opens a dialog with Info and a Jobs tab that adds the Agent column', async ({ page }) => {
   await jobsApi(page, '**/api/pools/*/jobs*');
   await page.goto('/pools');

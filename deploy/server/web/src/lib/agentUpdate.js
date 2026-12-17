@@ -17,6 +17,12 @@ const BY_STATUS = {
 // good, so neither may hide the Update button of a newer version.
 export const updateBusy = (a) => a.updateStatus === 'pending' || a.updateStatus === 'updating';
 
+// agentsEvery is how often the Agents list is read, in ms: fast while an update moves, so Pending,
+// Updating and Current follow one another on screen. An update that waits for an offline agent does
+// not count: it can wait for days.
+export const agentsEvery = (agents = []) =>
+  agents.some((a) => a.updateStatus === 'updating' || (a.updateStatus === 'pending' && a.status !== 'offline')) ? 3000 : 15000;
+
 export function updateChip(a) {
   const back = a.updateVersion && a.version && compareVersions(a.updateVersion, a.version) < 0;
   if (updateBusy(a)) {
