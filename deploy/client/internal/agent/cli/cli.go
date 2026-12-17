@@ -213,6 +213,9 @@ func isServiceAction(s string) bool {
 
 func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) string) int {
 	dir := agent.ConfigDir(getenv)
+	if d, err := filepath.Abs(dir); err == nil { // the service does not start in this folder
+		dir = d
+	}
 	name := serviceName(dir, getenv)
 	// name prints the service name, so the install scripts never build it themselves.
 	if action == "name" {
@@ -245,7 +248,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 		return exitOK
 	}
 	if action == "uninstall" {
-		if err := service.Uninstall(dir, name); err != nil {
+		if err := service.Uninstall(name); err != nil {
 			fmt.Fprintln(stderr, product.Exe()+": service uninstall:", err)
 			return exitFailed
 		}

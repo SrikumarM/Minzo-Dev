@@ -107,11 +107,15 @@ func runFileCopy(ctx context.Context, s *stepRun) (string, error) {
 }
 
 // copyFile copies the file src, of info fi, to dst. An existing dst is removed first, its
-// read-only bit cleared, so a read-only target is replaced on Windows too (KTD2).
+// read-only bit cleared, so a read-only target is replaced on Windows too (KTD2). A dst that is src
+// itself stays as it is.
 func copyFile(ctx context.Context, src, dst string, fi fs.FileInfo, keepTime bool) error {
 	if old, err := os.Lstat(dst); err == nil {
 		if old.IsDir() {
 			return fmt.Errorf("%s is a folder", dst)
+		}
+		if to, err := os.Stat(dst); err == nil && os.SameFile(fi, to) {
+			return nil
 		}
 		if err := removeAll(dst); err != nil {
 			return err

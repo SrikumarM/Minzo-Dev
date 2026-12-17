@@ -184,7 +184,7 @@ func xcodebuildPiped(s *stepRun, argv []string, dir string, env []string, pretty
 // xcodeDeveloperDir for specifyPath, the folder in XCODE_<version>_DEVELOPER_DIR for a version.
 func xcodeEnv(s *stepRun) ([]string, error) {
 	var dir string
-	switch v := inputOr(s, "xcodeVersion", "default"); v {
+	switch v := pick(inputOr(s, "xcodeVersion", "default"), "default", "specifyPath"); v {
 	case "default":
 		return s.env, nil
 	case "specifyPath":
@@ -213,7 +213,7 @@ func macroInput(s *stepRun, name string) string {
 
 // xcodeSigning is the build settings signingOption sets.
 func xcodeSigning(s *stepRun) ([]string, error) {
-	switch opt := inputOr(s, "signingOption", "nosign"); opt {
+	switch opt := pick(inputOr(s, "signingOption", "nosign"), "nosign", "default", "manual", "auto"); opt {
 	case "nosign":
 		return []string{"CODE_SIGNING_ALLOWED=NO"}, nil
 	case "default":
@@ -259,7 +259,7 @@ func xcodeDestinations(s *stepRun) ([]string, error) {
 			return nil, errors.New("the input destinationPlatform is required when destinationPlatformOption = custom")
 		}
 	}
-	input, devices := "destinationSimulators", inputOr(s, "destinationTypeOption", "simulators") == "devices"
+	input, devices := "destinationSimulators", strings.EqualFold(s.inputs["destinationTypeOption"], "devices")
 	if devices {
 		input = "destinationDevices"
 	}
@@ -288,7 +288,7 @@ func xcodeDestinations(s *stepRun) ([]string, error) {
 // when pipelines need it (TD-211)
 func exportOptions(ctx context.Context, s *stepRun, archive string, env []string) (string, error) {
 	var method, team, bundle, profile string
-	switch mode := inputOr(s, "exportOptions", "auto"); mode {
+	switch mode := pick(inputOr(s, "exportOptions", "auto"), "auto", "plist", "specify"); mode {
 	case "plist":
 		return inputPath(s, "exportOptionsPlist")
 	case "specify":
@@ -310,7 +310,7 @@ func exportOptions(ctx context.Context, s *stepRun, archive string, env []string
 		if ids, _ := v["TeamIdentifier"].([]any); len(ids) > 0 {
 			team, _ = ids[0].(string)
 		}
-		if s.inputs["signingOption"] == "manual" {
+		if strings.EqualFold(s.inputs["signingOption"], "manual") {
 			ent, _ := v["Entitlements"].(map[string]any)
 			app, _ := ent["application-identifier"].(string)
 			if app == "" {
@@ -329,7 +329,7 @@ func exportOptions(ctx context.Context, s *stepRun, archive string, env []string
 	if team != "" {
 		key("teamID", team)
 	}
-	if s.inputs["signingOption"] == "manual" {
+	if strings.EqualFold(s.inputs["signingOption"], "manual") {
 		key("signingStyle", "manual")
 	}
 	if bundle != "" && profile != "" {

@@ -323,10 +323,10 @@ func writeScript(s *stepRun, ext, text string) (string, error) {
 	return f, nil
 }
 
-// workingDir is the workingDirectory input, or def when it is empty.
+// workingDir is the workingDirectory input, relative to System.DefaultWorkingDirectory, or def when it is empty.
 func workingDir(s *stepRun, def string) string {
 	if d := s.inputs["workingDirectory"]; d != "" {
-		return d
+		return s.underWorkDir(d)
 	}
 	return def
 }

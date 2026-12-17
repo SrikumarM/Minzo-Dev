@@ -276,15 +276,6 @@ func (s Systemd) Start() error   { return s.run("systemctl", "start", s.svcName(
 func (s Systemd) Stop() error    { return s.run("systemctl", "stop", s.svcName()) }
 func (s Systemd) Restart() error { return s.run("systemctl", "restart", s.svcName()) }
 
-// Plist returns the launchd property list of the macOS LaunchAgent that runs the binary at exe
-// with the config folder config and the PATH path, writing its standard error to log. launchd
-// sends SIGTERM, then SIGKILL after ExitTimeOut, so a running job gets its stop grace. ProcessType
-// Interactive keeps macOS from throttling builds as background work.
-// shortcut: launchd cannot spare one exit code, so exit 3 (secret refused) restarts the agent once a
-// minute instead of stopping it; wrap run in a script that sleeps on exit 3 if the server's log
-// fills (TD-210)
-func Plist(exe, config, path, log string) string { return plist(exe, config, path, log, Name) }
-
 // plist builds the launchd property list with the given label; Plist uses the default Name, a
 // self-contained install (ADR 0066) its per-agent InstanceName.
 func plist(exe, config, path, log, label string) string {

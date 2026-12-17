@@ -17,7 +17,7 @@ func Install(exe, work, config, name, user string) error {
 }
 
 // Uninstall removes the service named name (empty for the default).
-func Uninstall(config, name string) error { return system("", "", config, name, "").Uninstall() }
+func Uninstall(name string) error { return system("", "", "", name, "").Uninstall() }
 
 // Status, Start, Stop and Restart drive the already-installed unit named name (empty for the default).
 func Status(name string) error  { return system("", "", "", name, "").Status() }

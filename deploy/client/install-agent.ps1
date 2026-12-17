@@ -3,7 +3,7 @@
 # Installs the agent on this Windows machine as a service, self-contained in
 # this script's own folder (ADR 0066): the binary, _work and the config all live under -Dir, which
 # defaults to the folder this script is in. Run it in an elevated PowerShell, from the folder you want
-# the agent in (it uses minzo-client-windows-amd64.exe next to this script or in dist\, or downloads it
+# the agent in (it uses minzo-client-windows-amd64.exe next to this script, or downloads it
 # from the server):
 #   .\install-agent.ps1 -Url https://ci.internal.lan -Token mz_... -Pool windows [-Tags web,eu]
 # Tags are how a deployment to the pool picks this agent. Running this again replaces them, so pass
@@ -15,8 +15,7 @@
 # The service account stays LocalSystem, which IIS management needs; LocalSystem reads the per-agent
 # folder, so several agents coexist.
 # Set $env:MINZO_TOKEN instead of -Token to keep the token out of the command line.
-# Build the binaries first with build-agents.sh, as the top of install-agent.sh shows (it writes
-# minzo-client-linux-amd64 and minzo-client-windows-amd64.exe next to go.mod).
+# build-agents.sh builds the files to import under Agent binaries > Versions.
 # The agent embeds MinGit, so checkout works with no Git install. Install Git for Windows 2.31+ only
 # if you want BashScript@1 (its bash), or to use your own git instead of the bundled one.
 [CmdletBinding()]
@@ -59,12 +58,13 @@ if (-not $Pool)  { throw 'Pass -Pool with the pool name.' }
 if (-not $Token) { throw 'Pass -Token or set $env:MINZO_TOKEN with the registration token.' }
 if (-not $Dir)   { throw 'Pass -Dir with the agent folder (it defaults to this script''s folder).' }
 $Url = $Url.TrimEnd('/')
+# the service starts in another folder, so it needs the full path
+$Dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)
 if (-not $Work) { $Work = Join-Path $Dir '_work' }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Host 'No git on PATH; the agent will use its bundled MinGit for checkout. Install Git for Windows 2.31+ only for BashScript@1.' }
 
 # The agent folder holds the binary, the config and _work; it belongs to the installer, so a verified
 # self-update can replace the binary in place.
-$dir = $Dir
 # The server's product name (GET /api/org/identity), the same rule the agent reads back from its file
 # name; minzo when the server is older or cannot be reached.
 $product = 'minzo'
@@ -89,8 +89,9 @@ Get-ChildItem -LiteralPath $dir -Filter '*-client.exe' | Where-Object { $_.FullN
     }
     Remove-Item -LiteralPath $_.FullName -Force
 }
-# next to this script, or in dist\ where make cross puts it
-$local = @((Join-Path $PSScriptRoot 'minzo-client-windows-amd64.exe'), (Join-Path $PSScriptRoot 'dist\minzo-client-windows-amd64.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+# next to this script
+$local = Join-Path $PSScriptRoot 'minzo-client-windows-amd64.exe'
+if (-not (Test-Path -LiteralPath $local)) { $local = $null }
 # The new program is made ready beside the old one, so a bad download does not cost the agent that is there.
 $new = "$exe.new"
 if ($local -and ((Resolve-Path $local).Path -ne $exe)) { Copy-Item $local $new -Force }
@@ -101,11 +102,13 @@ elseif (-not $local) {
     if ($actual -ne $expected) { Remove-Item -LiteralPath $new -Force; throw 'Agent download checksum mismatch.' }
 }
 # Windows locks a program that runs, and a running agent keeps its old key: stop its service, which lets
-# its job end first; the end of this script starts it again.
+# its job end first; the end of this script starts it again, and so does an error before that.
+$stopped = @()
+trap { foreach ($s in $stopped) { Start-Service -Name $s -ErrorAction SilentlyContinue }; break }
 if (Test-Path -LiteralPath $exe) {
     $running = (Resolve-Path -LiteralPath $exe).ProviderPath.ToLowerInvariant()
     Get-CimInstance Win32_Service | Where-Object { $_.PathName -and $_.PathName.ToLowerInvariant().Contains($running) } |
-        ForEach-Object { Stop-Service -Name $_.Name }
+        ForEach-Object { $stopped += $_.Name; Stop-Service -Name $_.Name }
 }
 if (Test-Path -LiteralPath $new) { Move-Item -LiteralPath $new -Destination $exe -Force }
 

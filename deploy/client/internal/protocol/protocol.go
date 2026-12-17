@@ -401,15 +401,6 @@ const (
 	KindFinalize = "finalize"
 )
 
-// KindValid reports whether kind is "" (an old agent) or one of the step record kinds.
-func KindValid(kind string) bool {
-	switch kind {
-	case "", KindInit, KindCheckout, KindTask, KindPost, KindFinalize:
-		return true
-	}
-	return false
-}
-
 // TimelineRecord is one step record of POST /dispatches/{id}/timeline, keyed by Seq; the body is
 // an array of them. A completed record is never replaced by a running one. The run timeline
 // lists the same records. Kind and Inputs are additive (ADR 0026): an old agent sends neither, an

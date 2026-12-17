@@ -4,7 +4,7 @@
 # Installs the agent on this Linux machine as a systemd service, self-contained
 # in this script's own folder (ADR 0066): the binary, _work and the config all live here, owned by and
 # run as the user who runs the install, the way the Azure agent installs. Run as root (sudo), from
-# the folder you want the agent in (it uses minzo-client-linux-amd64 next to this script or in dist/, or
+# the folder you want the agent in (it uses minzo-client-linux-amd64 next to this script, or
 # downloads it from the server):
 #   sudo ./install-agent.sh https://ci.internal.lan mz_... linux-pool [agent-name] [tags]
 # tags, such as web,eu, are how a deployment to the pool picks this agent; pass "" as the agent name
@@ -15,11 +15,7 @@
 # and the agent names its service after it.
 # Pass the token as "-" to read it from stdin instead, so it is not in the process arguments or the
 # sudo log (echo "$MZ_TOKEN" | sudo ./install-agent.sh https://ci.internal.lan - linux-pool).
-# Build the binaries first with build-agents.sh in this folder (static, no cgo, version 1.0.0 unless
-# VERSION is set; the Windows one carries its version details):
-#   docker run --rm -v "$PWD:/src" -w /src golang:1.27.5 sh build-agents.sh
-# It writes minzo-client-linux-amd64 and minzo-client-windows-amd64.exe here. Copy the same two files to
-# the server repository's agents/ folder.
+# build-agents.sh builds the files to import under Agent binaries > Versions.
 # Needs bash; git 2.31 or later for jobs that check out code; python on PATH for PythonRun@1; docker for
 # container jobs.
 set -euo pipefail
@@ -73,11 +69,9 @@ for old in "$install_dir"/*-client; do
 	rm -f "$old"
 done
 
-# next to this script, or in dist/ where make cross puts it
-bin=""
-for f in "$install_dir/minzo-client-linux-amd64" "$install_dir/dist/minzo-client-linux-amd64"; do
-	[ -f "$f" ] && { bin="$f"; break; }
-done
+# next to this script, as the Linux package has it
+bin="$install_dir/minzo-client-linux-amd64"
+[ -f "$bin" ] || bin=""
 if [ -n "$bin" ] && [ "$bin" != "$exe" ]; then
 	install -m 0755 "$bin" "$exe"
 elif [ -z "$bin" ]; then
@@ -103,7 +97,7 @@ sudo -u "$run_user" env MZ_AGENT_CONFIG_DIR="$install_dir" MINZO_TOKEN="$token" 
 MZ_AGENT_CONFIG_DIR="$install_dir" "$exe" service install
 
 # The whole folder is the agent's, so a verified self-update can replace the binary in place.
-chown -R "$run_user":"$run_user" "$install_dir"
+chown -R "$run_user:" "$install_dir"   # their login group: not every user has a group of the same name
 
 # The service is named for the product, pool and agent (ADR 0066), so a second agent in another folder
 # has its own service; the agent says the name, so it is built in one place.

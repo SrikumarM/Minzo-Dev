@@ -41,7 +41,7 @@ func runGoCli(_ context.Context, s *stepRun) (string, error) {
 // step that runs in a container looks inside it.
 func stepLookPath(s *stepRun, name string) (string, error) {
 	if s.ctr != nil {
-		return s.ctr.lookPath(name, s.env)
+		return s.ctr.lookPath(s.ctx, name, s.env)
 	}
 	for _, dir := range filepath.SplitList(envValue(s.env, "PATH")) {
 		if dir == "" {

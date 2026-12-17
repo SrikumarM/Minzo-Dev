@@ -389,6 +389,36 @@ func TestTestPlatformRun(t *testing.T) {
 	}
 }
 
+// TestTestPlatformRerun: the threshold judges the first attempt only, and a rerun that ran none of the
+// failed tests does not pass the step.
+func TestTestPlatformRerun(t *testing.T) {
+	passed := strings.ReplaceAll(trxSample, `outcome="Failed"`, `outcome="Passed"`)
+	none := `<?xml version="1.0"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results></Results></TestRun>`
+	for _, c := range []struct {
+		name   string
+		trx    []string
+		codes  string
+		result string
+		runs   int
+	}{
+		{"passes at the third attempt", []string{trxSample, trxSample, passed}, "1 1 0", protocol.Succeeded, 3},
+		{"no test ran again", []string{trxSample, none}, "1 0", protocol.Failed, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			work, tools := t.TempDir(), t.TempDir()
+			chmodX(t, fakeRunner(t, tools, c.trx, c.codes))
+			writeFile(t, work, "bin/A.Tests.dll", "dll")
+			f := newArtifactReports(t)
+			runInWork(t, f, work, fakeMessage(platformStep(map[string]string{"testPlatformLocationMethod": "location", "testPlatformLocation": tools,
+				"searchFolder": work, "testAssemblyVer2": "**/*.Tests.dll", "publishRunAttachments": "false", "rerunFailedTests": "true", "rerunFailedThreshold": "60"})))
+			wantResults(t, f, c.result)
+			if args, _ := os.ReadFile(filepath.Join(tools, "args")); strings.Count(string(args), "\n") != c.runs {
+				t.Fatalf("want %d runs:\n%s", c.runs, args)
+			}
+		})
+	}
+}
+
 // TestTestPlatformRunFails: a test that still fails fails the step, and so do too few tests, and a
 // missing runner names the ways to get one.
 func TestTestPlatformRunFails(t *testing.T) {

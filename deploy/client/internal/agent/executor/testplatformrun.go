@@ -75,6 +75,7 @@ func runTestPlatformRun(ctx context.Context, s *stepRun) (string, error) {
 	filter := s.inputs["testFiltercriteria"]
 	var trx [][]string // the TRX files of each attempt
 	var first testTally
+	failed := 0 // how many tests the attempt runs again
 	for attempt := 1; ; attempt++ {
 		argv := append(append([]string{runner}, files...), args.before...)
 		if filter != "" {
@@ -104,6 +105,11 @@ func runTestPlatformRun(ctx context.Context, s *stepRun) (string, error) {
 			first = t
 		}
 		if r.exitCode == 0 {
+			// The runner only warns when no test has a name it was given.
+			if t.passed < failed {
+				return s.finishTestPlatform(ctx, trx, first, minTests,
+					fmt.Errorf("only %d of the %d failed tests ran again", t.passed, failed))
+			}
 			break
 		}
 		if t.failed == 0 {
@@ -119,8 +125,9 @@ func runTestPlatformRun(ctx context.Context, s *stepRun) (string, error) {
 		}
 		names := make([]string, len(t.failures))
 		for i, f := range t.failures {
-			names[i] = f.Name
+			names[i] = strings.ReplaceAll(f.Name, ",", `\,`) // a bare comma starts the next name
 		}
+		failed = len(names)
 		// /Tests and /TestCaseFilter cannot be combined.
 		// shortcut: /Tests matches every test whose name contains a value, so a rerun can run a
 		// passed test whose name holds a failed one's; rerun by fully qualified name through a
@@ -161,13 +168,17 @@ func (s *stepRun) finishTestPlatform(ctx context.Context, trx [][]string, first 
 	return protocol.Succeeded, nil
 }
 
-// rerunBlocked says why the failures of attempt t are not run again, or "".
+// rerunBlocked says why the failures of attempt t are not run again, or "". The rerunType threshold is
+// for the first attempt: a later one runs only the tests that failed.
 func rerunBlocked(s *stepRun, t testTally, attempt, maxAttempts int) string {
 	if attempt >= maxAttempts {
 		return fmt.Sprintf("rerunMaxAttempts (%d) is reached", maxAttempts)
 	}
 	if t.failed > len(t.failures) {
 		return fmt.Sprintf("%d tests failed, more than the %d whose names are kept", t.failed, len(t.failures))
+	}
+	if attempt > 1 {
+		return ""
 	}
 	if strings.EqualFold(s.inputs["rerunType"], "basedOnTestFailureCount") {
 		limit, err := strconv.Atoi(inputOr(s, "rerunFailedTestCasesMaxLimit", "5"))

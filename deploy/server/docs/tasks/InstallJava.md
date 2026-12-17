@@ -60,7 +60,7 @@ None.
       `JAVA_HOME_<versionSpec>_<ARCH>` of it when `createExtractDirectory: true`. Supported
       archive formats: zip, tar, tar.gz and tar.bz2, read from the file's header.
    3. Use the folder that contains `bin` as the JDK home: the extraction folder or its one
-      top folder.
+      top folder, or `Contents/Home` in it, where a macOS JDK has it.
    4. The JDK is not copied into the tool cache. To keep it between jobs, extract it under
       `$(Agent.ToolsDirectory)` with `cleanDestinationDirectory: false`.
 5. Set `JAVA_HOME` and `JAVA_HOME_<versionSpec>_<ARCH>`, and prepend `$JAVA_HOME/bin` to

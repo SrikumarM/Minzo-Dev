@@ -37,7 +37,7 @@ list and no shell, use `CloudCommand@1`.
 | `workingDirectory` | `cwd` | filePath | — | — | No | Folder the script runs in, relative to `$(System.DefaultWorkingDirectory)`. Defaults to the repository root. |
 | `failOnStandardError` | — | boolean | `false` | `true`, `false` | No | Fail the step when the script writes anything to standard error. |
 | `useGlobalConfig` | — | boolean | `false` | `true`, `false` | No | Reuse the agent's own CLI configuration instead of a private one for this step. The step then does not sign in; the agent's existing session is used. |
-| `exposeCredentials` | — | boolean | `false` | `true`, `false` | No | Also give the script the connection's credentials as environment variables, for a script that authenticates an SDK itself. Not a security boundary: the script runs as the same account and can read the sign-in either way. |
+| `exposeCredentials` | — | boolean | `false` | `true`, `false` | No | Also give the script the connection's credentials as environment variables, for a script that authenticates an SDK itself. Not a security boundary: the script runs as the same account and can read the sign-in either way. Refused for an AWS connection with a role: the variables would carry the connection's own keys, not the role's. |
 | `visibleCliLogin` | — | boolean | `true` | `true`, `false` | No | Show the sign-in command's output in the log. |
 | `keepCliSessionActive` | — | boolean | `false` | `true`, `false` | No | Reserved. Sign in again while the script runs, so a long script does not hit token expiry. No effect with the current credential sign-in. |
 

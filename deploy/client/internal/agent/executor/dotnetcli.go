@@ -81,6 +81,9 @@ func runDotNetCli(ctx context.Context, s *stepRun) (string, error) {
 		}
 		argv := append([]string{dotnet}, sub...)
 		if t != "" {
+			if cmd == "run" { // a bare path would be an argument of the program
+				argv = append(argv, "--project")
+			}
 			argv = append(argv, t)
 		}
 		return append(argv, a...)

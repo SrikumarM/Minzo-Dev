@@ -202,6 +202,9 @@ func TestExtractOverwrite(t *testing.T) {
 	}
 	f = &fakeReports{}
 	in["overwriteExistingFiles"] = "true"
+	if err := os.Chmod(filepath.Join(out, "f.txt"), 0o444); err != nil { // replaced all the same
+		t.Fatal(err)
+	}
 	runInWork(t, f, work, fakeMessage(fileStep("FileExtract", in),
 		fileStep("FileExtract", map[string]string{"archiveFilePatterns": filepath.Join(work, "a.zip"), "destinationFolder": "$(Build.SourcesDirectory)"})))
 	wantResults(t, f, protocol.Succeeded, protocol.Failed)

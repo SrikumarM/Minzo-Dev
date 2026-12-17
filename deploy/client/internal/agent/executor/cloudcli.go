@@ -50,14 +50,18 @@ func runCloudCli(_ context.Context, s *stepRun) (string, error) {
 func runCloudScript(s *stepRun, env []string) (string, error) {
 	inline := strings.EqualFold(s.inputs["scriptLocation"], "inlineScript")
 	dir := workingDir(s, s.workDir)
-	args, err := splitArgs(s.inputs["arguments"])
-	if err != nil {
-		return "", err
-	}
-
 	switch strings.ToLower(s.inputs["scriptType"]) {
 	case "bash":
-		file, err := cloudScript(s, inline, ".sh")
+		args, err := splitArgs(s.inputs["arguments"])
+		if err != nil {
+			return "", err
+		}
+		var file string
+		if inline {
+			file, err = writeScript(s, ".sh", s.inputs["inlineScript"])
+		} else {
+			file, err = inputPath(s, "scriptPath")
+		}
 		if err != nil {
 			return "", err
 		}
@@ -100,7 +104,8 @@ func runCloudScript(s *stepRun, env []string) (string, error) {
 		if runtime.GOOS != "windows" {
 			return "", fmt.Errorf("scriptType batch runs only on a Windows agent")
 		}
-		file := s.inputs["scriptPath"]
+		var file string
+		var err error
 		if inline {
 			// cmd.exe runs a batch file with LF line ends wrongly around labels and goto.
 			text := strings.ReplaceAll(strings.ReplaceAll(s.inputs["inlineScript"], "\r\n", "\n"), "\n", "\r\n")
@@ -115,13 +120,4 @@ func runCloudScript(s *stepRun, env []string) (string, error) {
 	default:
 		return "", fmt.Errorf("the input scriptType is %q: use bash, pscore, ps or batch", s.inputs["scriptType"])
 	}
-}
-
-// cloudScript is the script to run: an inline script written to a temp file with extension ext, or
-// the scriptPath file.
-func cloudScript(s *stepRun, inline bool, ext string) (string, error) {
-	if inline {
-		return writeScript(s, ext, s.inputs["inlineScript"])
-	}
-	return inputPath(s, "scriptPath")
 }

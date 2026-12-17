@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"io"
 	"net/http"
@@ -53,6 +54,23 @@ func TestJobReportCalls(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("calls:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// TestTokenRequestTimesOut: a server that never answers the token request does not hold the agent.
+func TestTokenRequestTimesOut(t *testing.T) {
+	release := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	t.Cleanup(s.Close)
+	t.Cleanup(func() { close(release) })
+	old := tokenTimeout
+	tokenTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { tokenTimeout = old })
+	_, key, _ := ed25519.GenerateKey(nil)
+	c := NewClient(s.URL, "")
+	c.key = key
+	if err := c.ensureAccess(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
 	}
 }
 

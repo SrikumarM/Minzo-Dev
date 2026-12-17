@@ -76,6 +76,19 @@ func TestFileCopyIntoSource(t *testing.T) {
 	}
 }
 
+// TestFileCopyOntoItself: a target that is the source keeps the files, also with OverWrite.
+func TestFileCopyOntoItself(t *testing.T) {
+	work := t.TempDir()
+	writeTree(t, work, map[string]string{"src/a.txt": "a"})
+	src := filepath.Join(work, "src")
+	f := &fakeReports{}
+	runInWork(t, f, work, fakeMessage(fileStep("FileCopy", map[string]string{"SourceFolder": src, "TargetFolder": src, "OverWrite": "true"})))
+	wantResults(t, f, protocol.Succeeded)
+	if got := readFile(t, filepath.Join(src, "a.txt")); got != "a" {
+		t.Fatalf("a.txt %q", got)
+	}
+}
+
 // TestFileCopyOptions covers failOnEmpty, the default source folder, CleanTargetFolder,
 // preserveTimestamp and a read-only target, which is overwritten.
 func TestFileCopyOptions(t *testing.T) {

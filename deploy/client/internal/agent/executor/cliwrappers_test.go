@@ -363,7 +363,7 @@ func TestSqlPackageArgsProfile(t *testing.T) {
 	login := &stepRun{temp: t.TempDir(), m: mask.New(), inputs: map[string]string{
 		"AuthScheme": "sqlServerAuthentication", "ServerName": "db1", "DatabaseName": "Orders",
 		"SqlUsername": "deploy", "SqlPassword": `pw;s3cret`}}
-	argv, err := sqlPackageArgs(login, "sqlpackage", "app.dacpac")
+	argv, _, err := sqlPackageArgs(login, "sqlpackage", "app.dacpac")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +387,7 @@ func TestSqlPackageArgsProfile(t *testing.T) {
 	}
 	cs := &stepRun{temp: t.TempDir(), workDir: work, m: mask.New(), inputs: map[string]string{
 		"TargetMethod": "connectionString", "ConnectionString": "Server=db2;Password=cs-s3cret", "PublishProfile": "prod.publish.xml"}}
-	argv, err = sqlPackageArgs(cs, "sqlpackage", "app.dacpac")
+	argv, _, err = sqlPackageArgs(cs, "sqlpackage", "app.dacpac")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -98,7 +98,7 @@ func runInstallSigningCertificate(ctx context.Context, s *stepRun) (string, erro
 		return "", errors.New("the input certSecureFile is required")
 	}
 	certPwd, kcPwd := s.inputs["certPwd"], s.inputs["keychainPassword"]
-	mode := inputOr(s, "keychain", "temp")
+	mode := pick(inputOr(s, "keychain", "temp"), "temp", "default", "custom")
 	switch {
 	case mode != "temp" && mode != "default" && mode != "custom":
 		return "", fmt.Errorf("the input keychain is %q: use temp, default or custom", mode)
@@ -270,7 +270,7 @@ func runInstallProvisioningProfile(ctx context.Context, s *stepRun) (string, err
 		return "", err
 	}
 	var file, name string
-	switch loc := inputOr(s, "provisioningProfileLocation", "secureFiles"); loc {
+	switch loc := pick(inputOr(s, "provisioningProfileLocation", "secureFiles"), "secureFiles", "sourceRepository"); loc {
 	case "secureFiles":
 		ref := s.inputs["provProfileSecureFile"]
 		if ref == "" {

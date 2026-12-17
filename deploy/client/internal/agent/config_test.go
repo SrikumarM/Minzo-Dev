@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -33,7 +34,7 @@ func TestSaveLoad(t *testing.T) {
 	c := Config{URL: "https://ci.example.internal", AgentID: 7, Name: "web-01", Pool: "p", Work: "/w",
 		Capabilities: map[string]string{"docker": "no"}, HeartbeatSeconds: 10, PollWaitSeconds: 30}
 	for _, secret := range []string{"mzs_one", "mzs_two"} { // the second save replaces the first
-		if err := Save(dir, c, Credentials{Secret: secret}); err != nil {
+		if err := save(dir, c, Credentials{Secret: secret}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -109,7 +110,7 @@ func TestConfigDir(t *testing.T) {
 	if d := ConfigDir(env(map[string]string{"MZ_AGENT_CONFIG_DIR": "/tmp/x"})); d != "/tmp/x" {
 		t.Fatalf("override: %s", d)
 	}
-	if runtime.GOOS == "linux" && (ConfigDir(env(nil)) != "/etc/minzo" || !strings.HasSuffix(DefaultWork(env(nil)), "/_work")) {
+	if runtime.GOOS == "linux" && (ConfigDir(env(nil)) != "/etc/minzo" || !strings.HasSuffix(DefaultWork(), "/_work")) {
 		t.Fatal("Linux defaults")
 	}
 
@@ -144,4 +145,21 @@ func TestDescriptors(t *testing.T) {
 	if CredentialsSDDL != "D:P(A;;FA;;;SY)(A;;FA;;;BA)" || FolderSDDL != "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" {
 		t.Fatal("security descriptors differ from the plan")
 	}
+}
+
+// save writes agent.json and credentials.json into dir. Each file is written to a temporary file
+// that is renamed into place, and credentials.json has its final protection from its creation:
+// mode 0600 on Linux and macOS, CredentialsSDDL on Windows. When the minzo user exists and this process
+// may change owners, credentials.json is given to it; agent.json stays with root, which reads its
+// work path during service install.
+func save(dir string, c Config, cr Credentials) error {
+	cb, _ := json.MarshalIndent(c, "", "  ")
+	sb, _ := json.MarshalIndent(cr, "", "  ")
+	if err := writeFile(dir, ConfigFile, append(cb, '\n'), false); err != nil {
+		return err
+	}
+	if err := writeFile(dir, CredentialsFile, append(sb, '\n'), true); err != nil {
+		return err
+	}
+	return giveToServiceUser(filepath.Join(dir, CredentialsFile))
 }

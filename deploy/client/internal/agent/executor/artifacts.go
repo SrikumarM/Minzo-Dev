@@ -464,7 +464,7 @@ func (s *stepRun) placeFile(src *os.File, a protocol.ResolvedArtifact, base, rel
 	if err != nil {
 		return 0, fmt.Errorf("write %s: %w", a.File, err)
 	}
-	if _, err := src.Seek(0, io.SeekStart); err == nil {
+	if _, err = src.Seek(0, io.SeekStart); err == nil {
 		_, err = io.Copy(out, src)
 	}
 	if cerr := out.Close(); err == nil {

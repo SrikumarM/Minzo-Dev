@@ -289,7 +289,11 @@ func extractArchive(ctx context.Context, path string, root *os.Root, keep func(s
 			}
 			return root.Symlink(filepath.FromSlash(h.Linkname), name)
 		}
-		f, err := root.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
+		// Remove first: a read-only file, such as one of a Go module cache, refuses to be opened.
+		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
 		if err != nil {
 			return err
 		}

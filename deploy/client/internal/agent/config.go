@@ -124,7 +124,7 @@ func exeDir() (string, error) {
 }
 
 // DefaultWork returns the default work folder.
-func DefaultWork(_ func(string) string) string {
+func DefaultWork() string {
 	exe, err := exeDir()
 	if err != nil {
 		return "_work"
@@ -261,23 +261,6 @@ func CleanWork(work string) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// Save writes agent.json and credentials.json into dir. Each file is written to a temporary file
-// that is renamed into place, and credentials.json has its final protection from its creation:
-// mode 0600 on Linux and macOS, CredentialsSDDL on Windows. When the minzo user exists and this process
-// may change owners, credentials.json is given to it; agent.json stays with root, which reads its
-// work path during service install.
-func Save(dir string, c Config, cr Credentials) error {
-	cb, _ := json.MarshalIndent(c, "", "  ")
-	sb, _ := json.MarshalIndent(cr, "", "  ")
-	if err := writeFile(dir, ConfigFile, append(cb, '\n'), false); err != nil {
-		return err
-	}
-	if err := writeFile(dir, CredentialsFile, append(sb, '\n'), true); err != nil {
-		return err
-	}
-	return giveToServiceUser(filepath.Join(dir, CredentialsFile))
 }
 
 // NewKey creates an Ed25519 private key for a new registration.

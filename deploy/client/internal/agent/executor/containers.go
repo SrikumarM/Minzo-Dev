@@ -419,8 +419,8 @@ func (rc *runningContainer) execArgv(argv []string, dir string, env []string) (o
 }
 
 // lookPath finds program name on PATH inside the container, the step's PATH from env.
-func (rc *runningContainer) lookPath(name string, env []string) (string, error) {
-	cmd := exec.Command(rc.c.docker, "exec", "-e", "PATH", rc.name, "sh", "-c", `command -v "$1"`, "_", name)
+func (rc *runningContainer) lookPath(ctx context.Context, name string, env []string) (string, error) {
+	cmd := exec.CommandContext(ctx, rc.c.docker, "exec", "-e", "PATH", rc.name, "sh", "-c", `command -v "$1"`, "_", name)
 	cmd.Env = append(slices.Clip(rc.c.env), "PATH="+envValue(env, "PATH"))
 	b, _ := cmd.Output()
 	if p := strings.TrimSpace(string(b)); strings.HasPrefix(p, "/") {

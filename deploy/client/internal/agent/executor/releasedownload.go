@@ -150,6 +150,9 @@ func (h *gitHost) download(ctx context.Context, a releaseAsset, file string) (in
 		err = cerr
 	}
 	if err == nil {
+		err = os.Chmod(tmp.Name(), 0o644) // a temp file is 0600
+	}
+	if err == nil {
 		err = os.Rename(tmp.Name(), file)
 	}
 	if err != nil {

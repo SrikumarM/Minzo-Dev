@@ -66,6 +66,15 @@ func TestCloudCli(t *testing.T) {
 		}
 	}
 
+	// exposeCredentials would give the script the base user's keys instead of the connection's role.
+	f = &fakeReports{}
+	runInWork(t, f, t.TempDir(), cloudCliMsg(conns,
+		map[string]string{"cloudConnection": "awsrole1", "scriptType": "bash", "scriptLocation": "inlineScript", "exposeCredentials": "true", "inlineScript": "true"}))
+	wantResults(t, f, protocol.Succeeded, protocol.Failed)
+	if !issueWith(f, 2, "assumes a role") {
+		t.Fatalf("role issues %v", f.record(2).Issues)
+	}
+
 	// A script's non-zero exit and a stderr write with failOnStandardError each fail the step.
 	f = &fakeReports{}
 	runInWork(t, f, t.TempDir(), cloudCliMsg(conns,

@@ -3,6 +3,7 @@
 package executor
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -79,6 +80,9 @@ func cloudSession(s *stepRun, bin, provider string, a protocol.CloudAuth, region
 			extra["AWS_PROFILE"] = profile
 		}
 		if exposeCreds && !a.Ambient {
+			if a.RoleARN != "" { // the keys are the base user's, and the AWS tools prefer them over the role's profile
+				return fail(errors.New("exposeCredentials does not work with a connection that assumes a role: its keys would replace the role"))
+			}
 			putEnv(extra, "AWS_ACCESS_KEY_ID", a.AccessKeyID)
 			putEnv(extra, "AWS_SECRET_ACCESS_KEY", a.SecretAccessKey)
 			putEnv(extra, "AWS_SESSION_TOKEN", a.SessionToken)

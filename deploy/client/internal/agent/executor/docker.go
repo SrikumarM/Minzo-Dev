@@ -56,7 +56,7 @@ func runContainer(_ context.Context, s *stepRun) (string, error) {
 	switch in["command"] {
 	case "login", "logout":
 		if reg == nil {
-			return "", fmt.Errorf("task 'Container' needs input 'containerRegistry' when command = %s", in["command"])
+			return "", fmt.Errorf("task 'Docker' needs input 'containerRegistry' when command = %s", in["command"])
 		}
 		if in["command"] == "login" {
 			s.log(fmt.Sprintf("the login to %s is written to the job's docker config for the later steps", host))
@@ -114,7 +114,7 @@ func containerImageArgv(in map[string]string, host, dockerfile string, labels []
 			images = []string{repo}
 		}
 	} else if cmd == "push" || cmd == "buildAndPush" {
-		return nil, fmt.Errorf("task 'Container' needs input 'repository' when command = %s", cmd)
+		return nil, fmt.Errorf("task 'Docker' needs input 'repository' when command = %s", cmd)
 	}
 	pushes := func(args []string) [][]string {
 		var out [][]string
@@ -146,11 +146,11 @@ func containerImageArgv(in map[string]string, host, dockerfile string, labels []
 	case "start", "stop":
 		c := in["container"]
 		if c == "" {
-			return nil, fmt.Errorf("task 'Container' needs input 'container' when command = %s", cmd)
+			return nil, fmt.Errorf("task 'Docker' needs input 'container' when command = %s", cmd)
 		}
 		out = append(out, append(append([]string{"docker", cmd}, args...), c))
 	default:
-		return nil, fmt.Errorf("task 'Container' has an unknown command '%s'", cmd)
+		return nil, fmt.Errorf("task 'Docker' has an unknown command '%s'", cmd)
 	}
 	return out, nil
 }

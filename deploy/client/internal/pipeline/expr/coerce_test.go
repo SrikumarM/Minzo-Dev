@@ -2,7 +2,11 @@
 
 package expr
 
-import "testing"
+import (
+	"bytes"
+	"math"
+	"testing"
+)
 
 // TestConversions covers each cell of the conversion table in docs/expressions.md, with the
 // KTD13 defaults for its TBD cells.
@@ -104,10 +108,12 @@ func TestObjectKeepsOrderAndIgnoresCase(t *testing.T) {
 	}
 }
 
-func TestToJSON(t *testing.T) {
+func TestWriteJSON(t *testing.T) {
 	v := obj("b", Number(1), "a", Array(String("x<y"), Bool(true), Null()), "v", Version([]int{1, 2, 3}))
 	want := `{"b":1,"a":["x<y",true,null],"v":"1.2.3"}`
-	if got := ToJSON(v); got != want {
+	var b bytes.Buffer
+	writeJSON(&b, v, math.MaxInt)
+	if got := b.String(); got != want {
 		t.Fatalf("got %s, want %s", got, want)
 	}
 }

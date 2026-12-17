@@ -38,7 +38,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	tokenFile := fs.String("token-file", "", "read the registration token from this file instead of --token")
 	pool := fs.String("pool", "", "pool to join")
 	name := fs.String("name", "", "agent name (default: the host name)")
-	work := fs.String("work", agent.DefaultWork(getenv), "work folder")
+	work := fs.String("work", agent.DefaultWork(), "work folder")
 	environment := fs.String("environment", "", "environment to join, as name or project/name")
 	tags := fs.String("tags", "", "comma-separated tags of this agent, by which deployments select it")
 	insecure := fs.Bool("insecure-dev", false, "allow an http:// URL (development only)")

@@ -89,7 +89,7 @@ func runFileArchive(ctx context.Context, s *stepRun) (string, error) {
 		adding[it.name] = true
 	}
 	n := 0
-	err = writeAtomic(archive, func(w io.Writer) error {
+	err = writeShared(archive, func(w io.Writer) error {
 		out := newArchiveOut(w, format)
 		if appendTo != "" {
 			if err := out.copyOld(appendTo, adding); err != nil {
@@ -256,6 +256,19 @@ func writeAtomic(p string, fn func(io.Writer) error) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), p)
+}
+
+// writeShared is writeAtomic for a file that other accounts may read: it keeps the mode of the file it
+// replaces, and a new one gets 0644, not the 0600 of a temp file.
+func writeShared(p string, fn func(io.Writer) error) error {
+	mode := fs.FileMode(0o644)
+	if fi, err := os.Stat(p); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	if err := writeAtomic(p, fn); err != nil {
+		return err
+	}
+	return os.Chmod(p, mode)
 }
 
 // sniffArchive reads the format of the archive in f from its header (KTD3): zip, gzip or tar,
@@ -522,12 +535,13 @@ func writeEntry(ctx context.Context, s *stepRun, root *os.Root, h *tar.Header, r
 		return false, nil
 	}
 	// Symlinks are deferred and created by writeLink after extractInto's whole-archive link guard.
-	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
-	if !overwrite {
-		flags = os.O_CREATE | os.O_WRONLY | os.O_EXCL
+	if overwrite { // removed first, as a read-only file refuses to be opened
+		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
 	}
-	out, err := root.OpenFile(name, flags, perm)
-	if errors.Is(err, fs.ErrExist) {
+	out, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, perm)
+	if errors.Is(err, fs.ErrExist) && !overwrite {
 		s.log("Skipped " + slash + ": it exists and overwriteExistingFiles is not set")
 		return false, nil
 	}

@@ -15,7 +15,7 @@ import (
 // restarts after a failure, gives a job 300 s to stop, runs as an interactive process, logs to
 // the log file, escapes XML and is well-formed.
 func TestPlist(t *testing.T) {
-	p := Plist("/Users/ci/bin/minzo-client", "/Users/ci/minzo", "/opt/homebrew/bin:/usr/bin", "/Users/ci/Library/Logs/a&b.log")
+	p := plist("/Users/ci/bin/minzo-client", "/Users/ci/minzo", "/opt/homebrew/bin:/usr/bin", "/Users/ci/Library/Logs/a&b.log", Name)
 	for _, want := range []string{"<string>minzo</string>", "<string>/Users/ci/bin/minzo-client</string>\n\t\t<string>run</string>",
 		"<key>MZ_AGENT_CONFIG_DIR</key>\n\t\t<string>/Users/ci/minzo</string>", "<key>PATH</key>\n\t\t<string>/opt/homebrew/bin:/usr/bin</string>",
 		"<key>RunAtLoad</key>\n\t<true/>", "<key>SuccessfulExit</key>\n\t\t<false/>", "<key>ExitTimeOut</key>\n\t<integer>300</integer>",
@@ -52,7 +52,7 @@ func TestLaunchdInstall(t *testing.T) {
 	if err := l.Install(); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(l.PlistPath); err != nil || string(b) != Plist("/bin/minzo-client", "/c", "/usr/bin", "/l") {
+	if b, err := os.ReadFile(l.PlistPath); err != nil || string(b) != plist("/bin/minzo-client", "/c", "/usr/bin", "/l", Name) {
 		t.Fatalf("plist %q: %v", b, err)
 	}
 	if want := "launchctl bootout gui/501/minzo|launchctl bootstrap gui/501 " + l.PlistPath; strings.Join(calls, "|") != want {

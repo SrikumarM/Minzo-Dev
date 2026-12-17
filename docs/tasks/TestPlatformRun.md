@@ -118,8 +118,9 @@ None.
    `onAbortOnly`, always for `always`, and without one for `never`.
 7. With `rerunFailedTests: true`, run the failed tests again with `/Tests:<names>`, which
    replaces `testFiltercriteria`, until they pass or `rerunMaxAttempts` attempts ran in all.
-   Skip the reruns when the failures pass the `rerunType` threshold, or when more than 50 tests
-   failed, since only 50 names are kept.
+   Skip the reruns when the failures of the first attempt pass the `rerunType` threshold, or when
+   more than 50 tests failed, since only 50 names are kept. A rerun that runs fewer tests than it
+   was asked for fails the step.
 8. Unless `donotPublishTestResults: true`, publish the TRX files of each attempt as one test run
    like `TestResultsPublish@1` does, under `testRunTitle` (later attempts add
    "(attempt N)"), `platform` and `configuration`. With `publishRunAttachments: true`, attach

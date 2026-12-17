@@ -5,7 +5,6 @@ package expr
 import (
 	"bytes"
 	"encoding/json"
-	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -189,13 +188,6 @@ func cmpInt(a, b int) int { return cmpFloat(float64(a), float64(b)) }
 func equal(a, b Value) bool {
 	c, ok := compare(a, b)
 	return ok && c == 0
-}
-
-// ToJSON writes v as compact JSON, with object keys in their declared order.
-func ToJSON(v Value) string {
-	var b bytes.Buffer
-	writeJSON(&b, v, math.MaxInt)
-	return b.String()
 }
 
 // writeJSON appends v to b. It stops and returns false once b passes max bytes, so an

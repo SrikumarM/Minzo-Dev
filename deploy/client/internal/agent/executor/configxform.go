@@ -92,7 +92,7 @@ func transformFolder(s *stepRun, folder string, o xformOpts) error {
 		return err
 	}
 	s.log("Writing the changed files back to " + folder)
-	return writeAtomic(folder, func(w io.Writer) error {
+	return writeShared(folder, func(w io.Writer) error {
 		zr, err := zip.OpenReader(folder)
 		if err != nil {
 			return err

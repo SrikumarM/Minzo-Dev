@@ -373,6 +373,9 @@ func runInstallJava(ctx context.Context, s *stepRun) (string, error) {
 		if home = dest; !isDir(filepath.Join(home, "bin")) {
 			home = homeFolder(dest)
 		}
+		if mac := filepath.Join(home, "Contents", "Home"); isDir(filepath.Join(mac, "bin")) {
+			home = mac
+		}
 		if !isDir(filepath.Join(home, "bin")) {
 			return "", fmt.Errorf("the archive %s holds no bin folder at its root or in one top folder", file)
 		}

@@ -45,6 +45,9 @@ func (c *Client) ensureAccess(ctx context.Context) error {
 	if c.secret != "" && time.Until(c.accessUntil) > 5*time.Minute {
 		return nil
 	}
+	// every other call waits for this one
+	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
+	defer cancel()
 	now := time.Now()
 	claims := protocol.AgentTokenClaims{AgentID: c.agentID, IAT: now.Unix(), Exp: now.Add(5 * time.Minute).Unix()}
 	b, _ := json.Marshal(claims)
@@ -169,6 +172,9 @@ const (
 	requestTimeout = 30 * time.Second
 	pollSlack      = 10 * time.Second
 )
+
+// tokenTimeout bounds the token request; a variable for the tests.
+var tokenTimeout = requestTimeout
 
 // do sends body (nil for none) and decodes a JSON answer into out (nil to ignore it), or copies
 // the answer to out when it is an io.Writer. It returns the status, which is 204 when there was no

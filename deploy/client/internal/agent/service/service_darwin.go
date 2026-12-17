@@ -32,8 +32,8 @@ func Install(exe, work, config, name, user string) error {
 }
 
 // Uninstall stops and removes the LaunchAgent named name (empty for the default).
-func Uninstall(config, name string) error {
-	l, err := system("", config, name)
+func Uninstall(name string) error {
+	l, err := system("", "", name)
 	if err != nil {
 		return err
 	}

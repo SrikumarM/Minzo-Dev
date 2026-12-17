@@ -46,12 +46,11 @@ type logCmd struct {
 
 // logIssue is a task.logissue issue.
 type logIssue struct {
-	Type         string // error or warning
-	Message      string
-	SourcePath   string
-	LineNumber   int
-	ColumnNumber int
-	Code         string
+	Type       string // error or warning
+	Message    string
+	SourcePath string
+	LineNumber int
+	Code       string
 }
 
 // logCmdsUnsupported are documented commands that need a later milestone; they warn and do not
@@ -137,16 +136,14 @@ func parseCICmd(s string) logCmd {
 			return c.malformed("task.logissue type must be error or warning")
 		}
 		for _, key := range []string{"linenumber", "columnnumber"} {
-			n := &c.Issue.LineNumber
-			if key == "columnnumber" {
-				n = &c.Issue.ColumnNumber
-			}
 			if v, ok := c.Props[key]; ok {
 				i, err := strconv.Atoi(strings.TrimSpace(v))
 				if err != nil || i < 0 {
 					return c.malformed("task.logissue " + key + " must be a number")
 				}
-				*n = i
+				if key == "linenumber" { // the column is checked, not kept
+					c.Issue.LineNumber = i
+				}
 			}
 		}
 	case "task.complete":

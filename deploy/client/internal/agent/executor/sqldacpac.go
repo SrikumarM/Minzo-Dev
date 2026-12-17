@@ -42,7 +42,10 @@ func runSqlDacpacDeploy(_ context.Context, s *stepRun) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		argv, err := sqlPackageArgs(s, exe, found[0])
+		argv, profile, err := sqlPackageArgs(s, exe, found[0])
+		if profile != "" {
+			defer os.Remove(profile)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -72,8 +75,8 @@ func sqlLogin(s *stepRun) bool {
 // user of the machine could read it from the process list while the step runs. It travels in a
 // 0600 publish profile instead, merged into the user's profile when one is given, because
 // SqlPackage takes a single /Profile. Only a Windows-auth server, which carries no secret, and a
-// bare publish profile stay on the command line.
-func sqlPackageArgs(s *stepRun, exe, dacpac string) ([]string, error) {
+// bare publish profile stay on the command line. profile is the file written, "" for none.
+func sqlPackageArgs(s *stepRun, exe, dacpac string) (argv []string, profile string, err error) {
 	in := s.inputs
 	a := []string{exe, "/Action:Publish", "/SourceFile:" + dacpac}
 	userProfile := ""
@@ -84,14 +87,14 @@ func sqlPackageArgs(s *stepRun, exe, dacpac string) ([]string, error) {
 	switch pick(cmp.Or(in["TargetMethod"], "server"), "server", "connectionString", "publishProfile") {
 	case "connectionString":
 		if in["ConnectionString"] == "" {
-			return nil, errors.New("the input ConnectionString is required when TargetMethod = connectionString")
+			return nil, "", errors.New("the input ConnectionString is required when TargetMethod = connectionString")
 		}
 		// A connection string usually holds a password, so the whole of it is masked.
 		s.m.Add(in["ConnectionString"])
 		conn = in["ConnectionString"]
 	case "publishProfile":
 		if in["PublishProfile"] == "" {
-			return nil, errors.New("the input PublishProfile is required when TargetMethod = publishProfile")
+			return nil, "", errors.New("the input PublishProfile is required when TargetMethod = publishProfile")
 		}
 	default:
 		if sqlLogin(s) {
@@ -103,16 +106,15 @@ func sqlPackageArgs(s *stepRun, exe, dacpac string) ([]string, error) {
 	}
 	switch {
 	case conn != "":
-		prof, err := writeSqlProfile(s, conn, profileDB, userProfile)
-		if err != nil {
-			return nil, err
+		if profile, err = writeSqlProfile(s, conn, profileDB, userProfile); err != nil {
+			return nil, "", err
 		}
-		a = append(a, "/Profile:"+prof)
+		a = append(a, "/Profile:"+profile)
 	case userProfile != "":
 		a = append(a, "/Profile:"+userProfile)
 	}
 	extra, err := splitArgs(in["AdditionalArguments"])
-	return append(a, extra...), err
+	return append(a, extra...), profile, err
 }
 
 // sqlConnString is an ADO.NET connection string for SQL Server authentication against server/db.
@@ -141,8 +143,7 @@ var (
 // target connection string, and the database name when db is set, and returns its path. When
 // userProfile is a path, its contents are merged in, its own TargetConnectionString (and
 // TargetDatabaseName, when db is set) removed first so one definition is left and precedence never
-// arises. The job empties the temp folder when it ends (executor.go), so the file lives no longer
-// than the step.
+// arises. The caller deletes the file when the step ends.
 func writeSqlProfile(s *stepRun, conn, db, userProfile string) (string, error) {
 	var set strings.Builder
 	set.WriteString("  <PropertyGroup>\n    <TargetConnectionString>" + xmlAttr(conn) + "</TargetConnectionString>\n")

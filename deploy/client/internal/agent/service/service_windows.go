@@ -18,16 +18,12 @@ import (
 )
 
 // Install creates or updates the SCM service for the binary at exe, named name and with its Event
-// Log source (both empty for the default install; name set for a self-contained install, ADR 0066,
+// Log source (Name for the default install; another name for a self-contained install, ADR 0066,
 // which also bakes --config-dir into the launch command). user is ignored: the Windows service
 // stays LocalSystem. The folders were protected by configure.
 func Install(exe, work, config, name, user string) error {
-	svcName := name
-	if svcName == "" {
-		svcName = Name
-	}
 	args := Windows.Args
-	if name != "" && name != Name {
+	if name != Name {
 		// A Windows service carries no environment, so thread the config folder on the command line.
 		args = []string{"run", "--config-dir", config}
 	}
@@ -39,7 +35,7 @@ func Install(exe, work, config, name, user string) error {
 	w := Windows
 	cfg := mgr.Config{DisplayName: Brand + " agent", Description: "Runs pipeline jobs for the " + Brand + " server.", StartType: mgr.StartAutomatic,
 		DelayedAutoStart: w.DelayedAutoStart, ServiceStartName: w.Account}
-	s, err := m.OpenService(svcName)
+	s, err := m.OpenService(name)
 	if err == nil {
 		cur, err := s.Config()
 		if err != nil {
@@ -48,7 +44,7 @@ func Install(exe, work, config, name, user string) error {
 		}
 		if !agentBinary(cur.BinaryPathName) {
 			s.Close()
-			return foreign(svcName)
+			return foreign(name)
 		}
 		cfg.ServiceType, cfg.ErrorControl = cur.ServiceType, cur.ErrorControl
 		cfg.BinaryPathName = binaryPath(exe, args)
@@ -57,7 +53,7 @@ func Install(exe, work, config, name, user string) error {
 			s.Close()
 			return err
 		}
-	} else if s, err = m.CreateService(svcName, exe, cfg, args...); err != nil {
+	} else if s, err = m.CreateService(name, exe, cfg, args...); err != nil {
 		return err
 	}
 	defer s.Close()
@@ -71,7 +67,7 @@ func Install(exe, work, config, name, user string) error {
 	if err := s.SetRecoveryActionsOnNonCrashFailures(false); err != nil {
 		return err
 	}
-	if err := eventlog.InstallAsEventCreate(svcName, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil &&
+	if err := eventlog.InstallAsEventCreate(name, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil &&
 		!strings.Contains(err.Error(), "registry key already exists") {
 		return err
 	}
@@ -97,19 +93,15 @@ func binaryPath(exe string, args []string) string {
 	return strings.Join(parts, " ")
 }
 
-// Uninstall stops and deletes the service named name (empty for the default). A missing service is
+// Uninstall stops and deletes the service named name. A missing service is
 // not an error.
-func Uninstall(config, name string) error {
-	svcName := name
-	if svcName == "" {
-		svcName = Name
-	}
+func Uninstall(name string) error {
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("connect to the service manager (run as Administrator): %w", err)
 	}
 	defer m.Disconnect()
-	s, err := m.OpenService(svcName)
+	s, err := m.OpenService(name)
 	if err != nil {
 		return nil
 	}
@@ -117,30 +109,26 @@ func Uninstall(config, name string) error {
 	if cur, err := s.Config(); err != nil {
 		return err
 	} else if !agentBinary(cur.BinaryPathName) {
-		return foreign(svcName)
+		return foreign(name)
 	}
 	s.Control(svc.Stop) //nolint:errcheck // it may not be running
 	if err := s.Delete(); err != nil {
 		return err
 	}
-	eventlog.Remove(svcName) //nolint:errcheck // the source may be missing
+	eventlog.Remove(name) //nolint:errcheck // the source may be missing
 	return nil
 }
 
-// withService opens the installed service named name (empty for the default) and runs fn on it.
+// withService opens the installed service named name and runs fn on it.
 func withService(name string, fn func(*mgr.Service) error) error {
-	svcName := name
-	if svcName == "" {
-		svcName = Name
-	}
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("connect to the service manager (run as Administrator): %w", err)
 	}
 	defer m.Disconnect()
-	s, err := m.OpenService(svcName)
+	s, err := m.OpenService(name)
 	if err != nil {
-		return fmt.Errorf("open service %s: %w", svcName, err)
+		return fmt.Errorf("open service %s: %w", name, err)
 	}
 	defer s.Close()
 	return fn(s)
@@ -175,11 +163,7 @@ func Status(name string) error {
 		if err != nil {
 			return err
 		}
-		svcName := name
-		if svcName == "" {
-			svcName = Name
-		}
-		fmt.Fprintf(os.Stderr, "%s: %s\n", svcName, stateText(q.State))
+		fmt.Fprintf(os.Stderr, "%s: %s\n", name, stateText(q.State))
 		return nil
 	})
 }
@@ -195,17 +179,18 @@ func Stop(name string) error {
 	})
 }
 
+// stopBudget is how long Restart waits for a running job to wind down.
+const stopBudget = 5 * time.Minute
+
 func Restart(name string) error {
 	return withService(name, func(s *mgr.Service) error {
 		s.Control(svc.Stop) //nolint:errcheck // it may already be stopped; start it anyway
-		deadline := time.Now().Add(30 * time.Second)
-		for time.Now().Before(deadline) {
+		for deadline := time.Now().Add(stopBudget); time.Now().Before(deadline); time.Sleep(time.Second) {
 			if q, err := s.Query(); err == nil && q.State == svc.Stopped {
-				break
+				return s.Start()
 			}
-			time.Sleep(time.Second)
 		}
-		return s.Start()
+		return fmt.Errorf("the service %s did not stop within %s; start it once its job has ended", name, stopBudget)
 	})
 }
 
@@ -218,9 +203,6 @@ func IsService() bool {
 // RunService runs fn under the service manager, logging to the Event Log, and returns fn's exit
 // code. A Stop request is SignalStop on fn's channel and Shutdown is SignalKill (KTD18).
 func RunService(name string, fn func(<-chan Signal, *slog.Logger) int) int {
-	if name == "" {
-		name = Name
-	}
 	el, err := eventlog.Open(name)
 	if err != nil {
 		return 1

@@ -17,7 +17,7 @@ var errUnsupported = errors.New("services are supported on Linux, Windows and ma
 func Install(exe, work, config, name, user string) error { return errUnsupported }
 
 // Uninstall is not supported on this system.
-func Uninstall(config, name string) error { return errUnsupported }
+func Uninstall(name string) error { return errUnsupported }
 
 // Status, Start, Stop and Restart are not supported on this system.
 func Status(name string) error  { return errUnsupported }
