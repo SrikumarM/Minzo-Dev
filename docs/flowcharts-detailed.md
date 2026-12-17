@@ -1340,7 +1340,7 @@ flowchart LR
     Dash --> Ntf["/p/project/notifications : Notifications"]
     Dash --> Rtn["/p/project/retention : Retention"]
 
-    Shell --> Run["/runs/id : Run<br/>tabs Summary, Tests, Environments,<br/>views Stages, Jobs, Graph"]
+    Shell --> Run["/runs/id : Run<br/>tabs Summary, Tests, Environments,<br/>views Stages, Jobs"]
     Pl --> Run
     Pls --> Run
 

@@ -47,7 +47,6 @@ var anyCaseCalls = []anyCaseCall{
 	{"GET", "/api/projects/{p}/pipelines/{id}/stages", "/api/projects/{P}/pipelines/999/stages", nil},
 	{"GET", "/api/projects/{p}/pipelines/{id}/branches", "/api/projects/{P}/pipelines/999/branches", nil},
 	{"GET", "/api/projects/{p}/pipelines/{id}/ref-branches", "/api/projects/{P}/pipelines/999/ref-branches", nil},
-	// turned off: {"GET", "/api/projects/{p}/pipelines/{id}/analytics", "/api/projects/{P}/pipelines/999/analytics", nil},
 	{"GET", "/api/projects/{p}/folders", "/api/projects/{P}/folders", nil},
 	{"POST", "/api/projects/{p}/folders", "/api/projects/{P}/folders", map[string]any{"path": ""}},
 	{"DELETE", "/api/projects/{p}/folders", "/api/projects/{P}/folders?path=none", nil},

@@ -422,7 +422,6 @@ func (s *Server) historyRoutes() []route {
 		r("PUT", "/api/projects/{p}/pipelines/{id}/yaml", rbac.PipelinesEdit, s.commitPipelineYAML),
 		r("GET", "/api/projects/{p}/pipelines/{id}/stages", rbac.RunsView, s.pipelineStages),
 		r("GET", "/api/projects/{p}/pipelines/{id}/branches", rbac.RunsView, s.pipelineBranches),
-		// r("GET", "/api/projects/{p}/pipelines/{id}/analytics", rbac.RunsView, s.pipelineAnalytics), // turned off
 	}
 }
 
@@ -734,20 +733,3 @@ func (s *Server) pipelineBranches(c *call) error {
 	writeJSON(c.w, http.StatusOK, list{Items: items})
 	return nil
 }
-
-// Turned off with its route and the page's Analytics tab, kept to bring back:
-// // pipelineAnalytics answers the pass counts and the average duration of a pipeline's latest 50
-// // completed runs among those the caller sees, each with the number of runs it covers (plan R70).
-// func (s *Server) pipelineAnalytics(c *call) error {
-// 	p, err := s.projectPipeline(c, rbac.PipelinesView)
-// 	if err != nil {
-// 		return err
-// 	}
-// 	a, err := store.PipelineAnalytics(c.ctx(), s.pool, p.ID, c.p.Visibility(rbac.RunsView))
-// 	if err != nil {
-// 		return err
-// 	}
-// 	writeJSON(c.w, http.StatusOK, map[string]any{"completed": a.Completed, "succeeded": a.Succeeded,
-// 		"succeededWithIssues": a.SucceededWithIssues, "averageDurationSeconds": a.AverageSeconds, "durationRuns": a.DurationRuns})
-// 	return nil
-// }

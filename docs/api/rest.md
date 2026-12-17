@@ -829,23 +829,6 @@ Permission: `runs.view`; the pipeline must also be visible under `pipelines.view
 {"items": [{"id": 1234, "…": "…", "sourceBranch": "refs/heads/main"}, {"id": 1229, "…": "…", "sourceBranch": "refs/pull/41/head"}], "nextCursor": null}
 ```
 
-### Pipeline analytics
-
-**Turned off:** the route, `/analytics` beside `/branches`, is commented out in the server (`internal/server/api/pipelines.go`) and answers `404`. This is its shape when it is on.
-
-Permission: `runs.view`; the pipeline must also be visible under `pipelines.view`. Pass counts and average duration over the pipeline's latest 50 completed runs that the caller sees (since M14b).
-
-```json
-{"completed": 50, "succeeded": 41, "succeededWithIssues": 3, "averageDurationSeconds": 412.6, "durationRuns": 49}
-```
-
-| Field | Meaning |
-|---|---|
-| `completed` | The completed runs counted, at most 50 |
-| `succeeded`, `succeededWithIssues` | How many of them ended `Succeeded`, and `SucceededWithIssues` |
-| `averageDurationSeconds` | Their average time from start to finish, in seconds. `null` when none of them started |
-| `durationRuns` | The runs the average covers: those that started |
-
 The history routes answer `404 not_found` for a pipeline that is not in project `{p}` or that the caller cannot see.
 
 ### POST /api/projects/{p}/pipelines/{id}/runs

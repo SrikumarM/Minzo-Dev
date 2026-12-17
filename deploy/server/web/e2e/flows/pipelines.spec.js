@@ -438,7 +438,6 @@ test('the pipeline page: the "!" beside the name opens the repository and the co
   await expect(details).toContainText('minzo/');
   await page.keyboard.press('Escape');
   await expect(details).toBeHidden();
-  for (const t of ['Graph', 'Analytics']) await expect(page.getByRole('button', { name: t, exact: true })).toHaveCount(0);
 });
 
 test('the pipeline page: the menu stars the pipeline and the filter button shows the bar without a repository picker', async ({ page }) => {

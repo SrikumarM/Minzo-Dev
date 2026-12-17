@@ -3,8 +3,7 @@
 // Pipeline (plan R63-R70, M14e design 4): the back arrow, the name and folder, Edit (the YAML editor,
 // screens/PipelineEdit.jsx), Run pipeline and a menu (Star, Move to folder, Disable or Resume, Delete),
 // then the Runs, Stages and Branches tabs in cards. The "!" beside the name opens the repository
-// details. The Graph and Analytics tabs are turned off: their code is commented out here. A disabled
-// pipeline shows a Disabled badge and its Run pipeline button is disabled.
+// details. A disabled pipeline shows a Disabled badge and its Run pipeline button is disabled.
 // Everything polls every 15 s (R74).
 // Props: see the route table in app.jsx.
 import { useRef, useState } from 'react';
@@ -28,15 +27,11 @@ import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { DeletePipeline, Move, PAUSED, RunHistory, pipelinesOf, useStars } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
-// import { PipelineGraph } from './run/Graph.jsx'; // with the Graph tab: also anchorHash of lib/logs.js
-// with the Analytics tab: passRate of lib/pipelines.js and span of lib/time.js
 
 const TABS = [
   { id: 'runs', label: 'Runs' },
   { id: 'stages', label: 'Stages' },
-  // { id: 'graph', label: 'Graph' },
   { id: 'branches', label: 'Branches' },
-  // { id: 'analytics', label: 'Analytics' },
 ];
 
 // shortcut: no single-pipeline GET, so the page finds the pipeline in the project's list; read it alone once the API has GET /api/projects/{p}/pipelines/{id} (TD-84)
@@ -123,9 +118,7 @@ export default function Pipeline({ project, id, session }) {
             <Tabs label="Pipeline history" tabs={TABS} value={tab} onChange={setTab} />
             {tab === 'runs' && <RunHistory project={project} pipelineId={id} session={session} toggle fields={['state', 'requestedFor', 'branch']} emptyText={`No run of ${p.name} yet. Run the pipeline to start one.`} />}
             {tab === 'stages' && <Stages base={base} />}
-            {/* {tab === 'graph' && <Graph project={project} pipelineId={id} />} */}
             {tab === 'branches' && <Branches base={base} />}
-            {/* {tab === 'analytics' && <Analytics base={base} />} */}
           </>
         )}
       </Panel>
@@ -233,37 +226,6 @@ function Stages({ base }) {
   );
 }
 
-// Turned off, kept to bring back with the Graph tab:
-// // Graph: the stages and jobs of the pipeline's latest run joined by their dependsOn, with the run's
-// // live status; a job opens its log on the run page. A pipeline that never ran has no plan to draw.
-// // shortcut: the graph is the latest run's plan, not the YAML on the default branch, so an edit shows after the next run; compile a preview when that matters (TD-266)
-// function Graph({ project, pipelineId }) {
-//   const poll = usePoll(
-//     async () => {
-//       const list = await api(`/api/runs?project=${encodeURIComponent(project)}&pipelineId=${pipelineId}&limit=1`);
-//       const latest = list.items[0];
-//       if (!latest) return null;
-//       const run = await api(`/api/runs/${latest.id}`);
-//       return { latest, plan: run.plan, timeline: await api(`/api/runs/${latest.id}/timeline`) };
-//     },
-//     15000,
-//     [project, pipelineId],
-//   );
-//   return (
-//     <Panel poll={poll} empty={(d) => !d?.plan} emptyText="No run of this pipeline has a plan to draw yet. Run the pipeline to see its stages and jobs.">
-//       {(d) => (
-//         <>
-//           <p className="mb-3 flex flex-wrap items-center gap-x-2 text-sm text-ink-2">
-//             <span>The plan of the latest run. Select a job to open its log.</span>
-//             <RunRef run={d.latest} />
-//           </p>
-//           <PipelineGraph plan={d.plan} timeline={d.timeline} onJob={({ dispatchId, seq }) => navigate(`/runs/${d.latest.id}${anchorHash({ step: seq ?? 1, dispatch: dispatchId })}`)} />
-//         </>
-//       )}
-//     </Panel>
-//   );
-// }
-
 // Branches: each branch's newest run, newest first, from the server (R69).
 function Branches({ base }) {
   const poll = usePoll(() => api(`${base}/branches`), 15000, [base]);
@@ -291,30 +253,3 @@ function Branches({ base }) {
     </Panel>
   );
 }
-
-// Turned off, kept to bring back with the Analytics tab and its API route (internal/server/api/pipelines.go):
-// const FIGURE = 'mt-1 text-[34px] leading-tight font-extrabold tabular-nums font-stretch-[112%]';
-// const runs = (n) => `${n} ${n === 1 ? 'run' : 'runs'}`;
-//
-// // Analytics: pass rate and average duration of the latest 50 completed runs, each with the runs it covers (R70).
-// function Analytics({ base }) {
-//   const poll = usePoll(() => api(`${base}/analytics`), 15000, [base]);
-//   return (
-//     <Panel poll={poll}>
-//       {(a) => (
-//         <dl className="grid gap-x-11 sm:grid-cols-2">
-//           <div className="border-b border-rule px-1.5 py-4">
-//             <dt className="font-semibold text-ink-2">Pass rate</dt>
-//             <dd className={FIGURE}>{passRate(a) ?? '-'}</dd>
-//             <dd className="mt-1.5 text-sm text-ink-2">{a.completed ? `Of the latest ${runs(a.completed)} completed, counting succeeded with issues` : 'No completed run yet'}</dd>
-//           </div>
-//           <div className="border-b border-rule px-1.5 py-4">
-//             <dt className="font-semibold text-ink-2">Average duration</dt>
-//             <dd className={FIGURE}>{a.averageDurationSeconds == null ? '-' : span(a.averageDurationSeconds)}</dd>
-//             <dd className="mt-1.5 text-sm text-ink-2">{a.durationRuns ? `Over the latest ${runs(a.durationRuns)}` : 'No completed run yet'}</dd>
-//           </div>
-//         </dl>
-//       )}
-//     </Panel>
-//   );
-// }

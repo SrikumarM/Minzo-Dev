@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   after, approvalsLine, approvalsOfAttempt, artifactsLine, attemptSpan, FINAL_RECHECK_MS, finalFresh, attemptLine, attemptsOf, autoPick, banner, bytes, cardLine, checksLine, currentStages, deploymentRows, deploysTo,
-  dispatchGrid, errorIssues, isLastStage, jobName, jobsLine, locate, myPin, named, passedLine, path, repositoryRows, repositorySummary, rerunButtons, retentionText, runPollMs,
+  dispatchGrid, edgeTone, errorIssues, firstLog, isLastStage, jobName, jobsLine, locate, myPin, named, passedLine, path, repositoryRows, repositorySummary, rerunButtons, retentionText, runPollMs,
   shortRef, shownAttempt, sortLeases, stageColumns, targetLine, track, when, WAITING_POLL_MS, RUN_POLL_MS, pollMs, hasQueuedDispatch, STREAM_BACKSTOP_MS, QUEUE_POLL_MS,
 } from './run.js';
 
@@ -366,4 +366,20 @@ test('pollMs polls as before without the event stream, and only as a backstop wi
   assert.equal(pollMs(true, { status: 'running' }, null, queued), QUEUE_POLL_MS, 'why a job waits changes with other runs');
   assert.equal(hasQueuedDispatch(undefined), false);
   assert.equal(hasQueuedDispatch({ stages: [{ jobs: [] }] }), false);
+});
+
+test('edgeTone is live into a running node, bad into a failed one, ok into a reached one, dashed otherwise', () => {
+  assert.deepEqual(edgeTone({ status: 'running' }), { kind: 'live', dashed: false });
+  assert.deepEqual(edgeTone({ status: 'completed', result: 'Failed' }), { kind: 'bad', dashed: false });
+  assert.deepEqual(edgeTone({ status: 'completed', result: 'Succeeded' }), { kind: 'ok', dashed: false });
+  assert.deepEqual(edgeTone({ status: 'waiting' }), { kind: 'ok', dashed: false });
+  assert.deepEqual(edgeTone({ status: 'pending' }), { kind: 'rule', dashed: true });
+  assert.deepEqual(edgeTone({ status: 'completed', result: 'Skipped' }), { kind: 'rule', dashed: true });
+});
+
+test('firstLog opens the first failed step, else the first dispatch', () => {
+  const d = (id, ...results) => ({ id, steps: results.map((result, i) => ({ seq: i + 1, result })) });
+  assert.deepEqual(firstLog({ dispatches: [d(1, 'Succeeded'), d(2, 'Succeeded', 'Failed')] }), { dispatchId: 2, seq: 2 });
+  assert.deepEqual(firstLog({ dispatches: [d(1, 'Succeeded')] }), { dispatchId: 1, seq: null });
+  assert.equal(firstLog({ dispatches: [] }), undefined);
 });

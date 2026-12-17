@@ -242,7 +242,7 @@ flowchart TD
 
     subgraph Delivery["Delivery"]
         Pipes["Pipelines: Recent, All (folders), Runs"] --> Pipe["Pipeline: Runs, Stages, Branches"]
-        Pipe --> Run["Run: Summary (Stages, Jobs, Graph), Tests, Environments"]
+        Pipe --> Run["Run: Summary (Stages, Jobs), Tests, Environments"]
         Pipe --> Edit["YAML editor"]
         Run --> Jobs["Jobs view: step list and log"]
         Run --> Review["Review panel: approve or reject"]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activeFilters, avatarTone, filterQuery, folderPaths, folderTree, initials, keepPending, myPin, passRate, recent, requesterOf, runTitle, shortSha, starFirst, triggerGlyph, triggerLabel } from './pipelines.js';
+import { activeFilters, avatarTone, filterQuery, folderPaths, folderTree, initials, keepPending, myPin, recent, requesterOf, runTitle, shortSha, starFirst, triggerGlyph, triggerLabel } from './pipelines.js';
 
 const run = (createdAt, over = {}) => ({ id: 1, buildNumber: '20261023.1', sourceMessage: '', createdAt, ...over });
 const pipe = (name, folder, lastRun = null) => ({ id: name, name, folder, lastRun });
@@ -79,12 +79,6 @@ test('folderPaths lists records too, an empty one included, without repeating a 
 test('AE17: runTitle is "build number • commit message", or the build number alone without a message', () => {
   assert.equal(runTitle(run('', { buildNumber: '20261023.2', sourceMessage: 'Fix the build' })), '20261023.2 • Fix the build');
   assert.equal(runTitle(run('', { buildNumber: '20261023.3', sourceMessage: '' })), '20261023.3');
-});
-
-test('passRate counts Succeeded and SucceededWithIssues over completed runs', () => {
-  assert.equal(passRate({ completed: 8, succeeded: 5, succeededWithIssues: 1 }), '75%');
-  assert.equal(passRate({ completed: 3, succeeded: 1, succeededWithIssues: 0 }), '33%');
-  assert.equal(passRate({ completed: 0, succeeded: 0, succeededWithIssues: 0 }), null);
 });
 
 test('triggerLabel names the trigger by the run reason and leaves an unknown reason as it is', () => {

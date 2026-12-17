@@ -169,7 +169,7 @@ func (s *Server) runStats(c *call) error {
 		writeJSON(c.w, http.StatusOK, out)
 		return nil
 	}
-	// A health row names a pipeline, so it is also held to pipelines.view, as the analytics route is.
+	// A health row names a pipeline, so it is also held to pipelines.view.
 	ps, err := store.PipelineStats(c.ctx(), s.pool, w.Project, c.p.Visibility(rbac.PipelinesView), vis)
 	if err != nil {
 		return err

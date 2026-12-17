@@ -309,30 +309,6 @@ func NewestRunPerBranch(ctx context.Context, db DB, pipeline int64, vis Visibili
 		SELECT `+runListCols+` WHERE r.id IN (SELECT id FROM b) ORDER BY r.id DESC`, append([]any{pipeline}, args...)...))
 }
 
-// Turned off with GET .../pipelines/{id}/analytics (api/pipelines.go), kept to bring back:
-// // Analytics sums the latest 50 completed runs of a pipeline (plan R70).
-// type Analytics struct {
-// 	Completed           int      // the runs summed
-// 	Succeeded           int      // of them, Succeeded
-// 	SucceededWithIssues int      // of them, SucceededWithIssues
-// 	AverageSeconds      *float64 // their average duration; nil: none of them started
-// 	DurationRuns        int      // the runs the average covers: those that started
-// }
-//
-// // PipelineAnalytics sums the latest 50 completed runs of pipeline that vis sees.
-// func PipelineAnalytics(ctx context.Context, db DB, pipeline int64, vis Visibility) (Analytics, error) {
-// 	where, args := vis.Where("pj.name", "r", OwnedRunSQL, 2)
-// 	rows, err := db.Query(ctx, `WITH last AS (SELECT r.result, r.started_at, r.finished_at`+runFrom+`
-// 			WHERE r.pipeline_id = $1 AND r.status = 'completed' AND `+where+` ORDER BY r.id DESC LIMIT 50)
-// 		SELECT count(*), count(*) FILTER (WHERE result = 'Succeeded'), count(*) FILTER (WHERE result = 'SucceededWithIssues'),
-// 			avg(extract(epoch FROM finished_at - started_at))::float8, count(started_at)
-// 		FROM last`, append([]any{pipeline}, args...)...)
-// 	if err != nil {
-// 		return Analytics{}, err
-// 	}
-// 	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Analytics])
-// }
-
 // LockRun returns run id and locks its row until tx ends. The reconcile and every API write that
 // changes a run take this lock first, so they see each other's changes.
 func LockRun(ctx context.Context, tx pgx.Tx, id int64) (Run, error) {

@@ -18,9 +18,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronsUpDown, ClipboardCheck, Archive } from 'lucide-react';
 import {
-  approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, firstLog, isLastStage, jobName, named, passedLine, queuedJob, rerunButtons, shownAttempt, stageColumns, stageLog,
+  approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, edgeTone, firstLog, isLastStage, jobName, named, passedLine, queuedJob, rerunButtons, shownAttempt, stageColumns, stageLog,
 } from '../../lib/run.js';
-import { edgeTone } from '../../lib/graph.js';
 import { cssRect } from '../../lib/place.js';
 import { statusOf } from '../../lib/status.js';
 import { Chip } from '../../ui/Chip.jsx';

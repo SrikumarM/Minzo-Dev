@@ -48,10 +48,6 @@ export function folderPaths(pipelines, records = []) {
 // when the run stores no message (R66, AE17).
 export const runTitle = (run) => (run.sourceMessage ? `${run.buildNumber} • ${run.sourceMessage}` : run.buildNumber);
 
-// passRate is Succeeded and SucceededWithIssues over completed runs as a whole percent, or null
-// with no completed run (R70).
-export const passRate = (a) => (a.completed ? `${Math.round((100 * (a.succeeded + a.succeededWithIssues)) / a.completed)}%` : null);
-
 // triggerLabel is the phrase before the requester in a run's trigger line, by the run's reason
 // (ADR 0026): "Manually run by", "Individual CI for"... An unknown reason is shown as it is.
 const TRIGGER = {

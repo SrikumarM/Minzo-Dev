@@ -36,6 +36,15 @@ export function track(stage) {
   return { into: reached ? 'ran' : 'ahead', out };
 }
 
+// edgeTone is the look of an edge into a stage: live into one running, bad into one that failed, ok
+// into any other that was reached, a dashed rule into one that was not (plan U8).
+export function edgeTone(stage) {
+  if (track(stage).into !== 'ran') return { kind: 'rule', dashed: true };
+  if (stage.status === 'running') return { kind: 'live', dashed: false };
+  if (stage.status === 'completed' && stage.result === 'Failed') return { kind: 'bad', dashed: false };
+  return { kind: 'ok', dashed: false };
+}
+
 // path joins stage, job and step names as "a > b > c", leaving out empty parts and the implicit
 // __default stage and job that a pipeline without stages or jobs gets.
 export const path = (...parts) => parts.filter((p) => p && p !== '__default').join(' > ');
