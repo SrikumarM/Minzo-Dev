@@ -142,7 +142,7 @@ func runAgent(dir string, sig <-chan service.Signal, log *slog.Logger) int {
 		client = agent.NewClient(c.URL, "")
 	}
 	client.UseKey(c.AgentID, cr.PrivateKey)
-	caps := agent.Capabilities(c.Name, c.Capabilities)
+	caps := agent.Capabilities(c.Name, c.Tags, c.Capabilities)
 	cfg := executor.Config{Client: client, Work: c.Work, Secret: cr.Secret, Agent: agentVariables(c), Capabilities: len(caps),
 		InstallID: installID}
 	l := &agent.Loop{Client: client, Log: log.With("agent", c.Name),

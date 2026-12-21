@@ -191,7 +191,7 @@ func startAgentWith(t *testing.T, e *gitE2E, rewrite func(json.RawMessage) json.
 		t.Fatalf("POST /api/regtokens: %d", code)
 	}
 	reg, err := agent.NewClient(e.s.base, "").Register(ctx, protocol.RegisterRequest{Token: rt.Token, Name: name,
-		Pool: "linux-docker-builds", OS: agent.OSName(), Arch: agent.Arch(), Capabilities: agent.Capabilities(name, nil)})
+		Pool: "linux-docker-builds", OS: agent.OSName(), Arch: agent.Arch(), Capabilities: agent.Capabilities(name, nil, nil)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func startAgentWith(t *testing.T, e *gitE2E, rewrite func(json.RawMessage) json.
 		"Agent.OSArchitecture": agent.Arch(), "Agent.Version": "e2e", "Agent.HomeDirectory": t.TempDir()}}
 	logs := &lockedWriter{}
 	l := &agent.Loop{Client: client, Log: slog.New(slog.NewTextHandler(logs, nil)),
-		Caps: agent.Capabilities(name, nil), Heartbeat: time.Duration(reg.HeartbeatSeconds) * time.Second,
+		Caps: agent.Capabilities(name, nil, nil), Heartbeat: time.Duration(reg.HeartbeatSeconds) * time.Second,
 		PollWait: time.Duration(reg.PollWaitSeconds) * time.Second,
 		Runner: func(ctx context.Context, ctl *executor.Control, raw json.RawMessage) (protocol.CompleteRequest, bool) {
 			if rewrite != nil {

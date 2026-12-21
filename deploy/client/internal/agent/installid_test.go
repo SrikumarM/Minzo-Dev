@@ -66,12 +66,12 @@ func TestContainerJobsCapability(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	caps := Capabilities("a", nil)
+	caps := Capabilities("a", nil, nil)
 	if got := caps[protocol.CapabilityContainerJobs]; (runtime.GOOS == "linux") != (got == "true") {
 		t.Fatalf("containerJobs %q on %s", got, runtime.GOOS)
 	}
 	t.Setenv("PATH", t.TempDir())
-	if _, ok := Capabilities("a", nil)[protocol.CapabilityContainerJobs]; ok {
+	if _, ok := Capabilities("a", nil, nil)[protocol.CapabilityContainerJobs]; ok {
 		t.Fatal("containerJobs without docker")
 	}
 }

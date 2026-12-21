@@ -2416,7 +2416,7 @@ Permission: `agents.view`, global role. Paginated, in id order. At Own, only the
       "lastHeartbeatAt": "2026-10-20T09:13:10Z",
       "currentDispatchId": null,
       "capabilities": {"Agent.Name": "web-01", "Agent.OS": "Windows", "Agent.OSArchitecture": "X64",
-                       "Agent.Version": "1.0.0", "Agent.ComputerName": "WEB-01",
+                       "Agent.Version": "1.0.0", "Agent.ComputerName": "WEB-01", "Agent.Tags": "iis,web",
                        "powershell": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"},
       "userCapabilities": {"iis": "10"},
       "environments": [{"project": "platform", "environment": "production", "tags": ["iis", "web"]}],

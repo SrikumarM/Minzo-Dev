@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -125,14 +126,16 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	if err != nil {
 		return fail("create agent key: %v", err)
 	}
-	req := protocol.RegisterRequest{Token: tok, Name: *name, Pool: *pool, OS: agent.OSName(), Arch: agent.Arch(),
-		Version: version.Version, Capabilities: agent.Capabilities(*name, caps), PublicKey: base64.RawStdEncoding.EncodeToString(public)}
+	// Repeats go, ignoring case, as the server drops them: Agent.Tags lists what a deployment selects by.
 	var ts []string
 	for _, t := range strings.Split(*tags, ",") {
-		if t = strings.TrimSpace(t); t != "" {
+		t = strings.TrimSpace(t)
+		if t != "" && !slices.ContainsFunc(ts, func(o string) bool { return strings.EqualFold(o, t) }) {
 			ts = append(ts, t)
 		}
 	}
+	req := protocol.RegisterRequest{Token: tok, Name: *name, Pool: *pool, OS: agent.OSName(), Arch: agent.Arch(),
+		Version: version.Version, Capabilities: agent.Capabilities(*name, ts, caps), PublicKey: base64.RawStdEncoding.EncodeToString(public)}
 	// The server takes an environment's tags as the agent's too. Tags goes alone only without one,
 	// so a server older than it still accepts every request it knew.
 	if *environment != "" {
@@ -157,7 +160,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	}
 
 	cfg := agent.Config{URL: strings.TrimSuffix(*server, "/"), AgentID: reg.AgentID, PoolID: reg.PoolID, Name: *name, Pool: *pool, Work: *work,
-		Capabilities: caps, HeartbeatSeconds: reg.HeartbeatSeconds, PollWaitSeconds: reg.PollWaitSeconds,
+		Capabilities: caps, Tags: ts, HeartbeatSeconds: reg.HeartbeatSeconds, PollWaitSeconds: reg.PollWaitSeconds,
 		InstallID: agent.KeptInstallID(dir), Brand: reg.Brand}
 	if err := agent.SaveKey(dir, cfg, private); err != nil {
 		return fail("registered as agent %d, but writing %s failed: %v. Running configure again re-registers and spends another token use", reg.AgentID, dir, err)

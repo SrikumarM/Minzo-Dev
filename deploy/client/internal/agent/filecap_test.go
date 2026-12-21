@@ -10,7 +10,7 @@ import (
 
 // The server warns on runs published by an agent without this capability, so every build reports it.
 func TestCapabilitiesReportSingleFileArtifacts(t *testing.T) {
-	if got := Capabilities("a1", nil)[protocol.CapabilityFileArtifacts]; got != "true" {
+	if got := Capabilities("a1", nil, nil)[protocol.CapabilityFileArtifacts]; got != "true" {
 		t.Fatalf("capability %q", got)
 	}
 }

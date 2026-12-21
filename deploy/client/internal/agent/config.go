@@ -33,9 +33,12 @@ type Config struct {
 	Work    string `json:"work"`
 	// Capabilities are the --capability values given to configure. They replace detected
 	// capabilities of the same name.
-	Capabilities     map[string]string `json:"capabilities"`
-	HeartbeatSeconds int               `json:"heartbeatSeconds"`
-	PollWaitSeconds  int               `json:"pollWaitSeconds"`
+	Capabilities map[string]string `json:"capabilities"`
+	// Tags are the --tags given to configure, reported as Agent.Tags; an install configured before
+	// it has none here, though the server knows them.
+	Tags             []string `json:"tags,omitempty"`
+	HeartbeatSeconds int      `json:"heartbeatSeconds"`
+	PollWaitSeconds  int      `json:"pollWaitSeconds"`
 	// InstallID is this install's random id, unique across servers, which labels and names the
 	// containers of its container jobs. An install configured before it has none; see InstallIDOf.
 	InstallID string `json:"installId,omitempty"`

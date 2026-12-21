@@ -123,7 +123,7 @@ Called once by `minzo-client configure`, and again on each re-registration. See 
   "version": "1.0.0",
   "publicKey": "base64-raw-Ed25519-public-key",
   "capabilities": {"Agent.Name": "web-01", "Agent.OS": "Windows", "Agent.OSArchitecture": "X64",
-                   "Agent.Version": "1.0.0", "Agent.ComputerName": "WEB-01",
+                   "Agent.Version": "1.0.0", "Agent.ComputerName": "WEB-01", "Agent.Tags": "iis,web",
                    "powershell": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"}
 }
 ```

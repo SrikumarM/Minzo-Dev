@@ -21,8 +21,8 @@ func TestCapabilities(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", dir)
-	caps := Capabilities("web-01", map[string]string{"Docker": "no", "region": "eu"})
-	if caps["git"] != filepath.Join(dir, "git") || caps["bash"] != filepath.Join(dir, "bash") || caps["Agent.Name"] != "web-01" || caps["Agent.OS"] != "Linux" || caps["region"] != "eu" {
+	caps := Capabilities("web-01", []string{"iis", "web"}, map[string]string{"Docker": "no", "region": "eu"})
+	if caps["git"] != filepath.Join(dir, "git") || caps["bash"] != filepath.Join(dir, "bash") || caps["Agent.Name"] != "web-01" || caps["Agent.OS"] != "Linux" || caps["region"] != "eu" || caps["Agent.Tags"] != "iis,web" {
 		t.Fatalf("capabilities %v", caps)
 	}
 	// A machine with no network reports no address; any other reports one of its own.
@@ -48,5 +48,8 @@ func TestCapabilities(t *testing.T) {
 	}
 	if _, ok := caps["psql"]; ok {
 		t.Fatal("psql reported without being on PATH")
+	}
+	if v, ok := Capabilities("web-01", nil, nil)["Agent.Tags"]; ok {
+		t.Fatalf("Agent.Tags %q reported for an agent with no tags", v)
 	}
 }

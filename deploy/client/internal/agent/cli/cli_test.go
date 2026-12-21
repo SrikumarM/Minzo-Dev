@@ -80,9 +80,13 @@ func TestConfigure(t *testing.T) {
 func TestConfigureTags(t *testing.T) {
 	url, _, got := fakeRegister(t)
 	env, args := dirs(t)
-	if code, _, errs := run(env, append([]string{"configure", "--url", url, "--name", "a", "--tags", "iis, web,"}, args...)...); code != 0 ||
-		strings.Join(got.Tags, ",") != "iis,web" || len(got.Environments) != 0 {
+	if code, _, errs := run(env, append([]string{"configure", "--url", url, "--name", "a", "--tags", "iis, web, Web,"}, args...)...); code != 0 ||
+		strings.Join(got.Tags, ",") != "iis,web" || got.Capabilities["Agent.Tags"] != "iis,web" || len(got.Environments) != 0 {
 		t.Fatalf("code %d, request %+v, stderr %q", code, got, errs)
+	}
+	// run reports them again from agent.json: a heartbeat replaces the capabilities.
+	if c, _, err := agent.Load(env["MZ_AGENT_CONFIG_DIR"]); err != nil || strings.Join(c.Tags, ",") != "iis,web" {
+		t.Fatalf("saved tags %q, %v", c.Tags, err)
 	}
 }
 

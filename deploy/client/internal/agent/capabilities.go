@@ -61,9 +61,9 @@ func ipAddress() string {
 	return ""
 }
 
-// Capabilities detects the system capabilities of agent name and lays user over them; a user
+// Capabilities detects the system capabilities of agent name with its tags and lays user over them; a user
 // value replaces a detected one whose name differs only in case.
-func Capabilities(name string, user map[string]string) map[string]string {
+func Capabilities(name string, tags []string, user map[string]string) map[string]string {
 	host, _ := os.Hostname()
 	caps := map[string]string{
 		"Agent.Name":                     name,
@@ -75,6 +75,9 @@ func Capabilities(name string, user map[string]string) map[string]string {
 	}
 	if ip := ipAddress(); ip != "" {
 		caps["Agent.IPAddress"] = ip
+	}
+	if len(tags) > 0 {
+		caps["Agent.Tags"] = strings.Join(tags, ",")
 	}
 	for _, t := range tools {
 		if p, err := exec.LookPath(t); err == nil {

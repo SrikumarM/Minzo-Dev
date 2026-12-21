@@ -51,6 +51,7 @@ System capabilities, detected each time the agent starts:
 | `Agent.Version` | The agent version |
 | `Agent.ComputerName` | The host name |
 | `Agent.IPAddress` | The machine's own IPv4 address: the one it uses on its default route, else its first one. Left out when it has none. It is read when the agent starts, so restart the agent after the address changes. In a cloud this is the private address |
+| `Agent.Tags` | The tags given to `configure --tags`, for example `iis,web`. Left out when there are none. An agent configured by a version older than 1.0.10 shows it once `configure` runs on it again |
 | `containerJobs` | `true` on Linux when the `docker` CLI is on `PATH` ([Container jobs](#container-jobs)) |
 | `singleFileArtifacts` | `true`: the agent can upload and download a one-file artifact as that file, without an archive (ADR 0043) |
 | `git`, `sh`, `pwsh`, `powershell`, `python3`, `python`, `docker`, `node`, `npm`, `java`, `dotnet`, `go`, `make`, `curl`, `tar`, `zip`, `unzip`, `psql`, `cmd`, `cmake`, `ant`, `pod` | The tool's path, for each one found on `PATH`. No version is detected |

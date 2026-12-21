@@ -593,7 +593,7 @@ func webAgent(t *testing.T, base, token, name, pool string, envs ...string) (sto
 		joins = append(joins, protocol.EnvironmentRequest{Name: e})
 	}
 	reg, err := agent.NewClient(base, "").Register(ctx, protocol.RegisterRequest{Token: token, Name: name, Pool: pool,
-		Environments: joins, OS: agent.OSName(), Arch: agent.Arch(), Capabilities: agent.Capabilities(name, nil)})
+		Environments: joins, OS: agent.OSName(), Arch: agent.Arch(), Capabilities: agent.Capabilities(name, nil, nil)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,7 +603,7 @@ func webAgent(t *testing.T, base, token, name, pool string, envs ...string) (sto
 		"Agent.OSArchitecture": agent.Arch(), "Agent.Version": "e2e", "Agent.HomeDirectory": t.TempDir()}}
 	logs := &lockedWriter{}
 	l := &agent.Loop{Client: client, Log: slog.New(slog.NewTextHandler(logs, nil)),
-		Caps: agent.Capabilities(name, nil), Heartbeat: time.Duration(reg.HeartbeatSeconds) * time.Second,
+		Caps: agent.Capabilities(name, nil, nil), Heartbeat: time.Duration(reg.HeartbeatSeconds) * time.Second,
 		PollWait: time.Duration(reg.PollWaitSeconds) * time.Second,
 		Runner: func(ctx context.Context, ctl *executor.Control, raw json.RawMessage) (protocol.CompleteRequest, bool) {
 			return executor.Run(ctx, cfg, ctl, raw)

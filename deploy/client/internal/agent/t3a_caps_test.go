@@ -21,7 +21,7 @@ func TestCapabilitiesT3a(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", dir)
-	caps := Capabilities("a", nil)
+	caps := Capabilities("a", nil, nil)
 	for name, tool := range map[string]string{"cmake": "cmake", "ant": "ant", "node.js": "node"} {
 		if caps[name] != filepath.Join(dir, tool) {
 			t.Errorf("%s is %q", name, caps[name])
