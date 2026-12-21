@@ -164,7 +164,16 @@ An agent that is a resource of an environment, itself or through its pool, takes
 - **A pool with only such agents.** The job fails when it starts, with "pool '`<name>`' has no agent for this job".
 - **An agent of several environments.** It takes a job without a target only when the stage deploys to every one of them. A deployment that picks its targets from the environment's resources (`resourceType`) is not limited this way: it reaches exactly the machines the environment lists.
 - **Allowing it.** For a pool that builds and deployments share, turn on **Allow normal jobs on agents that belong to an environment** in the pool's **Settings** (Pools and agents, Pools), or send [`PATCH /api/pools/{id}`](api/rest.md#patch-apipoolsid). A build then reaches those machines without the environment's checks, so give production its own pool instead. Runs from forks stay barred either way.
-- **At the upgrade.** Migration 0080 leaves the setting off for every pool. Jobs already queued keep the old rule.
+- **At the upgrade.** Migration 0080 leaves the setting off for every pool. Jobs already queued keep the old rule. Before you upgrade, list the pools this touches:
+
+  ```sql
+  SELECT p.name AS pool, count(*) AS agents, count(*) FILTER (WHERE e.n > 0) AS environment_agents
+  FROM pools p JOIN agents a ON a.pool_id = p.id
+  CROSS JOIN LATERAL (SELECT count(*) AS n FROM environment_resources r WHERE r.agent_id = a.id OR r.pool_id = p.id) e
+  GROUP BY p.id HAVING count(*) FILTER (WHERE e.n > 0) > 0 ORDER BY p.name;
+  ```
+
+  In a pool where both counts are equal, builds stop until you allow normal jobs or give them another pool. In the others, builds run on the remaining agents only.
 
 ## 3. Checks
 

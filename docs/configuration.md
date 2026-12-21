@@ -416,6 +416,19 @@ Scripts that call the API: `GET`, `POST` and `DELETE /api/org/logo` are gone, be
 own logo (`/api/org/brandings/{id}/logo`), and `PUT /api/org/settings` takes only `defaults` and `locks`
 ([rest.md](api/rest.md#put-apiorgsettings)).
 
+### Upgrading to pool settings (migrations 0080 and 0081)
+
+| Migration | What it changes |
+|---|---|
+| `0080_plain_jobs_on_environment_agents.sql` | Adds a pool setting that lets normal jobs run on agents of an environment (ADR 0074), off for every pool. **From then on such an agent takes only jobs of stages that deploy to its environment.** |
+| `0081_pool_projects.sql` | Lets a pool serve every project or only the ones it lists (ADR 0075). Every pool starts with all projects. |
+
+1. Back up the database first. There is no rollback script.
+2. Before the upgrade, list the pools where builds and deployments share agents, with the query under
+   [Normal jobs on the agents of an environment](environments-and-approvals.md#normal-jobs-on-the-agents-of-an-environment).
+3. Right after it, allow normal jobs in the settings of those pools, or give the builds another pool.
+4. Limit the pools that only some projects may use. This can wait: nothing changes until you do.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |
