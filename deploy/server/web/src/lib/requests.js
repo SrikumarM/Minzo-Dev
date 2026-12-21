@@ -58,6 +58,7 @@ const GROUPS = [
       'variablegroup.save': 'Add or change a variable group',
       'template.save': "Add or change a template library, or its tags",
       'pool.create': 'Add a pool',
+      'pool.update': 'Change the settings of a pool',
       'agent.save': 'Change, enable or disable an agent',
       'agentversion.default': 'Choose the default agent version',
       'regtoken.save': 'Add, change, renew or rotate a registration token',

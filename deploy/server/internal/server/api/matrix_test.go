@@ -298,6 +298,10 @@ func matrixRows() []matrixRow {
 		{"POST", "/api/pools", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/pools", map[string]string{"name": "pool" + f.next()}
 		}},
+		{"PATCH", "/api/pools/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			p, _ := store.CreatePool(ctx, f.e.pool, "pool"+f.next(), "", false)
+			return "/api/pools/" + itoa(p.ID), map[string]bool{"allowPlainJobs": true}
+		}},
 		{"GET", "/api/pools/{id}/delete-preview", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			p, _ := store.CreatePool(ctx, f.e.pool, "pool"+f.next(), "", false)
 			return "/api/pools/" + itoa(p.ID) + "/delete-preview", nil

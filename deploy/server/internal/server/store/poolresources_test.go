@@ -293,8 +293,8 @@ func TestClaimPoolTarget(t *testing.T) {
 		envs []int64
 		want bool
 	}{{[]int64{staging.ID}, false}, {[]int64{prod.ID}, true}} {
-		if ok, err := store.PoolHasForkAgent(ctx, pool, p.ID, c.envs); err != nil || ok != c.want {
-			t.Errorf("PoolHasForkAgent(p, %v) = %v, %v; want %v", c.envs, ok, err, c.want)
+		if ok, err := store.PoolHasAgentFor(ctx, pool, p.ID, c.envs, true); err != nil || ok != c.want {
+			t.Errorf("PoolHasAgentFor(p, %v) = %v, %v; want %v", c.envs, ok, err, c.want)
 		}
 	}
 }

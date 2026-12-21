@@ -108,8 +108,11 @@ func (rc *runCtx) dispatch(ctx context.Context, in *instance, d store.NewDispatc
 		}
 	}
 	var err error
-	if d.ForkEnvironments, err = rc.forkEnvironments(ctx, in); err != nil {
+	if d.StageEnvironments, err = rc.stageEnvironments(ctx, in); err != nil {
 		return 0, err
+	}
+	if rc.run.IsFork() {
+		d.ForkEnvironments = d.StageEnvironments
 	}
 	id, err := store.CreateDispatch(ctx, rc.tx, d)
 	if err != nil {

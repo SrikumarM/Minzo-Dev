@@ -15,12 +15,14 @@ import (
 )
 
 type poolJSON struct {
-	ID          int64           `json:"id"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	AutoCreated bool            `json:"autoCreated"`
-	Agents      agentCountsJSON `json:"agents"`
-	CreatedAt   string          `json:"createdAt"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	AutoCreated bool   `json:"autoCreated"`
+	// AllowPlainJobs lets its agents of an environment run jobs of stages that do not deploy to it (ADR 0074).
+	AllowPlainJobs bool            `json:"allowPlainJobs"`
+	Agents         agentCountsJSON `json:"agents"`
+	CreatedAt      string          `json:"createdAt"`
 }
 
 type agentCountsJSON struct {
@@ -33,7 +35,7 @@ type agentCountsJSON struct {
 func toPool(p store.Pool) poolJSON {
 	a := p.Agents
 	return poolJSON{ID: p.ID, Name: p.Name, Description: p.Description, AutoCreated: p.AutoCreated,
-		Agents: agentCountsJSON{a.Idle, a.Busy, a.Offline, a.Disabled}, CreatedAt: ts(p.CreatedAt)}
+		AllowPlainJobs: p.AllowPlainJobs, Agents: agentCountsJSON{a.Idle, a.Busy, a.Offline, a.Disabled}, CreatedAt: ts(p.CreatedAt)}
 }
 
 func (s *Server) pools(c *call) error {
@@ -79,6 +81,48 @@ func (s *Server) createPool(c *call) error {
 		return err
 	}
 	writeJSON(c.w, http.StatusCreated, toPool(p))
+	return nil
+}
+
+// updatePool changes the settings of a pool; one left out keeps its value.
+func (s *Server) updatePool(c *call) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return notFound("pool")
+	}
+	var b struct{ AllowPlainJobs *bool }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.AllowPlainJobs == nil {
+		return badRequest("send allowPlainJobs")
+	}
+	var p store.Pool
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if _, err := store.LockPool(c.ctx(), tx, id); err != nil {
+			return err
+		}
+		cur, err := store.PoolByID(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
+		if err := store.SetPoolPlainJobs(c.ctx(), tx, id, *b.AllowPlainJobs); err != nil {
+			return err
+		}
+		if p, err = store.PoolByID(c.ctx(), tx, id); err != nil {
+			return err
+		}
+		view := func(p store.Pool) any { return map[string]any{"allowPlainJobs": p.AllowPlainJobs} }
+		return c.audit(tx, "pool.update", "pool", itoa(id),
+			changed(map[string]any{"name": p.Name, "allowPlainJobs": p.AllowPlainJobs}, view(cur), view(p)))
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("pool")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, toPool(p))
 	return nil
 }
 

@@ -41,6 +41,7 @@ type NewDispatch struct {
 	EnvironmentResourceID *int64               // a VM deployment's target resource
 	TargetName            string               // a VM deployment's target name; "": no target
 	WaitUntil             *time.Time           // how long a queued outcome hook waits for its agent
+	StageEnvironments     []int64              // the environments its stage deploys to; nil: any agent of the pool may take it
 	ForkEnvironments      []int64              // a fork run's: the environments its stage deploys to, never nil; nil: not a fork run's
 	SecretRefs            map[string]SecretRef // the sources of the job's secret variables, by variable name; nil: none
 	ConnectionRefs        map[string]string    // the connections the job's steps name, as kind by name; nil: none
@@ -92,12 +93,12 @@ func insertDispatch(ctx context.Context, db DB, d NewDispatch, status, result st
 	var id int64
 	err := db.QueryRow(ctx, `INSERT INTO dispatches (pool_id, run_id, pinned_agent_id, demands, timeout_minutes,
 			cancel_timeout_minutes, message, job_id, hook, batch_no, environment_resource_id, target_name, wait_until,
-			status, result, issues, finished_at, fork_environments, secret_refs, connection_refs)
+			status, result, issues, finished_at, fork_environments, secret_refs, connection_refs, stage_environments)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, coalesce(nullif($9, ''), 'job'), $10, $11, nullif($12, ''), $13, $14,
-			nullif($15, ''), $16, CASE WHEN $14 = 'finished' THEN now() END, $17, $18, $19) RETURNING id`,
+			nullif($15, ''), $16, CASE WHEN $14 = 'finished' THEN now() END, $17, $18, $19, $20) RETURNING id`,
 		d.PoolID, d.RunID, d.PinnedAgentID, nonNil(d.Demands), d.TimeoutMinutes, d.CancelTimeoutMinutes, d.Message,
 		d.JobID, d.Hook, d.BatchNo, d.EnvironmentResourceID, d.TargetName, d.WaitUntil, status, result, issues,
-		d.ForkEnvironments, refs, conns).Scan(&id)
+		d.ForkEnvironments, refs, conns, d.StageEnvironments).Scan(&id)
 	return id, conflict(err)
 }
 
@@ -321,12 +322,25 @@ func forkAllows(agent, envs string) string {
 		AND NOT f.environment_id = ANY(` + envs + `))`
 }
 
+// plainAllows is the plain job rule (ADR 0074) as an SQL condition on a dispatches row: a dispatch
+// without a target goes only to an agent (an SQL expression) that is a resource of no environment
+// its stage does not deploy to, whose checks the run never passed, unless its pool allows plain
+// jobs. The claim's lock on the agent row orders it as it orders the fork rule. It is not part of
+// targetOf, whose watchdog step would report such a dispatch as a removed target.
+// shortcut: a job queued while its pool still had an agent for it waits when the last one joins an
+// environment, as for a pool without agents; the queue timeout of TD-48 would end both.
+func plainAllows(agent string) string {
+	return `(dispatches.stage_environments IS NULL OR dispatches.target_name IS NOT NULL
+		OR (SELECT allow_plain_jobs FROM pools WHERE id = dispatches.pool_id)
+		OR ` + forkAllows(agent, "dispatches.stage_environments") + `)`
+}
+
 // QueuedCandidates returns up to limit queued dispatches of pool, oldest first, that are
-// unpinned or pinned to agent, and have no target or one that is still agent's resource. It takes
-// no locks.
+// unpinned or pinned to agent, have no target or one that is still agent's resource, and that the
+// fork and plain job rules let it take. It takes no locks.
 func QueuedCandidates(ctx context.Context, db DB, pool, agent int64, limit int) ([]Candidate, error) {
 	rows, err := db.Query(ctx, `SELECT id, demands FROM dispatches WHERE pool_id = $1 AND status = 'queued'
-		AND (pinned_agent_id IS NULL OR pinned_agent_id = $2) AND `+targetOf("$2", "")+` ORDER BY id LIMIT $3`,
+		AND (pinned_agent_id IS NULL OR pinned_agent_id = $2) AND `+targetOf("$2", "")+` AND `+plainAllows("$2")+` ORDER BY id LIMIT $3`,
 		pool, agent, limit)
 	if err != nil {
 		return nil, err
@@ -367,6 +381,7 @@ func Claim(ctx context.Context, tx pgx.Tx, agent int64, secretHash []byte, ids [
 	err := tx.QueryRow(ctx, `WITH next AS (
 			SELECT id FROM dispatches WHERE id = ANY($1) AND status = 'queued'
 				AND (pinned_agent_id IS NULL OR pinned_agent_id = $2) AND `+targetOf("$2", "FOR SHARE")+`
+				AND `+plainAllows("$2")+`
 			ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
 		UPDATE dispatches d SET status = 'running', agent_id = $2, claimed_at = now(), started_at = NULL,
 			cancel_requested_at = NULL, job_token_hash = $3, timeout_at = now() + make_interval(mins => d.timeout_minutes),

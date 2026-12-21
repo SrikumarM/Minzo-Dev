@@ -92,7 +92,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `templates.edit` | Templates | Change template files, tags and the projects a library applies to, restore versions, and sync with git | Global | yes | All | All |  | Own |  | All |
 | `templates.delete` | Templates | Delete template libraries | Global | yes | All | All |  | Own |  | All |
 | `pools.view` | Pools | View pools | Global |  | All | All | All |  | All | All |
-| `pools.create` | Pools | Create pools | Global |  | All |  |  |  |  |  |
+| `pools.create` | Pools | Create pools and change their settings | Global |  | All |  |  |  |  |  |
 | `pools.delete` | Pools | Delete pools, and with force their agents | Global |  | All |  |  |  |  |  |
 | `agents.view` | Agents | View agents | Global | yes | All | All | All |  | All | All |
 | `agents.edit` | Agents | Enable, disable and edit agents | Global | yes | All |  |  |  |  |  |
@@ -287,7 +287,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/regtokens`, `POST /api/regtokens`, `POST /api/regtokens/{id}/revoke`, `POST /api/regtokens/{id}/renew` | `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew` |
 | `PUT /api/regtokens/{id}`, `POST /api/regtokens/{id}/rotate` | `regtokens.create`, `regtokens.rotate`; session only |
 | `DELETE /api/regtokens/{id}` (a revoked token) | `regtokens.revoke` |
-| `GET /api/pools`, `POST /api/pools` | `pools.view`, `pools.create` |
+| `GET /api/pools`, `POST /api/pools`, `PATCH /api/pools/{id}` | `pools.view`, `pools.create`, `pools.create` |
 | `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents or registration tokens also needs `agents.delete` or `regtokens.revoke` at All. A pool that is a resource of an environment is refused (`409 pool_in_use`), forced or not |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
 | `GET /api/agents/{id}/jobs`, `GET /api/pools/{id}/jobs` | `agents.view` |
@@ -584,7 +584,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Audit log | `audit.export_view` (an audit log backup was loaded) |
 | MCP | `mcp.tool` (a tool that changes something was called, [security.md](security.md#mcp-endpoint)) |
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
-| Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.update.request`, `agent.update.pool.request`, `agent.delete`, `agent.version.upload`, `agent.version.default`, `agent.version.delete`, `agent.version.file.delete` |
+| Pools and agents | `pool.create`, `pool.update` (the old and new settings), `pool.delete` (name, `force`, the agent count and the token names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.update.request`, `agent.update.pool.request`, `agent.delete`, `agent.version.upload`, `agent.version.default`, `agent.version.delete`, `agent.version.file.delete` |
 | Registration tokens | `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke`, `regtoken.renew`, `regtoken.delete`. Rows written before the token merge also carry `robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke`; the log is a hash chain, so they are never rewritten (ADR 0056) |
 | Environments | `environment.create`, `environment.update`, `environment.reorder`, `environment.delete`, `environment.checks.update`, `environment.resource.add`, `environment.resource.update`, `environment.resource.remove`. Rows written before 2026-12-09 also carry `environment.rollback` |
 | Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `pipeline.yaml.commit`, `folder.create`, `folder.rename`, `folder.delete` |

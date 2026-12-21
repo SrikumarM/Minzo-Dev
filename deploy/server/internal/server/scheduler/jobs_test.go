@@ -5,6 +5,7 @@ package scheduler
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -206,6 +207,48 @@ func TestStepConnectionRecheck(t *testing.T) {
 	}
 	f.reconcile(run.ID)
 	f.wantFailed(f.instance(run.ID, "Image", ""), "connection 'repos' polls its host or reports status, so a step cannot use it")
+}
+
+// TestPlainJobOnEnvironmentAgents covers ADR 0074: a job whose pool holds only agents of an
+// environment that its stage does not deploy to fails at its start, and one of a stage that does, or
+// in a pool that allows plain jobs, is queued with the environments of its stage.
+func TestPlainJobOnEnvironmentAgents(t *testing.T) {
+	f := newFixture(t)
+	production := f.environment("platform", "production")
+	f.vm(production, f.pool, "web-01")
+	p := newPlan(stage("Build", nil, job("Compile")),
+		stage("Deploy", nil, job("Pack"), deployment("Site", plan.Environment{Name: "production"}, "runOnce", "")))
+	p.Stages[1].DependsOn = nil
+	stageEnvironments := func(run int64, name string) []int64 {
+		t.Helper()
+		in := f.instance(run, name, "")
+		ds := f.dispatchOf(run, in.ID)
+		if in.Status != "running" || len(ds) != 1 {
+			t.Fatalf("%s: %+v with dispatches %+v", name, in, ds)
+		}
+		var ids []int64
+		if err := f.db.QueryRow(ctx, "SELECT stage_environments FROM dispatches WHERE id = $1", ds[0].ID).Scan(&ids); err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	run := f.newRun(p)
+	f.reconcile(run.ID)
+	f.wantFailed(f.instance(run.ID, "Compile", ""), "pool 'linux' has no agent for this job")
+	for _, name := range []string{"Pack", "Site"} {
+		if got := stageEnvironments(run.ID, name); !slices.Equal(got, []int64{production}) {
+			t.Fatalf("%s holds the environments %v, want [%d]", name, got, production)
+		}
+	}
+
+	if err := store.SetPoolPlainJobs(ctx, f.db, f.pool, true); err != nil {
+		t.Fatal(err)
+	}
+	run = f.newRun(newPlan(stage("Build", nil, job("Compile"))))
+	f.reconcile(run.ID)
+	if got := stageEnvironments(run.ID, "Compile"); got == nil || len(got) != 0 {
+		t.Fatalf("Compile holds the environments %v, want none and not NULL", got)
+	}
 }
 
 // forkEnvironments returns the names of the environments dispatch id holds for the fork rule, in

@@ -5,6 +5,7 @@ package store_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -566,6 +567,88 @@ func TestClaimForkRule(t *testing.T) {
 			t.Fatalf("dispatch %+v, want queued", d)
 		}
 	}
+}
+
+// TestClaimPlainJobRule covers ADR 0074: a dispatch without a target is offered and claimed only by
+// an agent that is a resource of no environment outside its stage's, unless its pool allows plain
+// jobs, which never lifts the fork rule.
+func TestClaimPlainJobRule(t *testing.T) {
+	pool := storetest.New(t)
+	p := mustPool(t, pool, "p")
+	staging := mustEnvironment(t, pool, "platform", "staging")
+	mustEnvironment(t, pool, "platform", "production")
+	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"p"},
+		AllowedEnvironments: []string{"platform/staging", "platform/production"}})
+	agents, secrets := map[string]int64{}, map[string]string{}
+	add := func(name string, envs ...protocol.EnvironmentRequest) {
+		t.Helper()
+		r, secret := mustRegister(t, pool, tok, name, "p", envs...)
+		beat(t, pool, secret, nil)
+		agents[name], secrets[name] = r.AgentID, secret
+	}
+	add("s-01", env("staging"))
+	add("s-02", env("staging"), env("production"))
+	has := func(want bool, envs []int64, fork bool) {
+		t.Helper()
+		if ok, err := store.PoolHasAgentFor(ctx, pool, p.ID, envs, fork); err != nil || ok != want {
+			t.Errorf("PoolHasAgentFor(%v, fork %v) = %v, %v; want %v", envs, fork, ok, err, want)
+		}
+	}
+	// takes queues d and checks who of the agents is offered it and may claim it.
+	takes := func(what string, d store.NewDispatch, want ...string) {
+		t.Helper()
+		d.PoolID = p.ID
+		var offered, claimed []string
+		for _, name := range slices.Sorted(maps.Keys(agents)) {
+			id, err := store.CreateDispatch(ctx, pool, d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(candidates(t, pool, p.ID, agents[name])) == 1 {
+				offered = append(offered, name)
+			}
+			if claim(t, pool, agents[name], secrets[name], id) == id {
+				claimed = append(claimed, name)
+			}
+			if _, err := pool.Exec(ctx, "DELETE FROM dispatches WHERE id = $1", id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(offered, want) || !slices.Equal(claimed, want) {
+			t.Errorf("%s: offered to %v and claimed by %v, want %v", what, offered, claimed, want)
+		}
+	}
+	plain := store.NewDispatch{StageEnvironments: []int64{}}
+	fork := store.NewDispatch{StageEnvironments: []int64{}, ForkEnvironments: []int64{}}
+
+	has(false, []int64{}, false)
+	has(true, []int64{staging.ID}, false)
+	takes("a plain job in a pool of environment agents", plain)
+	add("b-01")
+	has(true, []int64{}, false)
+	takes("a plain job", plain, "b-01")
+	takes("a job of a stage that deploys to staging", store.NewDispatch{StageEnvironments: []int64{staging.ID}}, "b-01", "s-01")
+	takes("a job queued before migration 0080", store.NewDispatch{}, "b-01", "s-01", "s-02")
+
+	// A target's own agent takes it, whatever other environment it serves.
+	var resource int64
+	if err := pool.QueryRow(ctx, "SELECT id FROM environment_resources WHERE agent_id = $1 AND environment_id = $2",
+		agents["s-02"], staging.ID).Scan(&resource); err != nil {
+		t.Fatal(err)
+	}
+	takes("a staging target on a machine shared with production", store.NewDispatch{StageEnvironments: []int64{staging.ID},
+		Hook: "lifecycle", PinnedAgentID: ptr(agents["s-02"]), EnvironmentResourceID: &resource, TargetName: "s-02"}, "s-02")
+
+	if err := store.SetPoolPlainJobs(ctx, pool, p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	takes("a plain job in a pool that allows them", plain, "b-01", "s-01", "s-02")
+	takes("a fork run's job in a pool that allows plain jobs", fork, "b-01")
+	if _, err := pool.Exec(ctx, "DELETE FROM agents WHERE id = $1", agents["b-01"]); err != nil {
+		t.Fatal(err)
+	}
+	has(true, []int64{}, false)
+	has(false, []int64{}, true)
 }
 
 // TestRegisterWaitsForClaim covers R35's ordering: a registration that commits while a claim

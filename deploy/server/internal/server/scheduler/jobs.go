@@ -18,6 +18,9 @@ import (
 	"minzo.dev/minzo/internal/server/tasks"
 )
 
+// plainAgent fails a job whose pool has no agent the claim's plain job rule allows (ADR 0074).
+const plainAgent = "pool '%s' has no agent for this job: all its agents belong to an environment that this stage does not deploy to. Use another pool, or let an administrator allow normal jobs in the settings of the pool"
+
 // forkAgent fails a fork run's job whose pool has no agent the claim's fork rule allows (R36).
 const forkAgent = "pool '%s' has no agent a run from a fork may use: its jobs run only on an agent that is a resource of no environment other than those its stage deploys to"
 
@@ -82,8 +85,8 @@ func (rc *runCtx) throttled(in *instance) bool {
 }
 
 // pool returns the pool of plain job instance in, its name expanded with vars (KTD9). An unknown
-// pool fails in, and so does a fork run's pool with no agent the fork rule allows (R36); ok is
-// false then.
+// pool fails in, and so does one with no agent that the claim's fork rule (R36) or plain job rule
+// (ADR 0074) allows; ok is false then.
 func (rc *runCtx) pool(ctx context.Context, in *instance, vars map[string]string) (id int64, ok bool, err error) {
 	p := in.job.Pool
 	if p == nil {
@@ -94,30 +97,29 @@ func (rc *runCtx) pool(ctx context.Context, in *instance, vars map[string]string
 	if errors.Is(err, store.ErrNotFound) {
 		return 0, false, rc.fail(ctx, in, fmt.Sprintf("pool '%s' does not exist", name))
 	}
-	if err != nil || !rc.run.IsFork() {
-		return id, err == nil, err
-	}
-	envs, err := rc.forkEnvironments(ctx, in)
 	if err != nil {
 		return 0, false, err
 	}
-	allowed, err := store.PoolHasForkAgent(ctx, rc.tx, id, envs)
+	envs, err := rc.stageEnvironments(ctx, in)
+	if err != nil {
+		return 0, false, err
+	}
+	allowed, err := store.PoolHasAgentFor(ctx, rc.tx, id, envs, rc.run.IsFork())
 	switch {
 	case err != nil:
 		return 0, false, err
-	case !allowed:
+	case !allowed && rc.run.IsFork():
 		return 0, false, rc.fail(ctx, in, fmt.Sprintf(forkAgent, name))
+	case !allowed:
+		return 0, false, rc.fail(ctx, in, fmt.Sprintf(plainAgent, name))
 	}
 	return id, true, nil
 }
 
-// forkEnvironments returns, for a fork run, the ids of the environments that the deployments of
-// in's stage use, never nil; nil for any other run. The claim bars a fork run's dispatch from an
-// agent that is a resource of any other environment (KTD10).
-func (rc *runCtx) forkEnvironments(ctx context.Context, in *instance) ([]int64, error) {
-	if !rc.run.IsFork() {
-		return nil, nil
-	}
+// stageEnvironments returns the ids of the environments that the deployments of in's stage use,
+// never nil, since the claim reads NULL as no rule. It bars a dispatch without a target, and any of
+// a fork run, from an agent that is a resource of another environment (KTD10, ADR 0074).
+func (rc *runCtx) stageEnvironments(ctx context.Context, in *instance) ([]int64, error) {
 	es, err := store.ChecksOf(ctx, rc.tx, rc.run.Project, environmentNames(in.stage))
 	ids := []int64{}
 	for _, e := range es {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pools (docs/web-ui.md section 9): the pools and how many agents each holds, New pool, and Delete
-// in each pool's menu. A pool opens its agents on the Agents tab (R6). Global: reading needs pools.view in a global role, so a
+// Pools (docs/web-ui.md section 9): the pools and how many agents each holds, New pool, and Settings
+// and Delete in each pool's menu. A pool opens its agents on the Agents tab (R6). Global: reading needs pools.view in a global role, so a
 // user with only project roles sees the server's 403 in the panel (KTD5).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
@@ -10,7 +10,7 @@ import { Confirm } from '../ui/Confirm.jsx';
 import { CopyButton } from '../ui/Copy.jsx';
 import { CheckingDelete, DangerDelete } from '../ui/DangerDelete.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
-import { Field } from '../ui/Field.jsx';
+import { CHECK, Field } from '../ui/Field.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -59,11 +59,13 @@ export default function Pools({ session }) {
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState(null);
   const [updating, setUpdating] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [open, setOpen] = useState(null);
   const toast = useToast();
   const canDelete = session.can('pools.delete');
+  const canEdit = session.can('pools.create');
   const canUpdate = session.can('agents.update');
-  const newPool = session.can('pools.create') && (
+  const newPool = canEdit && (
     <button type="button" className="primary" onClick={() => setCreating(true)}>
       New pool
     </button>
@@ -101,9 +103,10 @@ export default function Pools({ session }) {
                   <a className="font-semibold" href={`/agents?pool=${encodeURIComponent(p.name)}`} aria-label={`Show agents of ${p.name}`}>
                     Show agents
                   </a>
-                  {(canDelete || canUpdate) && (
+                  {(canDelete || canUpdate || canEdit) && (
                     <span className="ml-2 inline-block align-middle">
                       <OverflowMenu label={`More actions for pool ${p.name}`} items={[
+                        canEdit && { label: 'Settings', onSelect: () => setEditing(p) },
                         canUpdate && { label: 'Update all agents', onSelect: () => setUpdating(p) },
                         canDelete && { label: 'Delete', danger: true, onSelect: () => setRemoving(p) },
                       ].filter(Boolean)} />
@@ -125,6 +128,17 @@ export default function Pools({ session }) {
             setRemoving(null);
             if (!done) return;
             toast(`Pool ${removing.name} deleted`);
+            pools.reload();
+          }}
+        />
+      )}
+      {editing && (
+        <PoolSettings
+          pool={editing}
+          onClose={(done) => {
+            setEditing(null);
+            if (!done) return;
+            toast(`Settings of pool ${editing.name} saved`);
             pools.reload();
           }}
         />
@@ -154,7 +168,7 @@ export default function Pools({ session }) {
   );
 }
 
-// PoolDetail is the pool's dialog: Info (description and agents by status) and Jobs, the jobs
+// PoolDetail is the pool's dialog: Info (description, agents by status and what they may run) and Jobs, the jobs
 // queued for the pool and run by its agents, newest first, with the agent that took each.
 function PoolDetail({ pool, onClose }) {
   const [tab, setTab] = useState('info');
@@ -167,6 +181,11 @@ function PoolDetail({ pool, onClose }) {
         <>
           <p className="mb-3">{pool.description || <span className="text-ink-2">No description.</span>}</p>
           <Counts agents={pool.agents} />
+          <p className="mt-3">
+            {pool.allowPlainJobs
+              ? 'Agents that belong to an environment also run normal jobs.'
+              : 'Agents that belong to an environment run only the jobs of stages that deploy to it.'}
+          </p>
         </>
       )}
     </Dialog>
@@ -232,6 +251,27 @@ function NewPool({ onClose }) {
       <Field label="Description">
         <input maxLength={500} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </Field>
+    </Dialog>
+  );
+}
+
+// PoolSettings changes what the pool's agents may run (ADR 0074).
+function PoolSettings({ pool, onClose }) {
+  const [form, setForm] = useState({ allowPlainJobs: pool.allowPlainJobs });
+  const act = useAction();
+  const submit = async () => {
+    if (await act.run(() => api(`/api/pools/${pool.id}`, { method: 'PATCH', body: form }))) onClose(true);
+  };
+  return (
+    <Dialog title={`Settings of pool ${pool.name}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save" busy={act.busy} error={act.error}>
+      <label className={CHECK}>
+        <input type="checkbox" checked={form.allowPlainJobs} onChange={(e) => setForm({ ...form, allowPlainJobs: e.target.checked })} />
+        Allow normal jobs on agents that belong to an environment
+      </label>
+      <p className="text-sm text-ink-2">
+        Such an agent runs only the jobs of stages that deploy to its environment, so the approvals and checks come first.
+        Turn this on only for a pool that builds and deployments share: a build then reaches the machine without them.
+      </p>
     </Dialog>
   );
 }

@@ -199,7 +199,7 @@ var Catalogue = []Entry{
 	{TemplatesEdit, "Templates", "Templates", "Change template files, tags and the projects a library applies to, restore versions, and sync with git", Global, true},
 	{TemplatesDelete, "Templates", "Templates", "Delete template libraries", Global, true},
 	{PoolsView, "Pools", "Pools and agents", "View pools", Global, false},
-	{PoolsCreate, "Pools", "Pools and agents", "Create pools", Global, false},
+	{PoolsCreate, "Pools", "Pools and agents", "Create pools and change their settings", Global, false},
 	{PoolsDelete, "Pools", "Pools and agents", "Delete pools, and with force their agents", Global, false},
 	{AgentsView, "Agents", "Pools and agents", "View agents", Global, true},
 	{AgentsEdit, "Agents", "Pools and agents", "Enable, disable and edit agents", Global, true},

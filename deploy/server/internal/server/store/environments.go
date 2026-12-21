@@ -426,13 +426,15 @@ func PoolResourceAgents(ctx context.Context, db DB, env, id int64) ([]PoolAgent,
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[PoolAgent])
 }
 
-// PoolHasForkAgent reports whether pool has an agent that the claim's fork rule allows for a fork
-// run's dispatch whose stage deploys to envs: one that is a resource of no other environment (R36).
-// An empty pool reports true, so the dispatch waits for an agent as any other does.
-func PoolHasForkAgent(ctx context.Context, db DB, pool int64, envs []int64) (bool, error) {
+// PoolHasAgentFor reports whether pool has an agent that the claim allows for a dispatch without a
+// target whose stage deploys to envs: one that is a resource of no other environment (R36, ADR
+// 0074). A pool that allows plain jobs has one for any run but a fork's. An empty pool reports true,
+// so the dispatch waits for an agent as any other does.
+func PoolHasAgentFor(ctx context.Context, db DB, pool int64, envs []int64, fork bool) (bool, error) {
 	var ok bool
 	err := db.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM agents WHERE pool_id = $1)
+		OR NOT $3 AND (SELECT allow_plain_jobs FROM pools WHERE id = $1)
 		OR EXISTS (SELECT 1 FROM agents a WHERE a.pool_id = $1 AND `+forkAllows("a.id", "coalesce($2::bigint[], '{}')")+`)`,
-		pool, envs).Scan(&ok)
+		pool, envs, fork).Scan(&ok)
 	return ok, err
 }

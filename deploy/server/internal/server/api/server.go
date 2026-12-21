@@ -298,6 +298,7 @@ func (s *Server) table() []route {
 		critical("regtoken.delete", r("DELETE", "/api/regtokens/{id}", rbac.RegTokensRevoke, s.deleteRegToken)),
 		r("GET", "/api/pools", rbac.PoolsView, s.pools),
 		critical("pool.create", r("POST", "/api/pools", rbac.PoolsCreate, s.createPool)),
+		critical("pool.update", r("PATCH", "/api/pools/{id}", rbac.PoolsCreate, s.updatePool)),
 		r("GET", "/api/pools/{id}/delete-preview", rbac.PoolsDelete, s.poolDeletePreview),
 		critical("pool.delete", r("DELETE", "/api/pools/{id}", rbac.PoolsDelete, s.deletePool)),
 		r("GET", "/api/agents", rbac.AgentsView, s.agents),

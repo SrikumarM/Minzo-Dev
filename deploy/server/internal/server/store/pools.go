@@ -16,8 +16,11 @@ type Pool struct {
 	Name        string
 	Description string
 	AutoCreated bool
-	CreatedAt   time.Time
-	Agents      AgentCounts
+	// AllowPlainJobs lets its agents that belong to an environment take the jobs of stages that do not
+	// deploy to it (ADR 0074).
+	AllowPlainJobs bool
+	CreatedAt      time.Time
+	Agents         AgentCounts
 }
 
 // AgentCounts counts a pool's agents by state.
@@ -55,7 +58,7 @@ func PoolIDByName(ctx context.Context, db DB, name string) (int64, error) {
 
 // ListPools returns up to limit pools with an id above after, in id order, with their agent counts.
 func ListPools(ctx context.Context, db DB, after int64, limit int) ([]Pool, error) {
-	rows, err := db.Query(ctx, `SELECT p.id, p.name, p.description, p.auto_created, p.created_at,
+	rows, err := db.Query(ctx, `SELECT p.id, p.name, p.description, p.auto_created, p.allow_plain_jobs, p.created_at,
 			count(*) FILTER (WHERE s.state = 'idle'), count(*) FILTER (WHERE s.state = 'busy'),
 			count(*) FILTER (WHERE s.state = 'offline'), count(*) FILTER (WHERE s.state = 'disabled')
 		FROM pools p LEFT JOIN (SELECT a.pool_id, `+agentState+` AS state FROM agents a) s ON s.pool_id = p.id
@@ -68,12 +71,29 @@ func ListPools(ctx context.Context, db DB, after int64, limit int) ([]Pool, erro
 	for rows.Next() {
 		var p Pool
 		c := &p.Agents
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.AutoCreated, &p.CreatedAt, &c.Idle, &c.Busy, &c.Offline, &c.Disabled); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.AutoCreated, &p.AllowPlainJobs, &p.CreatedAt, &c.Idle, &c.Busy, &c.Offline, &c.Disabled); err != nil {
 			return nil, err
 		}
 		ps = append(ps, p)
 	}
 	return ps, rows.Err()
+}
+
+// PoolByID returns pool id as ListPools does. ErrNotFound: no such pool.
+func PoolByID(ctx context.Context, db DB, id int64) (Pool, error) {
+	ps, err := ListPools(ctx, db, id-1, 1)
+	if err != nil {
+		return Pool{}, err
+	}
+	if len(ps) == 0 || ps[0].ID != id {
+		return Pool{}, ErrNotFound
+	}
+	return ps[0], nil
+}
+
+// SetPoolPlainJobs sets whether pool id allows plain jobs on the agents of an environment.
+func SetPoolPlainJobs(ctx context.Context, db DB, id int64, allow bool) error {
+	return affected(db.Exec(ctx, "UPDATE pools SET allow_plain_jobs = $2 WHERE id = $1", id, allow))
 }
 
 // PoolUse is what refers to a pool: its agents with their environment resources, the live

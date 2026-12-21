@@ -2225,11 +2225,12 @@ Permission: `pools.view`, global role. Paginated, in id order. `agents` counts t
 
 ```json
 {"items": [{"id": 2, "name": "windows-iis-prod", "description": "IIS production hosts", "autoCreated": false,
+            "allowPlainJobs": false,
             "agents": {"idle": 9, "busy": 2, "offline": 1, "disabled": 0},
             "createdAt": "2026-10-20T08:40:02Z"}], "nextCursor": null}
 ```
 
-`autoCreated` is `true` for a pool a registration token created.
+`autoCreated` is `true` for a pool a registration token created. `allowPlainJobs` is described at [PATCH /api/pools/{id}](#patch-apipoolsid).
 
 ### POST /api/pools
 
@@ -2240,6 +2241,18 @@ Permission: `pools.create`, global role.
 ```
 
 A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique without regard to case. A description is at most 500 characters. Response `201 Created` with the pool. A name in use in any case is `409 conflict`, "names ignore case". Audited as `pool.create`. There is no route to rename a pool.
+
+### PATCH /api/pools/{id}
+
+Permission: `pools.create`, global role. Changes the settings of a pool.
+
+```json
+{"allowPlainJobs": true}
+```
+
+`allowPlainJobs` lets the pool's agents that belong to an environment also run jobs of stages that do not deploy to it. It is `false` for every pool until someone sets it ([../environments-and-approvals.md](../environments-and-approvals.md#normal-jobs-on-the-agents-of-an-environment)). It never opens such an agent to a run from a fork.
+
+Response `200 OK` with the pool. Errors: `400 bad_request` (no setting sent), `404 not_found`. Audited as `pool.update`, with the old and the new value of what changed.
 
 ### DELETE /api/pools/{id}
 
@@ -2541,6 +2554,7 @@ Some changes wait until other people approve them ([ADR 0071](../adr/0071-approv
 | `variablegroup.save` | `POST /api/variable-groups`, `PATCH /api/variable-groups/{id}` | no |
 | `template.save` | `POST /api/templates`, `PATCH /api/templates/{id}`, `PUT` and `DELETE` of a tag | no |
 | `pool.create` | `POST /api/pools` | no |
+| `pool.update` | `PATCH /api/pools/{id}` | no |
 | `agent.save` | `PATCH /api/agents/{id}` | no |
 | `agentversion.default` | `PUT /api/agent-versions/default` | no |
 | `regtoken.save` | `POST /api/regtokens`, `PUT /api/regtokens/{id}`, `POST /api/regtokens/{id}/renew` and `/rotate` | no |

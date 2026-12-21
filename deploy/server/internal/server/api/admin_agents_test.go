@@ -206,6 +206,32 @@ func TestPoolsAndAgents(t *testing.T) {
 	}
 }
 
+// TestPoolSettings covers ADR 0074: PATCH changes the settings of a pool and audits what changed.
+func TestPoolSettings(t *testing.T) {
+	e := newEnv(t)
+	tok := e.token(e.user("admin", global("admin")))
+	patch := func(id string, body any) resp {
+		return e.do(req{method: "PATCH", path: "/api/pools/" + id, bearer: tok, body: body})
+	}
+	e.do(req{method: "POST", path: "/api/pools", bearer: tok, body: map[string]string{"name": "linux"}}).want(http.StatusCreated)
+	id := itoa(e.poolID("linux"))
+	patch(id, map[string]any{}).want(http.StatusBadRequest)
+	patch(id, map[string]any{"name": "other"}).want(http.StatusBadRequest)
+	patch("999", map[string]any{"allowPlainJobs": true}).want(http.StatusNotFound)
+	var p poolJSON
+	json.Unmarshal(patch(id, map[string]any{"allowPlainJobs": true}).want(http.StatusOK).Body.Bytes(), &p)
+	if !p.AllowPlainJobs || p.Name != "linux" {
+		t.Fatalf("pool %+v", p)
+	}
+	if l, _ := decodeList[poolJSON](t, e.do(req{method: "GET", path: "/api/pools", bearer: tok})); !l[0].AllowPlainJobs {
+		t.Fatalf("pools %+v", l)
+	}
+	a := e.audits("pool.update")
+	if len(a) != 1 || a[0].Data["name"] != "linux" || a[0].Data["old"].(map[string]any)["allowPlainJobs"] != false {
+		t.Fatalf("pool.update %+v", a)
+	}
+}
+
 // TestEnvironmentsAPI covers R6 and AS12.
 func TestEnvironmentsAPI(t *testing.T) {
 	e := newEnv(t)

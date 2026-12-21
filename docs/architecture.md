@@ -622,3 +622,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | 0071 | Every critical change can wait for other people's approval |
 | 0072 | A user can hold several roles globally and in each project, and they add up |
 | 0073 | A role says where it can be given: globally, in projects, or both |
+| 0074 | The agents of an environment take only the jobs of stages that deploy to it, unless their pool allows normal jobs |

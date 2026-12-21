@@ -156,6 +156,16 @@ Since M7 a VM deployment takes its targets from the environment's resources when
 - **Removed targets.** A resource removed, or moved to another agent, while its dispatch is queued fails that dispatch with `TargetRemoved`. One removed before its batch is created gets a `Failed` row with `TargetRemoved`. Either way the target counts as failed and the rollout halts.
 - **Forks.** A run from a fork deploys through its stage's checks like any run. Its dispatches are offered only to an agent that is a resource of no environment other than those its stage deploys to, either itself or through its pool; the claim checks it in the same statement, so an agent that joins another environment while the dispatch waits cannot take it. A queued fork dispatch pinned to an agent that the rule now bars fails with `TargetRemoved` at the watchdog's next pass ([security.md](security.md#pull-requests-from-forks)).
 
+### Normal jobs on the agents of an environment
+
+An agent that is a resource of an environment, itself or through its pool, takes only the jobs of stages that deploy to that environment. Such a stage has passed the environment's checks, so its normal jobs may run there too. Every other job, such as a build in a stage without a deployment, is never given to that agent: without this rule, a build could reach a production machine with no approval.
+
+- **A pool with other agents.** The job runs on an agent of the pool that belongs to no environment, or waits for one.
+- **A pool with only such agents.** The job fails when it starts, with "pool '`<name>`' has no agent for this job".
+- **An agent of several environments.** It takes a job without a target only when the stage deploys to every one of them. A deployment that picks its targets from the environment's resources (`resourceType`) is not limited this way: it reaches exactly the machines the environment lists.
+- **Allowing it.** For a pool that builds and deployments share, turn on **Allow normal jobs on agents that belong to an environment** in the pool's **Settings** (Pools and agents, Pools), or send [`PATCH /api/pools/{id}`](api/rest.md#patch-apipoolsid). A build then reaches those machines without the environment's checks, so give production its own pool instead. Runs from forks stay barred either way.
+- **At the upgrade.** Migration 0080 leaves the setting off for every pool. Jobs already queued keep the old rule.
+
 ## 3. Checks
 
 Checks are server configuration. Admins set them through the API or the UI checks editor. Pipeline YAML cannot add, change or remove them.
