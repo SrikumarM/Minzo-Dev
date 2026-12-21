@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Calls jobs/trivy-scan.yml, which no example calls, so its expansion has a stored Plan: once with
+# everything and once with the image only.
+resources:
+  repositories:
+    - repository: templates
+      type: git
+      name: platform/pipeline-templates
+      ref: refs/tags/v3.2.0
+      endpoint: templates-repo
+
+stages:
+  - stage: Build
+    jobs:
+      - job: Build
+        pool: linux-docker-builds
+        steps:
+          - script: make image
+      - template: jobs/trivy-scan.yml@templates
+        parameters:
+          pool: linux-docker-builds
+          dependsOn: [ Build ]
+          image: registry.internal/team/orders-api:$(Build.BuildId)
+          registry: internal-registry
+  - stage: ImageOnly
+    jobs:
+      - template: jobs/trivy-scan.yml@templates
+        parameters:
+          pool: linux-docker-builds
+          scanCode: false
+          image: registry.internal/public/base:1.0
+          severity: CRITICAL

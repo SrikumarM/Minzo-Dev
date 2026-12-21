@@ -1,0 +1,218 @@
+{
+  "planVersion": 1,
+  "appendCommitMessageToRunName": true,
+  "lockBehavior": "sequential",
+  "parameters": [],
+  "resources": {
+    "self": {
+      "ref": "refs/heads/main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "repositories": [
+      {
+        "alias": "templates",
+        "name": "platform/pipeline-templates",
+        "type": "git",
+        "endpoint": "templates-repo",
+        "ref": "refs/tags/v3.2.0",
+        "sha": "2222222222222222222222222222222222222222"
+      }
+    ],
+    "pipelines": []
+  },
+  "variables": [],
+  "templatesUsed": [
+    {
+      "alias": "templates",
+      "path": "jobs/trivy-scan.yml",
+      "sha": "2222222222222222222222222222222222222222",
+      "extends": false
+    }
+  ],
+  "stages": [
+    {
+      "name": "Build",
+      "displayName": "Build",
+      "dependsOn": [],
+      "condition": "succeeded()",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "Build",
+          "kind": "job",
+          "displayName": "Build",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "linux-docker-builds"
+          },
+          "variables": [],
+          "steps": [
+            {
+              "kind": "checkout",
+              "displayName": "Checkout self",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "repository": "self"
+            },
+            {
+              "kind": "task",
+              "displayName": "make image",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "CommandLine",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "make image"
+              }
+            }
+          ]
+        },
+        {
+          "name": "TrivyScan",
+          "kind": "job",
+          "displayName": "Trivy scan",
+          "dependsOn": [
+            "Build"
+          ],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "linux-docker-builds"
+          },
+          "variables": [],
+          "steps": [
+            {
+              "kind": "checkout",
+              "displayName": "Checkout self",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "repository": "self"
+            },
+            {
+              "kind": "task",
+              "displayName": "Scan the code",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "env": {
+                "TRIVY_SEVERITY": "HIGH,CRITICAL"
+              },
+              "task": "BashScript",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "trivy fs --scanners vuln,secret,misconfig --exit-code 1 .",
+                "targetType": "inline"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Sign in to the registry",
+              "condition": "succeededOrFailed()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "Docker",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "command": "login",
+                "containerRegistry": "internal-registry"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Scan the image",
+              "condition": "succeededOrFailed()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "env": {
+                "IMAGE": "registry.internal/team/orders-api:$(Build.BuildId)",
+                "TRIVY_SEVERITY": "HIGH,CRITICAL"
+              },
+              "task": "BashScript",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "trivy image --image-src remote --exit-code 1 \"$IMAGE\"",
+                "targetType": "inline"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ImageOnly",
+      "displayName": "ImageOnly",
+      "dependsOn": [
+        "Build"
+      ],
+      "condition": "succeeded()",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "TrivyScan",
+          "kind": "job",
+          "displayName": "Trivy scan",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "linux-docker-builds"
+          },
+          "variables": [],
+          "steps": [
+            {
+              "kind": "task",
+              "displayName": "Scan the image",
+              "condition": "succeededOrFailed()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "env": {
+                "IMAGE": "registry.internal/public/base:1.0",
+                "TRIVY_SEVERITY": "CRITICAL"
+              },
+              "task": "BashScript",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "trivy image --image-src remote --exit-code 1 \"$IMAGE\"",
+                "targetType": "inline"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

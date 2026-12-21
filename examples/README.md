@@ -25,6 +25,7 @@ reusable stages, steps and scripts. App pipelines reference it through
 | [templates-repo/steps/iis-deploy-task.yml](templates-repo/steps/iis-deploy-task.yml) | step template | The same deploy with built-in `IISSiteDeploy@1` and its output variable |
 | [templates-repo/steps/with-timing.yml](templates-repo/steps/with-timing.yml) | step template | `stepList` parameter, `${{ insert }}` |
 | [templates-repo/stages/deploy-docker.yml](templates-repo/stages/deploy-docker.yml) | stage template | `${{ if }}/${{ else }}` choosing **runOnce** or **rolling**, explicit secret mapping |
+| [templates-repo/jobs/trivy-scan.yml](templates-repo/jobs/trivy-scan.yml) | job template | Scan the code and the pushed image on **one agent that has Trivy**, and let the deploy job depend on it. That agent needs `trivy`, `git` and the `docker` command; no other agent needs Trivy |
 | [templates-repo/scripts/](templates-repo/scripts/) | scripts | Git-versioned deploy and rollback scripts (`.ps1` for IIS, `.sh` for Docker) |
 | [docker-api-app/pipeline.yml](docker-api-app/pipeline.yml) | `stages:` root | Stage-template form `- template: …@templates`, `Docker@1`, runOnce to staging, `25%` rolling to production |
 | [library-ci/pipeline.yml](library-ci/pipeline.yml) | `jobs:` root | Matrix + `maxParallel` with matrix variables in `pool`, output variables across jobs, `$[ ]` runtime expression |

@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scans the repository's code and a container image with Trivy, on the one agent that has it, so no
+# other agent needs Trivy. Make the deploy job depend on TrivyScan: findings of `severity` fail it.
+# The pool's agent needs trivy, git and the docker command (Docker@1 signs in to the registry with it;
+# no Docker engine has to run). To accept a finding, list its id in .trivyignore in the app repository.
+parameters:
+  - name: pool
+    type: string
+    default: security
+  - name: dependsOn
+    type: object
+    default: []
+  - name: scanCode
+    type: boolean
+    default: true
+  - name: image            # full name with its tag; empty skips the image scan
+    type: string
+    default: ''
+  - name: registry         # registry connection; empty for a public image
+    type: string
+    default: ''
+  - name: severity
+    type: string
+    default: HIGH,CRITICAL
+
+jobs:
+  - job: TrivyScan
+    displayName: Trivy scan
+    dependsOn: ${{ parameters.dependsOn }}
+    pool: ${{ parameters.pool }}
+    steps:
+      - ${{ if eq(parameters.scanCode, true) }}:
+        - checkout: self
+        - bash: trivy fs --scanners vuln,secret,misconfig --exit-code 1 .
+          displayName: Scan the code
+          env:
+            TRIVY_SEVERITY: ${{ parameters.severity }}
+      - ${{ else }}:
+        - checkout: none
+      - ${{ if ne(parameters.image, '') }}:
+        - ${{ if ne(parameters.registry, '') }}:
+          - task: Docker@1
+            displayName: Sign in to the registry
+            condition: succeededOrFailed()   # findings in the code do not hide those in the image
+            inputs:
+              command: login
+              containerRegistry: ${{ parameters.registry }}
+        - bash: trivy image --image-src remote --exit-code 1 "$IMAGE"
+          displayName: Scan the image
+          condition: succeededOrFailed()
+          env:
+            IMAGE: ${{ parameters.image }}
+            TRIVY_SEVERITY: ${{ parameters.severity }}
