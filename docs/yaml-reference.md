@@ -760,7 +760,7 @@ pool: server                            # agentless: runs on the server
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `pool` | string \| mapping \| `server` | inherited | A string is the pool name. `server` makes the job agentless. |
-| `name` | string | required in mapping form | Pool name, in any letter case: the run uses the spelling the pool is stored with, so `pool: Linux` runs on the pool `linux`. `$(var)` macros are expanded, for example matrix variables. |
+| `name` | string | required in mapping form | Pool name, in any letter case: the run uses the spelling the pool is stored with, so `pool: Linux` runs on the pool `linux`. An administrator can limit a pool to projects; a job of another project fails when it starts. `$(var)` macros are expanded, for example matrix variables. |
 | `demands` | list | — | Each entry is `cap` (the agent has capability `cap`) or `cap -equals value` (the capability equals that value, ignoring case). |
 | `vmImage` | — | — | Rejected. There are no hosted agents. |
 

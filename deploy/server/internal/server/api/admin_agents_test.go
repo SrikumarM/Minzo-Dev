@@ -206,7 +206,7 @@ func TestPoolsAndAgents(t *testing.T) {
 	}
 }
 
-// TestPoolSettings covers ADR 0074: PATCH changes the settings of a pool and audits what changed.
+// TestPoolSettings covers ADR 0074 and 0075: PATCH changes the settings of a pool and audits what changed.
 func TestPoolSettings(t *testing.T) {
 	e := newEnv(t)
 	tok := e.token(e.user("admin", global("admin")))
@@ -226,8 +226,28 @@ func TestPoolSettings(t *testing.T) {
 	if l, _ := decodeList[poolJSON](t, e.do(req{method: "GET", path: "/api/pools", bearer: tok})); !l[0].AllowPlainJobs {
 		t.Fatalf("pools %+v", l)
 	}
+	// A pool serves every project until it is limited; sending projects alone keeps allProjects.
+	if !p.AllProjects || len(p.Projects) != 0 {
+		t.Fatalf("pool %+v, want one for all projects", p)
+	}
+	for _, name := range []string{"api", "Web"} {
+		if _, err := store.CreateProject(ctx, e.pool, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	json.Unmarshal(patch(id, map[string]any{"allProjects": false, "projects": []string{"web", "api"}}).want(http.StatusOK).Body.Bytes(), &p)
+	if p.AllProjects || !slices.Equal(p.Projects, []string{"api", "Web"}) || !p.AllowPlainJobs {
+		t.Fatalf("limited pool %+v", p)
+	}
+	if got := patch(id, map[string]any{"projects": []string{"nope"}}); got.Code < 400 || got.Code >= 500 {
+		t.Fatalf("an unknown project: %d %s", got.Code, got.Body)
+	}
+	json.Unmarshal(patch(id, map[string]any{"projects": []string{}}).want(http.StatusOK).Body.Bytes(), &p)
+	if p.AllProjects || len(p.Projects) != 0 {
+		t.Fatalf("pool %+v, want one for no project", p)
+	}
 	a := e.audits("pool.update")
-	if len(a) != 1 || a[0].Data["name"] != "linux" || a[0].Data["old"].(map[string]any)["allowPlainJobs"] != false {
+	if len(a) != 3 || a[0].Data["name"] != "linux" || a[0].Data["old"].(map[string]any)["allowPlainJobs"] != false {
 		t.Fatalf("pool.update %+v", a)
 	}
 }

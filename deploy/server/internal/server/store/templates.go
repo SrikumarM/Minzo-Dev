@@ -112,16 +112,22 @@ func CreateTemplateLibrary(ctx context.Context, db DB, l TemplateLibrary) (Templ
 // in any case, and returns their stored spellings by name. A project that does not exist returns
 // ErrNotFound; call it in a transaction.
 func SetTemplateProjects(ctx context.Context, db DB, id int64, all bool, projects []string) ([]string, error) {
+	return setProjects(ctx, db, "template_libraries", "template_library_projects", "library_id", id, all, projects)
+}
+
+// setProjects does what SetTemplateProjects says for row id of table, whose projects are the rows of
+// links with id in column key.
+func setProjects(ctx context.Context, db DB, table, links, key string, id int64, all bool, projects []string) ([]string, error) {
 	if all {
 		projects = nil
 	}
-	if _, err := db.Exec(ctx, "UPDATE template_libraries SET all_projects = $2 WHERE id = $1", id, all); err != nil {
+	if _, err := db.Exec(ctx, "UPDATE "+table+" SET all_projects = $2 WHERE id = $1", id, all); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(ctx, "DELETE FROM template_library_projects WHERE library_id = $1", id); err != nil {
+	if _, err := db.Exec(ctx, "DELETE FROM "+links+" WHERE "+key+" = $1", id); err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(ctx, `WITH ins AS (INSERT INTO template_library_projects (library_id, project_id)
+	rows, err := db.Query(ctx, `WITH ins AS (INSERT INTO `+links+` (`+key+`, project_id)
 		SELECT $1, id FROM projects WHERE lower(name) IN (SELECT lower(n) FROM unnest($2::text[]) n) RETURNING project_id)
 		SELECT p.name FROM ins JOIN projects p ON p.id = ins.project_id ORDER BY lower(p.name)`, id, projects)
 	if err != nil {

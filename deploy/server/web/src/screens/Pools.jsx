@@ -24,6 +24,7 @@ import { everyPage } from '../lib/dashboard.js';
 import { NAME_HINT } from '../lib/names.js';
 import { poolDeletionBlocker, poolDeletionItems, poolInUse } from '../lib/pipelines.js';
 import { JobsTable } from './AgentJobs.jsx';
+import { Applicability, AppliesTo } from './Templates.jsx';
 
 export const STATUSES = ['idle', 'busy', 'offline', 'disabled'];
 const SUB = 'text-[12.5px] text-ink-2';
@@ -84,7 +85,7 @@ export default function Pools({ session }) {
         {(d) => (
           <Pager items={d.items} pkey="pools">
             {(rows) => (
-          <Table label="Pools" head={['Name', 'Agents', '']}>
+          <Table label="Pools" head={['Name', 'Agents', 'Projects', '']}>
             {rows.map((p) => (
               <tr key={p.id}>
                 <td>
@@ -98,6 +99,9 @@ export default function Pools({ session }) {
                 </td>
                 <td>
                   <Counts agents={p.agents} />
+                </td>
+                <td>
+                  <AppliesTo l={p} />
                 </td>
                 <td className="w-px text-right whitespace-nowrap">
                   <a className="font-semibold" href={`/agents?pool=${encodeURIComponent(p.name)}`} aria-label={`Show agents of ${p.name}`}>
@@ -135,6 +139,7 @@ export default function Pools({ session }) {
       {editing && (
         <PoolSettings
           pool={editing}
+          projects={session.projects}
           onClose={(done) => {
             setEditing(null);
             if (!done) return;
@@ -168,8 +173,9 @@ export default function Pools({ session }) {
   );
 }
 
-// PoolDetail is the pool's dialog: Info (description, agents by status and what they may run) and Jobs, the jobs
-// queued for the pool and run by its agents, newest first, with the agent that took each.
+// PoolDetail is the pool's dialog: Info (description, agents by status, the projects it serves and
+// what its agents may run) and Jobs, the jobs queued for the pool and run by its agents, newest
+// first, with the agent that took each.
 function PoolDetail({ pool, onClose }) {
   const [tab, setTab] = useState('info');
   return (
@@ -181,6 +187,9 @@ function PoolDetail({ pool, onClose }) {
         <>
           <p className="mb-3">{pool.description || <span className="text-ink-2">No description.</span>}</p>
           <Counts agents={pool.agents} />
+          <p className="mt-3">
+            Projects that can use it: <AppliesTo l={pool} />
+          </p>
           <p className="mt-3">
             {pool.allowPlainJobs
               ? 'Agents that belong to an environment also run normal jobs.'
@@ -255,15 +264,26 @@ function NewPool({ onClose }) {
   );
 }
 
-// PoolSettings changes what the pool's agents may run (ADR 0074).
-function PoolSettings({ pool, onClose }) {
-  const [form, setForm] = useState({ allowPlainJobs: pool.allowPlainJobs });
+// PoolSettings changes the projects the pool serves (ADR 0075) and what its agents may run (ADR 0074).
+function PoolSettings({ pool, projects, onClose }) {
+  const [form, setForm] = useState({ allowPlainJobs: pool.allowPlainJobs, allProjects: pool.allProjects, projects: pool.projects });
   const act = useAction();
   const submit = async () => {
     if (await act.run(() => api(`/api/pools/${pool.id}`, { method: 'PATCH', body: form }))) onClose(true);
   };
   return (
     <Dialog title={`Settings of pool ${pool.name}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save" busy={act.busy} error={act.error}>
+      <Applicability
+        value={form}
+        onChange={setForm}
+        projects={projects}
+        legend="Projects that can use it"
+        hint={
+          form.projects.length
+            ? 'A job of any other project fails when it starts, and one already waiting for this pool fails too. Running jobs go on.'
+            : 'No project is chosen, so no pipeline can use this pool: its waiting jobs fail, and running jobs go on.'
+        }
+      />
       <label className={CHECK}>
         <input type="checkbox" checked={form.allowPlainJobs} onChange={(e) => setForm({ ...form, allowPlainJobs: e.target.checked })} />
         Allow normal jobs on agents that belong to an environment

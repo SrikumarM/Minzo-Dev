@@ -100,6 +100,7 @@ func (w *Watchdog) Pass(ctx context.Context) error {
 		{"failed dispatches pinned to offline agents", func() (int64, error) { return store.FailPinnedToOffline(ctx, w.db, w.o.Pinned) }},
 		{"failed deployment targets of disabled agents", func() (int64, error) { return store.FailPinnedToDisabled(ctx, w.db) }},
 		{"failed deployment targets no longer their agent's resource", func() (int64, error) { return store.FailTargetRemoved(ctx, w.db) }},
+		{"failed dispatches whose pool no longer serves their project", func() (int64, error) { return store.FailPoolNotAllowed(ctx, w.db) }},
 		{"cancelled dispatches past their timeout", func() (int64, error) { return store.FlagTimedOut(ctx, w.db) }},
 		{"failed dispatches past their cancel grace", func() (int64, error) { return store.FailCancelTimedOut(ctx, w.db) }},
 	} {

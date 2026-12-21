@@ -2225,12 +2225,12 @@ Permission: `pools.view`, global role. Paginated, in id order. `agents` counts t
 
 ```json
 {"items": [{"id": 2, "name": "windows-iis-prod", "description": "IIS production hosts", "autoCreated": false,
-            "allowPlainJobs": false,
+            "allowPlainJobs": false, "allProjects": false, "projects": ["web"],
             "agents": {"idle": 9, "busy": 2, "offline": 1, "disabled": 0},
             "createdAt": "2026-10-20T08:40:02Z"}], "nextCursor": null}
 ```
 
-`autoCreated` is `true` for a pool a registration token created. `allowPlainJobs` is described at [PATCH /api/pools/{id}](#patch-apipoolsid).
+`autoCreated` is `true` for a pool a registration token created. `allowPlainJobs`, `allProjects` and `projects` are described at [PATCH /api/pools/{id}](#patch-apipoolsid).
 
 ### POST /api/pools
 
@@ -2244,15 +2244,17 @@ A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9
 
 ### PATCH /api/pools/{id}
 
-Permission: `pools.create`, global role. Changes the settings of a pool.
+Permission: `pools.create`, global role. Changes the settings of a pool; a field left out keeps its value.
 
 ```json
-{"allowPlainJobs": true}
+{"allProjects": false, "projects": ["web", "api"], "allowPlainJobs": true}
 ```
+
+`allProjects` and `projects` say whose jobs may use the pool: every project, now and later, or only the projects named. A new pool serves every project. With `allProjects` `false` and no project, nobody can use the pool. A job of any other project fails when it starts, `project 'shop' may not use pool 'windows-iis-prod'`; one that already waits for the pool fails with `PoolNotAllowed` within about 15 seconds; a running job goes on.
 
 `allowPlainJobs` lets the pool's agents that belong to an environment also run jobs of stages that do not deploy to it. It is `false` for every pool until someone sets it ([../environments-and-approvals.md](../environments-and-approvals.md#normal-jobs-on-the-agents-of-an-environment)). It never opens such an agent to a run from a fork.
 
-Response `200 OK` with the pool. Errors: `400 bad_request` (no setting sent), `404 not_found`. Audited as `pool.update`, with the old and the new value of what changed.
+Response `200 OK` with the pool. Errors: `400 bad_request` (no setting sent), `404 not_found` (no such pool or project). Audited as `pool.update`, with the old and the new value of what changed.
 
 ### DELETE /api/pools/{id}
 

@@ -135,7 +135,8 @@ function AppliesDialog({ base, l, projects, onClose, onSaved }) {
   );
 }
 
-// AppliesTo shows where library l applies: "All projects", its projects as chips, or "No project".
+// AppliesTo shows where library l applies, or which projects pool l serves: "All projects", its
+// projects as chips, or "No project".
 export function AppliesTo({ l }) {
   if (l.allProjects) return <span className="font-semibold">All projects</span>;
   if (l.projects.length === 0) return <span className="text-ink-2">No project</span>;
@@ -151,11 +152,11 @@ export function AppliesTo({ l }) {
 }
 
 // Applicability edits {allProjects, projects}: an All projects switch, else the projects the
-// caller can see, picked by typing.
-function Applicability({ value, onChange, projects }) {
+// caller can see, picked by typing. The settings of a pool use it too, with their own words.
+export function Applicability({ value, onChange, projects, legend = 'Applies to', hint = 'Pipelines of these projects can use the library. Leave empty while you prepare it.' }) {
   return (
     <fieldset className="mb-1">
-      <legend className="mb-1.5 text-sm font-semibold">Applies to</legend>
+      <legend className="mb-1.5 text-sm font-semibold">{legend}</legend>
       <label className={CHECK}>
         <input type="checkbox" role="switch" checked={value.allProjects} onChange={(e) => onChange({ ...value, allProjects: e.target.checked })} />
         All projects, including projects created later
@@ -163,7 +164,7 @@ function Applicability({ value, onChange, projects }) {
       {!value.allProjects && (
         <>
           <MultiSelect label="Projects" value={value.projects} onChange={(p) => onChange({ ...value, projects: p })} options={projects.map((p) => ({ value: p, label: p }))} />
-          <p className="mt-1 mb-3.5 text-sm text-ink-2">Pipelines of these projects can use the library. Leave empty while you prepare it.</p>
+          <p className="mt-1 mb-3.5 text-sm text-ink-2">{hint}</p>
         </>
       )}
     </fieldset>

@@ -251,6 +251,42 @@ func TestPlainJobOnEnvironmentAgents(t *testing.T) {
 	}
 }
 
+// TestPoolOfOtherProjects covers ADR 0075: a job, and a deployment to targets, fail at their start
+// when the pool does not serve the run's project, also when a $(macro) names the pool.
+func TestPoolOfOtherProjects(t *testing.T) {
+	f := newFixture(t)
+	vms := f.fleet("web-01")
+	if _, err := store.CreateProject(ctx, f.db, "other"); err != nil {
+		t.Fatal(err)
+	}
+	serve := func(projects ...string) {
+		t.Helper()
+		for _, id := range []int64{f.pool, vms["web-01"].pool} {
+			if err := store.SetPoolProjects(ctx, f.db, id, false, projects); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	macro := job("Macro")
+	macro.Pool = &plan.Pool{Name: "$(where)"}
+	macro.Variables = []plan.Variable{{Name: "where", Value: ptr("linux")}}
+	p := newPlan(stage("All", nil, job("Compile"), macro, deployment("Web", vmEnv("iis"), "runOnce", "")))
+	serve("other")
+	run := f.newRun(p)
+	f.reconcile(run.ID)
+	for name, pool := range map[string]string{"Compile": "linux", "Macro": "linux", "Web": "web"} {
+		f.wantFailed(f.instance(run.ID, name, ""), fmt.Sprintf("project 'platform' may not use pool '%s'", pool))
+	}
+	serve("other", "platform")
+	run = f.newRun(p)
+	f.reconcile(run.ID)
+	for _, name := range []string{"Compile", "Macro", "Web"} {
+		if in := f.instance(run.ID, name, ""); in.Status != "running" || len(f.dispatchOf(run.ID, in.ID)) != 1 {
+			t.Fatalf("%s: %+v", name, in)
+		}
+	}
+}
+
 // forkEnvironments returns the names of the environments dispatch id holds for the fork rule, in
 // name order, or nil when it holds none (not a fork run's).
 func (f *fixture) forkEnvironments(id int64) []string {

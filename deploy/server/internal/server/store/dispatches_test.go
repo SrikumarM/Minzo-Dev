@@ -651,6 +651,63 @@ func TestClaimPlainJobRule(t *testing.T) {
 	has(false, []int64{}, true)
 }
 
+// TestClaimPoolProject covers ADR 0075: a dispatch of a run is offered, and claimed, only while its
+// pool serves the run's project, and the watchdog statement fails one whose pool stopped doing so.
+func TestClaimPoolProject(t *testing.T) {
+	pool := storetest.New(t)
+	p := mustPool(t, pool, "p")
+	const project = "platform"
+	run, err := createRun(t, pool, store.NewRun{PipelineID: runPipeline(t, pool).ID, Reason: "Manual", SourceBranch: "refs/heads/main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateProject(ctx, pool, "other"); err != nil {
+		t.Fatal(err)
+	}
+	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"p"}})
+	r, secret := mustRegister(t, pool, tok, "a-1", "p")
+	beat(t, pool, secret, nil)
+	id, err := store.CreateDispatch(ctx, pool, store.NewDispatch{PoolID: p.ID, RunID: &run.ID, StageEnvironments: []int64{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := func(all, serves bool, projects ...string) {
+		t.Helper()
+		if err := store.SetPoolProjects(ctx, pool, p.ID, all, projects); err != nil {
+			t.Fatal(err)
+		}
+		if name, ok, err := store.PoolServes(ctx, pool, p.ID, project); err != nil || name != "p" || ok != serves {
+			t.Fatalf("PoolServes = %q, %v, %v; want p, %v", name, ok, err, serves)
+		}
+		if got := candidates(t, pool, p.ID, r.AgentID); (len(got) == 1) != serves {
+			t.Fatalf("limited to %v: offered %v", projects, got)
+		}
+	}
+	limit(true, true)
+	limit(false, true, project, "other")
+	if n, err := store.FailPoolNotAllowed(ctx, pool); err != nil || n != 0 {
+		t.Fatalf("failed %d, %v; want 0", n, err)
+	}
+	limit(false, false, "other")
+	if got := claim(t, pool, r.AgentID, secret, id); got != 0 {
+		t.Fatalf("a-1 claimed %d of a project its pool does not serve", got)
+	}
+	if n, err := store.FailPoolNotAllowed(ctx, pool); err != nil || n != 1 {
+		t.Fatalf("failed %d, %v; want 1", n, err)
+	}
+	if d := mustDispatch(t, pool, id); d.Status != "finished" || d.Issues[0].Code != protocol.IssuePoolNotAllowed {
+		t.Fatalf("dispatch %+v, want failed with PoolNotAllowed", d)
+	}
+
+	// A deleted project leaves the pool, which then serves fewer projects, never all of them.
+	if _, err := pool.Exec(ctx, "DELETE FROM projects WHERE name = 'other'"); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := store.PoolByID(ctx, pool, p.ID); err != nil || now.AllProjects || len(now.Projects) != 0 {
+		t.Fatalf("pool %+v, %v; want one for no project", now, err)
+	}
+}
+
 // TestRegisterWaitsForClaim covers R35's ordering: a registration that commits while a claim
 // holds the agent row waits for it, then fails the claimed work as any re-registration does.
 func TestRegisterWaitsForClaim(t *testing.T) {

@@ -19,8 +19,11 @@ type Pool struct {
 	// AllowPlainJobs lets its agents that belong to an environment take the jobs of stages that do not
 	// deploy to it (ADR 0074).
 	AllowPlainJobs bool
-	CreatedAt      time.Time
-	Agents         AgentCounts
+	// AllProjects: the jobs of every project may use it, else those of Projects only (ADR 0075).
+	AllProjects bool
+	Projects    []string
+	CreatedAt   time.Time
+	Agents      AgentCounts
 }
 
 // AgentCounts counts a pool's agents by state.
@@ -36,7 +39,7 @@ const agentState = `CASE WHEN NOT a.online THEN 'offline' WHEN NOT a.enabled THE
 
 // CreatePool inserts a pool; an existing name returns ErrConflict.
 func CreatePool(ctx context.Context, db DB, name, description string, autoCreated bool) (Pool, error) {
-	p := Pool{Name: name, Description: description, AutoCreated: autoCreated}
+	p := Pool{Name: name, Description: description, AutoCreated: autoCreated, AllProjects: true, Projects: []string{}}
 	err := db.QueryRow(ctx, `INSERT INTO pools (name, description, auto_created) VALUES ($1, $2, $3)
 		RETURNING id, created_at`, name, description, autoCreated).Scan(&p.ID, &p.CreatedAt)
 	return p, conflict(err)
@@ -58,7 +61,9 @@ func PoolIDByName(ctx context.Context, db DB, name string) (int64, error) {
 
 // ListPools returns up to limit pools with an id above after, in id order, with their agent counts.
 func ListPools(ctx context.Context, db DB, after int64, limit int) ([]Pool, error) {
-	rows, err := db.Query(ctx, `SELECT p.id, p.name, p.description, p.auto_created, p.allow_plain_jobs, p.created_at,
+	rows, err := db.Query(ctx, `SELECT p.id, p.name, p.description, p.auto_created, p.allow_plain_jobs, p.all_projects,
+			coalesce((SELECT array_agg(pj.name ORDER BY lower(pj.name)) FROM pool_projects pp JOIN projects pj ON pj.id = pp.project_id
+				WHERE pp.pool_id = p.id), '{}'), p.created_at,
 			count(*) FILTER (WHERE s.state = 'idle'), count(*) FILTER (WHERE s.state = 'busy'),
 			count(*) FILTER (WHERE s.state = 'offline'), count(*) FILTER (WHERE s.state = 'disabled')
 		FROM pools p LEFT JOIN (SELECT a.pool_id, `+agentState+` AS state FROM agents a) s ON s.pool_id = p.id
@@ -71,7 +76,7 @@ func ListPools(ctx context.Context, db DB, after int64, limit int) ([]Pool, erro
 	for rows.Next() {
 		var p Pool
 		c := &p.Agents
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.AutoCreated, &p.AllowPlainJobs, &p.CreatedAt, &c.Idle, &c.Busy, &c.Offline, &c.Disabled); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.AutoCreated, &p.AllowPlainJobs, &p.AllProjects, &p.Projects, &p.CreatedAt, &c.Idle, &c.Busy, &c.Offline, &c.Disabled); err != nil {
 			return nil, err
 		}
 		ps = append(ps, p)
@@ -94,6 +99,20 @@ func PoolByID(ctx context.Context, db DB, id int64) (Pool, error) {
 // SetPoolPlainJobs sets whether pool id allows plain jobs on the agents of an environment.
 func SetPoolPlainJobs(ctx context.Context, db DB, id int64, allow bool) error {
 	return affected(db.Exec(ctx, "UPDATE pools SET allow_plain_jobs = $2 WHERE id = $1", id, allow))
+}
+
+// SetPoolProjects makes pool id serve every project when all, else projects, as SetTemplateProjects
+// does for a library.
+func SetPoolProjects(ctx context.Context, db DB, id int64, all bool, projects []string) error {
+	_, err := setProjects(ctx, db, "pools", "pool_projects", "pool_id", id, all, projects)
+	return err
+}
+
+// PoolServes reports whether the jobs of project may use pool id, and returns the pool's name.
+func PoolServes(ctx context.Context, db DB, id int64, project string) (name string, ok bool, err error) {
+	err = db.QueryRow(ctx, `SELECT name, all_projects OR EXISTS (SELECT 1 FROM pool_projects pp JOIN projects pj ON pj.id = pp.project_id
+		WHERE pp.pool_id = pools.id AND pj.name = $2) FROM pools WHERE id = $1`, id, project).Scan(&name, &ok)
+	return name, ok, one(err)
 }
 
 // PoolUse is what refers to a pool: its agents with their environment resources, the live

@@ -140,9 +140,9 @@ func ProjectUseOf(ctx context.Context, db DB, id int64, name string) (ProjectUse
 
 // DeleteProject empties project id, named name, and deletes it. The caller holds its row lock and
 // its runs' (LockProject, LockProjectRuns) and has seen nothing that blocks the delete
-// (ProjectUse.Blocked). Order matters: every child is deleted before its parent, because only two
-// of the ten foreign keys into projects cascade (retention_policies and template_library_projects,
-// which go with the row at the end).
+// (ProjectUse.Blocked). Order matters: every child is deleted before its parent, because only three
+// of the eleven foreign keys into projects cascade (retention_policies, template_library_projects and
+// pool_projects, which go with the row at the end).
 //
 // shortcut: one transaction deletes every run of every pipeline in the project, which multiplies
 // TD-229 by the pipeline count; delete pipeline by pipeline in its own transaction if a real
@@ -230,7 +230,7 @@ func DeleteProject(ctx context.Context, tx pgx.Tx, id int64, name string) error 
 		WHERE EXISTS `+named, name); err != nil {
 		return err
 	}
-	// retention_policies and template_library_projects cascade from here.
+	// retention_policies, template_library_projects and pool_projects cascade from here.
 	_, err = tx.Exec(ctx, "DELETE FROM projects WHERE id = $1", id)
 	return err
 }

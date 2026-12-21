@@ -335,12 +335,18 @@ func plainAllows(agent string) string {
 		OR ` + forkAllows(agent, "dispatches.stage_environments") + `)`
 }
 
+// poolServes is the project rule of a pool (ADR 0075) as an SQL condition on a dispatches row: its
+// pool serves every project, or the project of its run. A dispatch without a run has no project.
+const poolServes = `(dispatches.run_id IS NULL OR EXISTS (SELECT 1 FROM pools po WHERE po.id = dispatches.pool_id
+	AND (po.all_projects OR EXISTS (SELECT 1 FROM pool_projects pp JOIN pipelines pl ON pl.project_id = pp.project_id
+		JOIN runs r ON r.pipeline_id = pl.id WHERE pp.pool_id = po.id AND r.id = dispatches.run_id))))`
+
 // QueuedCandidates returns up to limit queued dispatches of pool, oldest first, that are
 // unpinned or pinned to agent, have no target or one that is still agent's resource, and that the
-// fork and plain job rules let it take. It takes no locks.
+// fork, plain job and project rules let it take. It takes no locks.
 func QueuedCandidates(ctx context.Context, db DB, pool, agent int64, limit int) ([]Candidate, error) {
 	rows, err := db.Query(ctx, `SELECT id, demands FROM dispatches WHERE pool_id = $1 AND status = 'queued'
-		AND (pinned_agent_id IS NULL OR pinned_agent_id = $2) AND `+targetOf("$2", "")+` AND `+plainAllows("$2")+` ORDER BY id LIMIT $3`,
+		AND (pinned_agent_id IS NULL OR pinned_agent_id = $2) AND `+targetOf("$2", "")+` AND `+plainAllows("$2")+` AND `+poolServes+` ORDER BY id LIMIT $3`,
 		pool, agent, limit)
 	if err != nil {
 		return nil, err
@@ -381,7 +387,7 @@ func Claim(ctx context.Context, tx pgx.Tx, agent int64, secretHash []byte, ids [
 	err := tx.QueryRow(ctx, `WITH next AS (
 			SELECT id FROM dispatches WHERE id = ANY($1) AND status = 'queued'
 				AND (pinned_agent_id IS NULL OR pinned_agent_id = $2) AND `+targetOf("$2", "FOR SHARE")+`
-				AND `+plainAllows("$2")+`
+				AND `+plainAllows("$2")+` AND `+poolServes+`
 			ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
 		UPDATE dispatches d SET status = 'running', agent_id = $2, claimed_at = now(), started_at = NULL,
 			cancel_requested_at = NULL, job_token_hash = $3, timeout_at = now() + make_interval(mins => d.timeout_minutes),
@@ -542,6 +548,13 @@ func FailTargetRemoved(ctx context.Context, db DB) (int64, error) {
 	return failWhere(ctx, db, protocol.IssueTargetRemoved, "the deployment target is no longer a resource of its environment on its agent, "+
 		"or, for a run from a fork, its agent is now also a resource of an environment the stage does not deploy to",
 		"status = 'queued' AND NOT "+targetOf("dispatches.pinned_agent_id", ""))
+}
+
+// FailPoolNotAllowed fails, with PoolNotAllowed, every queued dispatch whose pool no longer serves
+// the project of its run, which the claim refuses.
+func FailPoolNotAllowed(ctx context.Context, db DB) (int64, error) {
+	return failWhere(ctx, db, protocol.IssuePoolNotAllowed, "the project of this job may no longer use its pool",
+		"status = 'queued' AND NOT "+poolServes)
 }
 
 // FlagTimedOut asks the agent to cancel every running dispatch past its timeout.

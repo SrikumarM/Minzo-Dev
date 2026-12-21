@@ -18,6 +18,9 @@ import (
 	"minzo.dev/minzo/internal/server/tasks"
 )
 
+// poolProject fails a job of a project that its pool does not serve (ADR 0075).
+const poolProject = "project '%s' may not use pool '%s'. Use another pool, or let an administrator add the project in the settings of the pool"
+
 // plainAgent fails a job whose pool has no agent the claim's plain job rule allows (ADR 0074).
 const plainAgent = "pool '%s' has no agent for this job: all its agents belong to an environment that this stage does not deploy to. Use another pool, or let an administrator allow normal jobs in the settings of the pool"
 
@@ -85,8 +88,8 @@ func (rc *runCtx) throttled(in *instance) bool {
 }
 
 // pool returns the pool of plain job instance in, its name expanded with vars (KTD9). An unknown
-// pool fails in, and so does one with no agent that the claim's fork rule (R36) or plain job rule
-// (ADR 0074) allows; ok is false then.
+// pool fails in, and so does one that does not serve the run's project (ADR 0075), or with no agent
+// that the claim's fork rule (R36) or plain job rule (ADR 0074) allows; ok is false then.
 func (rc *runCtx) pool(ctx context.Context, in *instance, vars map[string]string) (id int64, ok bool, err error) {
 	p := in.job.Pool
 	if p == nil {
@@ -98,6 +101,9 @@ func (rc *runCtx) pool(ctx context.Context, in *instance, vars map[string]string
 		return 0, false, rc.fail(ctx, in, fmt.Sprintf("pool '%s' does not exist", name))
 	}
 	if err != nil {
+		return 0, false, err
+	}
+	if ok, err := rc.serves(ctx, in, id); err != nil || !ok {
 		return 0, false, err
 	}
 	envs, err := rc.stageEnvironments(ctx, in)
@@ -114,6 +120,15 @@ func (rc *runCtx) pool(ctx context.Context, in *instance, vars map[string]string
 		return 0, false, rc.fail(ctx, in, fmt.Sprintf(plainAgent, name))
 	}
 	return id, true, nil
+}
+
+// serves reports whether pool id serves the run's project, and fails in when it does not.
+func (rc *runCtx) serves(ctx context.Context, in *instance, id int64) (bool, error) {
+	name, ok, err := store.PoolServes(ctx, rc.tx, id, rc.run.Project)
+	if err != nil || ok {
+		return ok, err
+	}
+	return false, rc.fail(ctx, in, fmt.Sprintf(poolProject, rc.run.Project, name))
 }
 
 // stageEnvironments returns the ids of the environments that the deployments of in's stage use,

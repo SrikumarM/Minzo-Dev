@@ -506,7 +506,7 @@ PNG: [flowcharts-detailed-04e-dispatch-states.png](diagrams/flowcharts-detailed-
 Shows `dispatches.status`: `queued`, `running`, `finished`. A finished dispatch has a result
 (`Succeeded`, `SucceededWithIssues`, `Failed`, `Canceled`, `Skipped`) and may carry an issue code
 the server sets: `AgentLost`, `TimedOut`, `AgentDisabled`, `TargetRemoved`, `SecretMissing`,
-`ConnectionMissing`. A claim that never started goes back to `queued` up to three times. Follows
+`ConnectionMissing`, `PoolNotAllowed`. A claim that never started goes back to `queued` up to three times. Follows
 `migrations/0002_agents.sql`, `internal/server/store/dispatches.go`, `internal/server/store/agents.go`
 (Heartbeat), `internal/server/watchdog/watchdog.go` and `internal/protocol/protocol.go`.
 
@@ -516,7 +516,7 @@ stateDiagram-v2
     [*] --> finished : inserted already final (Skipped batch, TargetRemoved)
     queued --> running : agent claim, FOR UPDATE SKIP LOCKED, job token set
     queued --> finished : run canceled or approval hook expired
-    queued --> finished : AgentDisabled or TargetRemoved
+    queued --> finished : AgentDisabled, TargetRemoved or PoolNotAllowed
     queued --> finished : pinned agent offline 5 min, AgentLost
     queued --> finished : claim cannot open a secret or connection
     running --> running : first heartbeat sets started_at
@@ -878,7 +878,7 @@ flowchart TD
     subgraph WDG["Watchdog (leader, every 15 s)"]
         WD["Agent heartbeat older than 45 s: online = false<br/>(not during the grace after a gap)"] --> W2["FailOrphaned: running dispatches Failed, AgentLost"]
         W2 --> W3["FailPinnedToOffline: queued pinned dispatches<br/>after 5 min offline, AgentLost"]
-        W3 --> W4["FailPinnedToDisabled: AgentDisabled.<br/>FailTargetRemoved: TargetRemoved"]
+        W3 --> W4["FailPinnedToDisabled: AgentDisabled.<br/>FailTargetRemoved: TargetRemoved.<br/>FailPoolNotAllowed: PoolNotAllowed"]
         W4 --> W5["FlagTimedOut: past timeout_at, cancel flagged.<br/>FailCancelTimedOut: past the cancel grace, TimedOut"]
     end
     W2 -. "same failure, so the halt rule applies" .-> B5

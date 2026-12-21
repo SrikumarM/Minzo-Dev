@@ -20,9 +20,12 @@ type poolJSON struct {
 	Description string `json:"description"`
 	AutoCreated bool   `json:"autoCreated"`
 	// AllowPlainJobs lets its agents of an environment run jobs of stages that do not deploy to it (ADR 0074).
-	AllowPlainJobs bool            `json:"allowPlainJobs"`
-	Agents         agentCountsJSON `json:"agents"`
-	CreatedAt      string          `json:"createdAt"`
+	AllowPlainJobs bool `json:"allowPlainJobs"`
+	// AllProjects: every project's jobs may use it, else those of Projects only (ADR 0075).
+	AllProjects bool            `json:"allProjects"`
+	Projects    []string        `json:"projects"`
+	Agents      agentCountsJSON `json:"agents"`
+	CreatedAt   string          `json:"createdAt"`
 }
 
 type agentCountsJSON struct {
@@ -35,7 +38,7 @@ type agentCountsJSON struct {
 func toPool(p store.Pool) poolJSON {
 	a := p.Agents
 	return poolJSON{ID: p.ID, Name: p.Name, Description: p.Description, AutoCreated: p.AutoCreated,
-		AllowPlainJobs: p.AllowPlainJobs, Agents: agentCountsJSON{a.Idle, a.Busy, a.Offline, a.Disabled}, CreatedAt: ts(p.CreatedAt)}
+		AllowPlainJobs: p.AllowPlainJobs, AllProjects: p.AllProjects, Projects: p.Projects, Agents: agentCountsJSON{a.Idle, a.Busy, a.Offline, a.Disabled}, CreatedAt: ts(p.CreatedAt)}
 }
 
 func (s *Server) pools(c *call) error {
@@ -90,12 +93,21 @@ func (s *Server) updatePool(c *call) error {
 	if err != nil {
 		return notFound("pool")
 	}
-	var b struct{ AllowPlainJobs *bool }
+	var b struct {
+		AllowPlainJobs *bool
+		AllProjects    *bool
+		Projects       *[]string
+	}
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if b.AllowPlainJobs == nil {
-		return badRequest("send allowPlainJobs")
+	if b.AllowPlainJobs == nil && b.AllProjects == nil && b.Projects == nil {
+		return badRequest("send allowPlainJobs, allProjects or projects")
+	}
+	if b.Projects != nil {
+		if err := checkApplicability(c, *b.Projects); err != nil {
+			return err
+		}
 	}
 	var p store.Pool
 	err = s.tx(c, func(tx pgx.Tx) error {
@@ -106,15 +118,32 @@ func (s *Server) updatePool(c *call) error {
 		if err != nil {
 			return err
 		}
-		if err := store.SetPoolPlainJobs(c.ctx(), tx, id, *b.AllowPlainJobs); err != nil {
-			return err
+		if b.AllowPlainJobs != nil {
+			if err := store.SetPoolPlainJobs(c.ctx(), tx, id, *b.AllowPlainJobs); err != nil {
+				return err
+			}
+		}
+		if b.AllProjects != nil || b.Projects != nil {
+			all, projects := cur.AllProjects, cur.Projects
+			if b.AllProjects != nil {
+				all = *b.AllProjects
+			}
+			if b.Projects != nil {
+				projects = *b.Projects
+			}
+			if err := store.SetPoolProjects(c.ctx(), tx, id, all, projects); err != nil {
+				return projectsErr(err)
+			}
 		}
 		if p, err = store.PoolByID(c.ctx(), tx, id); err != nil {
 			return err
 		}
-		view := func(p store.Pool) any { return map[string]any{"allowPlainJobs": p.AllowPlainJobs} }
-		return c.audit(tx, "pool.update", "pool", itoa(id),
-			changed(map[string]any{"name": p.Name, "allowPlainJobs": p.AllowPlainJobs}, view(cur), view(p)))
+		view := func(p store.Pool) map[string]any {
+			return map[string]any{"allowPlainJobs": p.AllowPlainJobs, "allProjects": p.AllProjects, "projects": p.Projects}
+		}
+		data := view(p)
+		data["name"] = p.Name
+		return c.audit(tx, "pool.update", "pool", itoa(id), changed(data, view(cur), view(p)))
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("pool")

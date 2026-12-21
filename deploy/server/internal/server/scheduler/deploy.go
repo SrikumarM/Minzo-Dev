@@ -198,8 +198,9 @@ func advanceDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 // 0068), narrowed by resourceName (ignoring case) or resourceId of the resource, in byte order of
 // name (the agent's, for a pool). Those whose agent is disabled are left out with a warning, and a
 // '!tag' no target carries gets one too, since a misspelled one leaves nothing out. With
-// offlineTargets skip, the offline enabled ones are returned apart as offline. No target left, or an
-// offline enabled one otherwise, fails in before any dispatch (R15); ok is false then.
+// offlineTargets skip, the offline enabled ones are returned apart as offline. No target left, an
+// offline enabled one otherwise, or a target's pool that does not serve the run's project (ADR 0075)
+// fails in before any dispatch (R15); ok is false then.
 func (rc *runCtx) snapshotTargets(ctx context.Context, in *instance) (ts, offline []target, ok bool, err error) {
 	e := in.job.Environment
 	rs, err := store.EnvironmentTargets(ctx, rc.tx, rc.run.Project, e.Name)
@@ -267,6 +268,16 @@ func (rc *runCtx) snapshotTargets(ctx context.Context, in *instance) (ts, offlin
 			msg += " with " + strings.Join(by, " and ")
 		}
 		return nil, nil, false, rc.fail(ctx, in, msg)
+	}
+	served := map[int64]bool{}
+	for _, t := range ts {
+		if served[t.Pool] {
+			continue
+		}
+		if ok, err := rc.serves(ctx, in, t.Pool); err != nil || !ok {
+			return nil, nil, false, err
+		}
+		served[t.Pool] = true
 	}
 	return ts, offline, true, nil
 }

@@ -79,6 +79,7 @@ const (
 	IssueTimedOut       = "TimedOut"
 	IssueAgentDisabled  = "AgentDisabled"  // the agent a queued deployment target is pinned to is disabled
 	IssueTargetRemoved  = "TargetRemoved"  // a queued dispatch's target is no longer a resource of its agent
+	IssuePoolNotAllowed = "PoolNotAllowed" // a queued dispatch's pool no longer serves its run's project
 	IssueOutputsDropped = "OutputsDropped" // complete's outputs were not stored (a warning)
 	IssueSecretMissing  = "SecretMissing"  // the claim could not read a secret of the job (R2, R11)
 	// IssueConnectionMissing: the claim could not read a connection a step of the job names (R27).
@@ -89,7 +90,7 @@ const (
 // issues, so a job cannot claim, for example, AgentDisabled to skip its own on.failure hook.
 // OutputsDropped is not one: the agent sets it when it drops outputs itself, and nothing acts on it.
 var ServerIssueCodes = []string{IssueAgentLost, IssueTimedOut, IssueAgentDisabled, IssueTargetRemoved, IssueSecretMissing,
-	IssueConnectionMissing}
+	IssueConnectionMissing, IssuePoolNotAllowed}
 
 // RegisterRequest is the body of POST /register.
 type RegisterRequest struct {
