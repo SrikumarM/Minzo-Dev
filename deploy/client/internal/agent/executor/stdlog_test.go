@@ -503,10 +503,11 @@ func TestCheckoutStatistics(t *testing.T) {
 	shas := appRepo(t, srv)
 	repo := repoPin(srv, "self", "team/app", shas[2])
 	repo.Ref = "refs/heads/main"
-	f, req := runCheckout(t, t.TempDir(), checkoutToken, []repository{repo}, checkoutStep("self", "fetchDepth", "1"))
+	work := t.TempDir()
+	f, req := runCheckout(t, work, checkoutToken, []repository{repo}, checkoutStep("self", "fetchDepth", "1"))
 	wantSucceeded(t, f, req)
 	text := "\n" + strings.Join(f.stepLines(t, 1), "\n") + "\n"
-	for _, want := range []string{"\nRef: refs/heads/main\n", "\nFetch depth: 1\n", "\n##[command]git fetch --no-tags ",
+	for _, want := range []string{"\nDestination: " + filepath.Join(work, "12", "s") + "\n", "\nRef: refs/heads/main\n", "\nFetch depth: 1\n", "\n##[command]git fetch --no-tags ",
 		"\n##[command]git checkout --force --detach " + shas[2] + "\n", "\nHEAD is now at " + shas[2][:7] + " three\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the log lacks %q:\n%s", strings.TrimSpace(want), text)

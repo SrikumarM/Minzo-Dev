@@ -63,7 +63,8 @@ func checkout(ctx context.Context, s *stepRun) (string, error) {
 	if err := g.checkVersion(len(dirs)+len(patterns) > 0); err != nil {
 		return "", err
 	}
-	s.log(fmt.Sprintf("Checking out %s at %s into %s", repo.Alias, repo.SHA, dir))
+	s.log(fmt.Sprintf("Checking out %s at %s", repo.Alias, repo.SHA))
+	s.stat("Destination", dir)
 	if repo.Ref != "" {
 		s.stat("Ref", repo.Ref)
 	}

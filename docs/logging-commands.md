@@ -483,7 +483,7 @@ A task adds statistics between the first and the last block, as `Label: value` l
 |---|---|
 | Publish an artifact | `Artifact`, `Path`, `Files processed`, `Size before packing`, `Size after packing`, `Compression saved`, `SHA-256`, `Upload attempts`, `Upload duration` and `Average rate`. For an archive of 8 MiB or more, `Upload progress: N% (x of y)` at each 10 percent, at most 12 lines an attempt. There are no chunk or deduplication figures: the upload is one request |
 | Download an artifact | `Artifact`, `Run`, `Files extracted`, `Size`, `SHA-256 verified` and `Download duration` |
-| Checkout | `Ref`, `Fetch depth`, the `##[command]` git lines, and `HEAD is now at <short sha> <subject>`. The access token travels in an environment header, so it is never in a command line |
+| Checkout | `Destination` (the folder the code goes into), `Ref`, `Fetch depth`, the `##[command]` git lines, and `HEAD is now at <short sha> <subject>`. The access token travels in an environment header, so it is never in a command line |
 | Cache | `Cache hit` (`exact`, `restore key` or `miss`), `Matched key`, `Size`, `Files`, and `Restore duration` or `Save duration` |
 | HTTP request | `Request: <METHOD> <url>` with the query shown as `?***` and any password in the address hidden, `Status` and `Request duration` |
 | Docker and IIS | The command lines as `##[command]` lines, and the task's own output |
