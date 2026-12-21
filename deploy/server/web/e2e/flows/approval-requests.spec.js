@@ -126,7 +126,7 @@ test('Approval settings choose which changes need approval and how many', async 
   await expect(count).toHaveValue('1');
   const box = (name) => page.getByRole('checkbox', { name, exact: true });
   for (const on of ['Add a user', "Change a user's roles", 'Delete a user', 'Delete a project', 'Delete a pipeline', 'Delete an environment', 'Delete a pool']) await expect(box(on)).toBeChecked();
-  await expect(page.getByRole('checkbox')).toHaveCount(45);
+  await expect(page.getByRole('checkbox')).toHaveCount(46);
   await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(7);
   await count.selectOption('2');
   await box('Add or change a connection').check();
