@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+//
 import { useRef, useState } from 'react';
 
 // DropZone takes files by drag and drop or by the Browse button, which opens a real file input, so
