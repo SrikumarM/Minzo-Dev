@@ -122,8 +122,8 @@ flowchart TD
 
 PNG: [flowcharts-04-deployment-gates.png](diagrams/flowcharts-04-deployment-gates.png)
 
-A stage that deploys to an environment passes its checks first. Rolling deployments then go in
-batches.
+A stage that deploys to an environment passes its checks first. Any stage that uses a secure file
+then passes that file's checks too. Rolling deployments then go in batches.
 
 ```mermaid
 flowchart TD
@@ -135,7 +135,9 @@ flowchart TD
     D --> E{"Approvers decide"}
     E -- "reject" --> F1
     E -- "time out" --> F2(["Stage skipped with a warning"])
-    E -- "approve (not the requester, unless the check allows it)" --> G["Exclusive lock on the environment"]
+    E -- "approve (not the requester, unless the check allows it)" --> S["Each secure file the stage uses: pipeline permitted, branch allowed, approved the same way"]
+    S -- "no" --> F1
+    S -- "yes" --> G["Exclusive lock on the environment"]
     G --> H{"Lock free?"}
     H -- "no" --> I["Wait in the queue"]
     I --> H

@@ -272,7 +272,8 @@ See [docs/yaml-reference.md](docs/yaml-reference.md), [docs/expressions.md](docs
 
 **What it is.** `minzo-client` runs jobs on build machines and deployment targets (Linux, Windows,
 macOS) and belongs to one named **pool**. A job with `pool: <name>` runs on any agent of that pool
-whose capabilities satisfy its `demands`.
+whose capabilities satisfy its `demands`. A pool's **Settings** can limit it to some projects, and
+keep the agents of an environment for that environment's deployments ([agents.md](docs/agents.md)).
 
 **How it works.** The agent makes only **outbound HTTPS** calls: it registers once with a pre-shared
 registration token, then heartbeats every 10 s and long-polls for one job at a time. A watchdog fails

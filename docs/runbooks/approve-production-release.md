@@ -6,6 +6,8 @@ Use this runbook when a run waits in **Pending Approval** for the production env
 
 Background: [../environments-and-approvals.md](../environments-and-approvals.md), [../rbac.md](../rbac.md).
 
+A stage can also wait for the approval of a secure file it uses ([checks on secure files](../environments-and-approvals.md#checks-on-secure-files)). It shows in the same **Approvals** inbox, named after the file, and is decided the same way.
+
 ## When to use
 
 - The **Dashboard** sidebar item shows a count, and its **Waiting for your review** tab lists an approval for `production`.

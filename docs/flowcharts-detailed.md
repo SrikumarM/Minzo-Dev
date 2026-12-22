@@ -420,7 +420,7 @@ flowchart TD
     G2 -- "no" --> G3["Evaluate stage condition<br/>(default succeeded)"]
     G3 -- "false" --> GS(["Stage Skipped"])
     G3 -- "error" --> GF(["Stage Failed with issue"])
-    G3 -- "true" --> GA["Stage gate (environment checks, see 7a)"]
+    G3 -- "true" --> GA["Stage gate (environment and secure file checks, see 7a)"]
     GA --> GR["Stage running"]
 
     GR --> J1["Job instance pending: job dependsOn final?"]
@@ -789,6 +789,11 @@ in `approval_decisions`. Follows `internal/server/scheduler/gate.go`, `internal/
 `internal/server/api/approvals.go`, `internal/server/store/approvals.go` and
 `internal/server/scheduler/jobs.go` (fork rule).
 
+Since migration 0082 the gate then checks each secure file the stage's enabled task steps name,
+deployment or not: the file must permit the pipeline, then its own checks run in their stored order
+(`secure_file_checks.ordinal`). Approvals are asked one at a time, so a stage waits for an
+environment's approval before a file's. The agent's fetch judges the file again (`api/jobroutes.go`).
+
 ```mermaid
 flowchart TD
     G0["Stage is ready (opStartStage)"] --> G1["ChecksOf each environment the stage's<br/>deployment jobs name, first-named order"]
@@ -803,7 +808,18 @@ flowchart TD
     C3 -- "pending but past expires_at,<br/>or expired" --> EXP(["ExpireApproval, audit approval.expire.<br/>Stage Skipped with a warning"])
     C3 -- "rejected" --> FAIL
     C3 -- "approved" --> C5["Release pending approvals of removed checks"]
-    C5 --> C6["exclusive_lock: LockAvailable<br/>(environment_locks, one row per environment)"]
+    C5 --> S1["FileRulesOf each secure file the stage's enabled<br/>task steps name (a $(var) name is left to the fetch)"]
+    S1 --> S2{"Pipeline permitted on the file?"}
+    S2 -- "no" --> FAIL
+    S2 -- "yes" --> S3["branch_control of the file"]
+    S3 -- "no" --> FAIL
+    S3 --> S4{"approval: row for this stage and file?"}
+    S4 -- "none" --> S5["CreateApproval, kind secureFile"]
+    S5 --> WAITA
+    S4 -- "pending, not expired" --> WAITA
+    S4 -- "past expires_at, or expired" --> EXP
+    S4 -- "rejected" --> FAIL
+    S4 -- "approved, or no approval check" --> C6["exclusive_lock: LockAvailable<br/>(environment_locks, one row per environment)"]
     C6 -- "taken by another run" --> LB{"lockBehavior runLatest?"}
     LB -- "yes" --> LC["CancelLockWaiters: older waiting runs"]
     LB -- "no" --> WAITL
@@ -813,7 +829,7 @@ flowchart TD
     FAIL(["Stage completed Failed or Skipped<br/>with the check's message"])
 
     subgraph DEC["A person decides (POST /api/approvals/id/approve or reject)"]
-        D1["Gate: approvals.view (and approvals.decide for an environment approval)"] --> D2["Under the run lock, then the approval lock"]
+        D1["Gate: approvals.view (and approvals.decide for an environment or secure file approval)"] --> D2["Under the run lock, then the approval lock"]
         D2 --> D3{"Pending, not due, run not canceling?"}
         D3 -- "no" --> D4(["409 not_pending"])
         D3 -- "yes" --> D5{"Listed approver by approverRoles or approverUsers?"}
@@ -1743,8 +1759,9 @@ erDiagram
         bigint id PK
         bigint run_id FK
         bigint stage_id FK
-        text kind "environment, manual"
+        text kind "environment, manual, secureFile"
         bigint environment_id FK
+        bigint secure_file_id FK
         bigint job_id FK
         text status "pending, approved, rejected, expired, canceled"
         timestamptz expires_at
@@ -1783,6 +1800,8 @@ erDiagram
     users ||--o{ audit_log : "acts"
     projects ||--o{ variable_groups : "has"
     projects ||--o{ secure_files : "has"
+    secure_files ||--o{ secure_file_checks : "has ordered"
+    secure_files ||--o{ secure_file_pipelines : "permits"
     projects ||--o{ connections : "has"
     users ||--o{ pipeline_favourites : "stars"
     users ||--o{ pipeline_drafts : "saves"
@@ -1869,6 +1888,19 @@ erDiagram
         bigint project_id FK
         text name UK
         bytea content
+        jsonb properties
+        boolean all_pipelines
+    }
+    secure_file_checks {
+        bigint id PK
+        bigint secure_file_id FK
+        int ordinal UK
+        text kind UK "branch_control, approval"
+        jsonb config
+    }
+    secure_file_pipelines {
+        bigint secure_file_id PK
+        bigint pipeline_id PK
     }
     pipeline_favourites {
         bigint user_id PK

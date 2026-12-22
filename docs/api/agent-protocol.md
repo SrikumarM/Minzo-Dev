@@ -541,7 +541,7 @@ The agent sends a secret variable once the step that set it ends, from its last 
 
 ## POST /dispatches/{id}/secure-file
 
-Fetches a secure file for a `SecureFileDownload@1` step. It needs `Authorization` and `X-Job-Token`.
+Fetches a secure file for a `SecureFileDownload@1` step, or for a task's `secureFile` input. It needs `Authorization` and `X-Job-Token`.
 
 ```json
 {"secureFile": "release.keystore"}
@@ -549,8 +549,9 @@ Fetches a secure file for a `SecureFileDownload@1` step. It needs `Authorization
 
 Answer `200 OK`: `{"name": "release.keystore", "content": "<base64>"}`, with the file's name as uploaded and its bytes (at most 1 MiB).
 
-- `secureFile` is the file's name, in any letter case, or its id. A file with that name wins over a file with that id, so an id never hides a file named after it. A `SecureFileDownload` step of this dispatch's stored job message must have the same text, in any letter case, in its `secureFile` input, so a runtime `$(variable)` in that input is refused (TD-67).
+- `secureFile` is the file's name, in any letter case, or its id. A file with that name wins over a file with that id, so an id never hides a file named after it. A step of this dispatch's stored job message must name it with the same text, in any letter case: the `secureFile` input of `SecureFileDownload`, `sshKeySecureFile` of `SshKeySetup`, `apksignerKeystoreFile` of `ApkSign`, `certSecureFile` of `InstallSigningCertificate`, `provProfileSecureFile` of `InstallProvisioningProfile`, or a plugin input that `task.inputTypes` marks `secureFile`. So a runtime `$(variable)` in that input is refused (TD-67).
 - The file must belong to the project of the dispatch's run, and the run must not be from a fork.
+- Since migration 0082 the file's own rules are judged again, as the stage gate did ([../environments-and-approvals.md](../environments-and-approvals.md#checks-on-secure-files)): the file must permit the run's pipeline, the run's branch must pass the file's branch control, and an approval check needs an approved approval of this job's stage. Each refusal is `403 forbidden` naming the file and the reason. A file named only through a runtime variable reached no stage gate, so a file with an approval check is refused then.
 - Any file the job may not have, missing or deleted ones included, is `404 not_found` with `secure file '<secureFile>' is not available to this job`, so a job cannot probe for others. A file that does not open with the server's key is `422 unprocessable` naming it. A wrong job token is `401 job_token_invalid`.
 
 ## POST /dispatches/{id}/tests

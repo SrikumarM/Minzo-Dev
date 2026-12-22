@@ -7,7 +7,8 @@
 ## Purpose
 
 Signs Android APK files with `apksigner` and aligns them with `zipalign`. The keystore comes
-from the secure file library and is removed from the agent when the step ends.
+from the secure file library and is removed from the agent when the step ends. The file's pipeline
+permissions and checks apply ([environments-and-approvals.md](../environments-and-approvals.md#checks-on-secure-files)).
 
 ## Platforms & demands
 

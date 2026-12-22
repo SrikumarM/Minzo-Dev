@@ -75,7 +75,8 @@ own `env:` still wins over them.
    line and the config entry it added, leaving the rest of both files as it was. A cleanup that
    fails is a warning of the job. Two agents that run under one user on one machine share these
    files while their jobs run (TD-168).
-7. The task fails when the secure file is missing or not authorised, or when `ssh-add` rejects
+7. The task fails when the secure file is missing or not authorised (its pipeline permissions,
+   branch control or approval, [environments-and-approvals.md](../environments-and-approvals.md#checks-on-secure-files)), or when `ssh-add` rejects
    the key or the passphrase.
 
 ## Examples

@@ -120,7 +120,7 @@ Outputs are set at runtime with `setVariable(name, value, {output: true})`. Late
 | `pickList` | One key of `options`, matched without case | `INPUT_<NAME>`, the key as `options` declares it |
 | `filePath` | Path, relative to the working directory or absolute | `INPUT_<NAME>`; read with `getPathInput` |
 | `int` | Integer | `INPUT_<NAME>` |
-| `secureFile` | Name of a secure file in the library | `INPUT_<NAME>` holds the path of the file, which the agent downloads to `MZ_TEMP` before the task starts, readable by the agent's user only |
+| `secureFile` | Name of a secure file in the library | `INPUT_<NAME>` holds the path of the file, which the agent downloads to `MZ_TEMP` before the task starts, readable by the agent's user only. The file's pipeline permissions and checks apply ([environments-and-approvals.md](environments-and-approvals.md#checks-on-secure-files)) |
 | `connection:<kind>` | Name of a service connection of that kind | `INPUT_<NAME>` plus `MZ_CONNECTION_<INPUTNAME>_*` |
 
 A plugin input takes `connection:registry`, `connection:package-feed`, `connection:kubernetes`, `connection:generic` or `connection:git` (any git host with an API), the kinds the claim delivers to a step. `connection:ssh` is refused: remote login stays behind `MZ_ALLOW_REMOTE_LOGIN_TASKS`. `connection:cloud` is refused too: only the built-in cloud tasks take one. A connection input names one connection; a comma-separated list is a compile error. A `connection:git` input takes a `github`, `gitlab` or `ms-git-repos` connection, and the agent checks the kind again when the step starts. A secure file or connection name must be known when the job starts, as for built-in tasks (TD-67, TD-75).

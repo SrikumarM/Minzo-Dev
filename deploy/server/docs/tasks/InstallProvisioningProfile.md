@@ -59,7 +59,8 @@ Read them as `$(<stepName>.provisioningProfileUuid)` and `$(<stepName>.provision
 4. It sets the outputs.
 5. With `removeProfile: true`, the agent deletes both copies when the job ends. A copy whose
    file was there before the step, from an earlier install, is overwritten but left in place.
-6. The task fails when the file is missing, is not authorised for the pipeline, or is not a
+6. The task fails when the file is missing, is not authorised for the pipeline (its
+   pipeline permissions, branch control or approval, [environments-and-approvals.md](../environments-and-approvals.md#checks-on-secure-files)), or is not a
    valid profile.
 
 ## Examples

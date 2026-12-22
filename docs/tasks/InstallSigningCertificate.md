@@ -88,7 +88,8 @@ Read them as `$(<stepName>.signingIdentity)` and `$(<stepName>.keychainPath)`.
    - `deleteCustomKeychain: true`: deletes the custom keychain file.
    - `temp` and `custom`: sets the user's keychain search list back to what it was before the
      step.
-7. The task fails when the secure file is missing or not authorised for the pipeline, a password
+7. The task fails when the secure file is missing or not authorised for the pipeline (its pipeline
+   permissions, branch control or approval, [environments-and-approvals.md](../environments-and-approvals.md#checks-on-secure-files)), a password
    is wrong, or the keychain cannot be created or unlocked.
 
 `security` takes passwords only as arguments: `create-keychain -p`, `unlock-keychain -p`,
