@@ -45,7 +45,10 @@ Allowed values column means any value.
    `SecureFileDownload` step of the job has that `secureFile` value (any letter case), the file
    belongs to the run's project, and the run is not from a fork. The server looks the value up
    by name first, in any letter case. A value of digits matches a file by id only when no file
-   of the project has that name.
+   of the project has that name. The file's pipeline permissions, branch control and approval
+   checks apply too ([environments-and-approvals.md](../environments-and-approvals.md#checks-on-secure-files)):
+   a file with an approval check is given only to a stage that waited for its approval, so name
+   it without a `$(variable)`.
 2. The agent saves it in `$(Agent.TempDirectory)` under its name at upload, readable only by
    the agent's user.
 3. The task sets `secureFilePath`. It sets no other variable.

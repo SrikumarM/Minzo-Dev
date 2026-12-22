@@ -196,6 +196,16 @@ take every noted lock in one step, or wait (waitingReason lock) on the first one
 -> stage running; its ready jobs start
 ```
 
+### Checks on secure files
+
+A secure file can have an **Approval** and a **Branch control** check, and a list of the pipelines that may use it (ADR 0076; [web-ui.md](web-ui.md#12-library)). After the environments, the gate looks at every secure file the stage's enabled task steps name in a `secureFile` input, deployment hooks included, by name in any letter case or by id for a ref of digits:
+
+- a pipeline that is not permitted fails the stage: "secure file 'x': pipeline 'y' may not use it";
+- a branch the branch control refuses fails the stage;
+- an approval makes the stage wait, after the approvals of its environments, with an approval of kind `secureFile` in the inbox. Its approvers, timeout and the reject and expiry rules are those of an environment approval.
+
+When the agent fetches the file, the server checks the same three again. A ref that holds a variable, such as `$(keyFile)`, is only known on the agent, so the gate cannot see it: the fetch then refuses a file with an approval check, and says to name the file without a variable so the stage waits for its approval. A new file, and every file from before this version, is open to every pipeline of its project and has no checks.
+
 A waiting stage keeps the status `waiting`; its `waitingReason` is `approval` or `lock`. There is no `waiting_approval` status: "Pending Approval" is a UI label. The scheduler looks at a waiting stage again on its 2 s tick, so a decision, an expiry, a check change or a lock release takes effect within about 2 s (TD-60). When the stage's environment no longer has an approval check, its pending approval becomes `canceled` and the stage moves on.
 
 Checks run in the order of their `ordinal`, which is their position in the array you POST. The server never reorders them by kind. The reference order is `branch_control`, `required_template`, `approval`, `exclusive_lock`: with it, a rejected branch never asks a human. Whatever the order, a stage takes its locks only after every other check passed, so nobody holds a lock while waiting for approval.

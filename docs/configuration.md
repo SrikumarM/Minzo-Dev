@@ -429,6 +429,15 @@ own logo (`/api/org/brandings/{id}/logo`), and `PUT /api/org/settings` takes onl
 3. Right after it, allow normal jobs in the settings of those pools, or give the builds another pool.
 4. Limit the pools that only some projects may use. This can wait: nothing changes until you do.
 
+### Upgrading to secure file checks (migration 0082)
+
+| Migration | What it changes |
+|---|---|
+| `0082_secure_file_checks.sql` | Gives secure files properties, pipeline permissions and checks (ADR 0076). Every file stays open to every pipeline of its project, with no checks, so no run changes. Roles holding `securefiles.upload` get `securefiles.edit`, and roles holding `environments.checks.edit` get `securefiles.checks.edit`, at the same scope. |
+
+1. Back up the database first. There is no rollback script.
+2. Nothing else is needed. A secure file that pipelines name only through a variable, such as `$(keyFile)`, cannot wait for an approval: give it an approval check only after its pipelines name it directly.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |
