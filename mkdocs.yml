@@ -1,0 +1,138 @@
+# SPDX-License-Identifier: Apache-2.0
+# The documentation site. Build: pip install -r tools/docs/requirements.txt && mkdocs build
+# The pages are docs/*.md as they are; site-only fixes live in tools/docs/hooks.py.
+site_name: Minzo Dev
+site_description: Self-hosted CI/CD for YAML pipelines, with pull agents and no parallel-job limits.
+site_url: !ENV [SITE_URL, ""]
+repo_url: !ENV [REPO_URL, ""]
+edit_uri: edit/main/docs/
+copyright: Minzo Dev is licensed under the Apache License 2.0.
+
+docs_dir: docs
+exclude_docs: |
+  /adr/
+  /plans/
+  /tech-debt.md
+  /embed.go
+  /roadmap.md
+not_in_nav: |
+  /tasks/
+
+hooks:
+  - tools/docs/hooks.py
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: info
+    unrecognized_links: info
+
+theme:
+  name: material
+  logo: assets/icon.svg
+  favicon: assets/icon.svg
+  font:
+    text: Geist
+    code: Geist Mono
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark theme
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light theme
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - navigation.instant
+    - search.suggest
+    - search.highlight
+    - toc.follow
+    - content.code.copy
+    - content.action.edit
+
+extra_css:
+  - assets/site.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Get started:
+      - Getting started: getting-started.md
+      - Overview: overview.md
+      - Features: features.md
+      - FAQ and limitations: faq.md
+  - Operate:
+      - Configuration: configuration.md
+      - Agents and pools: agents.md
+      - Git hosts: git-hosts.md
+      - Single sign-on: sso.md
+      - Roles and permissions: rbac.md
+      - Notifications: notifications.md
+      - Backup and restore: backup-and-restore.md
+      - Web UI: web-ui.md
+      - Runbooks:
+          - Approve a production release: runbooks/approve-production-release.md
+          - Deploy a previous build again: runbooks/redeploy-previous-build.md
+          - Agent lost during a deployment: runbooks/agent-lost-during-deployment.md
+          - Rotate a registration token and an agent key: runbooks/rotate-registration-token-and-agent-secret.md
+  - Pipelines:
+      - YAML reference: yaml-reference.md
+      - Expressions: expressions.md
+      - Variables: variables.md
+      - Templates: templates.md
+      - Logging commands: logging-commands.md
+      - Environments and approvals: environments-and-approvals.md
+      - Deployment strategies: deployment-strategies.md
+      - Artifacts and redeploy: artifacts-and-redeploy.md
+      - Tasks: tasks/README.md
+      - Plugin SDK: plugin-sdk.md
+      - Migration:
+          - Converting pipelines: migration/README.md
+          - Task map: migration/task-map.md
+          - Input renames: migration/input-renames.md
+  - API:
+      - REST API: api/rest.md
+      - Agent protocol: api/agent-protocol.md
+      - MCP endpoint: api/mcp.md
+  - Architecture:
+      - Architecture: architecture.md
+      - Security: security.md
+      - Flowcharts: flowcharts.md
+      - Detailed flowcharts: flowcharts-detailed.md
+      - Diagram images: diagrams/README.md
+      - Trademarks: TRADEMARKS.md
+  - Contribute: development.md

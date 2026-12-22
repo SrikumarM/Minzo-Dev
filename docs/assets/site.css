@@ -1,0 +1,64 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The documentation site's colors: the app's tokens (deploy/server/web/src/app.css), so the
+   site reads as the same product. Used only by mkdocs.yml. */
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #1b2a4a;
+  --md-primary-fg-color--light: #2b3d63;
+  --md-primary-fg-color--dark: #121d35;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: #1f4fd8;
+  --md-accent-fg-color--transparent: #e7edfc;
+  --md-default-fg-color: #0f1a2e;
+  --md-default-fg-color--light: #4f5d73;
+  --md-typeset-a-color: #1f4fd8;
+  --md-code-bg-color: #f0f2f5;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 222;
+  --md-primary-fg-color: #121a2c;
+  --md-primary-fg-color--light: #182239;
+  --md-primary-fg-color--dark: #0a0f1c;
+  --md-primary-bg-color: #e7ecf5;
+  --md-accent-fg-color: #7fa2ff;
+  --md-accent-fg-color--transparent: #182239;
+  --md-default-bg-color: #0a0f1c;
+  --md-default-fg-color: #e7ecf5;
+  --md-default-fg-color--light: #a8b4ca;
+  --md-typeset-a-color: #7fa2ff;
+  --md-code-bg-color: #121a2c;
+}
+
+/* The tabs bar under the header carries the same fill as the header. */
+.md-tabs {
+  background-color: var(--md-primary-fg-color);
+}
+
+/* Home page: the lede reads as one short paragraph, not a heading. */
+.md-typeset .mz-lede {
+  font-size: 1.15rem;
+  line-height: 1.6;
+  max-width: 40rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .grid.cards > ul > li {
+  border-radius: 6px;
+}
+
+/* The mark is a white ring on the navy header: give it room to read. */
+.md-header__button.md-logo img {
+  height: 1.7rem;
+}
+
+/* Dark theme: the header fill is too dark for a button, so buttons take the accent. */
+[data-md-color-scheme="slate"] .md-typeset .md-button {
+  color: var(--md-accent-fg-color);
+  border-color: var(--md-accent-fg-color);
+}
+
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary {
+  background-color: var(--md-accent-fg-color);
+  color: #0a0f1c;
+}
