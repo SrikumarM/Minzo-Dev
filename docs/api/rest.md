@@ -2913,7 +2913,7 @@ Permission: `securefiles.view` to list and read, `securefiles.upload` and `secur
 | `POST /api/secure-files` | Uploads a file as `multipart/form-data` with the fields `project`, `name` and `file`. Response `201 Created` with its metadata |
 | `DELETE /api/secure-files/{id}` | Deletes a file. Response `204 No Content`. `409 conflict` while a stage waits for an approval of the file |
 | `GET /api/secure-files/{id}` | Reads one file: its metadata, `properties` (an object of names to text values), `allPipelines`, and `pipelines` (the permitted pipelines: `id`, `name`, `folder`) |
-| `PATCH /api/secure-files/{id}` | Takes `{"name": "…", "properties": {…}}`, either or both. Renames the file under the upload's name rules, and replaces its properties. Response: the file, as `GET` reads it |
+| `PATCH /api/secure-files/{id}` | Takes `{"name": "…", "properties": {…}}`, either or both. Renames the file under the upload's name rules, and replaces its properties. A rename beyond letter case is `409 conflict` while a stage waits for an approval of the file. Response: the file, as `GET` reads it |
 | `POST /api/secure-files/{id}/content` | Replaces the content, as `multipart/form-data` with the field `file`, under the same name, checks and permissions. The uploader becomes the caller. Response: the file |
 | `PUT /api/secure-files/{id}/pipelines` | Takes `{"allPipelines": true}`, or `{"allPipelines": false, "pipelineIds": [5, 9]}`. Pipelines of another project are `422 unprocessable`. Response: the file |
 | `GET /api/secure-files/{id}/checks` | Lists the file's checks, as `GET /api/environments/{id}/checks` does |

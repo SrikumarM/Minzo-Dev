@@ -163,4 +163,6 @@ func TestSecureFileEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.call("DELETE", path, nil).want(http.StatusConflict)
+	e.call("PATCH", path, map[string]any{"name": "d.pfx"}).want(http.StatusConflict)
+	e.call("PATCH", path, map[string]any{"name": "C.pfx"}).want(http.StatusOK)
 }

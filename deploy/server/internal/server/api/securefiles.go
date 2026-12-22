@@ -267,6 +267,16 @@ func (s *Server) updateSecureFile(c *call) error {
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if b.Name != nil && *b.Name != f.Name {
+			// The gate finds a file by name in any case, so a waiting stage would lose its file.
+			if !strings.EqualFold(*b.Name, f.Name) {
+				runs, err := store.FileWaiters(c.ctx(), tx, f.ID)
+				if err != nil {
+					return err
+				}
+				if len(runs) > 0 {
+					return conflictErr("run %s waits for the approval of secure file %q; approve, reject or cancel it first", strings.Join(runs, ", "), f.Name)
+				}
+			}
 			err := store.RenameSecureFile(c.ctx(), tx, f.ID, *b.Name)
 			if errors.Is(err, store.ErrConflict) {
 				return conflictErr("secure file %q exists in project %q", *b.Name, f.Project)
