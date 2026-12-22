@@ -132,9 +132,12 @@ func FileRulesByID(ctx context.Context, db DB, pipeline, id int64) (FileRules, e
 	return r, one(err)
 }
 
-// FileWaiters returns the runs with a stage that waits on secure file id, in id order.
+// FileWaiters returns the runs with a stage that waits on secure file id, in id order. It locks
+// the file's row first, so no stage gate starts to wait on it until db's transaction ends: a
+// delete or rename that finds no waiter cannot meet one.
 func FileWaiters(ctx context.Context, db DB, id int64) ([]string, error) {
-	rows, err := db.Query(ctx, `SELECT DISTINCT run_id FROM run_stages WHERE waiting_secure_file_id = $1 ORDER BY run_id`, id)
+	rows, err := db.Query(ctx, `WITH f AS (SELECT id FROM secure_files WHERE id = $1 FOR UPDATE)
+		SELECT DISTINCT s.run_id FROM run_stages s, f WHERE s.waiting_secure_file_id = f.id ORDER BY s.run_id`, id)
 	if err != nil {
 		return nil, err
 	}
