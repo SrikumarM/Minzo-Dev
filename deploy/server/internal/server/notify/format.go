@@ -40,7 +40,7 @@ func clip(s string) string {
 // clean returns e with every text clipped.
 func clean(e Event) Event {
 	for _, p := range []*string{&e.Project, &e.Pipeline, &e.BuildNumber, &e.RunName, &e.Branch, &e.Result, &e.Stage, &e.Environment,
-		&e.Job, &e.Agent, &e.Pool, &e.QueuedBy, &e.Duration, &e.URL} {
+		&e.SecureFile, &e.Job, &e.Agent, &e.Pool, &e.QueuedBy, &e.Duration, &e.URL} {
 		*p = clip(*p)
 	}
 	return e
@@ -50,7 +50,7 @@ func clean(e Event) Event {
 func facts(e Event) [][2]string {
 	var out [][2]string
 	for _, f := range [][2]string{{"Project", e.Project}, {"Pipeline", e.Pipeline}, {"Run", e.RunName}, {"Branch", e.Branch},
-		{"Stage", e.Stage}, {"Environment", e.Environment}, {"Job", e.Job}, {"Result", e.Result}, {"Queued by", e.QueuedBy},
+		{"Stage", e.Stage}, {"Environment", e.Environment}, {"Secure file", e.SecureFile}, {"Job", e.Job}, {"Result", e.Result}, {"Queued by", e.QueuedBy},
 		{"Duration", e.Duration}, {"Agent", e.Agent}, {"Pool", e.Pool}} {
 		if f[1] != "" {
 			out = append(out, f)

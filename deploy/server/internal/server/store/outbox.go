@@ -140,9 +140,9 @@ func StatusRuns(ctx context.Context, db DB, pipeline int64, sha string) ([]Statu
 			coalesce((SELECT s.name FROM run_stages s WHERE s.run_id = r.id AND s.superseded_at IS NULL AND s.result = 'Failed' ORDER BY s.position LIMIT 1), ''),
 			r.created_at, coalesce(w.waiting_reason, ''), coalesce(w.name, ''),
 			EXISTS (SELECT 1 FROM approvals a JOIN run_stages s ON s.id = a.stage_id
-				WHERE a.run_id = r.id AND a.kind = 'environment' AND a.status = 'expired' AND s.superseded_at IS NULL)
-		FROM runs r LEFT JOIN LATERAL (SELECT s.waiting_reason, e.name FROM run_stages s
-			JOIN environments e ON e.id = s.waiting_environment_id
+				WHERE a.run_id = r.id AND a.kind IN ('environment', 'secureFile') AND a.status = 'expired' AND s.superseded_at IS NULL)
+		FROM runs r LEFT JOIN LATERAL (SELECT s.waiting_reason, coalesce(e.name, 'secure file ' || f.name) AS name FROM run_stages s
+			LEFT JOIN environments e ON e.id = s.waiting_environment_id LEFT JOIN secure_files f ON f.id = s.waiting_secure_file_id
 			WHERE s.run_id = r.id AND s.superseded_at IS NULL AND s.status = 'waiting'
 				AND NOT EXISTS (SELECT 1 FROM run_jobs j WHERE j.run_id = r.id AND j.superseded_at IS NULL AND j.status = 'running')
 			ORDER BY s.waiting_reason = 'lock', s.position LIMIT 1) w ON true

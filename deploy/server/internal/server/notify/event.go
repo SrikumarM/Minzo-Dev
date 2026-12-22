@@ -37,6 +37,7 @@ type Event struct {
 	Result      string    `json:"result,omitempty"`
 	Stage       string    `json:"stage,omitempty"`
 	Environment string    `json:"environment,omitempty"`
+	SecureFile  string    `json:"secureFile,omitempty"` // the secure file an approval waits for
 	Job         string    `json:"job,omitempty"`
 	Agent       string    `json:"agent,omitempty"`
 	Pool        string    `json:"pool,omitempty"`
@@ -58,6 +59,8 @@ func (e Event) Title() string {
 		what := "stage " + e.Stage
 		if e.Environment != "" {
 			what = "environment " + e.Environment
+		} else if e.SecureFile != "" {
+			what = "secure file " + e.SecureFile
 		} else if e.Job != "" {
 			what = "job " + e.Job
 		}
@@ -123,7 +126,7 @@ func Resolve(ctx context.Context, db store.DB, publicURL string, d store.Deliver
 		if err != nil {
 			return e, err
 		}
-		e.Stage, e.Environment, e.Job = a.Stage, a.Environment, a.Job
+		e.Stage, e.Environment, e.SecureFile, e.Job = a.Stage, a.Environment, a.SecureFile, a.Job
 	}
 	r, err := store.RunByID(ctx, db, d.RunID)
 	if errors.Is(err, store.ErrNotFound) {

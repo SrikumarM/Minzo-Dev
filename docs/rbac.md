@@ -118,6 +118,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `securefiles.view` | Library | View secure files | Project | yes | All | All | All |  | All | All |
 | `securefiles.upload` | Library | Upload secure files | Project | yes | All |  |  |  |  |  |
 | `securefiles.delete` | Library | Delete secure files | Project | yes | All |  |  |  |  |  |
+| `securefiles.edit` | Library | Rename secure files, edit their properties and pipeline permissions, and replace their content | Project | yes | All |  |  |  |  |  |
+| `securefiles.checks.edit` | Library | Edit the approvals and checks of secure files | Project | yes | All |  |  |  |  |  |
 | `users.view` | Users | View users | Global | yes | All | All | All |  | All | All |
 | `users.create` | Users | Create users | Global | yes | All |  |  |  |  |  |
 | `users.edit` | Users | Edit profiles and role assignments | Global | yes | All |  |  |  |  |  |
@@ -309,7 +311,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `/api/connections` (`POST /api/connections/test` needs `connections.create`) | `connections.view`, `connections.create`, `connections.edit`, `connections.delete` |
 | `GET`, `POST`, `PATCH`, `DELETE /api/projects/{p}/notifications/…` | `notifications.view` for the lists, `notifications.edit` for every change and for a test send, in project `{p}` |
 | `/api/variable-groups` | `variablegroups.view`, `variablegroups.create`, `variablegroups.edit`, `variablegroups.delete` |
-| `/api/secure-files` | `securefiles.view`, `securefiles.upload`, `securefiles.delete` |
+| `/api/secure-files` | `securefiles.view`, `securefiles.upload`, `securefiles.delete`; `securefiles.edit` for `PATCH /api/secure-files/{id}`, `POST …/content` and `PUT …/pipelines`; `securefiles.checks.edit` for `POST …/checks` |
 | `GET /api/projects/{p}/pipelines…` | `pipelines.view` |
 | `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches` | `runs.view`; the pipeline must also be visible under `pipelines.view` |
 | `POST /api/projects/{p}/pipelines` | `pipelines.create` |

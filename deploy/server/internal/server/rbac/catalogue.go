@@ -65,6 +65,8 @@ const (
 	SecureFilesView           Permission = "securefiles.view"
 	SecureFilesUpload         Permission = "securefiles.upload"
 	SecureFilesDelete         Permission = "securefiles.delete"
+	SecureFilesEdit           Permission = "securefiles.edit"
+	SecureFilesChecksEdit     Permission = "securefiles.checks.edit"
 	UsersView                 Permission = "users.view"
 	UsersCreate               Permission = "users.create"
 	UsersEdit                 Permission = "users.edit"
@@ -225,6 +227,8 @@ var Catalogue = []Entry{
 	{SecureFilesView, "Library", "Library", "View secure files", Project, true},
 	{SecureFilesUpload, "Library", "Library", "Upload secure files", Project, true},
 	{SecureFilesDelete, "Library", "Library", "Delete secure files", Project, true},
+	{SecureFilesEdit, "Library", "Library", "Rename secure files, edit their properties and pipeline permissions, and replace their content", Project, true},
+	{SecureFilesChecksEdit, "Library", "Library", "Edit the approvals and checks of secure files", Project, true},
 	{UsersView, "Users", "Users", "View users", Global, true},
 	{UsersCreate, "Users", "Users", "Create users", Global, true},
 	{UsersEdit, "Users", "Users", "Edit profiles and role assignments", Global, true},

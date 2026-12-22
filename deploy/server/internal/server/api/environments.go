@@ -606,6 +606,40 @@ func (s *Server) checks(c *call) error {
 	return nil
 }
 
+// checkList validates a posted list of checks and returns it normalized, with its kinds and configs
+// as ReplaceChecks takes them; a list that breaks a rule is a 422.
+func (s *Server) checkList(b []checks.Check) (list []checks.Check, kinds, configs []string, err error) {
+	if list, err = checks.Validate(b, s.rbac.Matrix().Known); err != nil {
+		return nil, nil, nil, unprocessable(nil, "%v", err)
+	}
+	kinds, configs = make([]string, len(list)), make([]string, len(list))
+	for i, ch := range list {
+		kinds[i], configs[i] = ch.Kind, string(ch.Config)
+	}
+	return list, kinds, configs, nil
+}
+
+// approversExist refuses, with a 422, an approval check of list that names an approver user who
+// does not exist.
+func approversExist(c *call, tx pgx.Tx, list []checks.Check) error {
+	for i, ch := range list {
+		if ch.Kind != checks.ApprovalKind {
+			continue
+		}
+		a, _ := checks.DecodeApproval(ch.Config)
+		for _, name := range a.ApproverUsers {
+			_, err := store.UserByName(c.ctx(), tx, name)
+			if errors.Is(err, store.ErrNotFound) {
+				return unprocessable(nil, "check %d (approval): approverUsers: no user %q", i, name)
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // replaceChecks replaces an environment's checks with the posted list, whose order becomes theirs
 // (R1, R2, R4). A list that breaks a rule, or names an approver user who does not exist, leaves the
 // stored list as it was.
@@ -618,30 +652,14 @@ func (s *Server) replaceChecks(c *call) error {
 	if err != nil {
 		return err
 	}
-	list, err := checks.Validate(b, s.rbac.Matrix().Known)
+	list, kinds, configs, err := s.checkList(b)
 	if err != nil {
-		return unprocessable(nil, "%v", err)
-	}
-	kinds, configs := make([]string, len(list)), make([]string, len(list))
-	for i, ch := range list {
-		kinds[i], configs[i] = ch.Kind, string(ch.Config)
+		return err
 	}
 	var stored []store.Check
 	err = s.tx(c, func(tx pgx.Tx) error {
-		for i, ch := range list {
-			if ch.Kind != checks.ApprovalKind {
-				continue
-			}
-			a, _ := checks.DecodeApproval(ch.Config)
-			for _, name := range a.ApproverUsers {
-				_, err := store.UserByName(c.ctx(), tx, name)
-				if errors.Is(err, store.ErrNotFound) {
-					return unprocessable(nil, "check %d (approval): approverUsers: no user %q", i, name)
-				}
-				if err != nil {
-					return err
-				}
-			}
+		if err := approversExist(c, tx, list); err != nil {
+			return err
 		}
 		old, cs, err := store.ReplaceChecks(c.ctx(), tx, e.ID, kinds, configs)
 		if err != nil {

@@ -76,7 +76,7 @@ func TestBranch(t *testing.T) {
 			t.Errorf("%s: err %v, want pass %v", branch, err, ok)
 		}
 	}
-	err := Branch("production", cfg, "refs/heads/feature/x")
+	err := Branch("environment 'production'", cfg, "refs/heads/feature/x")
 	if want := "environment 'production': branch_control: refs/heads/feature/x matches none of"; err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("reason %v, want %q", err, want)
 	}

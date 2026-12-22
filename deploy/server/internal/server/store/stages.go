@@ -19,6 +19,7 @@ type RunStage struct {
 	Status               string // pending, waiting, running or completed
 	WaitingReason        string // "": none; manual, approval or lock
 	WaitingEnvironmentID *int64 // the environment a stage that waits for an approval or a lock waits on
+	WaitingSecureFileID  *int64 // else the secure file a stage that waits for an approval waits on
 	Result               *string
 	StartedByUserID      *int64 // the user who started a manual stage
 	StartedAt            *time.Time
@@ -27,12 +28,12 @@ type RunStage struct {
 	SupersededAt         *time.Time // set when a rerun replaced this row; nil: the stage's current row
 }
 
-const stageCols = `id, run_id, name, position, status, coalesce(waiting_reason, ''), waiting_environment_id, result,
+const stageCols = `id, run_id, name, position, status, coalesce(waiting_reason, ''), waiting_environment_id, waiting_secure_file_id, result,
 	started_by_user_id, started_at, finished_at, attempt, superseded_at`
 
 func scanStage(row pgx.Row) (RunStage, error) {
 	var s RunStage
-	err := row.Scan(&s.ID, &s.RunID, &s.Name, &s.Position, &s.Status, &s.WaitingReason, &s.WaitingEnvironmentID, &s.Result, &s.StartedByUserID,
+	err := row.Scan(&s.ID, &s.RunID, &s.Name, &s.Position, &s.Status, &s.WaitingReason, &s.WaitingEnvironmentID, &s.WaitingSecureFileID, &s.Result, &s.StartedByUserID,
 		&s.StartedAt, &s.FinishedAt, &s.Attempt, &s.SupersededAt)
 	return s, err
 }
@@ -65,12 +66,12 @@ func stagesOfRun(ctx context.Context, db DB, run int64, filter string) ([]RunSta
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (RunStage, error) { return scanStage(row) })
 }
 
-// SetStage writes the status, waiting reason and environment, result and times of stage s.ID.
+// SetStage writes the status, waiting reason, environment and secure file, result and times of stage s.ID.
 // ErrNotFound: no such stage.
 func SetStage(ctx context.Context, db DB, s RunStage) error {
 	return affected(db.Exec(ctx, `UPDATE run_stages SET status = $2, waiting_reason = nullif($3, ''), result = $4,
-		started_at = $5, finished_at = $6, waiting_environment_id = $7 WHERE id = $1`, s.ID, s.Status, s.WaitingReason, s.Result,
-		s.StartedAt, s.FinishedAt, s.WaitingEnvironmentID))
+		started_at = $5, finished_at = $6, waiting_environment_id = $7, waiting_secure_file_id = $8 WHERE id = $1`, s.ID, s.Status,
+		s.WaitingReason, s.Result, s.StartedAt, s.FinishedAt, s.WaitingEnvironmentID, s.WaitingSecureFileID))
 }
 
 // StartManualStage records that user started the stage name of run that waits for a user, which

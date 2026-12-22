@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/gitprovider"
@@ -389,4 +391,76 @@ func TestTimelineKindAndInputs(t *testing.T) {
 		len(got["big"]) != protocol.MaxInputValue {
 		t.Fatalf("inputs %d entries, auth %q, big %d bytes", len(got), got["auth"], len(got["big"]))
 	}
+}
+
+// TestSecureFileFetchRules covers ADR 0076 at the fetch: the agent gets a secure file only for a
+// permitted pipeline, on a branch its branch control allows, and after its approval for this stage.
+func TestSecureFileFetchRules(t *testing.T) {
+	f := newArtFixture(t)
+	sealer, _ := secrets.New(bytes.Repeat([]byte{9}, 32))
+	f.s.opts.Sealer = sealer
+	pl, web := f.pipeline("platform", "app"), f.pipeline("platform", "web")
+	sf, err := store.CreateSecureFile(ctx, f.pool, store.SecureFile{Project: "platform", Name: "k.pfx",
+		Content: sealer.Seal(secrets.SecureFilePurpose, []byte("k"))}, f.user("uploader").ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newJob := func(branch string) (job, store.Run, int64) {
+		run := f.run(pl, "", store.NewRun{SourceBranch: branch})
+		j := f.withJob(run, "Deploy")
+		msg, _ := json.Marshal(map[string]any{"steps": []any{map[string]any{"task": map[string]string{"name": "SecureFileDownload"},
+			"inputs": map[string]string{"secureFile": "k.pfx"}}}})
+		var stage int64
+		if err := f.pool.QueryRow(ctx, `UPDATE dispatches d SET message = $2 FROM run_jobs j WHERE d.id = $1 AND j.id = d.job_id
+			RETURNING j.stage_id`, j.id, msg).Scan(&stage); err != nil {
+			t.Fatal(err)
+		}
+		return j, run, stage
+	}
+	get := func(j job) resp {
+		return f.do(req{method: "POST", path: fmt.Sprintf("%s/dispatches/%d/secure-file", agentAPI, j.id), bearer: j.secret,
+			body: protocol.SecureFileRequest{SecureFile: "k.pfx"}, headers: map[string]string{protocol.JobTokenHeader: j.token}})
+	}
+	refused := func(j job, want string) {
+		t.Helper()
+		if r := get(j).want(http.StatusForbidden); !strings.Contains(r.Body.String(), want) {
+			t.Errorf("want %q: %s", want, r.Body)
+		}
+	}
+	setChecks := func(kinds, configs []string) {
+		if err := store.InTx(ctx, f.pool, func(tx pgx.Tx) error {
+			_, _, err := store.ReplaceSecureFileChecks(ctx, tx, sf.ID, kinds, configs)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	j, run, stage := newJob("")
+	get(j).want(http.StatusOK) // a new file is open to every pipeline, with no checks
+
+	if err := store.SetSecureFilePipelines(ctx, f.pool, sf.ID, false, []int64{web.ID}); err != nil {
+		t.Fatal(err)
+	}
+	refused(j, "this pipeline may not use it")
+	if err := store.SetSecureFilePipelines(ctx, f.pool, sf.ID, false, []int64{web.ID, pl.ID}); err != nil {
+		t.Fatal(err)
+	}
+	get(j).want(http.StatusOK)
+
+	setChecks([]string{"branch_control"}, []string{`{"allowedBranches": ["refs/heads/release/*"]}`})
+	refused(j, "branch_control: refs/heads/main matches none of")
+	release, _, _ := newJob("refs/heads/release/1")
+	get(release).want(http.StatusOK)
+
+	setChecks([]string{"approval"}, []string{`{"approverUsers": ["uploader"]}`})
+	refused(j, "it needs an approval that this stage did not get")
+	id, err := store.CreateApproval(ctx, f.pool, store.NewApproval{RunID: run.ID, StageID: stage, Kind: "secureFile", SecureFileID: sf.ID,
+		FileName: "k.pfx", Config: map[string]any{}, ExpiresAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused(j, "it needs an approval") // pending is not approved
+	f.pool.Exec(ctx, "UPDATE approvals SET status = 'approved' WHERE id = $1", id)
+	get(j).want(http.StatusOK)
+	refused(release, "it needs an approval") // another stage's approval does not count
 }

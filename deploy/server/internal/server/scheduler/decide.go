@@ -517,6 +517,6 @@ func (rc *runCtx) completeStage(ctx context.Context, name, result, jobResult str
 	if err := store.Release(ctx, rc.tx, rc.run.ID, st.ID); err != nil {
 		return err
 	}
-	st.Status, st.WaitingReason, st.WaitingEnvironmentID, st.Result, st.FinishedAt = "completed", "", nil, &result, &rc.now
+	st.Status, st.WaitingReason, st.WaitingEnvironmentID, st.WaitingSecureFileID, st.Result, st.FinishedAt = "completed", "", nil, nil, &result, &rc.now
 	return store.SetStage(ctx, rc.tx, st)
 }

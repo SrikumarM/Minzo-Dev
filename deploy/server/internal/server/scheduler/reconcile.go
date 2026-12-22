@@ -190,7 +190,8 @@ func started(jobs []store.RunJob) bool {
 	return false
 }
 
-// statusWait is the wait the git status shows, as reason:environment id: the first stage that
+// statusWait is the wait the git status shows, as reason:environment id (reason:file:id for a
+// secure file): the first stage that
 // waits for an approval, else for a lock, in plan order, while no job instance runs; "" for none
 // (KTD12, the rule of store.StatusRuns).
 func (s *snapshot) statusWait() string {
@@ -200,6 +201,9 @@ func (s *snapshot) statusWait() string {
 	for _, reason := range []string{"approval", "lock"} {
 		for _, st := range s.stages {
 			if st.Status == "waiting" && st.WaitingReason == reason {
+				if st.WaitingSecureFileID != nil {
+					return fmt.Sprintf("%s:file:%d", reason, *st.WaitingSecureFileID)
+				}
 				return fmt.Sprintf("%s:%d", reason, *st.WaitingEnvironmentID)
 			}
 		}

@@ -1829,10 +1829,10 @@ There is no `project` filter and no route that reads a single approval; a client
 
 | Field | Meaning |
 |---|---|
-| `kind` | `environment` for an environment check's approval, `manual` for a `ManualApproval@1` or `ManualPause@1` step's |
+| `kind` | `environment` for an environment check's approval, `secureFile` for a secure file check's, `manual` for a `ManualApproval@1` or `ManualPause@1` step's |
 | `task` | A manual approval's step task (after v1): `ManualApproval` or `ManualPause`. A `ManualPause` approval has no approvers: any holder of `approvals.decide` in the run's project may decide it, the requester included. Left out for an environment approval |
 | `stageAttempt` | The attempt of the stage the approval was asked for (since M14e). A rerun of a gated stage asks again, as a new approval with a higher `stageAttempt`; the earlier ones stay in the list ([../environments-and-approvals.md](../environments-and-approvals.md#reruns)) |
-| `environment`, `job` | The environment of an `environment` approval, or the job of a `manual` one. The other is left out |
+| `environment`, `secureFile`, `job` | The environment of an `environment` approval, the secure file of a `secureFile` one (its name when the approval was asked, if the file is gone), or the job of a `manual` one. The others are left out |
 | `status` | `pending`, `approved`, `rejected`, `expired`, or `canceled` (the run was canceled, `runLatest` canceled it, the check was removed, or its stage completed) |
 | `requestedBy` | The run's requester: the user who queued it by hand. `null` for a run started by a trigger (TD-59) |
 | `requestedAt`, `expiresAt` | When the approval was created, and when it expires: `timeoutMinutes` after creation for an environment approval; the step's timeout, capped by the job's, for a manual one |
@@ -1841,7 +1841,7 @@ There is no `project` filter and no route that reads a single approval; a client
 | `notifyUsers` | A manual approval's `notifyUsers` input, or a pause's `emailRecipients`, shown as given. Nothing is sent. Left out for an environment approval |
 | `decisions` | Only with `runId`, and on the approve and reject answers: each decision's `user`, `decision` (`approve` or `reject`), `comment` and `at`. Left out when there are none |
 | `canApprove` | `true` when the caller may approve or reject it now: the same check as the approve call, so the two cannot disagree (since M14). A decision made after the list was read turns a `true` into the call's `409` |
-| `cannotApproveReason` | Why `canApprove` is `false`, as the first rule the call would refuse, in its order: `not_pending` (not pending, past `expiresAt`, or its run was asked to cancel), `no_permission` (an environment approval or a `ManualPause` one without `approvals.decide` in the run's project), `not_approver` (not in the approver roles or users), `requester` (the caller requested the run and self-approval is off), `already_decided`. Left out when `canApprove` is `true` |
+| `cannotApproveReason` | Why `canApprove` is `false`, as the first rule the call would refuse, in its order: `not_pending` (not pending, past `expiresAt`, or its run was asked to cancel), `no_permission` (an environment or secure file approval, or a `ManualPause` one, without `approvals.decide` in the run's project), `not_approver` (not in the approver roles or users), `requester` (the caller requested the run and self-approval is off), `already_decided`. Left out when `canApprove` is `true` |
 
 ### POST /api/approvals/{id}/approve
 
@@ -2554,6 +2554,9 @@ Some changes wait until other people approve them ([ADR 0071](../adr/0071-approv
 | `environment.targets` | `POST /api/environments/{id}/resources`, `PATCH` and `DELETE` of one resource | no |
 | `connection.save` | `POST /api/connections`, `PATCH /api/connections/{id}` | no |
 | `variablegroup.save` | `POST /api/variable-groups`, `PATCH /api/variable-groups/{id}` | no |
+| `securefile.update` | `PATCH /api/secure-files/{id}` | no |
+| `securefile.pipelines` | `PUT /api/secure-files/{id}/pipelines` | no |
+| `securefile.checks` | `POST /api/secure-files/{id}/checks` | no |
 | `template.save` | `POST /api/templates`, `PATCH /api/templates/{id}`, `PUT` and `DELETE` of a tag | no |
 | `pool.create` | `POST /api/pools` | no |
 | `pool.update` | `PATCH /api/pools/{id}` | no |
@@ -2902,18 +2905,26 @@ POST /api/variable-groups
 
 ### /api/secure-files
 
-Permission: `securefiles.view` to list, `securefiles.upload` and `securefiles.delete` in the file's project to write. A file is the caller's own when they uploaded it. A caller who cannot see it under `securefiles.view` gets `404 not_found` for it; a delete held only at Own on a visible file that is not theirs is `403 own_scope`.
+Permission: `securefiles.view` to list and read, `securefiles.upload` and `securefiles.delete` in the file's project to upload and delete, `securefiles.edit` to change a file, and `securefiles.checks.edit` to change its checks. A file is the caller's own when they uploaded it. A caller who cannot see it under `securefiles.view` gets `404 not_found` for it; a delete held only at Own on a visible file that is not theirs is `403 own_scope`.
 
 | Route | Does |
 |---|---|
 | `GET /api/secure-files` | Lists file metadata, in id order: `id`, `project`, `name`, `size`, `uploadedBy`, `uploadedAt`. Paginated |
 | `POST /api/secure-files` | Uploads a file as `multipart/form-data` with the fields `project`, `name` and `file`. Response `201 Created` with its metadata |
-| `DELETE /api/secure-files/{id}` | Deletes a file. Response `204 No Content` |
+| `DELETE /api/secure-files/{id}` | Deletes a file. Response `204 No Content`. `409 conflict` while a stage waits for an approval of the file |
+| `GET /api/secure-files/{id}` | Reads one file: its metadata, `properties` (an object of names to text values), `allPipelines`, and `pipelines` (the permitted pipelines: `id`, `name`, `folder`) |
+| `PATCH /api/secure-files/{id}` | Takes `{"name": "…", "properties": {…}}`, either or both. Renames the file under the upload's name rules, and replaces its properties. Response: the file, as `GET` reads it |
+| `POST /api/secure-files/{id}/content` | Replaces the content, as `multipart/form-data` with the field `file`, under the same name, checks and permissions. The uploader becomes the caller. Response: the file |
+| `PUT /api/secure-files/{id}/pipelines` | Takes `{"allPipelines": true}`, or `{"allPipelines": false, "pipelineIds": [5, 9]}`. Pipelines of another project are `422 unprocessable`. Response: the file |
+| `GET /api/secure-files/{id}/checks` | Lists the file's checks, as `GET /api/environments/{id}/checks` does |
+| `POST /api/secure-files/{id}/checks` | Replaces the file's checks with the posted list, as the environment route does. Only `approval` and `branch_control` are allowed, one of each |
 
 - A file is at most 1 MiB (`413 too_large`, TD-65). A request without the three fields, or not `multipart/form-data`, is `400 bad_request`.
 - `name` is unique in the project in any letter case (`409 conflict`). It must be a valid file name on Linux and Windows, as an artifact name must ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md)), because the agent writes the file under it: `../x` or `a/b` is `422 unprocessable`. A new name of digits only, such as `42`, is `422 unprocessable` too, because a step's `secureFile` input may name a file by its id. Files that already have such a name keep working.
 - No route returns a file's content to a user. Agents fetch a file through `SecureFileDownload@1` ([agent-protocol.md](agent-protocol.md#post-dispatchesidsecure-file)).
-- Uploads and deletes are audited as `securefile.upload` and `securefile.delete` with the project, name and size, never the content.
+- Properties: at most 50; a name is 1 to 100 characters without spaces, unique in any letter case; a value is at most 1000 characters (`422 unprocessable`).
+- A new file is open to every pipeline of its project and has no checks. A stage whose steps name the file is checked before it starts ([../environments-and-approvals.md](../environments-and-approvals.md#checks-on-secure-files)): a pipeline that is not permitted, or a branch the branch control refuses, fails the stage; an approval check makes it wait, with an approval of kind `secureFile`. The agent's fetch checks the same again, so a file named only through a variable is refused when it has an approval check.
+- Writes are audited as `securefile.upload`, `securefile.delete`, `securefile.rename`, `securefile.properties`, `securefile.replace`, `securefile.pipelines` and `securefile.checks`, with the project and name, never the content.
 
 ### /api/tasks
 

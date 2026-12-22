@@ -60,6 +60,9 @@ type Approval struct {
 
 type exclusiveLock struct{}
 
+// FileKinds are the kinds of check a secure file can have (ADR 0076).
+var FileKinds = []string{ApprovalKind, BranchControlKind}
+
 // Validate checks list, an environment's checks in order, and returns it normalized: each config
 // as its kind's type writes it, approval defaults filled and branch entries as full refs. known
 // reports whether a role id exists. The error names each bad check by its index from 0.
@@ -162,19 +165,19 @@ func DecodeApproval(raw json.RawMessage) (Approval, error) {
 }
 
 // Branch returns nil when branch, a run's full Build.SourceBranch, passes the branch_control
-// config of environment env, and otherwise the reason it does not. A config that does not decode
-// fails.
-func Branch(env string, config json.RawMessage, branch string) error {
+// config of what, such as "environment 'production'" or "secure file 'key.pem'", and otherwise
+// the reason it does not. A config that does not decode fails.
+func Branch(what string, config json.RawMessage, branch string) error {
 	b, err := DecodeBranchControl(config)
 	if err != nil {
-		return fmt.Errorf("environment '%s': branch_control: the stored config is invalid: %v", env, err)
+		return fmt.Errorf("%s: branch_control: the stored config is invalid: %v", what, err)
 	}
 	for _, e := range b.AllowedBranches {
 		if compiler.Glob(e, branch) {
 			return nil
 		}
 	}
-	return fmt.Errorf("environment '%s': branch_control: %s matches none of %s", env, branch, strings.Join(b.AllowedBranches, ", "))
+	return fmt.Errorf("%s: branch_control: %s matches none of %s", what, branch, strings.Join(b.AllowedBranches, ", "))
 }
 
 // Template returns nil when p passes the required_template config of environment env: p extends

@@ -542,7 +542,7 @@ func TestMigrateAttempts(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != version+17 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071 and 0076 each bump it
+	if after != version+18 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076 and 0082 each bump it
 		t.Errorf("rbac_state version %d, was %d", after, version)
 	}
 }
@@ -648,7 +648,7 @@ func TestMigrateTokensMerge(t *testing.T) {
 	var audits int
 	pool.QueryRow(ctx, `SELECT (SELECT version FROM rbac_state),
 		(SELECT count(*) FROM audit_log WHERE action = 'robot.create' AND target_type = 'robot')`).Scan(&after, &audits)
-	if after != version+10 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071 and 0076 each bump it
+	if after != version+11 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076 and 0082 each bump it
 		t.Errorf("rbac_state version %d, was %d; %d robot.create rows kept", after, version, audits)
 	}
 }
@@ -676,7 +676,7 @@ func TestMigrateAgentVersionsGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+9 { // 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071 and 0076 each bump it
+	if after != before+10 { // 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076 and 0082 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -705,7 +705,7 @@ func TestMigrateEnvironmentsEditGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+8 { // 0041, 0055, 0057, 0059, 0061, 0062, 0071 and 0076 each bump it
+	if after != before+9 { // 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076 and 0082 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -734,7 +734,7 @@ func TestMigrateEnvironmentsDeleteGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+4 { // 0061, 0062, 0071 and 0076 run after 0060
+	if after != before+5 { // 0061, 0062, 0071, 0076 and 0082 run after 0060
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -761,8 +761,8 @@ func TestMigrateDropRunsRedeploy(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+3 {
-		t.Errorf("rbac_state version %d, was %d; want a bump by 0062, 0071 and 0076", after, before)
+	if after != before+4 {
+		t.Errorf("rbac_state version %d, was %d; want a bump by 0062, 0071, 0076 and 0082", after, before)
 	}
 }
 

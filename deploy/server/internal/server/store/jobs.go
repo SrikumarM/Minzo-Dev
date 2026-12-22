@@ -160,6 +160,7 @@ func EndUnfinished(ctx context.Context, db DB, run int64, msg string) error {
 		return err
 	}
 	_, err := db.Exec(ctx, `UPDATE run_stages SET status = 'completed', waiting_reason = NULL, waiting_environment_id = NULL,
+			waiting_secure_file_id = NULL,
 			finished_at = now(),
 			result = CASE status WHEN 'running' THEN 'Failed' ELSE 'Skipped' END
 		WHERE run_id = $1 AND superseded_at IS NULL AND status <> 'completed'`, run)

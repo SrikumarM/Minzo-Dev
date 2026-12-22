@@ -36,6 +36,7 @@ type approvalJSON struct {
 	Stage               string         `json:"stage"`
 	StageAttempt        int            `json:"stageAttempt"` // the attempt of the stage the approval was asked for
 	Environment         string         `json:"environment,omitempty"`
+	SecureFile          string         `json:"secureFile,omitempty"`
 	Job                 string         `json:"job,omitempty"`
 	Status              string         `json:"status"`
 	IsRedeploy          bool           `json:"isRedeploy"`
@@ -81,7 +82,7 @@ func toApproval(p *rbac.Principal, a store.Approval, ds []store.Decision, decide
 	r, err := rulesOf(a)
 	why, _ := eligibility(p, a, r, decided)
 	out := approvalJSON{ID: a.ID, Kind: a.Kind, Task: r.task, Project: a.Project, RunID: a.RunID, BuildNumber: a.BuildNumber,
-		Pipeline: a.Pipeline, Stage: a.Stage, StageAttempt: a.StageAttempt, Environment: a.Environment, Job: a.Job, Status: a.Status,
+		Pipeline: a.Pipeline, Stage: a.Stage, StageAttempt: a.StageAttempt, Environment: a.Environment, SecureFile: a.SecureFile, Job: a.Job, Status: a.Status,
 		IsRedeploy: a.Redeploy, SourceBranch: a.SourceBranch, RequestedAt: ts(a.CreatedAt), ExpiresAt: ts(a.ExpiresAt),
 		MinApprovals: r.min, Approvals: a.Approvals, Instructions: r.instructions, NotifyUsers: r.notifyUsers,
 		CanApprove: why == "", CannotApproveReason: why}
@@ -201,9 +202,9 @@ func eligibility(p *rbac.Principal, a store.Approval, r rules, decided bool) (st
 	}
 	approver := p.Can(rbac.ApprovalsDecide, a.Project)
 	switch {
-	case (a.Kind == "environment" || r.task == "ManualPause") && !approver: // a pause lists nobody
+	case (a.Kind != "manual" || r.task == "ManualPause") && !approver: // a pause lists nobody
 		return "no_permission", missing(rbac.ApprovalsDecide)
-	case !listed(p, a, r) && (a.Kind == "environment" || !approver):
+	case !listed(p, a, r) && (a.Kind != "manual" || !approver):
 		return "not_approver", forbidden("approver", "you are not an approver of approval %d", a.ID)
 	case !r.allowRequester && store.Owns(a.RequesterID, p.User.ID):
 		if a.Kind == "manual" {
@@ -272,9 +273,12 @@ func (s *Server) decide(c *call, decision string) error {
 		}
 		data := map[string]any{"runId": a.RunID, "project": a.Project, "pipeline": a.Pipeline, "stage": a.Stage,
 			"decision": decision, "comment": b.Comment}
-		if a.Kind == "manual" {
+		switch a.Kind {
+		case "manual":
 			data["job"] = a.Job
-		} else {
+		case "secureFile":
+			data["secureFile"] = a.SecureFile
+		default:
 			data["environment"] = a.Environment
 		}
 		if err := c.audit(tx, "approval."+decision, "approval", itoa(id), data); err != nil {

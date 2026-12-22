@@ -165,11 +165,14 @@ func Holders(ctx context.Context, db DB) (map[string][]Holder, error) {
 	return out, rows.Err()
 }
 
-// ApprovalChecksNaming returns the environments, as project/name, whose approval check names role
-// in approverRoles (plan R26).
+// ApprovalChecksNaming returns the environments, as project/name, and the secure files, as
+// project/secure file name, whose approval check names role in approverRoles (plan R26).
 func ApprovalChecksNaming(ctx context.Context, db DB, role string) ([]string, error) {
 	rows, err := db.Query(ctx, `SELECT p.name || '/' || e.name FROM environment_checks c
 		JOIN environments e ON e.id = c.environment_id JOIN projects p ON p.id = e.project_id
+		WHERE c.kind = 'approval' AND c.config->'approverRoles' ? $1
+		UNION ALL SELECT p.name || '/secure file ' || f.name FROM secure_file_checks c
+		JOIN secure_files f ON f.id = c.secure_file_id JOIN projects p ON p.id = f.project_id
 		WHERE c.kind = 'approval' AND c.config->'approverRoles' ? $1 ORDER BY 1`, role)
 	if err != nil {
 		return nil, err

@@ -10,14 +10,16 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// NewApproval is an approval to create: kind environment names EnvironmentID, kind manual JobID
-// and Step (the step's index in its Plan job). Config is the snapshot of the check's config or the
+// NewApproval is an approval to create: kind environment names EnvironmentID, kind secureFile
+// SecureFileID and FileName, kind manual JobID and Step (the step's index in its Plan job). Config is the snapshot of the check's config or the
 // step's inputs.
 type NewApproval struct {
 	RunID         int64
 	StageID       int64
-	Kind          string // environment or manual
+	Kind          string // environment, secureFile or manual
 	EnvironmentID int64
+	SecureFileID  int64
+	FileName      string
 	JobID         int64
 	Step          int
 	Config        any
@@ -29,16 +31,21 @@ type NewApproval struct {
 // then aborted.
 func CreateApproval(ctx context.Context, db DB, a NewApproval) (int64, error) {
 	var id int64
-	var env, job *int64
+	var env, job, file *int64
 	var step *int
-	if a.Kind == "manual" {
+	var name *string
+	switch a.Kind {
+	case "manual":
 		job, step = &a.JobID, &a.Step
-	} else {
+	case "secureFile":
+		file, name = &a.SecureFileID, &a.FileName
+	default:
 		env = &a.EnvironmentID
 	}
-	err := db.QueryRow(ctx, `INSERT INTO approvals (run_id, stage_id, kind, environment_id, job_id, step, config, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		a.RunID, a.StageID, a.Kind, env, job, step, a.Config, a.ExpiresAt).Scan(&id)
+	err := db.QueryRow(ctx, `INSERT INTO approvals (run_id, stage_id, kind, environment_id, job_id, step, config, expires_at,
+			secure_file_id, resource_name)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+		a.RunID, a.StageID, a.Kind, env, job, step, a.Config, a.ExpiresAt, file, name).Scan(&id)
 	return id, conflict(err)
 }
 
@@ -57,6 +64,7 @@ type Approval struct {
 	Stage        string
 	StageAttempt int // the attempt of the stage row the approval was asked for
 	Environment  string
+	SecureFile   string // kind secureFile: the file's name, or its name when asked once it is deleted
 	Job          string
 	Config       json.RawMessage // the snapshot taken at creation
 	RequestedBy  string          // the run requester's username; "": none
@@ -69,19 +77,20 @@ type Approval struct {
 }
 
 const approvalCols = `a.id, a.kind, a.status, a.run_id, pj.name, p.name, r.build_number, r.source_branch,
-	r.redeploy_of_run_id IS NOT NULL, s.name, s.attempt, coalesce(e.name, ''), coalesce(j.name, ''), a.config,
+	r.redeploy_of_run_id IS NOT NULL, s.name, s.attempt, coalesce(e.name, ''), coalesce(sf.name, a.resource_name, ''), coalesce(j.name, ''), a.config,
 	coalesce(u.username, ''), r.requested_by_user_id, r.cancel_requested_at IS NOT NULL,
 	(SELECT count(*) FROM approval_decisions d WHERE d.approval_id = a.id AND d.decision = 'approve'),
 	a.created_at, a.expires_at, a.expires_at <= now()
 	FROM approvals a JOIN runs r ON r.id = a.run_id JOIN pipelines p ON p.id = r.pipeline_id
 	JOIN projects pj ON pj.id = p.project_id JOIN run_stages s ON s.id = a.stage_id
 	LEFT JOIN environments e ON e.id = a.environment_id LEFT JOIN run_jobs j ON j.id = a.job_id
+	LEFT JOIN secure_files sf ON sf.id = a.secure_file_id
 	LEFT JOIN users u ON u.id = r.requested_by_user_id`
 
 func scanApproval(row pgx.Row) (Approval, error) {
 	var a Approval
 	err := row.Scan(&a.ID, &a.Kind, &a.Status, &a.RunID, &a.Project, &a.Pipeline, &a.BuildNumber, &a.SourceBranch,
-		&a.Redeploy, &a.Stage, &a.StageAttempt, &a.Environment, &a.Job, &a.Config, &a.RequestedBy, &a.RequesterID, &a.Canceling, &a.Approvals, &a.CreatedAt,
+		&a.Redeploy, &a.Stage, &a.StageAttempt, &a.Environment, &a.SecureFile, &a.Job, &a.Config, &a.RequestedBy, &a.RequesterID, &a.Canceling, &a.Approvals, &a.CreatedAt,
 		&a.ExpiresAt, &a.Due)
 	return a, err
 }
@@ -192,13 +201,21 @@ func StageApproval(ctx context.Context, db DB, stage, env int64) (Approval, erro
 	return a, one(err)
 }
 
+// StageFileApproval returns the newest approval of stage for secure file file that is not
+// canceled. ErrNotFound: none.
+func StageFileApproval(ctx context.Context, db DB, stage, file int64) (Approval, error) {
+	a, err := scanApproval(db.QueryRow(ctx, "SELECT "+approvalCols+` WHERE a.stage_id = $1 AND a.secure_file_id = $2
+		AND a.status <> 'canceled' ORDER BY a.id DESC LIMIT 1`, stage, file))
+	return a, one(err)
+}
+
 // ExpireApproval marks pending approval id expired and writes its approval.expire audit row, with
 // no actor, in one statement (KTD4). Only the leader's reconcile calls it.
 func ExpireApproval(ctx context.Context, db DB, id int64) error {
 	_, err := db.Exec(ctx, `WITH x AS (UPDATE approvals SET status = 'expired' WHERE id = $1 AND status = 'pending' RETURNING *)
 		INSERT INTO audit_log (action, target_type, target_id, data)
 		SELECT 'approval.expire', 'approval', x.id::text, jsonb_strip_nulls(jsonb_build_object('runId', x.run_id,
-			'project', pj.name, 'pipeline', p.name, 'stage', s.name, 'environment', e.name, 'job', j.name))
+			'project', pj.name, 'pipeline', p.name, 'stage', s.name, 'environment', e.name, 'secureFile', x.resource_name, 'job', j.name))
 		FROM x JOIN runs r ON r.id = x.run_id JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id
 		JOIN run_stages s ON s.id = x.stage_id LEFT JOIN environments e ON e.id = x.environment_id
 		LEFT JOIN run_jobs j ON j.id = x.job_id`, id)

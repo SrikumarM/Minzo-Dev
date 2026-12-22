@@ -22,32 +22,65 @@ type Check struct {
 const checksJSON = `coalesce((SELECT json_agg(json_build_object('id', c.id, 'ordinal', c.ordinal, 'kind', c.kind,
 	'config', c.config) ORDER BY c.ordinal) FROM environment_checks c WHERE c.environment_id = e.id), '[]')`
 
+// fileChecksJSON is checksJSON over the checks of secure file f.
+const fileChecksJSON = `coalesce((SELECT json_agg(json_build_object('id', c.id, 'ordinal', c.ordinal, 'kind', c.kind,
+	'config', c.config) ORDER BY c.ordinal) FROM secure_file_checks c WHERE c.secure_file_id = f.id), '[]')`
+
+// checkOwner names the table of a kind of object with checks, its alias in checksJSON or
+// fileChecksJSON, its checks table and the column that points to it.
+type checkOwner struct{ table, alias, agg, checks, key string }
+
+var (
+	environmentChecks = checkOwner{"environments", "e", checksJSON, "environment_checks", "environment_id"}
+	secureFileChecks  = checkOwner{"secure_files", "f", fileChecksJSON, "secure_file_checks", "secure_file_id"}
+)
+
+func (o checkOwner) list(ctx context.Context, db DB, id int64) ([]Check, error) {
+	var cs []Check
+	err := db.QueryRow(ctx, "SELECT "+o.agg+" FROM "+o.table+" "+o.alias+" WHERE "+o.alias+".id = $1", id).Scan(&cs)
+	return cs, one(err)
+}
+
+// replace replaces the checks of object id with kinds and their configs, in order from ordinal 1,
+// under the object row's lock, and returns the old and the new list. ErrNotFound: no object id.
+func (o checkOwner) replace(ctx context.Context, tx pgx.Tx, id int64, kinds, configs []string) (old, stored []Check, err error) {
+	if err = tx.QueryRow(ctx, "SELECT 1 FROM "+o.table+" WHERE id = $1 FOR UPDATE", id).Scan(new(int)); err != nil {
+		return nil, nil, one(err)
+	}
+	if old, err = o.list(ctx, tx, id); err != nil {
+		return nil, nil, err
+	}
+	if _, err = tx.Exec(ctx, "DELETE FROM "+o.checks+" WHERE "+o.key+" = $1", id); err != nil {
+		return nil, nil, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO `+o.checks+` (`+o.key+`, ordinal, kind, config)
+		SELECT $1, o, k, c::jsonb FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS t(k, c, o)`, id, kinds, configs); err != nil {
+		return nil, nil, err
+	}
+	stored, err = o.list(ctx, tx, id)
+	return old, stored, err
+}
+
 // ChecksOfEnvironment returns the checks of environment env in order.
 func ChecksOfEnvironment(ctx context.Context, db DB, env int64) ([]Check, error) {
-	var cs []Check
-	err := db.QueryRow(ctx, "SELECT "+checksJSON+" FROM environments e WHERE e.id = $1", env).Scan(&cs)
-	return cs, one(err)
+	return environmentChecks.list(ctx, db, env)
 }
 
 // ReplaceChecks replaces the checks of environment env with kinds and their configs, in order
 // from ordinal 1, under the environment row's lock, and returns the old and the new list.
 // ErrNotFound: no environment env.
 func ReplaceChecks(ctx context.Context, tx pgx.Tx, env int64, kinds, configs []string) (old, stored []Check, err error) {
-	if err = tx.QueryRow(ctx, "SELECT 1 FROM environments WHERE id = $1 FOR UPDATE", env).Scan(new(int)); err != nil {
-		return nil, nil, one(err)
-	}
-	if old, err = ChecksOfEnvironment(ctx, tx, env); err != nil {
-		return nil, nil, err
-	}
-	if _, err = tx.Exec(ctx, "DELETE FROM environment_checks WHERE environment_id = $1", env); err != nil {
-		return nil, nil, err
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO environment_checks (environment_id, ordinal, kind, config)
-		SELECT $1, o, k, c::jsonb FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS t(k, c, o)`, env, kinds, configs); err != nil {
-		return nil, nil, err
-	}
-	stored, err = ChecksOfEnvironment(ctx, tx, env)
-	return old, stored, err
+	return environmentChecks.replace(ctx, tx, env, kinds, configs)
+}
+
+// ChecksOfSecureFile returns the checks of secure file id in order.
+func ChecksOfSecureFile(ctx context.Context, db DB, id int64) ([]Check, error) {
+	return secureFileChecks.list(ctx, db, id)
+}
+
+// ReplaceSecureFileChecks is ReplaceChecks for secure file id.
+func ReplaceSecureFileChecks(ctx context.Context, tx pgx.Tx, id int64, kinds, configs []string) (old, stored []Check, err error) {
+	return secureFileChecks.replace(ctx, tx, id, kinds, configs)
 }
 
 // EnvironmentChecks is an environment with its checks in order.

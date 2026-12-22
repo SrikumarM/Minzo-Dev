@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"minzo.dev/minzo/internal/mask"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/checks"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/secrets"
 	"minzo.dev/minzo/internal/server/store"
@@ -215,18 +217,56 @@ func (s *Server) secureFile(c *agentCall) error {
 	if err := readJSON(c.w, c.r, &b); err != nil {
 		return err
 	}
-	name, sealed, err := store.JobSecureFile(c.r.Context(), s.pool, k, b.SecureFile)
+	f, err := store.JobSecureFile(c.r.Context(), s.pool, k, b.SecureFile)
 	switch {
 	case err != nil:
 		return jobError(err)
-	case sealed == nil:
+	case f.Content == nil:
 		return &apiError{status: http.StatusNotFound, code: "not_found", msg: fmt.Sprintf("secure file '%s' is not available to this job", b.SecureFile)}
 	}
-	content, err := s.opts.Sealer.Open(secrets.SecureFilePurpose, sealed)
-	if err != nil {
-		return unprocessable(nil, "secure file '%s' cannot be read with this server's master key", name)
+	if err := s.fileAllowed(c.r.Context(), f); err != nil {
+		return err
 	}
-	writeJSON(c.w, http.StatusOK, protocol.SecureFileResponse{Name: name, Content: content})
+	content, err := s.opts.Sealer.Open(secrets.SecureFilePurpose, f.Content)
+	if err != nil {
+		return unprocessable(nil, "secure file '%s' cannot be read with this server's master key", f.Name)
+	}
+	writeJSON(c.w, http.StatusOK, protocol.SecureFileResponse{Name: f.Name, Content: content})
+	return nil
+}
+
+// fileAllowed judges secure file f for its job again, as the stage gate did (ADR 0076): the file
+// must permit the run's pipeline, the run's branch must pass its branch control, and its approval
+// check needs an approved approval of the job's stage. A file named by a variable reaches no
+// stage gate, so it has none: a 403 then says so.
+func (s *Server) fileAllowed(ctx context.Context, f store.JobFile) error {
+	r, err := store.FileRulesByID(ctx, s.pool, f.Pipeline, f.ID)
+	if err != nil {
+		return err
+	}
+	what := fmt.Sprintf("secure file '%s'", f.Name)
+	refuse := func(format string, a ...any) error {
+		return &apiError{status: http.StatusForbidden, code: "forbidden", msg: what + ": " + fmt.Sprintf(format, a...)}
+	}
+	if !r.Allowed {
+		return refuse("this pipeline may not use it; allow the pipeline on the file's Pipeline permissions tab")
+	}
+	for _, ch := range r.Checks {
+		switch ch.Kind {
+		case checks.BranchControlKind:
+			if err := checks.Branch(what, ch.Config, f.Branch); err != nil {
+				return &apiError{status: http.StatusForbidden, code: "forbidden", msg: err.Error()}
+			}
+		case checks.ApprovalKind:
+			a, err := store.StageFileApproval(ctx, s.pool, f.Stage, f.ID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			if err != nil || a.Status != "approved" {
+				return refuse("it needs an approval that this stage did not get; name the file in the pipeline without a variable, so the stage waits for its approval")
+			}
+		}
+	}
 	return nil
 }
 

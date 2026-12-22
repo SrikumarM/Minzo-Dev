@@ -17,12 +17,14 @@ import (
 // form is a multipart/form-data request body.
 type form struct{ contentType, data string }
 
-// newForm returns the upload body of a secure file.
+// newForm is an upload's form; an empty project and name leave both out, as a replace sends it.
 func newForm(project, name string, content []byte) form {
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
-	w.WriteField("project", project)
-	w.WriteField("name", name)
+	if project != "" || name != "" {
+		w.WriteField("project", project)
+		w.WriteField("name", name)
+	}
 	fw, _ := w.CreateFormFile("file", "upload.bin")
 	fw.Write(content)
 	w.Close()
@@ -108,4 +110,57 @@ func TestSecureFilesOwnScope(t *testing.T) {
 		t.Fatalf("ops.ng lists %v", items)
 	}
 	e.do(req{method: "DELETE", path: "/api/secure-files/" + itoa(int64(theirs["id"].(float64))), bearer: tok}).want(http.StatusNotFound)
+}
+
+// TestSecureFileEdit covers ADR 0076's routes: rename under the upload's rules, properties, a new
+// content under the same name, pipeline permissions of the file's project only, checks limited to
+// approval and branch control, and a delete refused while a stage waits on the file.
+func TestSecureFileEdit(t *testing.T) {
+	e := newGitEnv(t, "")
+	store.CreateProject(ctx, e.pool, "platform")
+	store.CreateProject(ctx, e.pool, "payments")
+	f := e.call("POST", "/api/secure-files", newForm("platform", "a.pfx", []byte("one"))).want(http.StatusCreated).json()
+	e.call("POST", "/api/secure-files", newForm("platform", "b.pfx", []byte("two"))).want(http.StatusCreated)
+	path := "/api/secure-files/" + itoa(int64(f["id"].(float64)))
+
+	got := e.call("PATCH", path, map[string]any{"name": "c.pfx", "properties": map[string]string{"owner": "ops"}}).want(http.StatusOK).json()
+	if got["name"] != "c.pfx" || got["properties"].(map[string]any)["owner"] != "ops" || got["allPipelines"] != true {
+		t.Fatalf("patch answered %v", got)
+	}
+	e.call("PATCH", path, map[string]any{"name": "B.PFX"}).want(http.StatusConflict)
+	for _, bad := range []map[string]any{{"name": "../x"}, {"name": "42"}, {"properties": map[string]string{"a b": "x"}},
+		{"properties": map[string]string{"x": strings.Repeat("v", 1001)}}, {"properties": map[string]string{"k": "1", "K": "2"}}} {
+		e.call("PATCH", path, bad).want(http.StatusUnprocessableEntity)
+	}
+	e.call("PATCH", path, map[string]any{}).want(http.StatusBadRequest)
+
+	if r := e.call("POST", path+"/content", newForm("", "", []byte("three!"))).want(http.StatusOK).json(); r["name"] != "c.pfx" || r["size"] != 6.0 {
+		t.Fatalf("replace answered %v", r)
+	}
+	e.call("POST", path+"/content", newForm("", "", make([]byte, maxSecureFile+1))).want(http.StatusRequestEntityTooLarge)
+
+	mine, theirs := consumerPipeline(t, e, "platform"), consumerPipeline(t, e, "payments")
+	e.call("PUT", path+"/pipelines", map[string]any{"allPipelines": false, "pipelineIds": []int64{theirs.ID}}).want(http.StatusUnprocessableEntity)
+	r := e.call("PUT", path+"/pipelines", map[string]any{"allPipelines": false, "pipelineIds": []int64{mine.ID}}).want(http.StatusOK).json()
+	if ps := r["pipelines"].([]any); r["allPipelines"] != false || len(ps) != 1 || ps[0].(map[string]any)["name"] != "consumer" {
+		t.Fatalf("pipelines answered %v", r)
+	}
+
+	e.call("POST", path+"/checks", []map[string]any{{"kind": "exclusive_lock", "config": map[string]any{}}}).want(http.StatusUnprocessableEntity)
+	e.call("POST", path+"/checks", []map[string]any{{"kind": "branch_control", "config": map[string]any{"allowedBranches": []string{"main"}}}}).want(http.StatusOK)
+	if cs := e.call("GET", path+"/checks", nil).want(http.StatusOK).Body.String(); !strings.Contains(cs, "branch_control") {
+		t.Fatalf("checks %s", cs)
+	}
+	for _, a := range []string{"securefile.rename", "securefile.properties", "securefile.replace", "securefile.pipelines", "securefile.checks"} {
+		if len(e.audits(a)) == 0 {
+			t.Errorf("no %s audit row", a)
+		}
+	}
+
+	run := createRun(t, e.pool, mine.ID, nil, false)
+	if _, err := e.pool.Exec(ctx, `INSERT INTO run_stages (run_id, name, position, status, waiting_reason, waiting_secure_file_id)
+		VALUES ($1, 'Deploy', 0, 'waiting', 'approval', $2)`, run.ID, int64(f["id"].(float64))); err != nil {
+		t.Fatal(err)
+	}
+	e.call("DELETE", path, nil).want(http.StatusConflict)
 }

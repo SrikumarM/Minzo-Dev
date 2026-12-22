@@ -215,7 +215,7 @@ func ListSecureFiles(ctx context.Context, db DB, v Visibility, after int64, limi
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (SecureFile, error) { return scanSecureFile(r) })
 }
 
-// JobSecureFile returns the name and sealed content of the secure file ref names, behind the job
+// JobSecureFile returns the secure file ref names, with its sealed content, behind the job
 // gate of k (R18, KTD10). ref matches a file by name in any case first; a ref of digits matches
 // by id only when no file has that name (R27, KTD14). The file must belong to the project of the
 // dispatch's run, the run must not be a fork's, and the secureFile input of a SecureFileDownload
@@ -225,10 +225,12 @@ func ListSecureFiles(ctx context.Context, db DB, v Visibility, after int64, limi
 // types secureFile (ADR 0029), of the stored message must equal ref in any case; otherwise
 // content is nil. ErrNotFound:
 // the gate refused k.
-func JobSecureFile(ctx context.Context, db DB, k JobKey, ref string) (name string, content []byte, err error) {
+func JobSecureFile(ctx context.Context, db DB, k JobKey, ref string) (file JobFile, err error) {
+	var id *int64
 	var n *string
 	err = db.QueryRow(ctx, `WITH `+jobGate+`
-		SELECT f.name, f.content FROM auth JOIN dispatches d ON d.id = auth.id
+		SELECT f.id, f.name, f.content, coalesce(p.id, 0), coalesce(j.stage_id, 0), coalesce(r.source_branch, '')
+			FROM auth JOIN dispatches d ON d.id = auth.id LEFT JOIN run_jobs j ON j.id = d.job_id
 			LEFT JOIN (runs r JOIN pipelines p ON p.id = r.pipeline_id)
 			ON r.id = auth.run_id AND d.fork_environments IS NULL AND EXISTS (
 				SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(d.message -> 'steps') WHEN 'array' THEN d.message -> 'steps' END) s
@@ -239,17 +241,32 @@ func JobSecureFile(ctx context.Context, db DB, k JobKey, ref string) (name strin
 					OR s #>> '{task,name}' = 'InstallProvisioningProfile' AND lower(s #>> '{inputs,provProfileSecureFile}') = lower($4)
 					OR EXISTS (SELECT 1 FROM jsonb_each_text(CASE jsonb_typeof(s #> '{task,inputTypes}') WHEN 'object' THEN s #> '{task,inputTypes}' END) t
 						WHERE t.value = 'secureFile' AND lower(s -> 'inputs' ->> t.key) = lower($4)))
-			LEFT JOIN LATERAL (SELECT f.name, f.content FROM secure_files f
+			LEFT JOIN LATERAL (SELECT f.id, f.name, f.content FROM secure_files f
 				WHERE f.project_id = p.project_id AND (lower(f.name) = lower($4) OR f.id::text = $4)
 				ORDER BY lower(f.name) = lower($4) DESC LIMIT 1) f ON true`,
-		k.Dispatch, k.Agent, k.TokenHash, ref).Scan(&n, &content)
-	if n != nil {
-		name = *n
+		k.Dispatch, k.Agent, k.TokenHash, ref).Scan(&id, &n, &file.Content, &file.Pipeline, &file.Stage, &file.Branch)
+	if id != nil {
+		file.ID, file.Name = *id, *n
 	}
-	return name, content, one(err)
+	return file, one(err)
 }
 
-// DeleteSecureFile deletes secure file id.
+// JobFile is what JobSecureFile found: the file (ID 0 and Content nil: none the job may ask for),
+// and the pipeline, stage and source branch of the job's run, which its checks judge.
+type JobFile struct {
+	ID       int64
+	Name     string
+	Content  []byte
+	Pipeline int64
+	Stage    int64
+	Branch   string
+}
+
+// DeleteSecureFile deletes secure file id, which no stage waits on (FileWaiters), with its checks and
+// pipeline permissions. Its pending approvals are canceled; its approval history keeps its name.
 func DeleteSecureFile(ctx context.Context, db DB, id int64) error {
+	if _, err := db.Exec(ctx, "UPDATE approvals SET status = 'canceled' WHERE secure_file_id = $1 AND status = 'pending'", id); err != nil {
+		return err
+	}
 	return affected(db.Exec(ctx, "DELETE FROM secure_files WHERE id = $1", id))
 }

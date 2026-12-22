@@ -168,6 +168,16 @@ func (f *fixtures) group() int64 {
 	return g.ID
 }
 
+// file creates a secure file of project matrix, uploaded by m.target, and returns its path.
+func (f *fixtures) file() string {
+	f.agent() // creates project matrix
+	sf, err := store.CreateSecureFile(ctx, f.e.pool, store.SecureFile{Project: "matrix", Name: "f" + f.next(), Content: []byte{1}}, f.target.ID)
+	if err != nil {
+		f.e.t.Fatal(err)
+	}
+	return "/api/secure-files/" + itoa(sf.ID)
+}
+
 // app returns pipeline app of project matrix, on team/app of connection repos, created once.
 func (f *fixtures) app() store.Pipeline {
 	if f.pipeline.ID == 0 {
@@ -453,12 +463,25 @@ func matrixRows() []matrixRow {
 			return "/api/secure-files", newForm("matrix", "f"+f.next(), []byte("x"))
 		}},
 		{"DELETE", "/api/secure-files/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
-			f.agent()
-			sf, err := store.CreateSecureFile(ctx, f.e.pool, store.SecureFile{Project: "matrix", Name: "f" + f.next(), Content: []byte{1}}, f.target.ID)
-			if err != nil {
-				f.e.t.Fatal(err)
-			}
-			return "/api/secure-files/" + itoa(sf.ID), nil
+			return f.file(), nil
+		}},
+		{"GET", "/api/secure-files/{id}", "yyyynhyn", func(f *fixtures, _ store.User) (string, any) {
+			return f.file(), nil
+		}},
+		{"PATCH", "/api/secure-files/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+			return f.file(), map[string]any{"properties": map[string]string{"owner": "ops"}}
+		}},
+		{"POST", "/api/secure-files/{id}/content", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+			return f.file() + "/content", newForm("", "", []byte("y"))
+		}},
+		{"PUT", "/api/secure-files/{id}/pipelines", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+			return f.file() + "/pipelines", map[string]any{"allPipelines": true}
+		}},
+		{"GET", "/api/secure-files/{id}/checks", "yyyynhyn", func(f *fixtures, _ store.User) (string, any) {
+			return f.file() + "/checks", nil
+		}},
+		{"POST", "/api/secure-files/{id}/checks", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+			return f.file() + "/checks", []any{}
 		}},
 		{"GET", "/api/projects/{p}/pipelines", "yyyynnyy", func(f *fixtures, _ store.User) (string, any) {
 			f.app()
