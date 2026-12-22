@@ -18,6 +18,7 @@ const ROUTES = {
   environment: '/p/:project/environments/:id',
   connections: '/p/:project/connections',
   library: '/p/:project/library',
+  'secure-file': '/p/:project/library/files/:id',
   notifications: '/p/:project/notifications',
   retention: '/p/:project/retention',
   approvals: '/approvals',
@@ -100,7 +101,9 @@ export function switchPath(path, project) {
   if (m.params.project === undefined) return projectPath(project);
   const rest = path.split('/').slice(3);
   if (m.params.id !== undefined) rest.splice(rest.indexOf(String(m.params.id))); // an item page, and what follows it
-  return projectPath(project, rest.length ? '/' + rest.join('/') : '');
+  const at = () => projectPath(project, rest.length ? '/' + rest.join('/') : '');
+  while (rest.length && match(at()).name === 'notfound') rest.pop(); // /library/files/5 opens the Library
+  return at();
 }
 
 // landing is where a fresh session goes: next, else the user's landing page (Preferences) in their

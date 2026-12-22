@@ -22,7 +22,7 @@ import { Icon } from '../../ui/Icon.jsx';
 import { Time } from '../../ui/Time.jsx';
 import { useToast } from '../../ui/Toast.jsx';
 
-const where = (a) => (a.environment ? a.environment : `job ${a.job}`);
+const where = (a) => a.environment || (a.secureFile ? `secure file ${a.secureFile}` : `job ${a.job}`);
 
 export function Review({ project, approvals, onClose, onDecided }) {
   const session = useSession();
@@ -49,7 +49,7 @@ export function Review({ project, approvals, onClose, onDecided }) {
             <Pending
               key={a.id}
               a={a}
-              target={a.environment ? envLink(a.environment) : `Job ${a.job}`}
+              target={a.environment ? envLink(a.environment) : a.secureFile ? `Secure file ${a.secureFile}` : `Job ${a.job}`}
               onStart={() => setRefused(null)}
               onRefused={setRefused}
               onDecided={onDecided}

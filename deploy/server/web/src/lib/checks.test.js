@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkErrors, checkRow, freeKinds, fullRef, mergeBranches, move, newCheck, toBody } from './checks.js';
+import { FILE_KINDS, checkErrors, checkRow, freeKinds, fullRef, mergeBranches, move, newCheck, toBody } from './checks.js';
 
 test('a 422 from POST checks lands on the check it names, by position from 0', () => {
   // api.js capitalises the server message and ends it with a full stop.
@@ -88,6 +88,7 @@ test('Add new offers only the kinds the environment does not have yet, in catalo
   const have = [{ kind: 'approval' }, { kind: 'branch_control' }];
   assert.deepEqual(freeKinds(have), ['required_template', 'exclusive_lock']);
   assert.deepEqual(freeKinds([]), ['branch_control', 'required_template', 'approval', 'exclusive_lock']);
+  assert.deepEqual(freeKinds([{ kind: 'approval' }], FILE_KINDS), ['branch_control']);
   assert.deepEqual(freeKinds([...have, { kind: 'required_template' }, { kind: 'exclusive_lock' }]), []);
 });
 

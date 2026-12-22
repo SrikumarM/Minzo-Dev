@@ -45,6 +45,7 @@ import Connections from './screens/Connections.jsx';
 import ConnectionKinds from './screens/ConnectionKinds.jsx';
 import Shortcuts from './screens/Shortcuts.jsx';
 import Library from './screens/Library.jsx';
+import SecureFile from './screens/SecureFile.jsx';
 import Notifications from './screens/Notifications.jsx';
 import Retention, { RetentionDefault } from './screens/Retention.jsx';
 import BackupJobs, { AuditBackupDestinations, AuditBackupJobs, BackupDestinations, BackupOverview } from './screens/Backups.jsx';
@@ -96,6 +97,7 @@ const SCREENS = {
   'connection-kinds': ConnectionKinds,
   shortcuts: Shortcuts,
   library: Library,
+  'secure-file': SecureFile,
   notifications: Notifications,
   retention: Retention,
   'retention-default': RetentionDefault,

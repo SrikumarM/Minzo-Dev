@@ -37,7 +37,7 @@ const GROUPS = [
     label: 'Project settings',
     items: [
       { screen: 'Connections', icon: 'connections', rest: '/connections', routes: ['connections'] },
-      { screen: 'Library', icon: 'library', rest: '/library', routes: ['library'] },
+      { screen: 'Library', icon: 'library', rest: '/library', routes: ['library', 'secure-file'] },
       { screen: 'Notifications', icon: 'notifications', rest: '/notifications', routes: ['notifications'] },
       { screen: 'Retention', icon: 'retention', rest: '/retention', routes: ['retention'] },
     ],

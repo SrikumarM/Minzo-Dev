@@ -8,7 +8,7 @@
 // Design: nothing new. The Tokens pattern -- a page header with the tab's action, a Panel with a
 // Table, a Dialog for the form, Confirm for the delete -- plus the drop zone, which is the only
 // new shape on the screen and is backed by a real file input so it is not the only way in.
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { namesHelp, newestFirst, parseName, uploadError } from '../lib/agentVersions.js';
 import { hasBinaries, installCommands, kind, platform, shortName, sizeText } from '../lib/downloads.js';
@@ -18,6 +18,7 @@ import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { CopyButton } from '../ui/Copy.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { DropZone } from '../ui/DropZone.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
@@ -266,8 +267,6 @@ function v4Note(items) {
 // corner (lib/uploads.js) and closes the dialog.
 function UploadVersion({ onClose }) {
   const [files, setFiles] = useState([]);
-  const [over, setOver] = useState(false);
-  const input = useRef(null);
 
   const take = (list) => {
     setFiles([...list].map((f) => ({ file: f, error: uploadError(f), parsed: parseName(f.name) })));
@@ -297,25 +296,7 @@ function UploadVersion({ onClose }) {
       submitLabel={ok.length > 1 ? `Upload ${ok.length} files` : 'Upload'}
       submitDisabled={ok.length === 0}
     >
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          take(e.dataTransfer.files);
-        }}
-        className={`mb-3.5 rounded-ctl border-2 border-dashed p-6 text-center ${over ? 'border-ink bg-tint' : 'border-ink-3'}`}
-      >
-        <p className="mb-2">Drop the files of one agent version here.</p>
-        <button type="button" onClick={() => input.current?.click()}>
-          Choose files
-        </button>
-        <input ref={input} type="file" multiple className="hidden" onChange={(e) => take(e.target.files)} />
-      </div>
+      <DropZone text="Drop the files of one agent version here, or click Browse to select them." multiple onFiles={take} />
 
       <p className="mb-2 text-sm text-ink-2">
         Each file carries its version in its name, one of: <code>{namesHelp()}</code>. A version is up to four numbers with an optional suffix, such as{' '}

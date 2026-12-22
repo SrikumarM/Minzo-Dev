@@ -517,7 +517,7 @@ function ReviewPanel({ poll, className }) {
                   </a>
                 </p>
                 <p className={META}>
-                  {a.environment ? `Environment ${a.environment}` : `Job ${a.job}`}, stage {a.stage}, project {a.project}
+                  {a.environment ? `Environment ${a.environment}` : a.secureFile ? `Secure file ${a.secureFile}` : `Job ${a.job}`}, stage {a.stage}, project {a.project}
                   {a.requestedBy && `, requested by ${a.requestedBy}`} <Time iso={a.requestedAt} />
                 </p>
                 <p className={left.soon ? 'mt-0.5 text-sm font-semibold text-warn' : META}>{left.text}</p>

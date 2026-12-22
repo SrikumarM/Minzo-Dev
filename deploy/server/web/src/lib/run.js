@@ -151,7 +151,7 @@ export function banner(approvals) {
   const mine = pending.filter((a) => a.canApprove);
   const list = mine.length ? mine : pending;
   if (!list.length) return null;
-  const where = [...new Set(list.map((a) => a.environment || a.stage))].join(' and ');
+  const where = [...new Set(list.map((a) => a.environment || (a.secureFile ? `secure file ${a.secureFile}` : a.stage)))].join(' and ');
   const n = list.length;
   return mine.length
     ? { text: `${several(n, 'approval needs', 'approvals need')} your review before this run can continue to ${where}`, review: true }

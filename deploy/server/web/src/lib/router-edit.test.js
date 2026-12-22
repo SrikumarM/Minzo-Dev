@@ -7,4 +7,5 @@ test('the YAML editor route matches, and a project switch from it opens the pipe
   assert.deepEqual(match('/p/web/pipelines/7/edit'), { name: 'pipeline-edit', params: { project: 'web', id: 7 } });
   assert.equal(switchPath('/p/web/pipelines/7/edit', 'api'), '/p/api/pipelines');
   assert.equal(switchPath('/p/web/pipelines/7', 'api'), '/p/api/pipelines');
+  assert.equal(switchPath('/p/web/library/files/7', 'api'), '/p/api/library');
 });

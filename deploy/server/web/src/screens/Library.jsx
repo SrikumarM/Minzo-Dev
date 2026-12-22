@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Library (docs/web-ui.md section 12): variable groups and secure files of the project, created and
-// edited in dialogs. A secret variable shows "Secret" and never a value; no route returns one.
+// edited in dialogs. A secret variable shows "Secret" and never a value; no route returns one. A
+// secure file's name opens its own page (SecureFile.jsx); ?tab=files opens the Secure files tab.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { groupBody, groupRows } from '../lib/admin.js';
 import { bytes } from '../lib/run.js';
-import { useAction, usePoll } from '../hooks.js';
+import { projectPath } from '../lib/router.js';
+import { navigate, useAction, usePoll } from '../hooks.js';
 import { Dialog } from '../ui/Dialog.jsx';
+import { DropZone } from '../ui/DropZone.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field, LABEL } from '../ui/Field.jsx';
@@ -29,7 +32,7 @@ const TABS = [
 const dash = <span className="text-ink-2">-</span>;
 
 export default function Library({ project, session }) {
-  const [tab, setTab] = useState('groups');
+  const [tab, setTab] = useState(() => (new URLSearchParams(location.search).get('tab') === 'files' ? 'files' : 'groups'));
   const [adding, setAdding] = useState(false);
   const can = (perm) => session.can(perm, project);
   const groups = tab === 'groups';
@@ -215,6 +218,8 @@ function Files({ project, can, adding, added }) {
   const [deleting, setDeleting] = useState(null);
   const [search, setSearch] = useState('');
   const remove = can('securefiles.delete');
+  const menu = remove || can('securefiles.edit');
+  const page = (f) => projectPath(project, `/library/files/${f.id}`);
   const q = search.trim().toLowerCase();
   const shown = (d) => mine(d).filter((f) => f.name.toLowerCase().includes(q));
   return (
@@ -227,18 +232,28 @@ function Files({ project, can, adding, added }) {
         {(d) => (
           <>
             <Toolbar searchLabel="Search secure files" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
-            <Table label="Secure files" head={['Name', { label: 'Size', num: true }, 'Uploaded by', 'Uploaded', ...(remove ? [''] : [])]}>
+            <Table label="Secure files" head={['Name', { label: 'Size', num: true }, 'Uploaded by', 'Uploaded', ...(menu ? [''] : [])]}>
               {shown(d).map((f) => (
                 <tr key={f.id}>
-                  <td className="font-semibold">{f.name}</td>
+                  <td>
+                    <a className="font-semibold no-underline hover:underline" href={page(f)}>
+                      {f.name}
+                    </a>
+                  </td>
                   <td className="num">{bytes(f.size)}</td>
                   <td>{f.uploadedBy || dash}</td>
                   <td className="text-sm whitespace-nowrap text-ink-2">
                     <Time iso={f.uploadedAt} />
                   </td>
-                  {remove && (
+                  {menu && (
                     <td className="text-right">
-                      <OverflowMenu label={`More actions for ${f.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => setDeleting(f) }]} />
+                      <OverflowMenu
+                        label={`More actions for ${f.name}`}
+                        items={[
+                          ...(can('securefiles.edit') ? [{ label: 'Edit', onSelect: () => navigate(page(f)) }] : []),
+                          ...(remove ? [{ label: 'Delete', danger: true, onSelect: () => setDeleting(f) }] : []),
+                        ]}
+                      />
                     </td>
                   )}
                 </tr>
@@ -262,18 +277,36 @@ function Files({ project, can, adding, added }) {
   );
 }
 
+// MAX_FILE is the most a secure file holds (TD-65); the server refuses more, this says so first.
+const MAX_FILE = 1 << 20;
+export const tooBig = (file) => file.size > MAX_FILE;
+
+// Upload takes one file by drop or Browse; OK stays off until a file that fits is chosen.
 function Upload({ project, onClose }) {
   const [file, setFile] = useState(null);
   const [name, setName] = useState('');
   const act = useAction();
+  const big = file && tooBig(file);
   const submit = async () => {
-    if (await act.run(() => upload(project, name || file?.name || '', file))) onClose(true);
+    if (await act.run(() => upload(project, name || file.name, file))) onClose(true);
   };
   return (
-    <Dialog title="Upload file" onClose={() => onClose(false)} onSubmit={submit} submitLabel="Upload file" busy={act.busy} error={act.error}>
-      <Field label="File" hint="At most 1 MiB.">
-        <input type="file" required onChange={(e) => setFile(e.target.files[0] ?? null)} />
-      </Field>
+    <Dialog
+      title="Upload file"
+      onClose={() => onClose(false)}
+      onSubmit={submit}
+      submitLabel="OK"
+      submitDisabled={!file || big}
+      busy={act.busy}
+      error={act.error}
+    >
+      <DropZone text="Drag and drop a file here or click Browse to select a file." onFiles={(l) => setFile(l[0])} />
+      {file && (
+        <p className={`mb-3 ${big ? 'text-bad' : 'text-ink-2'}`}>
+          {file.name}, {bytes(file.size)}
+          {big && ': more than 1 MiB, the most a secure file holds.'}
+        </p>
+      )}
       <Field label="Name" hint="The file name on the agent. Leave empty to keep the file's own name.">
         <input value={name} placeholder={file?.name} onChange={(e) => setName(e.target.value)} />
       </Field>

@@ -258,6 +258,10 @@ const SAY = {
   'retention.update': 'Changed the retention of',
   'run.redeploy': 'Redeployed run',
   'run.stage.start': 'Started a stage of run',
+  'securefile.checks': 'Changed the approval rules of secure file',
+  'securefile.pipelines': 'Changed the pipeline permissions of secure file',
+  'securefile.properties': 'Changed the properties of secure file',
+  'securefile.replace': 'Replaced the content of secure file',
   'template.pull': 'Pulled template library',
   'template.push': 'Pushed template library',
   'template.tag.delete': 'Deleted a tag of template library',
@@ -290,7 +294,7 @@ export function sentence(e, userName = () => '') {
   if (e.targetType === 'user') return { text, target: user() };
   if (e.targetType === 'approvalrequest') return { text, target: titleOf({ kind: d.kind ?? 'request', name: d.name }) };
   if (e.targetType === 'run') return { text, target: d.pipeline && d.number ? `${d.pipeline} #${d.number}` : e.targetId };
-  if (e.action.startsWith('approval.')) return { text, target: d.environment || d.job || d.stage || e.targetId };
+  if (e.action.startsWith('approval.')) return { text, target: d.environment || (d.secureFile && `secure file ${d.secureFile}`) || d.job || d.stage || e.targetId };
   return { text, target: String(d.name || (e.action === 'environment.checks.update' && d.environment) || d.path || d.project || e.targetId) };
 }
 

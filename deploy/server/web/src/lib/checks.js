@@ -22,8 +22,11 @@ const START = {
 
 export const newCheck = (kind) => ({ kind, config: START[kind]() });
 
-// freeKinds are the kinds list has no check of yet: one check per kind (plan R92).
-export const freeKinds = (list) => Object.keys(KINDS).filter((k) => !list.some((c) => c.kind === k));
+// FILE_KINDS are the kinds a secure file can have (ADR 0076).
+export const FILE_KINDS = ['branch_control', 'approval'];
+
+// freeKinds are the kinds of kinds list has no check of yet: one check per kind (plan R92).
+export const freeKinds = (list, kinds = Object.keys(KINDS)) => kinds.filter((k) => !list.some((c) => c.kind === k));
 
 // initials of a username or role name: the first letter of each of its first two words.
 const initials = (name) =>

@@ -6,7 +6,9 @@
 // ordered list; a 422 shows in the dialog of the check it names, and any other refusal (such as the
 // server's own-scope 403) beside the action. Without the permission the table is read-only.
 // Props: id (environment id), env (its name), project (the environment's project, for the Branch
-// control picker), edit (holds environments.checks.edit), roles (GET /api/roles items).
+// control picker), edit (holds environments.checks.edit), roles (GET /api/roles items). A secure
+// file's tab (ADR 0076) passes path (its checks route), kinds (FILE_KINDS), gate (the empty text) and
+// users (who waits), and gets no Branch control picker, which browses an environment's repositories.
 import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import BranchPicker from './BranchPicker.jsx';
@@ -21,9 +23,10 @@ import { MultiSelect } from '../ui/Select.jsx';
 import { Table } from '../ui/Table.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
-export default function ChecksEditor({ id, env, project, edit, roles }) {
+export default function ChecksEditor({ id, env, project, edit, roles, path, kinds, gate, users }) {
+  const route = path ?? `/api/environments/${id}/checks`;
   // Loaded once and after each save, not polled, so the table never changes under an open menu.
-  const stored = usePoll(() => api(`/api/environments/${id}/checks`), null, [id]);
+  const stored = usePoll(() => api(route), null, [route]);
   const [editing, setEditing] = useState(null); // {index, kind, config}
   const [deleting, setDeleting] = useState(null); // index
   const act = useAction();
@@ -33,7 +36,7 @@ export default function ChecksEditor({ id, env, project, edit, roles }) {
   const label = (c) => `${KINDS[c.kind] ?? c.kind} check`;
 
   // save posts next as the whole ordered list and reloads the table.
-  const save = (next) => api(`/api/environments/${id}/checks`, { method: 'POST', body: toBody(next) });
+  const save = (next) => api(route, { method: 'POST', body: toBody(next) });
   const saved = (text) => {
     toast(text);
     stored.reload();
@@ -41,12 +44,13 @@ export default function ChecksEditor({ id, env, project, edit, roles }) {
   const reorder = async (i, delta) => {
     if (await act.run(() => save(move(list, i, delta)))) saved('Check order saved');
   };
-  const add = edit && freeKinds(list).length > 0 && (
+  const free = freeKinds(list, kinds);
+  const add = edit && free.length > 0 && (
     <OverflowMenu
       label="Add new check"
       trigger="Add new"
       className=""
-      items={freeKinds(list).map((k) => ({ label: KINDS[k], onSelect: () => setEditing({ index: list.length, ...newCheck(k) }) }))}
+      items={free.map((k) => ({ label: KINDS[k], onSelect: () => setEditing({ index: list.length, ...newCheck(k) }) }))}
     />
   );
 
@@ -57,7 +61,7 @@ export default function ChecksEditor({ id, env, project, edit, roles }) {
         actions={add}
         poll={stored}
         empty={(d) => d.length === 0}
-        emptyText={`No checks. A deployment to ${env} starts without a gate.`}
+        emptyText={gate ?? `No checks. A deployment to ${env} starts without a gate.`}
       >
         {(d) => (
           <>
@@ -100,7 +104,7 @@ export default function ChecksEditor({ id, env, project, edit, roles }) {
       </Panel>
       {editing && (
         <CheckDialog
-          id={id}
+          id={path ? null : id}
           env={env}
           project={project}
           check={editing}
@@ -115,6 +119,7 @@ export default function ChecksEditor({ id, env, project, edit, roles }) {
       {deleting !== null && (
         <DeleteCheck
           env={env}
+          users={users ?? `Deployments to ${env}`}
           label={label(list[deleting])}
           save={() => save(list.filter((_, i) => i !== deleting))}
           onClose={(done) => {
@@ -168,14 +173,14 @@ function CheckDialog({ id, env, project, check, roles, save, onClose }) {
   );
 }
 
-function DeleteCheck({ env, label, save, onClose }) {
+function DeleteCheck({ env, users, label, save, onClose }) {
   const act = useAction();
   const submit = async () => {
     if (await act.run(save)) onClose(true);
   };
   return (
     <Dialog size="sm" title={`Delete the ${label} of ${env}?`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Delete check" busy={act.busy} error={act.error} danger>
-      <p>Deployments to {env} no longer wait for it. The other checks keep their order.</p>
+      <p>{users} no longer wait for it. The other checks keep their order.</p>
     </Dialog>
   );
 }
@@ -205,7 +210,7 @@ function CheckForm({ id, project, kind, config: c, roles, onChange }) {
           onChange={set('allowedBranches')}
           inputRef={allowed}
         />
-        <BranchPicker id={id} project={project} lines={c.allowedBranches} onAdd={set('allowedBranches')} onFocusLines={() => allowed.current?.focus()} />
+        {id && <BranchPicker id={id} project={project} lines={c.allowedBranches} onAdd={set('allowedBranches')} onFocusLines={() => allowed.current?.focus()} />}
       </>
     );
   }
