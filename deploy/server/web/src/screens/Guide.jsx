@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Guide (plan R49-R54, R58): the task catalogue and the authoring references, read-only and outside
-// any project. /guide is the home: every task grouped by category in README order, then the
-// references as a category of their own, Writing pipelines. One search covers both and marks what it
-// found, the category pills narrow the list, and both live in the address (?q=&category=), so Back
-// returns to the same list. /guide/{page} renders
-// one page from the server's block tree (ADR 0022 "Guide"): each block becomes a React element and
-// every string React text, so markup in a page shows as text and no HTML string is ever parsed (R54).
-// Beside it "On this page" follows the reader, code and headings have a copy button, and the foot
-// leads to the previous and the next page.
+// Guide (plan R49-R54, R58): the documentation and the task catalogue, read-only and outside any
+// project. A page tree on the left lists the documentation sections, then the tasks by category; on
+// a narrow screen it folds into the top of a page. /guide is the home: the documentation pages
+// grouped by section, then every task grouped by category in README order. One search covers both
+// and marks what it found, the pills narrow the list, and both live in the address
+// (?q=&category=), so Back returns to the same list. /guide/{page} renders one page from the
+// server's block tree (ADR 0022 "Guide"): each block becomes a React element and every string React
+// text, so markup in a page shows as text and no HTML string is ever parsed (R54). A chart is an
+// image the server drew ahead (scripts/charts.sh), because the CSP refuses the inline styles a chart
+// drawn in the page needs. Beside the page "On this page" follows the reader, code and headings
+// have a copy button, and the foot leads to the previous and the next page.
 // Guide links are plain same-origin links, which the shell sends through navigate; a link to a
 // heading on the page in view scrolls to it. The home also lists the imported plugin tasks, with an
 // Import button for tasks.import (ADR 0029).
@@ -50,12 +52,83 @@ let home = '/guide';
 
 const pagePath = (page, anchor) => '/guide/' + encodeURIComponent(page) + (anchor ? '#' + encodeURIComponent(anchor) : '');
 
+
 export default function Guide({ page, session }) {
-  return page ? <GuidePage page={page} /> : <GuideHome session={session} />;
+  // The tree, the home and a page's foot all read the index, so it is fetched once here. The tree
+  // stands beside the page once the content is 900px wide, so a task's inputs table keeps its room.
+  const index = usePoll(() => api('/api/guide'));
+  return (
+    <div className="@container">
+      <div className="grid gap-x-8 @min-[900px]:grid-cols-[220px_minmax(0,1fr)]">
+        {index.data && (
+          <nav aria-label="Guide pages" className="sticky top-[72px] hidden max-h-[calc(100dvh/var(--zoom)-96px)] self-start overflow-y-auto @min-[900px]:block">
+            <Tree index={index.data} page={page} />
+          </nav>
+        )}
+        <div className="min-w-0">{page ? <GuidePage page={page} index={index} /> : <GuideHome index={index} session={session} />}</div>
+      </div>
+    </div>
+  );
 }
 
-// WRITING is the references' own category, after the tasks' ones.
-const WRITING = 'Writing pipelines';
+// DOCS is the documentation's own pill, before the tasks' categories.
+const DOCS = 'Documentation';
+
+const LEAF =
+  'block rounded-ctl px-2 py-1 text-ink-2 no-underline [overflow-wrap:anywhere] hover:bg-tint hover:text-ink aria-[current=page]:bg-tint aria-[current=page]:font-semibold aria-[current=page]:text-ink';
+const BRANCH = 'mt-4 mb-1 px-2 text-xs font-semibold text-ink-3';
+
+// Tree is the page tree: the home, each documentation section with its pages, then the tasks, one
+// fold per category. The page in view is marked and its category open.
+function Tree({ index, page }) {
+  const task = index.tasks.find((t) => t.page === page);
+  const leaf = (href, text, here) => (
+    <a className={LEAF} href={href} aria-current={here ? 'page' : undefined}>
+      {text}
+    </a>
+  );
+  const box = useRef(null);
+  useEffect(() => {
+    // keep the mark in view when a page opens far down a long tree
+    const nav = box.current?.closest('nav');
+    const a = box.current?.querySelector('[aria-current]');
+    if (nav && a && (a.offsetTop < nav.scrollTop || a.offsetTop > nav.scrollTop + nav.clientHeight)) nav.scrollTop = a.offsetTop - nav.clientHeight / 3;
+  }, [page]);
+  return (
+    <div ref={box} className="text-sm">
+      {leaf('/guide', 'Guide home', !page)}
+      {index.sections.map((s) => (
+        <div key={s.title}>
+          <p className={BRANCH}>{s.title}</p>
+          <ul aria-label={s.title}>
+            {s.pages.map((p) => (
+              <li key={p.page}>{leaf(pagePath(p.page), p.title, p.page === page)}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <div>
+        <p className={BRANCH}>Tasks</p>
+        <ul aria-label="Tasks">
+          {byCategory(index.tasks).map((g) => (
+            <li key={g.category}>
+              <details open={g.category === task?.category}>
+                <summary className={`${LEAF} cursor-pointer`}>
+                  {g.category} <span className="tabular-nums">{g.tasks.length}</span>
+                </summary>
+                <ul className="ml-2 border-l border-rule pl-1">
+                  {g.tasks.map((t) => (
+                    <li key={t.name}>{leaf(pagePath(t.page), t.name, t.page === page)}</li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
 
 // a card that is one link: a reference on the home, the previous and the next page at a page's foot
 const CARD = 'flex min-w-0 items-center gap-2.5 rounded-panel border border-rule bg-panel px-4 py-3 text-ink no-underline shadow-card hover:border-live hover:text-live';
@@ -65,8 +138,7 @@ function Marked({ text, q }) {
   return hits(text, q).map((h, i) => (h.hit ? <mark key={i} className="rounded-[3px] bg-warn-tint text-inherit">{h.text}</mark> : h.text));
 }
 
-function GuideHome({ session }) {
-  const index = usePoll(() => api('/api/guide'));
+function GuideHome({ index, session }) {
   const asked = new URLSearchParams(location.search);
   const [text, setText] = useState(asked.get('q') ?? '');
   const [category, setCategory] = useState(asked.get('category') ?? '');
@@ -95,34 +167,58 @@ function GuideHome({ session }) {
   };
   return (
     <>
-      <PageHeader title="Guide" description="Every task a pipeline step can call, and the references for writing a pipeline." />
+      <PageHeader title="Guide" description="How to install, run and use this server, the references for writing a pipeline, and every task a pipeline step can call." />
       <Panel plain poll={index}>
         {(d) => {
-          if (!d.tasks.length && !d.references.length) return <Empty>No pages in this build.</Empty>;
+          const docs = d.sections.flatMap((s) => s.pages);
+          if (!d.tasks.length && !docs.length) return <Empty>No pages in this build.</Empty>;
           const q = text.trim().toLowerCase();
           const found = filterTasks(d.tasks, { text });
-          const shown = filterTasks(found, { category });
-          const refsFound = d.references.filter((r) => r.title.toLowerCase().includes(q));
-          const refs = !category || category === WRITING ? refsFound : [];
+          const shown = category === DOCS ? [] : filterTasks(found, { category });
+          const sectionsFound = d.sections.map((s) => ({ ...s, pages: s.pages.filter((p) => p.title.toLowerCase().includes(q)) })).filter((s) => s.pages.length);
+          const docsFound = sectionsFound.flatMap((s) => s.pages);
+          const sections = !category || category === DOCS ? sectionsFound : [];
+          const docsShown = sections.flatMap((s) => s.pages);
           const n = (c) => found.filter((t) => t.category === c).length;
           const pill = (id, label, count) => ({ id, label: <>{label} <span className="ml-1 text-xs font-normal tabular-nums">{count}</span></> });
           const open = (e) => {
             e.preventDefault();
-            const first = shown[0] ?? refs[0]; // as the page lists them
+            const first = docsShown[0] ?? shown[0]; // as the page lists them
             if (q && first) navigate(pagePath(first.page));
           };
           return (
             <>
               <form ref={box} role="search" onSubmit={open}>
-                <Toolbar searchLabel="Search the Guide" search={text} onSearch={setText} count={`${shown.length + refs.length} of ${d.tasks.length + d.references.length} pages`}>
+                <Toolbar searchLabel="Search the Guide" search={text} onSearch={setText} count={`${docsShown.length + shown.length} of ${docs.length + d.tasks.length} pages`}>
                   <span className="text-sm text-ink-2 max-sm:hidden">
                     <kbd className="rounded-chip border border-edge px-1 font-mono text-xs">/</kbd> to search, <kbd className="rounded-chip border border-edge px-1 font-mono text-xs">Enter</kbd> opens the first result
                   </span>
                 </Toolbar>
               </form>
-              <Tabs label="Category" tabs={[pill('', 'All', found.length + refsFound.length), ...byCategory(d.tasks).map((g) => pill(g.category, g.category, n(g.category))), pill(WRITING, WRITING, refsFound.length)]} value={category} onChange={setCategory} />
+              <Tabs label="Category" tabs={[pill('', 'All', docsFound.length + found.length), pill(DOCS, DOCS, docsFound.length), ...byCategory(d.tasks).map((g) => pill(g.category, g.category, n(g.category)))]} value={category} onChange={setCategory} />
+              {sections.map((s) => (
+                // an id holds no space, which aria-labelledby would read as two ids
+                <section key={s.title} className="mb-[34px]" aria-labelledby={`guide-doc-${s.title.replaceAll(' ', '-')}`}>
+                  <h2 id={`guide-doc-${s.title.replaceAll(' ', '-')}`} className={`${H2} mb-2.5`}>
+                    {s.title}
+                    <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums">{s.pages.length}</span>
+                  </h2>
+                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(230px,100%),1fr))] gap-3">
+                    {s.pages.map((r) => (
+                      <li key={r.page} className="min-w-0">
+                        <a className={`${CARD} h-full font-semibold`} href={pagePath(r.page)}>
+                          <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0 text-ink-2" />
+                          <span className="min-w-0">
+                            <Marked text={r.title} q={q} />
+                          </span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
               {!q && !category && session?.can('tasks.view') && <PluginTasks mayImport={session.can('tasks.import')} />}
-              {shown.length === 0 && refs.length === 0 ? (
+              {shown.length === 0 && docsShown.length === 0 ? (
                 <div className={RULE}>
                   <Empty
                     action={
@@ -157,26 +253,6 @@ function GuideHome({ session }) {
                     </ul>
                   </section>
                 ))
-              )}
-              {refs.length > 0 && (
-                <section className={shown.length ? 'mt-[34px]' : undefined} aria-labelledby="guide-refs">
-                  <h2 id="guide-refs" className={`${H2} mb-2.5`}>
-                    {WRITING}
-                    <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums">{refs.length}</span>
-                  </h2>
-                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(230px,100%),1fr))] gap-3">
-                    {refs.map((r) => (
-                      <li key={r.page} className="min-w-0">
-                        <a className={`${CARD} h-full font-semibold`} href={pagePath(r.page)}>
-                          <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0 text-ink-2" />
-                          <span className="min-w-0">
-                            <Marked text={r.title} q={q} />
-                          </span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
               )}
             </>
           );
@@ -334,7 +410,7 @@ function OnThisPage({ page, items }) {
   );
 }
 
-// Neighbours leads to the page before and after this one, in its category or among the references.
+// Neighbours leads to the page before and after this one, in its category or in the page tree.
 function Neighbours({ index, page }) {
   const [prev, next] = neighbours(index, page);
   const card = (x, label, cls) => (
@@ -354,11 +430,11 @@ function Neighbours({ index, page }) {
   );
 }
 
-function GuidePage({ page }) {
+function GuidePage({ page, index }) {
   const doc = usePoll(() => api('/api/guide/' + encodeURIComponent(page)), null, [page]);
-  // The index gives a task page its category; a reference page has none.
-  const index = usePoll(() => api('/api/guide'));
+  // The index gives a task page its category and a documentation page its section.
   const task = index.data?.tasks.find((t) => t.page === page);
+  const section = index.data?.sections.find((s) => s.pages.some((p) => p.page === page));
   const items = useMemo(() => outline(doc.data?.blocks), [doc.data]);
   const long = items.length > 1;
 
@@ -396,6 +472,7 @@ function GuidePage({ page }) {
                 <a href={`/guide?category=${encodeURIComponent(task.category)}`}>{task.category}</a> task
               </>
             )}
+            {section && `, ${section.title}`}
           </>
         }
       />
@@ -404,6 +481,15 @@ function GuidePage({ page }) {
       <div className="@container">
         <div className={long ? 'grid gap-x-6 @min-[1040px]:grid-cols-[minmax(0,1fr)_200px]' : undefined}>
           <div className="min-w-0">
+            {index.data && (
+              // the narrow screen's page tree; like the outline it closes when a link in it is followed
+              <details className={`${RULE} mb-3.5 @min-[900px]:hidden`} onClickCapture={(e) => e.target.closest('a') && (e.currentTarget.open = false)}>
+                <summary className="cursor-pointer font-semibold">Guide pages</summary>
+                <div className="mt-2">
+                  <Tree index={index.data} page={page} />
+                </div>
+              </details>
+            )}
             {long && (
               // the narrow screen's outline; it closes before the link scrolls, so the target does not move
               <details className={`${RULE} mb-3.5 @min-[1040px]:hidden`} onClickCapture={(e) => e.target.closest('a') && (e.currentTarget.open = false)}>
@@ -524,9 +610,53 @@ function Block({ block: b, label }) {
           </span>
         </div>
       );
+    case 'chart':
+      return <Chart block={b} />;
     default:
       return null;
   }
+}
+
+// Chart shows a drawn chart in the theme in view, scaled to the page, with a link to it at full
+// size and its source. A chart that does not load (not drawn in this build) shows its source.
+function Chart({ block: b }) {
+  const [broken, setBroken] = useState(false);
+  const src = (theme) => `/api/guide/charts/${b.chart}-${theme}.svg`;
+  const alt = b.title ? `Chart: ${b.title}` : 'Chart';
+  const source = (
+    <pre tabIndex={0} className="mt-2 overflow-x-auto rounded-ctl bg-log py-3 pl-3.5 leading-relaxed text-log-ink">
+      <code>{b.text ?? ''}</code>
+    </pre>
+  );
+  if (broken) {
+    return (
+      <div className={FLOW}>
+        <p className="text-sm text-ink-2">This chart is not drawn in this build. Its source:</p>
+        {source}
+      </div>
+    );
+  }
+  return (
+    <figure className={`${FLOW} mx-0`}>
+      {/* Focusable so a keyboard can scroll a chart that is still wide at its smallest. */}
+      <div tabIndex={0} className="overflow-x-auto rounded-panel border border-rule bg-panel p-3">
+        {['light', 'dark'].map((t) => (
+          <img key={t} className={`chart-${t} h-auto max-w-full`} src={src(t)} alt={alt} loading="lazy" onError={() => setBroken(true)} />
+        ))}
+      </div>
+      <figcaption className="mt-1.5 text-sm text-ink-2">
+        {['light', 'dark'].map((t) => (
+          <a key={t} className={`chart-${t}`} href={src(t)} target="_blank" rel="noopener">
+            Open the chart at full size
+          </a>
+        ))}
+        <details className="mt-1">
+          <summary className="cursor-pointer">Chart source</summary>
+          {source}
+        </details>
+      </figcaption>
+    </figure>
+  );
 }
 
 function Inlines({ list = [] }) {
@@ -557,6 +687,9 @@ function Inline({ node: n }) {
           <Inlines list={n.children} />
         </a>
       );
+    case 'anchor':
+      // a link target in the text (<a id> in the page); jump focuses it
+      return <span id={n.anchor} tabIndex={-1} className="scroll-mt-16 focus:outline-none" />;
     default:
       return null;
   }

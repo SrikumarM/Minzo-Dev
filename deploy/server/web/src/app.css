@@ -920,3 +920,23 @@
   --code-comment: #7fae6c;
   --code-meta: #d59bd0;
 }
+
+/* A Guide chart comes drawn twice, light and dark (scripts/charts.sh), and the theme shows one, so a
+   theme switch needs no script. Unlayered, so no utility in a component can show both. */
+.chart-dark {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .chart-light {
+    display: none;
+  }
+  :root:not([data-theme='light']) .chart-dark {
+    display: revert;
+  }
+}
+:root[data-theme='dark'] .chart-light {
+  display: none;
+}
+:root[data-theme='dark'] .chart-dark {
+  display: revert;
+}

@@ -38,10 +38,11 @@ export function outline(blocks = []) {
   return out;
 }
 
-// neighbours is [previous, next] of page in its own list: its category's tasks, or the references.
-export function neighbours({ tasks, references }, page) {
+// neighbours is [previous, next] of page in its own list: its category's tasks, or the page tree's
+// documentation pages, which run on from one section into the next.
+export function neighbours({ tasks, sections }, page) {
   const task = tasks.find((t) => t.page === page);
-  const list = task ? tasks.filter((t) => t.category === task.category) : references;
+  const list = task ? tasks.filter((t) => t.category === task.category) : sections.flatMap((s) => s.pages);
   const i = list.findIndex((x) => x.page === page);
   return i < 0 ? [undefined, undefined] : [list[i - 1], list[i + 1]];
 }

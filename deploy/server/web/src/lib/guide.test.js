@@ -78,10 +78,15 @@ test('outline nests level 3 headings and leaves out the deeper ones and those wi
   assert.deepEqual(outline(undefined), []);
 });
 
-test('neighbours stay inside the category, and references follow each other', () => {
-  const index = { tasks: TASKS, references: [{ page: 'variables', title: 'Variables' }, { page: 'expressions', title: 'Expressions' }] };
+test('neighbours stay inside the category, and documentation pages run on across sections', () => {
+  const sections = [
+    { title: 'Writing pipelines', pages: [{ page: 'variables', title: 'Variables' }, { page: 'expressions', title: 'Expressions' }] },
+    { title: 'Deploy', pages: [{ page: 'deployment-strategies', title: 'Deployment strategies' }] },
+  ];
+  const index = { tasks: TASKS, sections };
   assert.deepEqual(neighbours(index, 'RemoteWindowsFileCopy').map((x) => x?.name), ['FileCopy@1', 'Archive@1']);
   assert.deepEqual(neighbours(index, 'DotNetCli').map((x) => x?.name), [undefined, 'CMakeBuild@1']);
-  assert.deepEqual(neighbours(index, 'expressions').map((x) => x?.title), ['Variables', undefined]);
+  assert.deepEqual(neighbours(index, 'expressions').map((x) => x?.title), ['Variables', 'Deployment strategies']);
+  assert.deepEqual(neighbours(index, 'deployment-strategies').map((x) => x?.title), ['Expressions', undefined]);
   assert.deepEqual(neighbours(index, 'missing'), [undefined, undefined]);
 });
