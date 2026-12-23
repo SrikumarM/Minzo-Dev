@@ -3204,11 +3204,11 @@ Permission: `audit.view`, global role. The result of the last verify, with the u
 
 ## Guide
 
-The Guide serves the task pages and the authoring references that ship with the server, as block trees the browser renders without HTML (since M14b, ADR 0022). The pages are the server's embedded copies of `docs/tasks/*.md`, `yaml-reference.md`, `expressions.md`, `variables.md` and `logging-commands.md`, parsed once, on the first Guide request. If they do not parse, both routes answer `500 internal`; no other route is affected.
+The Guide serves the documentation that ships with the server, as block trees the browser renders without HTML (since M14b, ADR 0022): the task pages, and since 2026-12-23 every page of `docs/` but the migration guides, the decision records and the plans. The pages are the server's embedded copies of those files, parsed once, on the first Guide request. If they do not parse, [GET /api/guide](#get-apiguide) and [GET /api/guide/{page}](#get-apiguidepage) answer `500 internal`; no other route is affected. Their Mermaid charts are SVG files drawn ahead by `deploy/server/scripts/charts.sh` and served by [GET /api/guide/charts/{file}](#get-apiguidechartsfile), because the CSP refuses the inline styles a chart drawn in the page needs.
 
 ### GET /api/guide
 
-Permission: `guide.view`, judged on the widest scope of any role the caller holds, so a caller with a role only in some project has it too. The index: every task this server has, as [GET /api/tasks](#get-apitasks) lists it, in [../tasks/README.md](../tasks/README.md) order, and the four references. A catalogue task the server does not have is left out.
+Permission: `guide.view`, judged on the widest scope of any role the caller holds, so a caller with a role only in some project has it too. The index: every task this server has, as [GET /api/tasks](#get-apitasks) lists it, in [../tasks/README.md](../tasks/README.md) order, the five authoring references, and the sections of the Guide's page tree. A catalogue task the server does not have is left out.
 
 ```json
 {
@@ -3221,6 +3221,10 @@ Permission: `guide.view`, judged on the widest scope of any role the caller hold
     {"page": "expressions", "title": "…"},
     {"page": "variables", "title": "…"},
     {"page": "logging-commands", "title": "…"}
+  ],
+  "sections": [
+    {"title": "Get started", "pages": [{"page": "getting-started", "title": "…"}, {"page": "overview", "title": "…"}]},
+    {"title": "APIs", "pages": [{"page": "api-rest", "title": "…"}]}
   ]
 }
 ```
@@ -3232,6 +3236,7 @@ Permission: `guide.view`, judged on the widest scope of any role the caller hold
 | `category` | The catalogue heading the task is listed under |
 | `tier`, `tierMeaning` | The task's tier and what the tier means, from the README's Tiers table |
 | `purpose` | The catalogue's purpose line, as plain text |
+| `sections` | The page tree's groups in order, each a `title` and its `pages`. A page id is the file's path under `docs/` without `.md`, in lower case, with `-` for `/`: `api/rest.md` is `api-rest` |
 
 The answer is not paginated.
 
@@ -3265,6 +3270,7 @@ A block's `type` says which fields it has; a field the type does not use, or an 
 | `list` | `ordered` (left out when `false`), `items`: each item is a list of blocks; a nested list is a `list` block inside an item |
 | `table` | `align`, one entry per column (`""`, `left`, `center` or `right`); `header`, one inline list per column; `rows`, each with one inline list per column |
 | `code` | `lang`, left out when the fence names none; `text`, the lines joined by `\n` |
+| `chart` | A ```` ```mermaid ```` block: `chart`, the name of its drawn files ([GET /api/guide/charts/{file}](#get-apiguidechartsfile)); `text`, the Mermaid source, as for `code`; `title`, the text of the heading above it |
 
 | Inline `type` | Fields |
 |---|---|
@@ -3274,6 +3280,10 @@ A block's `type` says which fields it has; a field the type does not use, or an 
 
 Only a link to another Guide page becomes a `link`. Any other link, such as a URL or a document the Guide does not carry, becomes its text, and raw HTML stays text.
 
+
+### GET /api/guide/charts/{file}
+
+Permission: `guide.view`. One drawn chart, `<chart>-light.svg` or `<chart>-dark.svg`, where `<chart>` is a `chart` block's `chart`: the first 16 hex digits of the SHA-256 of its Mermaid source. The answer is `image/svg+xml` with an `ETag` and `Cache-Control: no-cache`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`, so a chart opened on its own styles itself but runs no script. Any other name is `404 not_found`.
 ## Webhooks
 
 ### POST /api/hooks/{connectionId}

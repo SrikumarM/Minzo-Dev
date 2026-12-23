@@ -3,15 +3,22 @@
 package guide
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"strings"
 	"testing"
+
+	"minzo.dev/minzo/docs"
 )
 
 // TestLoad covers R55 and R56: every embedded page parses, the task pages are exactly the
-// docs/tasks/*.md files other than README.md, the catalogue lists each once, and no link leaves the
-// page set.
+// docs/tasks/*.md files other than README.md, the catalogue lists each once, every section page is
+// there, and no link leaves the page set or names a heading its page does not have.
 func TestLoad(t *testing.T) {
 	ix, err := Load()
 	if err != nil {
@@ -30,7 +37,24 @@ func TestLoad(t *testing.T) {
 			}
 		}
 	}
-	if got := len(ix.Pages) - len(ix.References); got != files || files == 0 {
+	docs := map[string]bool{}
+	for _, sec := range ix.Sections {
+		if sec.Title == "" || len(sec.Pages) == 0 {
+			t.Errorf("section %+v", sec)
+		}
+		for _, r := range sec.Pages {
+			if ix.Pages[r.Page] == nil || r.Title == "" || docs[r.Page] {
+				t.Errorf("section %s: page %+v is missing, untitled or listed twice", sec.Title, r)
+			}
+			docs[r.Page] = true
+		}
+	}
+	for _, r := range ix.References {
+		if !docs[r.Page] {
+			t.Errorf("reference %s is in no section", r.Page)
+		}
+	}
+	if got := len(ix.Pages) - len(docs); got != files || files == 0 {
 		t.Errorf("%d task pages, want the %d files of docs/tasks other than README.md", got, files)
 	}
 	listed := map[string]int{}
@@ -46,12 +70,36 @@ func TestLoad(t *testing.T) {
 		}
 	}
 
+	anchors := map[string]map[string]bool{} // page id to the IDs of its headings
+	var heads func(page string, bs []Block)
+	heads = func(page string, bs []Block) {
+		for _, b := range bs {
+			if b.Type == "heading" {
+				anchors[page][b.ID] = true
+			}
+			for _, in := range b.Inlines {
+				if in.Type == "anchor" {
+					anchors[page][in.Anchor] = true
+				}
+			}
+			heads(page, b.Blocks)
+			for _, it := range b.Items {
+				heads(page, it)
+			}
+		}
+	}
+	for id, p := range ix.Pages {
+		anchors[id] = map[string]bool{}
+		heads(id, p.Blocks)
+	}
 	var walk func(page string, bs []Block)
 	var walkInlines func(page string, ins []Inline)
 	walkInlines = func(page string, ins []Inline) {
 		for _, in := range ins {
 			if in.Type == "link" && ix.Pages[in.Page] == nil {
 				t.Errorf("page %s links to %q, outside the Guide", page, in.Page)
+			} else if in.Type == "link" && in.Anchor != "" && !anchors[in.Page][in.Anchor] {
+				t.Errorf("page %s links to %s#%s, a heading that page does not have", page, in.Page, in.Anchor)
 			}
 			walkInlines(page, in.Children)
 		}
@@ -87,14 +135,81 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// TestChartsDrawn checks that every chart in a Guide page has its light and dark SVG, and that no
+// SVG is left over from a chart that changed or went. Run scripts/charts.sh to draw them again.
+func TestChartsDrawn(t *testing.T) {
+	ix, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{} // file name to the page that needs it
+	var walk func(page string, bs []Block)
+	walk = func(page string, bs []Block) {
+		for _, b := range bs {
+			if b.Type == "chart" {
+				want[b.Chart+"-light.svg"], want[b.Chart+"-dark.svg"] = page, page
+			}
+			walk(page, b.Blocks)
+			for _, it := range b.Items {
+				walk(page, it)
+			}
+		}
+	}
+	for id, p := range ix.Pages {
+		walk(id, p.Blocks)
+	}
+	if len(want) == 0 {
+		t.Fatal("no chart in the Guide pages")
+	}
+	have, err := fs.Glob(docs.FS, "charts/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range have {
+		name := strings.TrimPrefix(f, "charts/")
+		if _, ok := want[name]; !ok {
+			t.Errorf("docs/charts/%s belongs to no chart: run scripts/charts.sh", name)
+		} else if b, ok := Chart(name); !ok {
+			t.Errorf("Chart(%q) is not found", name)
+		} else if err := wellFormed(b); err != nil {
+			t.Errorf("docs/charts/%s is not well-formed XML, which an image must be: %v", name, err)
+		}
+		delete(want, name)
+	}
+	for name, page := range want {
+		t.Errorf("a chart on page %s has no docs/charts/%s: run scripts/charts.sh", page, name)
+	}
+	for _, name := range []string{"../embed.go", "x.svg", strings.Repeat("a", 16) + "-light.svg"} {
+		if _, ok := Chart(name); ok {
+			t.Errorf("Chart(%q) is found", name)
+		}
+	}
+}
+
+// wellFormed reads b to its end as XML.
+func wellFormed(b []byte) error {
+	d := xml.NewDecoder(bytes.NewReader(b))
+	for {
+		if _, err := d.Token(); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+}
+
 // TestParse covers R52: each construct the pages use becomes the block it names.
 func TestParse(t *testing.T) {
 	files := map[string]string{"tasks/X.md": "X", "variables.md": "variables"}
 	for _, c := range []struct{ name, src, want string }{
 		{"guide link with anchor", "See [predefined](../variables.md#predefined).",
 			`[{"type":"paragraph","inlines":[{"type":"text","text":"See "},{"type":"link","page":"variables","anchor":"predefined","children":[{"type":"text","text":"predefined"}]},{"type":"text","text":"."}]}]`},
+		{"chart under a heading", "## The flow\n\n```mermaid\nflowchart LR\n  A --> B\n```",
+			`[{"type":"heading","level":2,"id":"the-flow","inlines":[{"type":"text","text":"The flow"}]},{"type":"chart","text":"flowchart LR\n  A --\u003e B","chart":"e07394221b261392","title":"The flow"}]`},
 		{"AE15: link outside the Guide", "See [`map`](../migration/task-map.md) and [web](https://example.com).",
 			`[{"type":"paragraph","inlines":[{"type":"text","text":"See "},{"type":"code","text":"map"},{"type":"text","text":" and web."}]}]`},
+		{"HTML anchor", `<a id="run-delete"></a>**Run** and <b>bold</b>`,
+			`[{"type":"paragraph","inlines":[{"type":"anchor","anchor":"run-delete"},{"type":"strong","children":[{"type":"text","text":"Run"}]},{"type":"text","text":" and \u003cb\u003ebold\u003c/b\u003e"}]}]`},
 		{"link in the page", "[up](#top)",
 			`[{"type":"paragraph","inlines":[{"type":"link","page":"X","anchor":"top","children":[{"type":"text","text":"up"}]}]}]`},
 		{"raw HTML", "<b>x</b> & <script>",

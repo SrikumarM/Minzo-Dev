@@ -7,14 +7,18 @@
 // It parses the Markdown subset the pages use: ATX headings, paragraphs, block quotes, bullet and
 // ordered lists (nested by indentation), pipe tables, fenced code blocks, and the inlines code
 // span, *emphasis*, **strong** and [link](target). A link to another Guide page becomes a Guide
-// link; any other link becomes its text, and raw HTML stays text (R52).
+// link; any other link becomes its text, and raw HTML stays text (R52). A ```mermaid block becomes
+// a chart, which the Guide shows as the SVG files scripts/charts.sh draws from it (Chart).
 package guide
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +39,8 @@ import (
 //   - "table": Align, Header and Rows. Align has one entry per column: "", "left", "center" or
 //     "right". Header has one inline list per column, and each row has one per column too.
 //   - "code": Lang (absent when the fence names none) and Text, the lines joined by "\n".
+//   - "chart": Chart (its ChartID), Text (the Mermaid source, as for "code") and Title (the text
+//     of the heading above it, for the image's alternative text).
 type Block struct {
 	Type    string       `json:"type"`
 	Level   int          `json:"level,omitempty"`
@@ -48,6 +54,8 @@ type Block struct {
 	Rows    [][][]Inline `json:"rows,omitempty"`
 	Lang    string       `json:"lang,omitempty"`
 	Text    string       `json:"text,omitempty"`
+	Chart   string       `json:"chart,omitempty"`
+	Title   string       `json:"title,omitempty"`
 }
 
 // Inline is a run inside a block. Type says which fields are set, as for Block:
@@ -55,6 +63,8 @@ type Block struct {
 //   - "em" and "strong": Children.
 //   - "link": Page (a Guide page id), Anchor (a heading ID on that page; absent: the page's top)
 //     and Children.
+//   - "anchor": Anchor, a link target in the text, from the one raw HTML tag the pages use for
+//     it, <a id="x"></a>.
 type Inline struct {
 	Type     string   `json:"type"`
 	Text     string   `json:"text,omitempty"`
@@ -86,15 +96,65 @@ type Reference struct {
 	Title string `json:"title"`
 }
 
-// Index is every Guide page, the task catalogue in README order and the references.
+// Section is one group of documentation pages in the Guide's page tree, in its order.
+type Section struct {
+	Title string      `json:"title"`
+	Pages []Reference `json:"pages"`
+}
+
+// Index is every Guide page, the task catalogue in README order, the references and the sections.
 type Index struct {
 	Tasks      []Task
 	References []Reference
+	Sections   []Section
 	Pages      map[string]*Page // by id
 }
 
 // references are the authoring reference pages, in the order the Guide lists them (R55).
 var references = []string{"yaml-reference", "templates", "expressions", "variables", "logging-commands"}
+
+// sections are the documentation pages of the Guide's page tree, as files under docs/, in the
+// order it lists them. Their copies under deploy/server/docs are what package docs embeds; the
+// migration pages are not among them, as the brand lint allows their names only in docs/migration.
+var sections = []struct {
+	title string
+	files []string
+}{
+	{"Get started", []string{"getting-started.md", "overview.md", "features.md", "faq.md"}},
+	{"Writing pipelines", []string{"yaml-reference.md", "templates.md", "expressions.md", "variables.md", "logging-commands.md", "plugin-sdk.md"}},
+	{"Deploy", []string{"environments-and-approvals.md", "deployment-strategies.md", "artifacts-and-redeploy.md"}},
+	{"Operate", []string{"configuration.md", "agents.md", "git-hosts.md", "sso.md", "rbac.md", "notifications.md", "backup-and-restore.md", "web-ui.md"}},
+	{"Runbooks", []string{"runbooks/approve-production-release.md", "runbooks/redeploy-previous-build.md",
+		"runbooks/agent-lost-during-deployment.md", "runbooks/rotate-registration-token-and-agent-secret.md"}},
+	{"APIs", []string{"api/rest.md", "api/agent-protocol.md", "api/mcp.md"}},
+	{"Architecture", []string{"architecture.md", "security.md", "flowcharts.md", "flowcharts-detailed.md", "TRADEMARKS.md"}},
+	{"Contribute", []string{"development.md"}},
+}
+
+// docID is the Guide page id of documentation file f: its path without .md, in lower case, with
+// "-" for "/", so api/rest.md is api-rest. A reference keeps its own name, which is the same.
+func docID(f string) string {
+	return strings.ToLower(strings.ReplaceAll(strings.TrimSuffix(f, ".md"), "/", "-"))
+}
+
+// ChartID names the chart drawn from Mermaid source text: the first 16 hex digits of its SHA-256.
+// scripts/charts.mjs names its files the same way.
+func ChartID(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:8])
+}
+
+var chartFile = regexp.MustCompile(`^[0-9a-f]{16}-(light|dark)\.svg$`)
+
+// Chart returns the drawn chart file name ("<ChartID>-light.svg" or "-dark.svg") from docs.FS; a
+// name of any other form, or one not drawn, is not found.
+func Chart(name string) ([]byte, bool) {
+	if !chartFile.MatchString(name) {
+		return nil, false
+	}
+	b, err := fs.ReadFile(docs.FS, "charts/"+name)
+	return b, err == nil
+}
 
 // Load returns the index, parsed from docs.FS once, when a Guide route first asks (plan KTD15).
 var Load = sync.OnceValues(func() (*Index, error) { return load(docs.FS) })
@@ -109,7 +169,7 @@ func load(fsys fs.FS) (*Index, error) {
 	}
 	if len(names) == 0 {
 		// This build carries no documentation pages: an empty Guide, not an error.
-		return &Index{Tasks: []Task{}, References: []Reference{}, Pages: map[string]*Page{}}, nil
+		return &Index{Tasks: []Task{}, References: []Reference{}, Sections: []Section{}, Pages: map[string]*Page{}}, nil
 	}
 	for _, n := range names {
 		if n != "tasks/README.md" {
@@ -118,6 +178,19 @@ func load(fsys fs.FS) (*Index, error) {
 	}
 	for _, r := range references {
 		files[r+".md"] = r
+	}
+	ids := map[string]string{} // page id to its file, so no two files share an id
+	for f, id := range files {
+		ids[id] = f
+	}
+	for _, sec := range sections {
+		for _, f := range sec.files {
+			id := docID(f)
+			if other, ok := ids[id]; ok && other != f {
+				return nil, fmt.Errorf("%s and %s are both Guide page %q", other, f, id)
+			}
+			files[f], ids[id] = id, f
+		}
 	}
 	ix := &Index{Pages: map[string]*Page{}}
 	for _, f := range slices.Sorted(maps.Keys(files)) {
@@ -137,6 +210,13 @@ func load(fsys fs.FS) (*Index, error) {
 	}
 	for _, r := range references {
 		ix.References = append(ix.References, Reference{Page: r, Title: ix.Pages[r].Title})
+	}
+	for _, sec := range sections {
+		s := Section{Title: sec.title}
+		for _, f := range sec.files {
+			s.Pages = append(s.Pages, Reference{Page: files[f], Title: ix.Pages[files[f]].Title})
+		}
+		ix.Sections = append(ix.Sections, s)
 	}
 	readme, err := parseFile(fsys, "tasks/README.md", files)
 	if err != nil {
@@ -209,9 +289,10 @@ func plain(ins []Inline) string {
 }
 
 type parser struct {
-	file  string            // the page's path under docs/, which relative links start from
-	files map[string]string // every Guide page's path to its id
-	ids   map[string]int    // heading anchors used so far on the page
+	file    string            // the page's path under docs/, which relative links start from
+	files   map[string]string // every Guide page's path to its id
+	ids     map[string]int    // heading anchors used so far on the page
+	heading string            // the text of the last heading, which titles a chart under it
 }
 
 // parse turns the Markdown src of file into blocks.
@@ -242,12 +323,17 @@ func (p *parser) blocks(lines []string) ([]Block, error) {
 			if j == len(lines) {
 				return nil, fmt.Errorf("the code block that starts %q is not closed", t)
 			}
-			out = append(out, Block{Type: "code", Lang: strings.TrimSpace(t[len(fence):]), Text: strings.Join(text, "\n")})
+			b := Block{Type: "code", Lang: strings.TrimSpace(t[len(fence):]), Text: strings.Join(text, "\n")}
+			if b.Lang == "mermaid" {
+				b = Block{Type: "chart", Chart: ChartID(b.Text), Text: b.Text, Title: p.heading}
+			}
+			out = append(out, b)
 			i = j + 1
 		case heading(t) > 0:
 			n := heading(t)
 			ins := p.inlines(strings.TrimSpace(t[n:]))
-			out = append(out, Block{Type: "heading", Level: n, ID: p.anchor(plain(ins)), Inlines: ins})
+			p.heading = plain(ins)
+			out = append(out, Block{Type: "heading", Level: n, ID: p.anchor(p.heading), Inlines: ins})
 			i++
 		case t[0] == '>':
 			var quote []string
@@ -477,6 +563,9 @@ func (p *parser) anchor(t string) string {
 	return id
 }
 
+// anchorTag is a link target the git host honours in a page's text; any other HTML stays text.
+var anchorTag = regexp.MustCompile(`^<a id="([A-Za-z0-9_-]+)"></a>`)
+
 // inlines parses the inline markup of s. Adjacent text joins into one text inline.
 func (p *parser) inlines(s string) []Inline {
 	out := []Inline{}
@@ -513,6 +602,12 @@ func (p *parser) inlines(s string) []Inline {
 			text.WriteString(s[i : i+n])
 			i += n
 			continue
+		case '<':
+			if m := anchorTag.FindStringSubmatch(s[i:]); m != nil {
+				emit(Inline{Type: "anchor", Anchor: m[1]})
+				i += len(m[0])
+				continue
+			}
 		case '[':
 			if textEnd, href, end := link(s, i); end > 0 {
 				children := p.inlines(s[i+1 : textEnd])

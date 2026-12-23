@@ -73,6 +73,15 @@ scripts/combined.sh scripts/web.sh e2e                  # browser tests
 scripts/combined.sh test/e2e/run.sh                     # full end-to-end on real containers
 ```
 
+The Guide shows the Mermaid charts of its pages as SVG files under `deploy/server/docs/charts/`,
+drawn ahead because the web UI's CSP refuses the inline styles a chart drawn in the page needs.
+After you change a chart, draw them again (the Playwright image, with a pinned mermaid); the guide
+tests fail until you do:
+
+```sh
+cd deploy/server && scripts/charts.sh
+```
+
 The server image builds with `docker build -t minzo-server:local deploy/server` (the Dockerfile builds
 the web UI first). `minzo-migrate` is a separate module in `tools/migrate/`:
 

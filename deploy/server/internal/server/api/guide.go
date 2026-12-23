@@ -16,6 +16,7 @@ func (s *Server) guideRoutes() []route {
 	return []route{
 		{Route: rbac.Route{Method: "GET", Pattern: "/api/guide", Perm: rbac.GuideView}, h: s.guideIndex},
 		{Route: rbac.Route{Method: "GET", Pattern: "/api/guide/{page}", Perm: rbac.GuideView}, h: s.guidePage},
+		{Route: rbac.Route{Method: "GET", Pattern: "/api/guide/charts/{file}", Perm: rbac.GuideView}, h: s.guideChart},
 	}
 }
 
@@ -43,7 +44,7 @@ func (s *Server) guideIndex(c *call) error {
 			tasks = append(tasks, t)
 		}
 	}
-	writeJSON(c.w, http.StatusOK, map[string]any{"tasks": tasks, "references": ix.References})
+	writeJSON(c.w, http.StatusOK, map[string]any{"tasks": tasks, "references": ix.References, "sections": ix.Sections})
 	return nil
 }
 
@@ -69,4 +70,16 @@ func (s *Server) guidePage(c *call) error {
 	}
 	writeJSON(c.w, http.StatusOK, p)
 	return nil
+}
+
+// guideChart answers GET /api/guide/charts/{file} with a chart a page's "chart" block names, an SVG
+// file drawn ahead (guide.Chart). Opened on its own, the SVG may style itself but runs no script.
+func (s *Server) guideChart(c *call) error {
+	b, ok := guide.Chart(c.r.PathValue("file"))
+	if !ok {
+		return notFound("chart")
+	}
+	c.w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	c.w.Header().Set("X-Content-Type-Options", "nosniff")
+	return serveImage(c, b, "image/svg+xml")
 }
