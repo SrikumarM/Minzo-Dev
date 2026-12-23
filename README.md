@@ -14,11 +14,9 @@
   <a href="deploy/server/go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8.svg?logo=go&logoColor=white" alt="Go 1.27"></a>
   <a href="docs/agents.md"><img src="https://img.shields.io/badge/agents-Linux%20%7C%20Windows%20%7C%20macOS-4b5ba6.svg" alt="Agents: Linux, Windows, macOS"></a>
   <a href="deploy/server/docker-compose.yml"><img src="https://img.shields.io/badge/server-Docker%20Compose-2496ED.svg?logo=docker&logoColor=white" alt="Server: Docker Compose"></a>
-  <a href="https://srikumarm.github.io/Minzo-Dev/"><img src="https://img.shields.io/badge/docs-site-1b2a4a.svg" alt="Documentation site"></a>
 </p>
 
 <p align="center">
-  <a href="https://srikumarm.github.io/Minzo-Dev/">Documentation</a> ·
   <a href="docs/getting-started.md">Getting started</a> ·
   <a href="docs/yaml-reference.md">YAML reference</a> ·
   <a href="docs/api/rest.md">REST API</a> ·
@@ -116,9 +114,8 @@ The full walkthrough, with production settings, is in [Getting started](docs/get
 
 ## Documentation
 
-The documentation is published as a [website](https://srikumarm.github.io/Minzo-Dev/) and is also
-readable in [docs/](docs/). The task pages and pipeline references are served inside the app too,
-under **Guide**.
+Every page is in [docs/](docs/), and the app serves the same pages under **Guide** (the book
+icon in the top bar), with a page tree, search and the charts drawn.
 
 | Topic | Start with |
 |---|---|
@@ -128,8 +125,6 @@ under **Guide**.
 | Access and security | [Roles and permissions](docs/rbac.md), [Single sign-on](docs/sso.md), [Security](docs/security.md) |
 | APIs | [REST API](docs/api/rest.md), [Agent protocol](docs/api/agent-protocol.md), [MCP endpoint](docs/api/mcp.md) |
 | Questions | [FAQ and limitations](docs/faq.md) |
-
-To build the site locally: `pip install -r tools/docs/requirements.txt && mkdocs serve`.
 
 ## Contributing
 

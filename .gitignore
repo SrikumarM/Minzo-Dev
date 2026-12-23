@@ -42,6 +42,3 @@
 /design/cloud-tasks-plan.md
 /docs/roadmap.md
 /docs/tech-debt.md
-# The documentation site build (mkdocs build).
-/site/
-__pycache__/
