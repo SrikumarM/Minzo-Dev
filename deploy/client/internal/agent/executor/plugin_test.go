@@ -134,6 +134,7 @@ echo "dir=$MZ_TASK_DIR"
 echo "vars=$MZ_VAR_A_B"
 echo "oops" >&2
 echo "node_path=$NODE_PATH"
+echo "groups=${INPUT_GROUPS:-none}"
 echo "##mz[task.setvariable variable=out;isOutput=true]42"
 echo "##mz[task.complete result=SucceededWithIssues]done"
 `
@@ -143,7 +144,7 @@ echo "##mz[task.complete result=SucceededWithIssues]done"
 	msg := fakeMessage(pluginStep(data, process("bin/run.sh"), map[string]string{"greeting": "hi", "hook": "h1", "cert": "cert.pfx", "failOnStderr": "true"},
 		"name", "hello", "env", map[string]string{"MY": "$(mySecret)"}))
 	msg["variables"] = map[string]string{"System.DefinitionId": "12", "Build.BuildNumber": "20261029.1", "System.ServerUri": "https://ci.example/",
-		"a.b": "dotted", "a_b": "underscored"}
+		"a.b": "dotted", "a_b": "underscored", "input.groups": "sudo", "mz.secret.other": "leaked"}
 	msg["secrets"] = map[string]string{"mySecret": "s3cr3t-value", "other": "other-secret"}
 	msg["connections"] = map[string]protocol.Connection{"h1": {Kind: "generic", URL: "https://hook.example", Auth: protocol.ConnectionAuth{Token: "tok-value-123"}}}
 	work := t.TempDir()
@@ -155,7 +156,7 @@ echo "##mz[task.complete result=SucceededWithIssues]done"
 	cached := filepath.Join(work, "_tasks", "Hello_"+helloID, "1.0.0.zip")
 	out := c.stepOutput(t, 1)
 	hasLines(t, out, "input=hi", "var=20261029.1", "secret=***", "unmapped=none", "secretvar=none",
-		"conn=https://hook.example token ***", "cert=pfx-bytes", "server=https://ci.example/", "vars=underscored",
+		"conn=https://hook.example token ***", "cert=pfx-bytes", "server=https://ci.example/", "vars=underscored", "groups=none",
 		"node_path="+filepath.Join(work, "_tasks", "_sdk", "1.0.0", "node_modules"))
 	// The bundle is extracted for the step under the job's temp folder, which the job empties.
 	i := slices.IndexFunc(out, func(l string) bool { return strings.HasPrefix(l, "dir=") })

@@ -179,7 +179,7 @@ Connection kinds:
 | `NODE_PATH` | The agent's SDK folder `node_modules` first, so `require('@ci/task-sdk')` works |
 | `PSModulePath` | The agent's SDK folder first, so `Import-Module TaskSdk` works |
 
-The rest of the step's environment is as for any step ([variables.md](variables.md#environment-variable-mapping)): the non-secret variables by their environment names, and the step's `env:`.
+The rest of the step's environment is as for any step ([variables.md](variables.md#environment-variable-mapping)): the non-secret variables by their environment names, and the step's `env:`. A name starting with `INPUT_`, `MZ_VAR_`, `MZ_SECRET_` or `MZ_CONNECTION_` comes only from the step itself. A variable such as `input.groups`, or the agent's own environment, cannot fill in an input that the step leaves out.
 
 There is no `MZ_ACCESS_TOKEN`: the job token never enters a step's environment ([security.md](security.md#3-into-the-step)), and what a token for steps may call is still open ([security.md](security.md#open-items)).
 

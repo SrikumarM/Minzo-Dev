@@ -238,7 +238,12 @@ func (s *stepRun) downloadBundle(ctx context.Context, cached string) error {
 // name, the folders, and the SDKs on NODE_PATH and PSModulePath.
 func (s *stepRun) pluginEnv(ctx context.Context, dir string) ([]string, error) {
 	t := s.step.Task
-	env := slices.Clone(s.env)
+	// A contract name comes only from this step: one inherited from a variable such as input.groups,
+	// or from the agent's own environment, would stand in for an input the step left out.
+	env := slices.DeleteFunc(slices.Clone(s.env), func(kv string) bool {
+		k, _, _ := strings.Cut(strings.ToUpper(kv), "=")
+		return slices.ContainsFunc([]string{"INPUT_", "MZ_VAR_", "MZ_SECRET_", "MZ_CONNECTION_"}, func(p string) bool { return strings.HasPrefix(k, p) })
+	})
 	add := func(k, v string) { env = append(env, k+"="+v) } // a later entry wins when the process starts
 	ci := func(k, v string) { add("MZ_"+k, v) }
 	inputs := maps.Clone(s.inputs)
