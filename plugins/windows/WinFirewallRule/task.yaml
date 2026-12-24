@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: Apache-2.0
+id: c086547e-c86c-4885-8909-60451a3f5168
+name: WinFirewallRule
+version: 1.0.0
+friendlyName: Windows firewall rule
+description: Create, update or remove a Windows Defender Firewall rule on the agent's machine, changing only the settings that differ.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Rule name
+    required: true
+    helpMarkDown: The rule's display name, as the firewall console shows it. The task manages the local rule with this name; when several local rules share it, present fails and absent removes them all.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present creates the rule or brings it to the settings below. Absent removes it.
+  - name: enabled
+    type: boolean
+    label: Enabled
+    default: true
+    helpMarkDown: Whether the rule is in force.
+  - name: direction
+    type: pickList
+    label: Direction
+    options:
+      in: Inbound
+      out: Outbound
+    default: in
+  - name: action
+    type: pickList
+    label: Action
+    options:
+      allow: Allow
+      block: Block
+    default: allow
+  - name: protocol
+    type: pickList
+    label: Protocol
+    options:
+      tcp: TCP
+      udp: UDP
+      any: Any
+    helpMarkDown: Leave empty to keep what the rule has, or Any when creating it. Ports need TCP or UDP set here.
+  - name: localPort
+    type: string
+    label: Local ports
+    helpMarkDown: Optional. Ports or ranges separated by commas, such as 80, 443, 8000-8010. Leave empty to keep what the rule has, or Any when creating it.
+  - name: remotePort
+    type: string
+    label: Remote ports
+    helpMarkDown: Optional. Written as the local ports. Leave empty to keep what the rule has.
+  - name: program
+    type: string
+    label: Program
+    helpMarkDown: Optional. The full path of the program the rule applies to, such as C:\Apps\server.exe. Leave empty to keep what the rule has.
+  - name: profiles
+    type: string
+    label: Profiles
+    helpMarkDown: The network profiles the rule applies to, separated by commas, from domain, private and public, or any for all of them. Leave empty to keep what the rule has, or any when creating it.
+  - name: description
+    type: string
+    label: Description
+    helpMarkDown: Optional. Leave empty to keep the rule's description.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 1fee2c63-3407-4cc0-ba16-bbb7c7bba24a
+name: WinPackage
+version: 1.0.0
+friendlyName: Windows package
+description: Install or remove an MSI or EXE package on the agent's machine, only when it is not already in the wanted state.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: string
+    label: Installer
+    helpMarkDown: The path of a local .msi or .exe file, or an https URL to download it from into the agent's temp folder. Needed when state is present. The download happens only when the package is missing.
+  - name: productId
+    type: string
+    label: Product ID
+    required: true
+    helpMarkDown: How the task finds the installed package. For an MSI, its product code, such as {12345678-1234-1234-1234-123456789012}. For an EXE, the name of its key under HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present installs the package when the product ID is not found. Absent removes it when it is.
+  - name: arguments
+    type: string
+    label: Arguments
+    helpMarkDown: Extra arguments for the installer, such as /S for many EXE installers or INSTALLDIR="D:\App" for an MSI. MSI installs always run with /qn /norestart. Not used when removing.
+  - name: expectedReturnCodes
+    type: string
+    label: Expected return codes
+    default: 0,3010
+    helpMarkDown: Exit codes that count as success, separated by commas. 3010 means the change needs a restart, which the task reports in restartNeeded and never does itself.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+  - name: restartNeeded
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]
