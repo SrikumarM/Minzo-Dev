@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 149780ba-53fc-40ff-aca9-837dd090a2b6
+name: LinuxModprobe
+version: 1.0.0
+friendlyName: Linux kernel module (modprobe)
+description: Load or unload a kernel module on the agent's machine and, if asked, load it at every boot with its options.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Module name
+    required: true
+    helpMarkDown: The kernel module, such as br_netfilter. Letters, digits, _ and -; a dash and an underscore are the same to the kernel.
+  - name: params
+    type: string
+    label: Module options
+    helpMarkDown: Options as key=value separated by spaces, such as `nf_conntrack_helper=1 hashsize=4096`. Used when the module is loaded and, with persistent present, written to /etc/modprobe.d/<name>.conf. A module that is already loaded is not loaded again to apply them. Leave empty to keep the options file as it is.
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Loaded
+      absent: Not loaded
+    helpMarkDown: present loads the module with modprobe, absent unloads it. A module built into the kernel counts as loaded and cannot be unloaded.
+  - name: persistent
+    type: pickList
+    label: Load at boot
+    default: disabled
+    options:
+      disabled: Leave the boot files as they are
+      present: Load at boot
+      absent: Do not load at boot
+    helpMarkDown: present writes /etc/modules-load.d/<name>.conf (and /etc/modprobe.d/<name>.conf when params are set); absent removes both files. The files are named with underscores. disabled touches no file.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

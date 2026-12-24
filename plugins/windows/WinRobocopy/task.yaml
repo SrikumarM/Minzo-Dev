@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 458f923e-219d-46f7-8653-8c32679d14a5
+name: WinRobocopy
+version: 1.0.0
+friendlyName: Windows folder copy (robocopy)
+description: Copy or mirror a folder on the agent's machine with robocopy.exe, copying only the files that differ.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: source
+    type: string
+    label: Source folder
+    required: true
+    helpMarkDown: The folder to copy from, as a full path such as C:\Build\out or \\server\share\out. It must exist.
+  - name: destination
+    type: string
+    label: Destination folder
+    required: true
+    helpMarkDown: The folder to copy to, as a full path such as D:\Sites\web. It is created when missing. It cannot be the source, inside the source, hold the source, be a drive root such as D:\ or a share root such as \\server\share, or be in the Windows folder.
+  - name: mode
+    type: pickList
+    label: Mode
+    options:
+      copy: Copy (add and update files, keep the others)
+      mirror: Mirror (also delete what the source does not have)
+    default: copy
+    helpMarkDown: Copy adds new files and updates changed ones, and keeps files the destination has that the source does not. Mirror makes the destination match the source, which **deletes the files and folders in the destination that the source does not have**. Use mirror only on a folder this task owns.
+  - name: files
+    type: multiLine
+    label: Files
+    default: "*.*"
+    helpMarkDown: The file names or patterns to copy, one per line or separated by commas, such as *.dll or app.config. * and ? are wildcards. Leave empty for every file.
+  - name: excludeFiles
+    type: multiLine
+    label: Files to skip
+    helpMarkDown: Optional. File names or patterns to leave out, one per line or separated by commas, such as *.pdb or *.tmp.
+  - name: excludeDirs
+    type: multiLine
+    label: Folders to skip
+    helpMarkDown: Optional. Folder names or patterns, such as obj or .git, or full folder paths, to leave out, one per line or separated by commas. Anything inside them is skipped too.
+  - name: recurse
+    type: boolean
+    label: Include subfolders
+    default: true
+    helpMarkDown: Copy the subfolders too, empty ones included. Mirror always includes them, so mirror with this set to false fails.
+  - name: retries
+    type: int
+    label: Retries
+    default: 1
+    helpMarkDown: How many times to try a file again when copying it fails, from 0 to 100.
+  - name: wait
+    type: int
+    label: Wait between retries (seconds)
+    default: 1
+    helpMarkDown: How long to wait before trying a file again, from 0 to 600 seconds.
+  - name: multithread
+    type: int
+    label: Threads
+    helpMarkDown: Optional. Copy with this many threads at once, from 1 to 128; helps with many small files. Leave empty to copy one file at a time.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: List what would be copied or deleted and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

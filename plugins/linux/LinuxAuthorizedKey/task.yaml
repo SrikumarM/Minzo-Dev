@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+id: d85b35b0-99e3-4ec2-b420-ba40c0d4b047
+name: LinuxAuthorizedKey
+version: 1.0.0
+friendlyName: Linux SSH authorized key
+description: Add SSH public keys to a user's authorized_keys file, or remove them.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: user
+    type: string
+    label: User
+    required: true
+    helpMarkDown: The local user whose keys change, such as deploy. The user must be in /etc/passwd.
+  - name: keys
+    type: multiLine
+    label: Public keys
+    required: true
+    helpMarkDown: One public key per line, as in a .pub file, such as `ssh-ed25519 AAAAC3Nz... me@laptop`. Keys are compared by their type and key text; the comment does not count.
+  - name: keyOptions
+    type: string
+    label: Key options
+    helpMarkDown: Options written before each key, such as `from="10.0.0.0/8",no-pty`. Empty keeps the options a key already has.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+  - name: exclusive
+    type: boolean
+    label: Only these keys
+    default: false
+    helpMarkDown: With present, remove every other key and line, so the file holds exactly these keys.
+  - name: path
+    type: string
+    label: File
+    helpMarkDown: The authorized_keys file. Empty means .ssh/authorized_keys in the user's home folder from /etc/passwd.
+  - name: manageDir
+    type: boolean
+    label: Manage the .ssh folder
+    default: true
+    helpMarkDown: Create the file's folder if missing, and give it mode 0700 and the user as owner. Only for a folder inside the user's home.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

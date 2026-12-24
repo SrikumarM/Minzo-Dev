@@ -4,10 +4,12 @@ package main
 
 import (
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/linux/internal/negtest"
@@ -26,6 +28,16 @@ func sandboxRoot(t *testing.T, dir string) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "etc", "modprobe.d", "dummy.conf"), []byte("options dummy old=1\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// Windows updates a folder's time in its parent lazily, so a snapshot taken now would differ later
+	// with nothing changed; a fixed time set deepest first leaves nothing pending.
+	var paths []string
+	filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error { paths = append(paths, p); return err })
+	when := time.Unix(1700000000, 0)
+	for i := len(paths) - 1; i >= 0; i-- {
+		if err := os.Chtimes(paths[i], when, when); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -74,8 +86,9 @@ func TestInvalid(t *testing.T) {
 	}
 	cases = append(cases, negtest.Inject("NAME", base, "input name")...)
 	for _, p := range negtest.Injections {
-		in := w("PARAMS", "a="+p[1])
-		cases = append(cases, negtest.Case{Name: "params value " + p[0], In: in, Want: "input params"})
+		if p[0] != "dash" && p[0] != "double dash" { // a value such as -1 is valid: the item still starts with its key
+			cases = append(cases, negtest.Case{Name: "params value " + p[0], In: w("PARAMS", "a="+p[1]), Want: "input params"})
+		}
 		cases = append(cases, negtest.Case{Name: "params key " + p[0], In: w("PARAMS", p[1]+"=1"), Want: "input params"})
 	}
 	negtest.Run(t, cases, func(t *testing.T, dir string) (string, negtest.Try) {

@@ -5,6 +5,7 @@ package main
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -55,7 +56,8 @@ var invalidCases = func() []negtest.Case {
 func TestInvalid(t *testing.T) {
 	negtest.Run(t, invalidCases, func(t *testing.T, dir string) (string, negtest.Try) {
 		f := newFake(t, dir, "web1\n", "127.0.1.1 web1\n", "web1", "hostname", "hostnamectl", "systemd")
-		return dir, func(checkOnly bool) (bool, []string, error) {
+		// Only etc: Windows updates the time of the freshly made run folder late, which is no change of ours.
+		return filepath.Join(dir, "etc"), func(checkOnly bool) (bool, []string, error) {
 			r := &task.Run{CheckOnly: checkOnly}
 			err := run(r, f.sys())
 			return r.Changed, f.calls, err

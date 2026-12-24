@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+id: bfff66bb-65b9-4925-bc07-509241d7c32a
+name: LinuxHostname
+version: 1.0.0
+friendlyName: Linux host name
+description: Set the host name of the agent's machine in /etc/hostname and the kernel, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Host name
+    required: true
+    helpMarkDown: Such as web01 or web01.example.com. Letters, digits and hyphens in labels separated by dots; a label is 1 to 63 characters and does not start or end with a hyphen; at most 64 characters in all (the Linux limit); no underscore.
+  - name: updateHosts
+    type: boolean
+    label: Keep a 127.0.1.1 line in /etc/hosts
+    default: false
+    helpMarkDown: true makes /etc/hosts hold a `127.0.1.1 <name>` line, replacing the old name on that line, so the machine can resolve its own name.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

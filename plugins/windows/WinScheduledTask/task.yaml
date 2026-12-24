@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 9bb5537b-439b-4e02-97ba-53339d072fb7
+name: WinScheduledTask
+version: 1.0.0
+friendlyName: Windows scheduled task
+description: Create, change or remove a Task Scheduler task on the agent's machine, changing only the parts that differ.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Task name
+    required: true
+    helpMarkDown: The task's name, without its folder. It cannot hold \ / : * ? " < > | or start with a dash.
+  - name: folder
+    type: string
+    label: Folder
+    default: \
+    helpMarkDown: The Task Scheduler folder, starting and ending with a backslash, such as \ or \Minzo\. A missing folder is created with the task.
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+    helpMarkDown: Present creates the task or brings it to the settings below. Absent deletes it; its folder is kept.
+  - name: command
+    type: string
+    label: Program
+    helpMarkDown: The full path of the program the task runs, such as C:\Tools\backup.exe. Needed to create the task; leave empty to keep the task's action.
+  - name: arguments
+    type: string
+    label: Arguments
+    helpMarkDown: Optional, and only with Program. Leave empty to keep the action's arguments.
+  - name: workingDirectory
+    type: string
+    label: Start in
+    helpMarkDown: Optional, and only with Program. The full path of the folder the program starts in. Leave empty to keep the action's own.
+  - name: trigger
+    type: pickList
+    label: Trigger
+    options:
+      once: Once
+      daily: Daily
+      weekly: Weekly
+      startup: At startup
+      logon: At logon of any user
+    helpMarkDown: When the task runs. It replaces the task's triggers when they differ. Leave empty to keep them, or, when creating, to have a task that runs only on demand.
+  - name: startTime
+    type: string
+    label: Start time
+    helpMarkDown: The time of day for once, daily and weekly, as HH:mm in the machine's time zone, such as 03:30.
+  - name: startDate
+    type: string
+    label: Start date
+    helpMarkDown: The day for once, as yyyy-MM-dd, such as 2027-01-31.
+  - name: daysOfWeek
+    type: multiLine
+    label: Days of the week
+    helpMarkDown: For weekly only. One day per line or separated by commas, from Monday to Sunday.
+  - name: user
+    type: string
+    label: Run as
+    default: SYSTEM
+    helpMarkDown: SYSTEM, LOCAL SERVICE, NETWORK SERVICE, or an account such as DOMAIN\name or .\name for a local one. An account needs its password below.
+  - name: password
+    type: string
+    label: Password
+    helpMarkDown: Only for an account in Run as, and then required. Pass it from a secret variable; it is masked in the log and reaches Windows in an environment variable, never on a command line. The task cannot tell whether a stored password is still the same, so a changed password alone is not set.
+  - name: runLevel
+    type: pickList
+    label: Run level
+    options:
+      limited: Limited
+      highest: Highest
+    helpMarkDown: Highest runs the task with full administrator rights. Leave empty to keep the task's own, or Limited when creating it.
+  - name: enabled
+    type: boolean
+    label: Enabled
+    default: true
+    helpMarkDown: Whether the task runs on its triggers.
+  - name: description
+    type: string
+    label: Description
+    helpMarkDown: Optional. Leave empty to keep the task's description.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Reading a task needs no administrator rights for most tasks; a change does.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]
