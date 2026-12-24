@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 3fd69576-148a-4403-bc54-dfd0ccc6acff
 name: WinDsc
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows DSC resource
 description: Bring one PowerShell Desired State Configuration resource to the given settings on the agent's machine, changing it only when its own test says it differs.
 category: Deploy

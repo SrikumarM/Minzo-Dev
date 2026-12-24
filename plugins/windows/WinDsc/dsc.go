@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"os"
 	"regexp"
 	"strconv"
@@ -292,5 +293,27 @@ func explain(code int, msg string, req request) error {
 	if msg == "" {
 		return fmt.Errorf("powershell.exe exited with code %d", code)
 	}
+	msg = plainErrors(msg)
+	if strings.Contains(msg, "WS-Management") {
+		msg += "; Invoke-DscResource needs the WinRM service: run winrm quickconfig on the agent's machine as administrator"
+	}
 	return errors.New(msg)
+}
+
+// clixmlError is one error line of PowerShell's serialized error stream.
+var clixmlError = regexp.MustCompile(`<S S="Error">(.*?)</S>`)
+
+// plainErrors turns PowerShell's "#< CLIXML" error stream into its plain error text; other text is kept.
+func plainErrors(msg string) string {
+	if !strings.HasPrefix(msg, "#< CLIXML") {
+		return msg
+	}
+	var b strings.Builder
+	for _, m := range clixmlError.FindAllStringSubmatch(msg, -1) {
+		b.WriteString(strings.ReplaceAll(html.UnescapeString(m[1]), "_x000D__x000A_", " "))
+	}
+	if s := strings.TrimSpace(b.String()); s != "" {
+		return s
+	}
+	return msg
 }
