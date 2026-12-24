@@ -288,7 +288,7 @@ minzo-server task import ./examples/plugins/webhook-notify    # a folder
 minzo-server task import ./webhook-notify-1.0.0.zip           # or a zip
 ```
 
-The command reads the database and object-store settings of `minzo-server serve` ([configuration.md](configuration.md)). Or import through the API, with the `tasks.import` permission (Admin): `POST /api/tasks/import` with the zip as the body and `Content-Type: application/zip` ([api/rest.md](api/rest.md#post-apitasksimport)), or the **Import task** button on the Guide home in the web UI. Every way runs the same checks, writes a `task.import` audit row, and:
+The command reads the database and object-store settings of `minzo-server serve` ([configuration.md](configuration.md)). Or import through the API, with the `tasks.import` permission (Admin): `POST /api/tasks/import` with the zip as the body and `Content-Type: application/zip` ([api/rest.md](api/rest.md#post-apitasksimport)), or the **Import task** button of the **Tasks** screen, under Agents in the web UI (`/agents/tasks`), which takes several zips at once and lists the imported tasks ([web-ui.md](web-ui.md#13-tasks)). Every way runs the same checks, writes a `task.import` audit row, and:
 
 1. checks the bundle and `task.yaml` (below); a folder is zipped first, with the same rules
 2. stores the zip in the object store under `tasks/<id>/<version>-<random>.zip`
@@ -304,7 +304,7 @@ The bundle rules:
 - A version is imported once. Importing the same id and version again is refused (`409 exists`; the CLI exits 1), whatever the content: a bundle never changes. Raise the version instead.
 - An id keeps its name: another id under a name taken in any case, or the same id under a new name, is refused.
 
-The task then appears on the Guide home in the web UI and in `GET /api/tasks`. An imported task cannot be removed yet (TD-218).
+The task then appears on the Tasks screen of the web UI and in `GET /api/tasks`. An imported task cannot be removed yet (TD-218).
 
 ## Agent cache
 

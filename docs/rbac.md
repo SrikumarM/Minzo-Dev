@@ -162,7 +162,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 Notes:
 
 - `dashboard.view` and `projects.view` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, and the sidebar's project list needs only a signed-in user.
-- `tasks.import` guards `POST /api/tasks/import` and the **Import task** button on the Guide home, since plugin tasks were built after v1 (2026-10-29, ADR 0029). `minzo-server task import` runs on the server host and needs no role.
+- `tasks.import` guards `POST /api/tasks/import` and the **Import task** button of the Tasks screen (`/agents/tasks`, which `tasks.view` shows), since plugin tasks were built after v1 (2026-10-29, ADR 0029). `minzo-server task import` runs on the server host and needs no role.
 - A Developer or User cannot approve a production release, even for pipelines they own. They can rerun the deploy stage of an earlier run (`runs.rerun`), but the environment's checks run again, so an approver still decides.
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
 - Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
