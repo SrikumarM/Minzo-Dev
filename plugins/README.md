@@ -1,6 +1,6 @@
 # Machine tasks
 
-Plugin tasks that set up the machine the agent runs on: services, packages, files, users and the firewall. Each one is a Go program packed as a plugin bundle ([docs/plugin-sdk.md](../docs/plugin-sdk.md)) and imported like any other plugin task. They act on the agent's own machine only. There is no SSH or WinRM: to change a machine, run an agent on it.
+Plugin tasks that set up the machine the agent runs on: services, packages, features, files, users, the registry and the firewall. Each one is a Go program packed as a plugin bundle ([docs/plugin-sdk.md](../docs/plugin-sdk.md)) and imported like any other plugin task. They act on the agent's own machine only. There is no SSH or WinRM: to change a machine, run an agent on it.
 
 | Task | Runs on | What it does |
 |---|---|---|
@@ -16,6 +16,16 @@ Plugin tasks that set up the machine the agent runs on: services, packages, file
 | `LinuxReplace@1` | linux-x64 | Replaces every match of a pattern in a file |
 | `LinuxWaitFor@1` | linux-x64 | Waits for a TCP port, or for a file or a pattern in it |
 | `WinService@1` | windows-x64 | Starts, stops or restarts a Windows service, and sets its start mode |
+| `WinFeature@1` | windows-x64 | Turns Windows features (Server roles, or client optional features) on or off; sets `restartNeeded` |
+| `WinPackage@1` | windows-x64 | Installs or removes an MSI or EXE, checked by its product id; sets `restartNeeded` |
+| `WinFirewallRule@1` | windows-x64 | Creates, changes or removes a local firewall rule |
+| `WinUser@1` | windows-x64 | Creates, changes or removes a local user and its groups |
+| `WinGroup@1` | windows-x64 | Creates or removes a local group and manages its members |
+| `WinRegistry@1` | windows-x64 | Makes sure a registry key or value exists with the given data, or is gone |
+| `WinEnvironment@1` | windows-x64 | Sets or removes a machine or user environment variable, and PATH entries |
+| `WinFile@1` | windows-x64 | Makes sure a file or folder exists or is gone, with its read-only and hidden bits |
+| `WinLineInFile@1` | windows-x64 | Makes sure a line is, or is not, in a text file, keeping its encoding and line endings |
+| `WinWaitFor@1` | windows-x64 | Waits for a TCP port, or for a file or a pattern in it |
 
 ## Layout
 
