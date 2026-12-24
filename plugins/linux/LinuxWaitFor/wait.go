@@ -8,12 +8,18 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"minzo.dev/plugins/internal/task"
 )
+
+// validHost is a host name; an IP address is checked with net.ParseIP.
+var validHost = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,252}$`)
 
 // unit is one second of the timeout, delay and sleep inputs; tests make it shorter.
 var unit = time.Second
@@ -22,6 +28,9 @@ func run() error {
 	host := task.Input("host")
 	if host == "" {
 		host = "127.0.0.1"
+	}
+	if net.ParseIP(host) == nil && !validHost.MatchString(host) {
+		return fmt.Errorf("the input host %q is not a host name or an IP address", host)
 	}
 	port, err := task.Int("port", 0)
 	if err != nil {
@@ -93,6 +102,9 @@ func run() error {
 		}
 	}
 
+	if path != "" && (!filepath.IsAbs(path) || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..")) {
+		return fmt.Errorf("the input path %q must be an absolute path without .. parts", path)
+	}
 	task.Log("Waiting up to %ds for %s", secs["timeout"], what)
 	time.Sleep(time.Duration(secs["delay"]) * unit)
 	start := time.Now()

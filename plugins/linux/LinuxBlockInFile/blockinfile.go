@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -18,15 +19,27 @@ func run(r *task.Run) error {
 	if err != nil {
 		return err
 	}
+	if !filepath.IsAbs(path) || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+		return fmt.Errorf("the input path %q must be an absolute path without .. parts", path)
+	}
 	block := textfile.Input("block")
 	marker := task.Input("marker")
 	if marker == "" {
 		marker = defaultMarker
 	}
+	if strings.ContainsAny(marker, "\r\n") {
+		return fmt.Errorf("the input marker %q must be one line", marker)
+	}
 	if !strings.Contains(marker, "{mark}") {
 		return fmt.Errorf("the input marker %q must hold {mark}, which becomes BEGIN or END", marker)
 	}
 	begin, end := strings.ReplaceAll(marker, "{mark}", "BEGIN"), strings.ReplaceAll(marker, "{mark}", "END")
+	// A marker line inside the block would end the block early on the next run.
+	for l := range strings.Lines(block) {
+		if l = strings.TrimSpace(l); l == begin || l == end {
+			return fmt.Errorf("the input block holds the marker line %q", l)
+		}
+	}
 	state, err := task.Choice("state", "present", "absent")
 	if err != nil {
 		return err

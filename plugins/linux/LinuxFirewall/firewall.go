@@ -107,7 +107,7 @@ func parsePort(p string) (lo, hi int, err error) {
 	if isRange {
 		hi, err2 = strconv.Atoi(b)
 	}
-	if err1 != nil || err2 != nil || lo < 1 || hi > 65535 || lo > hi {
+	if err1 != nil || err2 != nil || strings.Contains(p, "+") || lo < 1 || hi > 65535 || lo > hi {
 		return 0, 0, fmt.Errorf("the port %q is not a port from 1 to 65535 or a range such as 8000-8100", p)
 	}
 	return lo, hi, nil

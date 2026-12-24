@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"minzo.dev/plugins/internal/task"
@@ -30,6 +32,9 @@ func run(r *task.Run) error {
 	path, err := task.Required("path")
 	if err != nil {
 		return err
+	}
+	if !filepath.IsAbs(path) || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+		return fmt.Errorf("the input path %q must be an absolute path without .. parts", path)
 	}
 	state, err := task.Choice("state", "file", "directory", "link", "hard", "absent", "touch")
 	if err != nil {
@@ -75,6 +80,8 @@ func run(r *task.Run) error {
 	switch {
 	case (state == "link" || state == "hard") && src == "":
 		return fmt.Errorf("the input src is required when the state is %s", state)
+	case state == "hard" && !filepath.IsAbs(src):
+		return fmt.Errorf("the input src %q must be an absolute path for a hard link", src)
 	case state != "link" && state != "hard" && src != "":
 		return errors.New("the input src is only for the states link and hard")
 	case recurse && state != "directory":
@@ -95,6 +102,11 @@ func run(r *task.Run) error {
 	case "absent":
 		if c := filepath.Clean(path); filepath.Dir(c) == c { // the root folder, or the working folder
 			return fmt.Errorf("LinuxFile does not remove %s", c)
+		}
+		if wd, err := os.Getwd(); err == nil {
+			if rel, err := filepath.Rel(path, wd); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("LinuxFile does not remove %s, which holds the working folder", path)
+			}
 		}
 		if missing {
 			return nil

@@ -5,8 +5,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/internal/textfile"
@@ -17,7 +19,13 @@ func run(r *task.Run) error {
 	if err != nil {
 		return err
 	}
+	if !filepath.IsAbs(path) || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+		return fmt.Errorf("the input path %q must be an absolute path without .. parts", path)
+	}
 	line := textfile.Input("line")
+	if strings.ContainsAny(line, "\r\n") {
+		return errors.New("the input line must be one line, without a line break")
+	}
 	state, err := task.Choice("state", "present", "absent")
 	if err != nil {
 		return err

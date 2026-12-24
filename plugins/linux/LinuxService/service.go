@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
@@ -11,6 +12,9 @@ import (
 
 // runner runs systemctl with args and returns its stdout; tests pass a fake.
 type runner func(args ...string) (string, error)
+
+// validUnit is systemd's unit name alphabet, at most 255 bytes, not starting with - (an option).
+var validUnit = regexp.MustCompile(`^[A-Za-z0-9:_.@\\][A-Za-z0-9:_.@\\-]{0,254}$`)
 
 // onStates are the unit file states systemctl is-enabled answers with success.
 var onStates = map[string]bool{"enabled": true, "enabled-runtime": true, "alias": true, "indirect": true,
@@ -24,6 +28,9 @@ func run(r *task.Run, sc runner) error {
 	name, err := task.Required("name")
 	if err != nil {
 		return err
+	}
+	if !validUnit.MatchString(name) {
+		return fmt.Errorf("the unit name %q is not valid: use letters, digits and : _ . @ \\ -, not starting with -", name)
 	}
 	state, err := task.Choice("state", "started", "stopped", "restarted", "reloaded")
 	if err != nil {

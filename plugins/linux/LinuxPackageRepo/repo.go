@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -55,6 +56,11 @@ func run(r *task.Run, s sys) error {
 	for _, in := range []string{"uri", "suite", "keyUrl", "baseurl", "gpgkey"} {
 		if strings.ContainsFunc(task.Input(in), unicode.IsSpace) {
 			return fmt.Errorf("the input %s must not contain spaces or line breaks", in)
+		}
+		if v := task.Input(in); v != "" && in != "suite" {
+			if err := checkURL(in, v); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -125,9 +131,6 @@ func apt(s sys, name string, present, enabled bool) (map[string][]byte, error) {
 		fmt.Fprintf(&b, "Components: %s\n", strings.Join(components, " "))
 	}
 	if keyURL := task.Input("keyUrl"); keyURL != "" {
-		if !strings.HasPrefix(keyURL, "https://") {
-			return nil, fmt.Errorf("the input keyUrl must be an https URL, not %q", keyURL)
-		}
 		key, err := s.get(keyURL)
 		if err != nil {
 			return nil, err
@@ -148,6 +151,21 @@ func apt(s sys, name string, present, enabled bool) (map[string][]byte, error) {
 	}
 	files[src] = []byte(b.String())
 	return files, nil
+}
+
+// checkURL refuses a value that is not a URL with a scheme, or that holds a user name or password,
+// which would land in a file anyone can read. keyUrl, which the task downloads itself, must be https with a host.
+func checkURL(in, v string) error {
+	u, err := url.Parse(v)
+	switch {
+	case err != nil || u.Scheme == "":
+		return fmt.Errorf("the input %s %q is not a URL such as https://repo.example.com/path", in, v)
+	case u.User != nil:
+		return fmt.Errorf("the input %s must not hold a user name or password", in)
+	case in == "keyUrl" && (u.Scheme != "https" || u.Host == ""):
+		return fmt.Errorf("the input keyUrl must be an https URL with a host, not %q", v)
+	}
+	return nil
 }
 
 // rpmRepo is the .repo file dnf, yum and zypper read.

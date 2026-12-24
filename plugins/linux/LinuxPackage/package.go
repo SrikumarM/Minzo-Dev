@@ -5,9 +5,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 
 	"minzo.dev/plugins/internal/task"
 )
@@ -21,6 +21,9 @@ type manager struct {
 	tool                              string
 	refresh, install, remove, upgrade []string
 }
+
+// validName is a plain package name: no option, version, architecture, glob or shell syntax.
+var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 
 // managers in the order they are looked for; dnf before yum, as yum is often a link to dnf.
 var managers = []manager{
@@ -38,7 +41,7 @@ func run(r *task.Run, sh runner, has func(string) bool) error {
 	}
 	// shortcut: plain names only; a version pin (curl=8.1) or an arch (libc6:i386) is never seen as installed.
 	for _, n := range names {
-		if strings.HasPrefix(n, "-") || strings.ContainsFunc(n, unicode.IsSpace) {
+		if !validName.MatchString(n) {
 			return fmt.Errorf("the package name %q is not valid", n)
 		}
 	}

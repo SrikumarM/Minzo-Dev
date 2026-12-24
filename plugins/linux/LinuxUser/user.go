@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -71,6 +72,11 @@ func run(r *task.Run, root string, cmd runner) error {
 	for in, v := range map[string]string{"group": group, "shell": shell, "home": home, "comment": comment, "passwordHash": hash} {
 		if strings.ContainsAny(v, ":\n\r") {
 			return fmt.Errorf("the input %s may not hold a colon or a line break", in)
+		}
+	}
+	for in, v := range map[string]string{"shell": shell, "home": home} {
+		if v != "" && (!path.IsAbs(v) || slices.Contains(strings.Split(v, "/"), "..")) {
+			return fmt.Errorf("the input %s %q must be an absolute path without .. parts", in, v)
 		}
 	}
 
