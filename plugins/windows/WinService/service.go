@@ -4,9 +4,11 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // service is one Windows service. Status reports running, stopped or paused once a pending change
@@ -29,6 +31,12 @@ func run(r *task.Run, open opener) error {
 	if err != nil {
 		return err
 	}
+	if err := check.Line("name", name); err != nil {
+		return err
+	}
+	if strings.ContainsAny(name, `\/`) || len(name) > 256 {
+		return fmt.Errorf("the input name is %q; a service name has no \\ or / and at most 256 characters", name)
+	}
 	state, err := task.Choice("state", "started", "stopped", "restarted")
 	if err != nil {
 		return err
@@ -41,8 +49,8 @@ func run(r *task.Run, open opener) error {
 	if err != nil {
 		return err
 	}
-	if secs < 1 {
-		return fmt.Errorf("the input timeout is %d; it must be 1 second or more", secs)
+	if secs < 1 || secs > 86400 {
+		return fmt.Errorf("the input timeout is %d; it must be 1 second or more, and at most 86400 (a day)", secs)
 	}
 	s, err := open(name, time.Duration(secs)*time.Second, r.CheckOnly)
 	if err != nil {

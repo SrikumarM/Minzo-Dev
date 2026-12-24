@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // value is a registry value in a form that compares exactly: Type is string, expandstring,
@@ -44,8 +45,18 @@ func parsePath(p string) (hive, path string, err error) {
 		return "", "", fmt.Errorf("the path %q does not start with HKLM, HKCU, HKCR or HKU", p)
 	}
 	path = strings.Trim(rest, `\`)
-	if strings.Contains(path, `\\`) {
-		return "", "", fmt.Errorf("the path %q has an empty key name", p)
+	if path == "" {
+		return "", "", fmt.Errorf("the path %q is a bare hive: working on a hive root is refused", p)
+	}
+	for _, k := range strings.Split(path, `\`) {
+		switch {
+		case k == "":
+			return "", "", fmt.Errorf("the path %q has an empty key name", p)
+		case k == "." || k == "..":
+			return "", "", fmt.Errorf("the path %q holds a . or .. key name; the registry has no relative paths", p)
+		case len(k) > 255:
+			return "", "", fmt.Errorf("the path %q has a key name longer than 255 characters", p)
+		}
 	}
 	return hive, path, nil
 }
@@ -89,11 +100,17 @@ func run(r *task.Run, open opener) error {
 	if err != nil {
 		return err
 	}
+	if err := check.Line("path", p); err != nil {
+		return err
+	}
 	hive, path, err := parsePath(p)
 	if err != nil {
 		return err
 	}
 	name := task.Input("name")
+	if err := check.Line("name", name); err != nil {
+		return err
+	}
 	valueName := name
 	if strings.EqualFold(name, "(Default)") {
 		valueName = ""
@@ -129,6 +146,8 @@ func run(r *task.Run, open opener) error {
 		}
 	} else if state != "absent" && data != "" {
 		return fmt.Errorf("data is given but no value name: set name to the value's name, or to (Default)")
+	} else if data != "" {
+		return fmt.Errorf("the input data does not apply to the state absent, which deletes the value or key whatever it holds")
 	}
 
 	s, err := open(hive, view, r.CheckOnly)
@@ -159,9 +178,13 @@ func run(r *task.Run, open opener) error {
 			}
 			return r.Change("delete the "+label, func() error { return s.DeleteValue(path, valueName) })
 		}
-		// A hive root or a key straight under it, such as HKLM\SOFTWARE, holds the whole machine's settings.
-		if path == "" || (hive != "HKCR" && !strings.Contains(path, `\`)) {
-			return fmt.Errorf("deleting %s is refused: it is a hive or a key straight under one", key)
+		// A key straight under a hive, such as HKLM\SOFTWARE, HKCR\CLSID or HKCR\.exe, holds the whole machine's settings.
+		if !strings.Contains(path, `\`) {
+			hint := ""
+			if hive == "HKCR" {
+				hint = `; to remove one program's class, delete HKLM\SOFTWARE\Classes\` + path + ` or HKCU\Software\Classes\` + path
+			}
+			return fmt.Errorf("deleting %s is refused: it is a hive or a key straight under one%s", key, hint)
 		}
 		if !exists {
 			task.Log("The key %s does not exist", key)

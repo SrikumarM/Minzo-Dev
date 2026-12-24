@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // account is what this task sets on a local user.
@@ -35,8 +36,8 @@ func run(r *task.Run, open func() (users, error)) error {
 	if err != nil {
 		return err
 	}
-	if strings.ContainsAny(name, `\/[]:|<>+=;?*,"@`) || len(name) > 20 || strings.Trim(name, ". ") == "" {
-		return fmt.Errorf("the user name %q is not valid: at most 20 characters, none of \\ / [ ] : | < > + = ; ? * , \" @, and not only dots and spaces", name)
+	if err := check.Account("name", name, 20); err != nil {
+		return err
 	}
 	// The password is read exactly as given and masked before anything else is written.
 	password := os.Getenv("INPUT_PASSWORD")
@@ -71,6 +72,11 @@ func run(r *task.Run, open func() (users, error)) error {
 		*f.field, set[f.input] = v, ok
 	}
 	groups := task.List("groups")
+	for _, g := range groups {
+		if err := check.Account("groups", g, 256); err != nil {
+			return err
+		}
+	}
 
 	u, err := open()
 	if err != nil {

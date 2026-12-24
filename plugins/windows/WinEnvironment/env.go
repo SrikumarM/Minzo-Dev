@@ -5,9 +5,11 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // envStore holds the lasting variables of one scope. Get reports found=false for a variable that
@@ -28,10 +30,16 @@ func run(r *task.Run, open opener, broadcast func() error) error {
 	if err != nil {
 		return err
 	}
-	if strings.ContainsAny(name, "=\x00") {
-		return fmt.Errorf("the variable name %q holds = or a zero character", name)
+	if err := check.Line("name", name); err != nil {
+		return err
+	}
+	if strings.Contains(name, "=") {
+		return fmt.Errorf("the variable name %q holds =", name)
 	}
 	value := task.Input("value")
+	if err := check.Line("value", value); err != nil {
+		return err
+	}
 	scope, err := task.Choice("scope", "machine", "user")
 	if err != nil {
 		return err
@@ -51,9 +59,12 @@ func run(r *task.Run, open opener, broadcast func() error) error {
 	for i := range entries {
 		entries[i] = strings.TrimSpace(entries[i])
 	}
+	entries = slices.DeleteFunc(entries, func(e string) bool { return e == "" })
 	switch {
 	case value != "" && len(entries) > 0:
 		return fmt.Errorf("give value or pathEntries, not both")
+	case state == "absent" && value != "":
+		return fmt.Errorf("state absent deletes the variable whatever it holds: leave the input value empty")
 	case state == "absent" && len(entries) > 0:
 		return fmt.Errorf("state absent deletes the whole variable: to take entries out, use pathAction remove with state present")
 	case state != "absent" && value == "" && len(entries) == 0:

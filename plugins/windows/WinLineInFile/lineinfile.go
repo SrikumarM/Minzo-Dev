@@ -14,6 +14,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/internal/textfile"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // The Windows attribute bits this task reads.
@@ -34,7 +35,14 @@ func run(r *task.Run, a attrs) error {
 	if err != nil {
 		return err
 	}
+	if err := check.Path("path", path); err != nil {
+		return err
+	}
 	line := textfile.Input("line")
+	// A line holding a line break would never match itself, so every run would insert it again.
+	if strings.ContainsAny(line, "\r\n") {
+		return fmt.Errorf("the input line holds a line break; give one line, or use one step per line")
+	}
 	state, err := task.Choice("state", "present", "absent")
 	if err != nil {
 		return err

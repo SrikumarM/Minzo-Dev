@@ -4,9 +4,9 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // member is an account by its security id, with its DOMAIN\name for the log.
@@ -30,8 +30,8 @@ func run(r *task.Run, open func() (groups, error)) error {
 	if err != nil {
 		return err
 	}
-	if strings.ContainsAny(name, `\/[]:|<>+=;?*,"@`) || len(name) > 256 {
-		return fmt.Errorf("the group name %q is not valid: it holds one of \\ / [ ] : | < > + = ; ? * , \" @ or is too long", name)
+	if err := check.Account("name", name, 256); err != nil {
+		return err
 	}
 	state, err := task.Choice("state", "present", "absent")
 	if err != nil {

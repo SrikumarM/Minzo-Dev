@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"regexp"
@@ -13,7 +14,11 @@ import (
 	"time"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
+
+// hostName is a DNS name or a NetBIOS name; an IP address is checked with net.ParseIP.
+var hostName = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,252})$`)
 
 // unit is one second of the timeout, delay and sleep inputs; tests make it shorter.
 var unit = time.Second
@@ -47,6 +52,10 @@ func run() error {
 		if secs[in.name] < in.min {
 			return fmt.Errorf("the input %s is %d, not %d or more", in.name, secs[in.name], in.min)
 		}
+		// More would overflow the time.Duration the wait is counted in.
+		if secs[in.name] > math.MaxInt32 {
+			return fmt.Errorf("the input %s is %d, more than %d", in.name, secs[in.name], math.MaxInt32)
+		}
 	}
 
 	var what string
@@ -54,6 +63,12 @@ func run() error {
 	switch {
 	case (task.Input("port") != "") == (path != ""):
 		return errors.New("give either the input port or the input path")
+	case path != "" && (task.Input("host") != "" || task.Input("portState") != ""):
+		return errors.New("the inputs host and portState need the input port, not the input path")
+	case path == "" && task.Input("pathState") != "":
+		return errors.New("the input pathState needs the input path, not the input port")
+	case path == "" && net.ParseIP(host) == nil && !hostName.MatchString(host):
+		return fmt.Errorf("the input host is %q; give a host name or an IP address", host)
 	case path == "" && (port < 1 || port > 65535):
 		return fmt.Errorf("the input port is %d, not between 1 and 65535", port)
 	case path == "" && search != "":
@@ -93,6 +108,11 @@ func run() error {
 		}
 	}
 
+	if path != "" {
+		if err := check.Path("path", path); err != nil {
+			return err
+		}
+	}
 	task.Log("Waiting up to %ds for %s", secs["timeout"], what)
 	time.Sleep(time.Duration(secs["delay"]) * unit)
 	start := time.Now()

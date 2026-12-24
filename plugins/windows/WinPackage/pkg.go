@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // entry is a product's key under the Uninstall keys of HKLM.
@@ -43,8 +44,11 @@ func run(r *task.Run, m machine, fetch fetcher) error {
 	if err != nil {
 		return err
 	}
-	if strings.ContainsAny(id, `\/`) {
-		return fmt.Errorf("the input productId is %q; it is a key name, without \\ or /", id)
+	if err := check.Line("productId", id); err != nil {
+		return err
+	}
+	if strings.ContainsAny(id, `\/`) || len(id) > 255 {
+		return fmt.Errorf("the input productId is %q; it is a key name, without \\ or /, of at most 255 characters", id)
 	}
 	if guid.MatchString(id) {
 		id = "{" + strings.ToUpper(strings.Trim(id, "{}")) + "}"
@@ -61,6 +65,9 @@ func run(r *task.Run, m machine, fetch fetcher) error {
 		return err
 	}
 	src, args := task.Input("path"), task.Input("arguments")
+	if err := check.Line("arguments", args); err != nil {
+		return err
+	}
 	isURL, msi, err := installer(src, state)
 	if err != nil {
 		return err
@@ -129,6 +136,10 @@ func run(r *task.Run, m machine, fetch fetcher) error {
 			return nil
 		})
 	case state == "absent" && e != nil:
+		// The id goes into the msiexec command line, so only a product code may stand there.
+		if e.MSI && !guid.MatchString(id) {
+			return fmt.Errorf("the input productId is %q; an MSI product is removed by its product code, a GUID such as {0AB1C2D3-1111-2222-3333-444455556666}", id)
+		}
 		cmdline := "msiexec.exe /x " + id + " /qn /norestart"
 		if !e.MSI {
 			if e.QuietUninstall == "" {
@@ -177,9 +188,12 @@ func installer(src, state string) (isURL, msi bool, err error) {
 		if u.Scheme != "https" {
 			return false, false, fmt.Errorf("the input path is %q; a URL must start with https://", src)
 		}
+		if u.Host == "" || u.User != nil {
+			return false, false, fmt.Errorf("the input path is %q; a URL needs a host and no user name or password in it", u.Redacted())
+		}
 		isURL, name = true, path.Base(u.Path)
-	} else if strings.Contains(src, `"`) {
-		return false, false, fmt.Errorf("the input path is %q; a path cannot hold a double quote", src)
+	} else if err := check.Path("path", src); err != nil {
+		return false, false, err
 	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".msi":

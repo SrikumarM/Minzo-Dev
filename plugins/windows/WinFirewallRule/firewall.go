@@ -7,9 +7,11 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // rule is a local firewall rule as the firewall reports it, with its settings as text, such as
@@ -33,7 +35,15 @@ func run(r *task.Run, fw firewall) error {
 	if err != nil {
 		return err
 	}
+	if err := check.Line("name", name); err != nil {
+		return err
+	}
 	state, err := choice("state", "present", "present", "absent")
+	if err != nil {
+		return err
+	}
+	// Read before the absent branch too, so a mistyped input fails the step instead of removing the rule.
+	want, err := wanted()
 	if err != nil {
 		return err
 	}
@@ -47,10 +57,6 @@ func run(r *task.Run, fw firewall) error {
 			return nil
 		}
 		return r.Change(fmt.Sprintf("remove the rule %s", name), func() error { return fw.Remove(name) })
-	}
-	want, err := wanted()
-	if err != nil {
-		return err
 	}
 	have, err := fw.Find(name)
 	if err != nil {
@@ -110,6 +116,9 @@ func wanted() (map[string]any, error) {
 	}
 	for _, in := range []struct{ input, param string }{{"localPort", "LocalPort"}, {"remotePort", "RemotePort"}} {
 		if ports := task.List(in.input); len(ports) > 0 {
+			if err := checkPorts(in.input, ports); err != nil {
+				return nil, err
+			}
 			if p, _ := w["Protocol"].(string); (p == "" || p == "Any") && !(len(ports) == 1 && strings.EqualFold(ports[0], "any")) {
 				return nil, fmt.Errorf("the input %s needs protocol tcp or udp", in.input)
 			}
@@ -126,12 +135,34 @@ func wanted() (map[string]any, error) {
 		w["Profile"] = profile(profiles)
 	}
 	if v := task.Input("program"); v != "" {
+		if err := check.Line("program", v); err != nil {
+			return nil, err
+		}
 		w["Program"] = v
 	}
 	if v := task.Input("description"); v != "" {
 		w["Description"] = v
 	}
 	return w, nil
+}
+
+// checkPorts accepts ports from 1 to 65535 and ranges such as 8000-8010, or any on its own.
+func checkPorts(input string, ports []string) error {
+	if len(ports) == 1 && strings.EqualFold(ports[0], "any") {
+		return nil
+	}
+	for _, p := range ports {
+		lo, hi, isRange := strings.Cut(p, "-")
+		a, err := strconv.Atoi(strings.TrimSpace(lo))
+		b := a
+		if err == nil && isRange {
+			b, err = strconv.Atoi(strings.TrimSpace(hi))
+		}
+		if err != nil || a < 1 || b > 65535 || a > b {
+			return fmt.Errorf("the input %s holds %q; give ports from 1 to 65535 or ranges such as 8000-8010, or any on its own", input, p)
+		}
+	}
+	return nil
 }
 
 // choice is task.Choice with a default for an empty input.

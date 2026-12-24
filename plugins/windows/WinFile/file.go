@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // attrs reads and sets the read-only and hidden attributes of a path, leaving its other attributes as they are.
@@ -23,6 +24,12 @@ func run(r *task.Run, a attrs) error {
 	path, err := task.Required("path")
 	if err != nil {
 		return err
+	}
+	if err := check.Path("path", path); err != nil {
+		return err
+	}
+	if isRoot(path) {
+		return fmt.Errorf("the input path is %q; WinFile does not work on a drive or share root", path)
 	}
 	state, err := task.Choice("state", "file", "directory", "absent", "touch")
 	if err != nil {
@@ -50,9 +57,6 @@ func run(r *task.Run, a attrs) error {
 	}
 	switch state {
 	case "absent":
-		if isRoot(path) {
-			return fmt.Errorf("WinFile does not remove %s", path)
-		}
 		if missing {
 			return nil
 		}
@@ -110,7 +114,7 @@ func run(r *task.Run, a attrs) error {
 		func() error { return a.Set(path, readonly, hidden) })
 }
 
-// isRoot reports a path that names a drive or share root, or the working folder.
+// isRoot reports a path that names a drive or share root.
 func isRoot(path string) bool {
 	c := filepath.Clean(path)
 	return filepath.Dir(c) == c

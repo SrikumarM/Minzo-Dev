@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/check"
 )
 
 // feature is one Windows feature as the machine reports it; Sub names its sub features, on Windows Server only.
@@ -51,6 +52,9 @@ func run(r *task.Run, open func() (features, error)) error {
 		return err
 	}
 	o.source = task.Input("source")
+	if err := check.Line("source", o.source); err != nil {
+		return err
+	}
 	f, err := open()
 	if err != nil {
 		return err
