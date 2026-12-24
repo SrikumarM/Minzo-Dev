@@ -64,13 +64,14 @@ test('AE20: Own in web sees Dashboard, Pipelines and Guide only', () => {
   assert.equal(nav.groups.some((g) => ['Agents', 'Project settings', 'User management', 'Organization'].includes(g.label)), false);
 });
 
-test('a Viewer sees the Agents group with Pools and agents only, and every other screen', () => {
+test('a Viewer sees the Agents group without Tokens, and every other screen', () => {
   const views = all(VIEWS.filter((id) => id !== 'regtokens.view'));
   const nav = sidebar(CATALOGUE, { global: views, projects: {} }, 'web');
   assert.deepEqual(labels(nav), [
     '-: Dashboard',
     'Delivery: Pipelines',
     'Delivery: Environments',
+    'Agents: Tasks',
     'Agents: Pools and agents',
     'Agents: Agent binaries',
     'Project settings: Connections',
@@ -85,9 +86,17 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
   ]);
   assert.deepEqual(
     nav.groups.find((g) => g.label === 'Agents').items.map((i) => i.href),
-    ['/agents', '/agents/binaries'],
+    ['/agents/tasks', '/agents', '/agents/binaries'],
   );
-  assert.equal(labels(nav).some((l) => l.includes('Tasks')), false, 'the Tasks screen is gone');
+});
+
+test('Tasks sits in Agents for tasks.view and hides without it', () => {
+  const agents = (views) => sidebar(CATALOGUE, { global: all(views), projects: {} }, 'web').groups.find((g) => g.id === 'agents');
+  const tasks = agents(['tasks.view', 'agents.view']).items.find((i) => i.label === 'Tasks');
+  assert.deepEqual([tasks.href, tasks.icon, tasks.routes], ['/agents/tasks', 'tasks', ['tasks']]);
+  assert.equal(agents(['agents.view']).items.some((i) => i.label === 'Tasks'), false);
+  assert.equal(agents(['tasks.view']).items.length, 1, 'tasks.view alone shows the Agents group with Tasks');
+  assert.equal(sidebar(CATALOGUE, { global: {}, projects: { web: all(['tasks.view']) } }, 'web').groups.length, 0, 'tasks.view is judged globally');
 });
 
 test('group ids and order: Dashboard, Delivery, Agents, Project settings, User management, Approvals, Organization; no Projects group', () => {
@@ -140,6 +149,7 @@ test('Pools and agents opens /agents, or /pools for a caller who cannot view age
 test('a global Admin with no project still reaches Projects, and no project screen shows', () => {
   const nav = sidebar(CATALOGUE, { global: all([...VIEWS, 'projects.create']), projects: {} }, undefined);
   assert.deepEqual(labels(nav), [
+    'Agents: Tasks',
     'Agents: Pools and agents',
     'Agents: Tokens',
     'Agents: Agent binaries',

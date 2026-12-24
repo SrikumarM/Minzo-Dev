@@ -15,6 +15,7 @@ const SCREENS = [
   ['Pipelines', '/p/web/pipelines'],
   ['Environments', '/p/web/environments'],
   ['Templates', '/templates'],
+  ['Tasks', '/agents/tasks'],
   ['Pools and agents', '/agents'],
   ['Tokens', '/agents/tokens'],
   ['Agent binaries', '/agents/binaries'],
@@ -59,11 +60,10 @@ test.describe('as admin', () => {
     }
   });
 
-  test('the sidebar has no Projects category and no Tasks, and the project switcher names the project', async ({ page }) => {
+  test('the sidebar has no Projects category, and the project switcher names the project', async ({ page }) => {
     await page.goto('/p/web');
     const nav = page.getByRole('navigation', { name: 'Main' });
     await expect(nav.getByRole('heading', { level: 2 })).toHaveText(['Delivery', 'Agents', 'Project settings', 'User management', 'Approvals', 'Organization', 'Backups']);
-    await expect(nav.getByRole('link', { name: 'Tasks' })).toHaveCount(0);
     await expect(nav.getByRole('combobox')).toHaveCount(0);
     await expect(nav.getByRole('list', { name: 'Projects' })).toHaveCount(0);
     // the switcher in the context bar lists the projects; admin.spec.js may have added one of its own

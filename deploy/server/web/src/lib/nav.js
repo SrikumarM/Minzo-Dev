@@ -23,6 +23,7 @@ const GROUPS = [
     items: [
       // Template libraries are global, like pools (ADR 0031).
       { screen: 'Templates', icon: 'templates', path: '/templates', routes: ['templates', 'template'] },
+      { screen: 'Tasks', icon: 'tasks', path: '/agents/tasks', routes: ['tasks'] },
       // Pools and agents opens the pools tab for a caller who cannot view agents (R7).
       { screen: 'Pools and agents', icon: 'agents', path: '/agents', without: ['agents.view', '/pools'], routes: ['agents', 'pools'] },
       { screen: 'Tokens', icon: 'tokens', path: '/agents/tokens', routes: ['regtokens'] },

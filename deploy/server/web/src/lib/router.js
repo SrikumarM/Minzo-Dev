@@ -33,6 +33,7 @@ const ROUTES = {
   // Roles in User management, everything installation-wide in Organization. The old /admin/* paths
   // redirect (moved, below). The API routes are unchanged: /api/regtokens and the rest keep their names.
   regtokens: '/agents/tokens',
+  tasks: '/agents/tasks',
   users: '/user-management/users',
   organization: '/organization',
   'sign-in': '/organization/sign-in',
@@ -152,11 +153,11 @@ const MOVED = {
 
 // redirect is where a moved path goes, else null: a retired address goes to its current one (MOVED),
 // the Approvals inbox became the Dashboard's reviews tab, so /approvals opens the Dashboard of the
-// last project on that tab (plan R81, KTD6), the removed Tasks screen opens the Guide, which lists
-// every task (M14d R20), and the project Templates screens open the global ones, where a library
+// last project on that tab (plan R81, KTD6), the old Tasks address opens the imported
+// tasks under Agents, and the project Templates screens open the global ones, where a library
 // keeps its id (ADR 0031).
 export function redirect(path, projects, last) {
-  if (path === '/tasks') return '/guide';
+  if (path === '/tasks') return '/agents/tasks';
   if (MOVED[path]) return MOVED[path];
   const old = path.match(/^\/p\/[^/]+(\/templates(?:\/\d+)?)$/);
   if (old) return old[1];

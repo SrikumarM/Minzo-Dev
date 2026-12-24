@@ -12,40 +12,20 @@
 // drawn in the page needs. Beside the page "On this page" follows the reader, code and headings
 // have a copy button, and the foot leads to the previous and the next page.
 // Guide links are plain same-origin links, which the shell sends through navigate; a link to a
-// heading on the page in view scrolls to it. The home also lists the imported plugin tasks, with an
-// Import button for tasks.import (ADR 0029).
+// heading on the page in view scrolls to it. Imported plugin tasks are on the Tasks screen (Agents).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronRight } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { byCategory, filterTasks, hits, neighbours, outline, plain } from '../lib/guide.js';
-import { startUploads } from '../lib/uploads.js';
 import { navigate, usePoll } from '../hooks.js';
-import { Chip } from '../ui/Chip.jsx';
 import { CopyButton } from '../ui/Copy.jsx';
-import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
-import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { H2, Panel } from '../ui/Panel.jsx';
 import { ROW, RULE, Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
-import { useFinished } from '../ui/UploadCard.jsx';
-
-// The plugin task table stacks below 640px: the name on its own row, then the rest beside it.
-const STACK = [
-  'max-sm:[&_thead]:hidden max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-[48px_minmax(0,1fr)] max-sm:[&_tr]:gap-x-3 max-sm:[&_tr]:gap-y-1',
-  'max-sm:[&_tr]:border-b max-sm:[&_tr]:border-rule max-sm:[&_tr]:py-3',
-  'max-sm:[&_td]:border-0 max-sm:[&_td]:px-0 max-sm:[&_td]:py-0 max-sm:[&_td:first-child]:col-span-full max-sm:[&_td:last-child]:col-start-2',
-].join(' ');
-
-// REGISTER lays out the plugin task table, which carries Kind and Version columns of its own.
-const REGISTER = [
-  '[&_table]:table-fixed [&_th:nth-child(1)]:w-[24%] [&_th:nth-child(2)]:w-[72px] [&_th:nth-child(4)]:w-[22%]',
-  '[&_td:first-child]:[overflow-wrap:anywhere] [&_td:first-child_a]:font-semibold [&_td:nth-child(2)]:text-ink-2',
-  STACK,
-].join(' ');
 
 // home is the Guide home as the user left it, with its search and category, which Back returns to.
 let home = '/guide';
@@ -53,7 +33,7 @@ let home = '/guide';
 const pagePath = (page, anchor) => '/guide/' + encodeURIComponent(page) + (anchor ? '#' + encodeURIComponent(anchor) : '');
 
 
-export default function Guide({ page, session }) {
+export default function Guide({ page }) {
   // The tree, the home and a page's foot all read the index, so it is fetched once here. The tree
   // stands beside the page once the content is 900px wide, so a task's inputs table keeps its room.
   const index = usePoll(() => api('/api/guide'));
@@ -65,7 +45,7 @@ export default function Guide({ page, session }) {
             <Tree index={index.data} page={page} />
           </nav>
         )}
-        <div className="min-w-0">{page ? <GuidePage page={page} index={index} /> : <GuideHome index={index} session={session} />}</div>
+        <div className="min-w-0">{page ? <GuidePage page={page} index={index} /> : <GuideHome index={index} />}</div>
       </div>
     </div>
   );
@@ -138,7 +118,7 @@ function Marked({ text, q }) {
   return hits(text, q).map((h, i) => (h.hit ? <mark key={i} className="rounded-[3px] bg-warn-tint text-inherit">{h.text}</mark> : h.text));
 }
 
-function GuideHome({ index, session }) {
+function GuideHome({ index }) {
   const asked = new URLSearchParams(location.search);
   const [text, setText] = useState(asked.get('q') ?? '');
   const [category, setCategory] = useState(asked.get('category') ?? '');
@@ -217,7 +197,6 @@ function GuideHome({ index, session }) {
                   </ul>
                 </section>
               ))}
-              {!q && !category && session?.can('tasks.view') && <PluginTasks mayImport={session.can('tasks.import')} />}
               {shown.length === 0 && docsShown.length === 0 ? (
                 <div className={RULE}>
                   <Empty
@@ -259,72 +238,6 @@ function GuideHome({ index, session }) {
         }}
       </Panel>
     </>
-  );
-}
-
-// PluginTasks lists the imported plugin tasks, the highest version of each major, from
-// GET /api/tasks; mayImport adds the Import task button.
-// shortcut: a plugin task has no Guide page with its inputs, render one from the stored manifest when plugin tasks are in wide use (TD-220)
-function PluginTasks({ mayImport }) {
-  const list = usePoll(() => api('/api/tasks'));
-  const [importing, setImporting] = useState(false);
-  useFinished('task', list.reload);
-  const plugins = (list.data?.items ?? []).filter((t) => t.plugin);
-  if (!plugins.length && !mayImport) return null;
-  return (
-    <section className="mb-[34px]" aria-labelledby="guide-plugins">
-      <div className="mb-2.5 flex items-center justify-between gap-3">
-        <h2 id="guide-plugins" className={H2}>
-          Plugin tasks
-          <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums">{plugins.length}</span>
-        </h2>
-        {mayImport && (
-          <button type="button" onClick={() => setImporting(true)}>
-            Import task
-          </button>
-        )}
-      </div>
-      {plugins.length === 0 ? (
-        <div className={RULE}>
-          <Empty>No plugin task is imported. Import a bundle zip with task.yaml at its root.</Empty>
-        </div>
-      ) : (
-        <div className={`${REGISTER} ${RULE}`}>
-          <Table label="Plugin tasks" head={['Task', 'Kind', 'Purpose', 'Version']}>
-            {plugins.map((t) => (
-              <tr key={`${t.name}@${t.version}`}>
-                <td>
-                  <span className="font-semibold">{`${t.name}@${t.version.split('.')[0]}`}</span>
-                  <span className="block text-sm text-ink-2">{t.friendlyName}</span>
-                </td>
-                <td>
-                  <Chip lamp="unknown">Plugin</Chip>
-                </td>
-                <td>{t.description}</td>
-                <td className="tabular-nums">{t.version}</td>
-              </tr>
-            ))}
-          </Table>
-        </div>
-      )}
-      {importing && <ImportTask onClose={() => setImporting(false)} />}
-    </section>
-  );
-}
-
-// ImportTask hands the bundle zip to the upload card in the corner (lib/uploads.js) and closes.
-function ImportTask({ onClose }) {
-  const [file, setFile] = useState(null);
-  const submit = () => {
-    startUploads([{ kind: 'task', name: file.name, size: file.size, url: '/api/tasks/import', type: 'application/zip', file }]);
-    onClose();
-  };
-  return (
-    <Dialog title="Import task" onClose={onClose} onSubmit={submit} submitLabel="Import task">
-      <Field label="Bundle" hint="A zip with task.yaml at its root, at most 100 MiB. A version imported once cannot be imported again.">
-        <input type="file" accept=".zip,application/zip" required onChange={(e) => setFile(e.target.files[0] ?? null)} />
-      </Field>
-    </Dialog>
   );
 }
 

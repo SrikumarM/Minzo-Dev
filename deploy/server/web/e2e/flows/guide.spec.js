@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Guide (U12) and the old Tasks address (M14d): looking up a task (F4), the status of a task with
-// and without its manifest (AE14), /tasks opening the Guide (AE12), a link out of the Guide shown as text (AE15), markup in a page shown as text
+// The Guide (U12): looking up a task (F4), the status of a task with
+// and without its manifest (AE14), a link out of the Guide shown as text (AE15), markup in a page shown as text
 // (R54), links that stay inside the SPA, the page tree, the drawn charts, and the screenshots of both screens (R9).
 import { test, expect, as, shot } from '../setup.mjs';
 
@@ -62,7 +62,7 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
   expect(await page.evaluate(() => window.spa)).toBe(true);
 });
 
-test('AE14: a task not in this build is left out, and /tasks opens the Guide, which lists FileCopy@1 with its link', async ({ page }) => {
+test('AE14: a task not in this build is left out, and the Guide lists FileCopy@1 with its link', async ({ page }) => {
   await page.goto('/guide');
   await expect(page.getByLabel('Availability')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'CloudPowerShell@1', exact: true })).toHaveCount(0);
@@ -76,11 +76,7 @@ test('AE14: a task not in this build is left out, and /tasks opens the Guide, wh
   await expect(page.getByText('125 of 125 pages')).toBeVisible();
 
 
-  // AE12: the Tasks screen is gone; its address opens the Guide, whose list has every task.
-  await page.goto('/tasks');
-  await expect(page).toHaveURL(/\/guide$/);
-  await expect(h1(page, 'Guide')).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tasks' })).toHaveCount(0);
+  // The built-in tasks stay in the Guide; /tasks opens the imported ones under Agents (tasks.spec.js).
   await expect(page.getByRole('link', { name: 'FileCopy@1', exact: true })).toHaveAttribute('href', '/guide/FileCopy');
   await expect(page.getByText('125 of 125 pages')).toBeVisible();
   await noSideScroll(page);

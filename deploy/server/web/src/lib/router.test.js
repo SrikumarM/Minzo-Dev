@@ -21,6 +21,7 @@ test('match finds every route of docs/web-ui.md section 1 and the extra routes',
     ['/organization/projects', 'projects', {}],
     ['/approval-requests', 'approval-requests', {}],
     ['/approval-requests/settings', 'approval-settings', {}],
+    ['/agents/tasks', 'tasks', {}],
     ['/guide', 'guide', {}],
     ['/guide/yaml-reference', 'guidePage', { page: 'yaml-reference' }],
     ['/connections/kinds', 'connection-kinds', {}],
@@ -74,7 +75,7 @@ test('AE23: /approvals redirects to the Dashboard of the last project, other pat
   assert.equal(redirect('/approvals', ['web', 'api'], 'api'), '/p/api?tab=reviews', 'on the tab it came for');
   assert.equal(redirect('/approvals', ['web', 'api'], 'gone'), '/p/web?tab=reviews');
   assert.equal(redirect('/approvals', [], null), '/', 'with no project there is no tab to open');
-  assert.equal(redirect('/tasks', ['web'], 'web'), '/guide', 'the removed Tasks screen opens the Guide');
+  assert.equal(redirect('/tasks', ['web'], 'web'), '/agents/tasks', 'the old Tasks address opens the imported tasks');
   assert.equal(redirect('/account', ['web'], 'web'), '/', 'My account became a popup; its old page opens home');
   assert.equal(redirect('/admin/users/sso', ['web'], 'web'), '/organization/sign-in', 'the old SSO tab opens the Sign-in tab under Organization preferences');
   assert.equal(redirect('/admin/users/mfa', ['web'], 'web'), '/organization/sign-in/two-step', 'the old MFA tab opens the Two-step tab');
