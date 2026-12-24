@@ -95,8 +95,9 @@ steps:
 ## The contract every task keeps
 
 - **Idempotent.** A task reads the current state first and changes only what differs. Running it twice in a row changes nothing the second time, except actions that are changes by nature, such as `restarted`.
-- **`changed` output.** Every task sets the output variable `changed` to `true` or `false`.
-- **`checkOnly` input.** A boolean, default `false`. When `true` the task logs each change as `Would ...`, makes none, and sets `changed` to what a real run would have changed.
+- **`changed` output.** Every task sets the output variable `changed` to `true` or `false`, also when it fails after a change.
+- **`checkOnly` input.** A boolean, default `false`. When `true` the task logs each change as `Would ...`, makes none, and sets `changed` to what a real run would have changed. LinuxWaitFor and WinWaitFor check once, do not wait, and log whether the condition holds now.
+- **Plain log text.** A task's own log lines, and the output of a program it runs, never start with `##`: a file name or program output cannot pass for a logging command.
 - **Errors.** A task that cannot do its job writes an error issue, sets the result to Failed and exits 1.
 - **Optional inputs mean "leave it".** An optional input left out keeps that part of the machine as it is.
 
