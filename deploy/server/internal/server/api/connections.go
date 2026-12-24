@@ -109,6 +109,9 @@ type connectionFields struct {
 
 var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "kubernetes", "ssh", "cloud", "generic"}
 
+// maxConnectionURL is far past any real host and path; a longer url is a paste gone wrong.
+const maxConnectionURL = 2048
+
 // apply checks b against the rules of docs/api/rest.md (/api/connections) and writes it over c,
 // sealing the secrets. A c without an ID is a new connection, whose auth is checked even when b
 // has none. It returns the audit data of what b sets; Audit writes the secrets as "***".
@@ -140,8 +143,8 @@ func (s *Server) apply(c *store.Connection, b connectionFields) (map[string]any,
 		// A cloud connection has no URL; its region is a task input (design D3).
 		c.URL = ""
 	default:
-		if _, err := gitprovider.CheckConnectionURL(c.URL); err != nil {
-			return nil, badRequest("url must be an https URL without user info, query or fragment")
+		if _, err := gitprovider.CheckConnectionURL(c.URL); err != nil || len(c.URL) > maxConnectionURL {
+			return nil, badRequest("url must be an https URL without user info, query or fragment, at most %d characters", maxConnectionURL)
 		}
 	}
 	if c.Kind == "cloud" {
@@ -168,6 +171,7 @@ func (s *Server) apply(c *store.Connection, b connectionFields) (map[string]any,
 		if b.Auth != nil {
 			a = *b.Auth
 		}
+		a.Token = strings.TrimSpace(a.Token) // a pasted token often brings spaces or a line break
 		if c.Kind == "cloud" {
 			if (a != gitprovider.Auth{Cloud: a.Cloud}) {
 				return nil, badRequest("a cloud connection's auth has only cloud fields")
@@ -312,6 +316,7 @@ func (s *Server) testConnection(c *call) error {
 	if _, err := gitprovider.CheckConnectionURL(b.URL); err != nil {
 		return badRequest("url must be an https URL without user info, query or fragment")
 	}
+	b.Auth.Token = strings.TrimSpace(b.Auth.Token)
 	if err := gitprovider.CheckAuth(b.Kind, b.Auth); err != nil {
 		return badRequest("%v", err)
 	}

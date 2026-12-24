@@ -24,6 +24,7 @@ func (s *Server) login(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
+	b.Username = strings.TrimSpace(b.Username) // usernames never hold spaces; a pasted one often does
 	if b.Username == "" || len(b.Username) > 256 || b.Password == "" {
 		return badRequest("username and password are required")
 	}

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,9 +21,42 @@ import (
 
 const maxBody = 1 << 20
 
-// decode reads the JSON object in the request body into v. Unknown fields, trailing data and
-// bodies over 1 MiB are rejected.
-func decode(c *call, v any) error { return readJSON(c.w, c.r, v) }
+// decode reads the JSON object in the request body into v. Unknown fields, trailing data, bodies
+// over 1 MiB and a NUL character in any string are rejected: PostgreSQL text and jsonb hold no NUL,
+// so it would fail the write as a 500.
+func decode(c *call, v any) error {
+	body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, maxBody))
+	var big *http.MaxBytesError
+	switch {
+	case errors.As(err, &big):
+		return badRequest("the request body is over %d MiB", big.Limit>>20)
+	case err != nil:
+		return badRequest("the body broke off: %v", err)
+	case nulEscape(body):
+		return badRequest("a text value holds a NUL character (\\u0000), which cannot be stored")
+	}
+	return unmarshal(bytes.NewReader(body), v)
+}
+
+// nulEscape reports whether the JSON text b holds the escape \u0000, not counting the text \\u0000.
+// A raw NUL byte is not valid JSON, so the decoder refuses that itself.
+func nulEscape(b []byte) bool {
+	esc := []byte(`\u0000`)
+	for i := 0; ; i++ {
+		j := bytes.Index(b[i:], esc)
+		if j < 0 {
+			return false
+		}
+		i += j
+		run := 0 // the backslashes ending at i; an odd run means the escape itself is not escaped
+		for k := i; k >= 0 && b[k] == '\\'; k-- {
+			run++
+		}
+		if run%2 == 1 {
+			return true
+		}
+	}
+}
 
 // decodeYAML is decode for a body that carries a pipeline file of up to ytree.MaxBytes; JSON writes
 // a line end and a quote as two bytes.

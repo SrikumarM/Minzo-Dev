@@ -53,7 +53,7 @@ Field names in the response examples follow the data model. The examples show th
 | CSRF | Login and the other routes that need no sign-in (a branding's logo image excepted), and every mutation (`POST`, `PUT`, `PATCH`, `DELETE`) authenticated by the session cookie, send `X-Requested-With: minzo`. Calls with an API token do not need it |
 | Permissions | Every route declares its permission, a catalogue id such as `runs.view` ([GET /api/permissions](#get-apipermissions)), checked by `rbac.Require`. See [../rbac.md](../rbac.md#enforcement) |
 | Own scope | A role grants a permission at All or at Own. At Own, a list keeps only the caller's own items, an item outside the caller's view scope answers `404 not_found` as if it did not exist, and an action on a visible item the caller does not own answers `403 own_scope` ([../rbac.md](../rbac.md#scopes-all-and-own)) |
-| Bodies | At most 1 MiB, also `400 bad_request` when larger; the routes that take a pipeline's YAML text to commit or keep as a draft, at most 41 MiB; a file upload names its own limit. Unknown fields are rejected with `400 bad_request` |
+| Bodies | At most 1 MiB, also `400 bad_request` when larger; the routes that take a pipeline's YAML text to commit or keep as a draft, at most 41 MiB; a file upload names its own limit. Unknown fields are rejected with `400 bad_request`, and so is a `\u0000` (NUL) character anywhere in the JSON; the agent API is not covered by this rule |
 | Names | A project, pool, environment or folder segment is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique without regard to case: a second name that differs only by case is `409 conflict` with the words "names ignore case". Wherever a request names one (a path, a `project` query or body field, an agent registration, a token's pools and environments, a plan's `pool:` and `environment:`), any case reaches the same object, and answers show the stored spelling |
 
 A typical script call:
@@ -2767,7 +2767,7 @@ X-Requested-With: minzo
 | `provider` | `cloud` only, create only. One of `aws`, `azure`, `oci`. Required on a cloud connection, refused on every other kind, and never changes: it decides which `auth.cloud` fields mean anything |
 | `defaultRegion` | `cloud` only. Optional default region; a task's `region` input overrides it. `""` or `null` clears it. Refused on every other kind |
 | `name` | 1 to 100 characters, unique in the project in any letter case, without a comma: a feed task input lists connection names separated by commas (TD-157) |
-| `url` | `https://` with a host, and no user info, query or fragment, on every kind but `ssh` and `cloud`. On `ssh` it is `ssh://<host>` or `ssh://<host>:<port>` (port 1 to 65535, default 22), with nothing else, and a host that does not start with `-`. A `cloud` connection has no `url`; any value sent is ignored and stored as `""` |
+| `url` | At most 2048 characters. `https://` with a host, and no user info, query or fragment, on every kind but `ssh` and `cloud`. On `ssh` it is `ssh://<host>` or `ssh://<host>:<port>` (port 1 to 65535, default 22), with nothing else, and a host that does not start with `-`. A `cloud` connection has no `url`; any value sent is ignored and stored as `""` |
 | `auth` | Write-only. Its shape depends on the kind (below); on create, a missing `auth` counts as `{}`. Any other field, or a missing required one, is `400 bad_request` |
 
 `auth` per kind:

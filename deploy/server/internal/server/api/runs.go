@@ -216,6 +216,9 @@ func (s *Server) queueRun(c *call) error {
 	if err := checkQueueBranch(b.Branch); err != nil {
 		return err
 	}
+	if _, ok := b.Variables[""]; ok {
+		return badRequest("a variable needs a name")
+	}
 	// AS5: a string is its text; any other JSON value is its JSON.
 	params := map[string]string{}
 	for k, raw := range b.Parameters {
