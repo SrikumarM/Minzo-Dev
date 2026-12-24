@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 139b88a0-ffc8-4ebe-a969-1be9935b707e
+name: LinuxUser
+version: 1.0.0
+friendlyName: Linux user
+description: Create, change or remove a local user account on the agent's machine, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: User name
+    required: true
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+  - name: uid
+    type: int
+    label: User id
+    helpMarkDown: Leave empty to let a new user take the next free id and to keep the id of an existing one.
+  - name: group
+    type: string
+    label: Primary group
+    helpMarkDown: A group name or id that exists already. Leave empty to keep the current one, or for a new user the system's default.
+  - name: groups
+    type: string
+    label: Other groups
+    helpMarkDown: Supplementary groups, separated by commas. Each must exist already.
+  - name: appendGroups
+    type: boolean
+    label: Keep other groups
+    default: true
+    helpMarkDown: true adds the user to the listed groups and keeps the others; false makes the listed groups the user's only supplementary groups. With no groups listed nothing changes.
+  - name: shell
+    type: string
+    label: Login shell
+    helpMarkDown: Such as /bin/bash or /usr/sbin/nologin. Leave empty to keep the current one.
+  - name: home
+    type: string
+    label: Home folder
+    helpMarkDown: Leave empty to keep the current one. A changed home is set in the account only; the old folder is not moved.
+  - name: createHome
+    type: boolean
+    label: Create the home folder
+    default: true
+    helpMarkDown: Used only when the user is created.
+  - name: system
+    type: boolean
+    label: System account
+    default: false
+    helpMarkDown: Used only when the user is created; it then takes an id from the system range.
+  - name: comment
+    type: string
+    label: Comment
+    helpMarkDown: The full name or description field. Leave empty to keep the current one.
+  - name: passwordHash
+    type: string
+    label: Password hash
+    helpMarkDown: A crypt hash, such as one from openssl passwd -6, not the password. Pass it from a secret variable. It is masked in the log and set only when it differs from the one in /etc/shadow, which needs root to read.
+  - name: removeHome
+    type: boolean
+    label: Remove the home folder
+    default: false
+    helpMarkDown: With state absent, also delete the user's home folder and mail spool.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

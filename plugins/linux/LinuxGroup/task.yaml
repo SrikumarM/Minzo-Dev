@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+id: dd976565-2a9e-4150-ae64-aee65425ed06
+name: LinuxGroup
+version: 1.0.0
+friendlyName: Linux group
+description: Create, change the id of, or remove a local group on the agent's machine, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Group name
+    required: true
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+  - name: gid
+    type: int
+    label: Group id
+    helpMarkDown: Leave empty to let a new group take the next free id and to keep the id of an existing one.
+  - name: system
+    type: boolean
+    label: System group
+    default: false
+    helpMarkDown: Used only when the group is created; it then takes an id from the system range.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]
