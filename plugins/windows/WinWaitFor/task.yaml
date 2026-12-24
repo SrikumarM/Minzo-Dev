@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 38920a85-3a82-4764-841b-c5fa31dc8d68
 name: WinWaitFor
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows wait for a port or file
 description: Wait until a TCP port opens or closes, or a file appears, disappears or holds a pattern, and fail when the timeout passes.
 category: Utility
@@ -38,7 +38,7 @@ inputs:
   - name: search
     type: string
     label: Pattern in the file
-    helpMarkDown: A regular expression (Go syntax) that must match somewhere in the file at path. Only with path state present.
+    helpMarkDown: A regular expression (Go syntax) that must match somewhere in the file at path; ^ and $ match at each line, whether it ends in LF or CRLF. Only with path state present.
   - name: timeout
     type: int
     label: Timeout in seconds

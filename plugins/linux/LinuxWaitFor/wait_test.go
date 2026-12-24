@@ -90,6 +90,20 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// ^ and $ match at each line, with LF or CRLF endings (the first run on agents timed out here).
+func TestSearchLineAnchors(t *testing.T) {
+	for _, nl := range []string{"\n", "\r\n"} {
+		path := filepath.Join(t.TempDir(), "conf")
+		if err := os.WriteFile(path, []byte("port=8080"+nl+"a=2"+nl), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		setup(t, map[string]string{"PATH": path, "SEARCH": "^a=2$", "TIMEOUT": "1"})
+		if err := run(); err != nil {
+			t.Errorf("%q endings: %v", nl, err)
+		}
+	}
+}
+
 func TestErrors(t *testing.T) {
 	tests := []struct {
 		name   string

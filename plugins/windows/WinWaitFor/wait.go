@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
@@ -73,14 +74,15 @@ func run() error {
 		if pathState == "absent" {
 			return errors.New("the input search needs path state present")
 		}
-		re, err := regexp.Compile(search)
+		// (?m): ^ and $ match at each line, as a log is searched line by line
+		re, err := regexp.Compile("(?m)" + search)
 		if err != nil {
 			return fmt.Errorf("the input search is not a valid regular expression: %w", err)
 		}
 		what = fmt.Sprintf("%s to contain a match for %q", path, search)
 		holds = func(time.Time) bool {
 			data, err := os.ReadFile(path)
-			return err == nil && re.Match(data)
+			return err == nil && re.Match(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
 		}
 	default:
 		exists := pathState != "absent"
