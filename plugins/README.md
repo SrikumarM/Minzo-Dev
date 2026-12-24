@@ -102,7 +102,7 @@ steps:
 
 ## Rules for a new task
 
-- **Own code only.** These tasks are written from scratch under Apache-2.0. Ansible is GPL-3.0: never copy its code or its documentation text. Similar input names are fine.
+- **Own code only.** These tasks are written from scratch under Apache-2.0. Never copy code or documentation text from tools under another licence, such as GPL-3.0. Similar input names are fine.
 - **Names.** `Linux<Thing>` or `Win<Thing>`, never the name of a built-in task (docs/tasks/README.md).
 - **Handler.** `process` with `target: bin/task` and `platforms: [linux-x64]`, or `target: bin/task.exe` and `platforms: [windows-x64]`. The import checks that the target is a file of the zip, so a Windows target names the `.exe`.
 - **Code.** Standard library first; `golang.org/x/sys` is the only other module. Keep the logic testable with the system calls faked, so `go test ./...` passes on any OS.
