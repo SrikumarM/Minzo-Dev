@@ -88,12 +88,45 @@ func (c *Compiler) Compile(ctx Context, src ytree.FileSource, r Resolver) Result
 	if exp.Tree != nil {
 		built := schema.Build(exp.Tree, checker{tasks: c.tasks, r: r}, &l)
 		if p := built.Plan; p != nil && !l.HasErrors() {
-			fill(p, ctx, exp)
-			res.Plan = p
+			if at, ok := nulAt(exp.Tree); ok {
+				l.Errorf(at, "this text holds a NUL character, which a pipeline cannot use")
+			} else {
+				fill(p, ctx, exp)
+				res.Plan = p
+			}
 		}
 	}
 	res.Diagnostics = withIncludes(l.Items(), exp.IncludedFrom)
+	for i := range res.Diagnostics {
+		// A message may quote a pipeline's NUL; the stored diagnostics (jsonb) cannot hold one.
+		res.Diagnostics[i].Message = strings.ReplaceAll(res.Diagnostics[i].Message, "\x00", `\0`)
+	}
 	return res
+}
+
+// nulAt is the place of the first key or scalar under n that holds a NUL: a YAML "\0" escape.
+// The stored plan (jsonb) cannot hold one, and the scheduler uses NUL to mark secrets.
+func nulAt(n *ytree.Node) (diag.Pos, bool) {
+	if n == nil {
+		return diag.Pos{}, false
+	}
+	if strings.ContainsRune(n.Value, 0) {
+		return n.Pos, true
+	}
+	for _, p := range n.Pairs {
+		if at, ok := nulAt(p.Key); ok {
+			return at, true
+		}
+		if at, ok := nulAt(p.Value); ok {
+			return at, true
+		}
+	}
+	for _, item := range n.Items {
+		if at, ok := nulAt(item); ok {
+			return at, true
+		}
+	}
+	return diag.Pos{}, false
 }
 
 // fill adds what the compiler, not the schema, knows: parameters, pins and templates used.

@@ -197,6 +197,10 @@ func (c *Catalog) parsePlugin(data []byte) (*Plugin, error) {
 	}
 	p.ID = strings.ToLower(p.ID)
 	bad := func(format string, a ...any) error { return fmt.Errorf("task.yaml: "+format, a...) }
+	// The manifest is stored as jsonb, which cannot hold a NUL; a YAML "\0" escape would make that a 500.
+	if j, err := json.Marshal(p); err != nil || bytes.Contains(j, []byte(`\u0000`)) {
+		return nil, bad("a text holds a NUL character, which a task cannot use")
+	}
 	switch {
 	case !uuidRule.MatchString(p.ID):
 		return nil, bad("id must be a UUID, such as 7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11")

@@ -206,6 +206,9 @@ func checkManifest(m *manifest) error {
 // Gated task, one that logs in to another machine, resolves only with AllowRemoteLogin.
 func (c *Catalog) Resolve(ref string) (*Task, error) {
 	name, ver, hasAt := strings.Cut(ref, "@")
+	if name == "" {
+		return nil, fmt.Errorf("task '%s' needs a task name and a major version, such as 'CommandLine@1'", ref)
+	}
 	major, err := strconv.Atoi(ver)
 	if !hasAt || err != nil || major < 1 {
 		if t := c.find(name, 0); t != nil {

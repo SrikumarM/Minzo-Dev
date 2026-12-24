@@ -936,6 +936,15 @@ func (b *builder) checkout(s *plan.Step, f map[string]*ytree.Node, value *ytree.
 				s.Checkout = map[string]string{}
 			}
 			s.Checkout[k] = b.text(v, k)
+			if strings.Contains(s.Checkout[k], "$(") {
+				continue // a runtime variable; the agent checks the value it expands to
+			}
+			switch k {
+			case "clean", "persistCredentials", "workspaceRepo":
+				b.boolean(v, false)
+			case "fetchDepth":
+				b.number(v, 0)
+			}
 		}
 	}
 	if v := f["fetchTags"]; v != nil && strings.EqualFold(s.Checkout["fetchTags"], "true") {

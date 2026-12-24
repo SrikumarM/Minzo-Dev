@@ -5,6 +5,7 @@ package tasks
 import (
 	"cmp"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"minzo.dev/minzo/internal/pipeline/diag"
@@ -41,7 +42,11 @@ func (t *Task) CheckInputs(in []InputValue, at diag.Pos, pipelineAliases []strin
 			continue
 		}
 		vals[def] = v.Value
-		if def.Unsupported != "" {
+		// A NUL cannot reach a command line, a path or the stored plan (jsonb), and the scheduler
+		// uses it to mark secrets, so no input may hold one.
+		if strings.ContainsRune(v.Value, 0) {
+			l.Errorf(v.ValuePos, "input '%s' of task '%s' holds a NUL character, which no input accepts", def.Name, ref)
+		} else if def.Unsupported != "" {
 			l.Errorf(v.KeyPos, "input '%s' of task '%s' is not supported: %s", def.Name, ref, def.Unsupported)
 		} else {
 			checkValue(def, v, pipelineAliases, l)
@@ -94,7 +99,7 @@ func ConnectionNames(value string) []string {
 	return out
 }
 
-// checkValue checks a pickList or boolean value. A value with a $( macro is only known at run
+// checkValue checks a pickList, boolean or int value. A value with a $( macro is only known at run
 // time, so it is not checked.
 func checkValue(def *Input, v InputValue, pipelineAliases []string, l *diag.List) {
 	if strings.Contains(v.Value, "$(") {
@@ -113,6 +118,12 @@ func checkValue(def *Input, v InputValue, pipelineAliases []string, l *diag.List
 		opts = def.Options
 	case "boolean":
 		opts = []string{"true", "false"}
+	case "int":
+		// The same rule a plugin manifest's int default meets; the runner checks the range.
+		if _, err := strconv.Atoi(strings.TrimSpace(v.Value)); err != nil && strings.TrimSpace(v.Value) != "" {
+			l.Errorf(v.ValuePos, "input '%s' must be a whole number, not '%s'", def.Name, v.Value)
+		}
+		return
 	default:
 		return
 	}
