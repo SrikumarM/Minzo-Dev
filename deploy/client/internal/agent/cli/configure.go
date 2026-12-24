@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,9 +13,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"minzo.dev/minzo/internal/agent"
 	"minzo.dev/minzo/internal/agent/product"
@@ -27,11 +31,36 @@ import (
 var (
 	registerAttempts = 5
 	retryDelay       = time.Second
+	registerTimeout  = 30 * time.Second
 	hostname         = os.Hostname
 )
 
+// tokenLike matches a registration token in any message configure prints, such as a token typed
+// where another flag's value or a stray argument was expected.
+var tokenLike = regexp.MustCompile(`mz_[A-Za-z0-9_-]+`)
+
+// redacting hides registration tokens in what it writes.
+type redacting struct{ w io.Writer }
+
+func (r redacting) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(r.w, tokenLike.ReplaceAllString(string(p), "mz_***")); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// notFromServer reports whether a registration answer cannot be the server's agent API: not JSON,
+// or an error page without the API's error code, such as a proxy's or a web page's 404.
+func notFromServer(err error) bool {
+	var se *json.SyntaxError
+	var te *json.UnmarshalTypeError
+	var ae *agent.APIError
+	return errors.As(err, &se) || errors.As(err, &te) || errors.As(err, &ae) && ae.Code == "" && ae.Status < 500
+}
+
 // configure registers this machine and writes agent.json and agent.key.
 func configure(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	stderr = redacting{stderr}
 	fs := flag.NewFlagSet("configure", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	server := fs.String("url", "", "server URL, https://")
@@ -75,14 +104,17 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 			fmt.Fprintf(stderr, "%s configure: cannot read --token-file: %v\n", product.Exe(), err)
 			return exitUsage
 		}
-		tok = strings.TrimSpace(string(b))
+		if tok = strings.TrimSpace(string(b)); tok == "" {
+			fmt.Fprintf(stderr, "%s configure: --token-file %s is empty; put the registration token (mz_...) in it\n", product.Exe(), *tokenFile)
+			return exitUsage
+		}
 	}
 	if tok == "" {
 		tok = strings.TrimSpace(getenv("MINZO_TOKEN"))
 	}
 	switch {
 	case fs.NArg() > 0:
-		fmt.Fprintf(stderr, "%s configure: unexpected argument %q\n", product.Exe(), fs.Arg(0))
+		fmt.Fprintf(stderr, "%s configure: unexpected argument %q; every value needs its flag before it, such as --pool NAME\n", product.Exe(), fs.Arg(0))
 		return exitUsage
 	case *server == "" || tok == "" || *pool == "":
 		fmt.Fprintln(stderr, product.Exe()+" configure: --url, a token (--token, --token-file or MINZO_TOKEN) and --pool are required")
@@ -90,17 +122,38 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	case *noEnv && len(envNames) > 0:
 		fmt.Fprintln(stderr, product.Exe()+" configure: --no-env cannot be combined with --env")
 		return exitUsage
+	case strings.ContainsFunc(tok, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || strings.ContainsRune("\"'`", r)
+	}):
+		// Never echoed: the server would only answer 401, which does not say the paste was wrong.
+		fmt.Fprintln(stderr, product.Exe()+" configure: the token has quotes, spaces or line breaks in it; give only the mz_... value")
+		return exitUsage
+	case strings.TrimSpace(*work) == "":
+		fmt.Fprintln(stderr, product.Exe()+" configure: --work is empty; give a folder, or leave the flag out for the default")
+		return exitUsage
 	}
 	fail := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, product.Exe()+" configure: "+format+"\n", a...)
 		return exitFailed
 	}
 	u, err := url.Parse(*server)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return fail("--url %q must be an https:// URL", *server)
-	}
-	if u.Scheme == "http" && !*insecure {
+	switch {
+	case strings.TrimSpace(*server) != *server:
+		return fail("--url %q has a space before or after it; remove it", *server)
+	case err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http"):
+		return fail("--url %q must be an https:// URL, such as https://ci.example.com or https://10.0.0.5:8443", *server)
+	case u.Scheme == "http" && !*insecure:
 		return fail("--url must be https://; --insecure-dev allows http:// for development only")
+	case u.User != nil:
+		// It would be saved in agent.json and logged at every start.
+		return fail("--url must not hold a user name or password; the token is the only credential")
+	case u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(*server, "?") || strings.HasSuffix(*server, "#"):
+		return fail("--url must not have a ? or # part; give only the server's address")
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return fail("--url port %s is not a port; use a number from 1 to 65535", p)
+		}
 	}
 	if *name == "" {
 		h, err := hostname()
@@ -147,16 +200,24 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	var reg protocol.RegisterResponse
 	delay := retryDelay
 	for attempt := 1; ; attempt++ {
-		reg, err = c.Register(context.Background(), req)
-		if err == nil || !agent.Retryable(err) || attempt == registerAttempts {
+		ctx, cancel := context.WithTimeout(context.Background(), registerTimeout)
+		reg, err = c.Register(ctx, req)
+		cancel()
+		if err == nil || !agent.Retryable(err) || notFromServer(err) || attempt == registerAttempts {
 			break
 		}
 		fmt.Fprintf(stderr, "%s configure: %v; retrying in %v\n", product.Exe(), err, delay)
 		time.Sleep(delay)
 		delay *= 2
 	}
-	if err != nil {
+	const checkURL = "the answer did not come from the server's agent API: check that --url is the server's address, such as https://ci.example.com"
+	switch {
+	case err != nil && notFromServer(err):
+		return fail("registration failed: %v; %s", err, checkURL)
+	case err != nil:
 		return fail("registration failed: %v", err)
+	case reg.AgentID == 0: // agent.json without an id is a config run cannot start from
+		return fail("registration failed: no agent id in the answer; %s", checkURL)
 	}
 
 	cfg := agent.Config{URL: strings.TrimSuffix(*server, "/"), AgentID: reg.AgentID, PoolID: reg.PoolID, Name: *name, Pool: *pool, Work: *work,

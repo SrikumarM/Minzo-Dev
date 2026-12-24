@@ -655,6 +655,9 @@ MINZO_TOKEN=mz_xxx minzo-client configure --url https://ci.example --pool window
 ```
 
 The token comes from `--token`, then `--token-file`, then the `MINZO_TOKEN` environment variable.
+An empty `--token-file` is an error and does not fall back to `MINZO_TOKEN`. A token with quotes,
+spaces or line breaks in it is refused, and so is a `--url` with a user name, password, `?` or `#`
+part.
 
 | Flag | Required | Description |
 |---|---|---|

@@ -294,9 +294,9 @@ They are a thin wrapper over the OS tools below.
 
 What `configure` does:
 
-1. Resolves the token: `--token` if set, else `--token-file`, else `MINZO_TOKEN`. Checks the flags. It refuses an `http://` URL without `--insecure-dev`, and a host name that breaks the name rule when `--name` is not given.
+1. Resolves the token: `--token` if set, else `--token-file`, else `MINZO_TOKEN`. An empty `--token-file` is an error; it does not fall back to `MINZO_TOKEN`. Checks the flags. It refuses an `http://` URL without `--insecure-dev`, and a host name that breaks the name rule when `--name` is not given. It also refuses: a token with quotes, spaces or line breaks in it; an empty `--work`; a URL with spaces around it, a user name or password, a `?` or `#` part, or a port outside 1–65535. A token (`mz_…`) that shows up in any message it prints is masked as `mz_***`.
 2. Creates the config folder and the work folder, and checks that it can write the config folder. A failure here stops it before it spends a token use. On Windows it also protects both folders ([Credentials storage](#credentials-storage)).
-3. Calls `POST /api/agent/v1/register`. A network error or a `5xx` answer is retried, up to 5 attempts, waiting 1 s and doubling. Any other error stops it with the server's message.
+3. Calls `POST /api/agent/v1/register`. A network error or a `5xx` answer is retried, up to 5 attempts, waiting 1 s and doubling. Any other error stops it with the server's message. An answer that is not from the agent API (not JSON, or a web page's error such as a proxy's 404) is not retried: it stops with a hint to check `--url`. Each attempt times out after 30 s.
 4. Writes `agent.json`, `agent.key` and `env.json`, and creates an empty `.env` unless one exists. If this fails after registration, configure again.
 
 Exit codes of `minzo-client`:
