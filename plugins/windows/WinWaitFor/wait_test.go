@@ -61,7 +61,8 @@ func TestPortTimesOut(t *testing.T) {
 
 func TestFileAppears(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ready")
-	setup(t, map[string]string{"PATH": path, "TIMEOUT": "100", "SLEEP": "1"})
+	// The server sends every input's default, so host, portState and pathState always arrive set.
+	setup(t, map[string]string{"PATH": path, "TIMEOUT": "100", "SLEEP": "1", "HOST": "127.0.0.1", "PORTSTATE": "started", "PATHSTATE": "present"})
 	go func() { time.Sleep(50 * time.Millisecond); os.WriteFile(path, nil, 0o644) }()
 	if err := run(); err != nil {
 		t.Fatal(err)

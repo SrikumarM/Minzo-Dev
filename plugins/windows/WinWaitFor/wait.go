@@ -63,10 +63,6 @@ func run() error {
 	switch {
 	case (task.Input("port") != "") == (path != ""):
 		return errors.New("give either the input port or the input path")
-	case path != "" && (task.Input("host") != "" || task.Input("portState") != ""):
-		return errors.New("the inputs host and portState need the input port, not the input path")
-	case path == "" && task.Input("pathState") != "":
-		return errors.New("the input pathState needs the input path, not the input port")
 	case path == "" && net.ParseIP(host) == nil && !hostName.MatchString(host):
 		return fmt.Errorf("the input host is %q; give a host name or an IP address", host)
 	case path == "" && (port < 1 || port > 65535):
