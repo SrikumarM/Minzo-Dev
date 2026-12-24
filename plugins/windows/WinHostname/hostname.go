@@ -99,8 +99,11 @@ func rename(r *task.Run, name string, open opener) error {
 		}
 	}
 	restart := active != name
-	if restart {
-		task.Warning(fmt.Sprintf("The computer is named %s until the next restart; this task does not restart the machine", active))
+	// A rename that is already pending needs the restart now; one that check only would make needs it after a real run.
+	if restart && (!r.CheckOnly || pending == name) {
+		task.Warning(fmt.Sprintf("A restart is needed for the new computer name %s to take effect; this task does not restart the machine", name))
+	} else if restart {
+		task.Log("A real run would need a restart afterwards")
 	}
 	task.SetOutput("restartNeeded", strconv.FormatBool(restart))
 	return nil

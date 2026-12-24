@@ -91,7 +91,8 @@ func (netGroups) Delete(name string) error {
 
 func (netGroups) Members(name string) ([]member, error) {
 	var buf *byte
-	var read, total, resume uint32
+	var read, total uint32
+	var resume uintptr // PDWORD_PTR: 8 bytes on x64
 	rc, _, _ := netLocalGroupGetMembers.Call(0, uintptr(unsafe.Pointer(ptr(name))), 2, uintptr(unsafe.Pointer(&buf)),
 		maxPreferredLength, uintptr(unsafe.Pointer(&read)), uintptr(unsafe.Pointer(&total)), uintptr(unsafe.Pointer(&resume)))
 	if err := netErr(rc, "list the members of %s", name); err != nil {

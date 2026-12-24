@@ -19,8 +19,9 @@ type fakeUser struct {
 }
 
 type fakeUsers struct {
-	u     map[string]*fakeUser
-	calls []string
+	u      map[string]*fakeUser
+	calls  []string
+	logons int // password tests, kept apart from calls as they change nothing
 }
 
 func (f *fakeUsers) Get(n string) (account, bool, error) {
@@ -44,7 +45,10 @@ func (f *fakeUsers) SetPassword(n, p string) error {
 	f.calls = append(f.calls, "password")
 	return nil
 }
-func (f *fakeUsers) PasswordMatches(n, p string) (bool, error) { return f.u[n].password == p, nil }
+func (f *fakeUsers) PasswordMatches(n, p string) (bool, error) {
+	f.logons++
+	return f.u[n].password == p, nil
+}
 func (f *fakeUsers) Delete(n string) error {
 	delete(f.u, n)
 	f.calls = append(f.calls, "delete")
@@ -120,6 +124,26 @@ func TestRun(t *testing.T) {
 				t.Errorf("second run changed %v calls %v err %v", again.Changed, f.calls, err)
 			}
 		})
+	}
+}
+
+// TestCheckOnlyMakesNoLogon: a failed test logon counts toward the lockout, so check only never tests the password.
+func TestCheckOnlyMakesNoLogon(t *testing.T) {
+	var log bytes.Buffer
+	task.Out = &log
+	t.Setenv("INPUT_NAME", "builder")
+	t.Setenv("INPUT_PASSWORD", "new")
+	t.Setenv("INPUT_UPDATEPASSWORD", "always")
+	f := newFake()
+	r := &task.Run{CheckOnly: true}
+	if err := run(r, func() (users, error) { return f, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if f.logons != 0 || r.Changed || !strings.Contains(log.String(), "does not test the password of builder") {
+		t.Errorf("logons %d changed %v, log:\n%s", f.logons, r.Changed, log.String())
+	}
+	if err := run(&task.Run{}, func() (users, error) { return f, nil }); err != nil || f.logons != 1 || f.u["builder"].password != "new" {
+		t.Errorf("real run: err %v logons %d password %q", err, f.logons, f.u["builder"].password)
 	}
 }
 

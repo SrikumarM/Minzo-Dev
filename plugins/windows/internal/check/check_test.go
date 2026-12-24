@@ -39,3 +39,12 @@ func TestLine(t *testing.T) {
 		t.Errorf("printable text: %v", err)
 	}
 }
+
+func TestAccountCountsCharacters(t *testing.T) {
+	if err := Account("name", strings.Repeat("é", 20), 20); err != nil {
+		t.Errorf("20 characters (40 bytes) refused: %v", err)
+	}
+	if Account("name", strings.Repeat("é", 21), 20) == nil {
+		t.Error("21 characters accepted")
+	}
+}

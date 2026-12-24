@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 1c1bb4d6-3ac5-4e59-ad22-d08147f14bc2
 name: WinShare
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows file share
 description: Create, change or remove an SMB file share on the agent's machine, changing only the settings and access entries that differ.
 category: Deploy

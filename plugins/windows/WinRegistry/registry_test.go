@@ -104,6 +104,8 @@ func TestRun(t *testing.T) {
 		{"same number as qword is a change", map[string]string{"PATH": `HKCU\Software\App`, "NAME": "Port", "TYPE": "qword", "DATA": "8080"}, false, "set Port=qword:8080", true},
 		{"default value", map[string]string{"PATH": `HKCU\Software\App`, "NAME": "(default)", "DATA": "hello"}, false, "", false},
 		{"string kept exactly", map[string]string{"PATH": `HKCU\Software\App`, "NAME": "(Default)", "DATA": "hello "}, false, "set =string:hello ", true},
+		{"the final line break of a block is dropped", map[string]string{"PATH": `HKCU\Software\App`, "NAME": "(Default)", "DATA": "hello\n"}, false, "", false},
+		{"the final CRLF of a block is dropped", map[string]string{"PATH": `HKCU\Software\App`, "NAME": "Dir", "DATA": "C:\\Tools\r\n"}, false, `set Dir=string:C:\Tools`, true},
 		{"value in a new key", map[string]string{"PATH": `HKCU\Software\X`, "NAME": "Dir", "TYPE": "expandstring", "DATA": `%TEMP%\x`}, false, `create Software\X|set Dir=expandstring:%TEMP%\x`, true},
 		{"multistring", map[string]string{"PATH": `HKCU\Software\App`, "NAME": "List", "TYPE": "multistring", "DATA": "a, b\r\n\r\nc\n"}, false, "set List=multistring:a, b\nc", true},
 		{"binary", map[string]string{"PATH": `HKCU\Software\App`, "NAME": "Blob", "TYPE": "binary", "DATA": "0x01,A2 ff"}, false, "set Blob=binary:01a2ff", true},

@@ -132,7 +132,10 @@ func run(r *task.Run, open func() (users, error)) error {
 				return err
 			}
 		}
-		if password != "" && update == "always" {
+		if password != "" && update == "always" && r.CheckOnly {
+			// The test is a real logon, and a failed one counts toward the lockout, so check only never makes it.
+			task.Warning(fmt.Sprintf("Check only does not test the password of %s, as a failed test logon counts toward the account lockout; a real run tests it and sets it if it differs", name))
+		} else if password != "" && update == "always" {
 			same, err := u.PasswordMatches(name, password)
 			if err != nil {
 				return err

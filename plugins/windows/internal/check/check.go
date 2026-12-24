@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Line fails when v, the value of input, holds a control character such as a new line or a tab.
@@ -60,7 +61,7 @@ func device(seg string) bool {
 // Account fails when v, a local user or group name given in input, holds a character Windows refuses in
 // one or a control character, is only dots and spaces, or is longer than max characters.
 func Account(input, v string, max int) error {
-	if strings.ContainsAny(v, `\/[]:|<>+=;?*,"@`) || Line(input, v) != nil || len(v) > max || strings.Trim(v, ". ") == "" {
+	if strings.ContainsAny(v, `\/[]:|<>+=;?*,"@`) || Line(input, v) != nil || utf8.RuneCountInString(v) > max || strings.Trim(v, ". ") == "" {
 		return fmt.Errorf(`the input %s holds %q, which is not valid: at most %d characters, none of \ / [ ] : | < > + = ; ? * , " @ or a control character, and not only dots and spaces`, input, v, max)
 	}
 	return nil

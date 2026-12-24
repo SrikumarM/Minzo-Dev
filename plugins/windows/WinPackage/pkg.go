@@ -191,7 +191,10 @@ func installer(src, state string) (isURL, msi bool, err error) {
 		if u.Host == "" || u.User != nil {
 			return false, false, fmt.Errorf("the input path is %q; a URL needs a host and no user name or password in it", u.Redacted())
 		}
-		isURL, name = true, path.Base(u.Path)
+		if name, err = urlFile(u); err != nil {
+			return false, false, err
+		}
+		isURL = true
 	} else if err := check.Path("path", src); err != nil {
 		return false, false, err
 	}
@@ -204,9 +207,23 @@ func installer(src, state string) (isURL, msi bool, err error) {
 	return false, false, fmt.Errorf("the input path is %q; it must name a .msi or .exe file", src)
 }
 
+// urlFile is the file name at the end of an installer URL. The path is percent-decoded, so %5C
+// gives a \ that Windows reads as a folder break: such a name could leave the download folder.
+func urlFile(u *url.URL) (string, error) {
+	name := path.Base(u.Path)
+	if name == "." || name == ".." || name == "/" || strings.ContainsAny(name, `\:`) {
+		return "", fmt.Errorf("the input path is %q; the URL must end in a plain file name, without \\ or :", u.Redacted())
+	}
+	return name, nil
+}
+
 // download saves an https URL into a new folder under dir, following https redirects only.
 func download(rawURL, dir string) (string, error) {
 	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", err
+	}
+	name, err := urlFile(u)
 	if err != nil {
 		return "", err
 	}
@@ -228,7 +245,7 @@ func download(rawURL, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	file := filepath.Join(sub, path.Base(u.Path))
+	file := filepath.Join(sub, name)
 	f, err := os.Create(file)
 	if err != nil {
 		return "", err

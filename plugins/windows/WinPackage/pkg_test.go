@@ -114,6 +114,7 @@ func TestRunErrors(t *testing.T) {
 		{"without \\ or /", map[string]string{"PATH": msi, "PRODUCTID": `a\b`}, nil, 0, ""},
 		{"path is required", map[string]string{"PRODUCTID": code}, nil, 0, ""},
 		{"must start with https", map[string]string{"PATH": "http://x.test/a.msi", "PRODUCTID": code}, nil, 0, ""},
+		{"plain file name", map[string]string{"PATH": "https://x.test/a/..%5C..%5Cevil.msi", "PRODUCTID": code}, nil, 0, ""},
 		{"must name a .msi or .exe", map[string]string{"PATH": "https://x.test/a.zip", "PRODUCTID": code}, nil, 0, ""},
 		{"cannot be read", map[string]string{"PATH": filepath.Join(dir, "none.msi"), "PRODUCTID": code}, nil, 0, ""},
 		{"not an integer", map[string]string{"PATH": msi, "PRODUCTID": code, "EXPECTEDRETURNCODES": "0,ok"}, nil, 0, ""},
@@ -159,6 +160,9 @@ func TestDownload(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(file); filepath.Base(file) != "app.msi" || string(b) != "msi bytes" {
 		t.Errorf("file %s holds %q", file, b)
+	}
+	if _, err := download(srv.URL+"/x/..%5C..%5Cevil.msi", t.TempDir()); err == nil || !strings.Contains(err.Error(), "plain file name") {
+		t.Errorf("err %v, want a refused file name", err)
 	}
 	if _, err := download(srv.URL+"/redirect.msi", t.TempDir()); err == nil || !strings.Contains(err.Error(), "refusing the redirect") {
 		t.Errorf("err %v, want a refused redirect", err)

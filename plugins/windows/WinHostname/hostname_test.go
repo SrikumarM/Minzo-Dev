@@ -60,6 +60,8 @@ func TestRename(t *testing.T) {
 		{"a change of case is a change", "mz-build", "mz-build", false, "MZ-BUILD", false, "set MZ-BUILD", true, "true"},
 		{"checkOnly changes nothing", "DESKTOP-1", "DESKTOP-1", false, "MZ-BUILD", true, "", true, "true"},
 		{"checkOnly already named", "MZ-BUILD", "MZ-BUILD", false, "MZ-BUILD", true, "", false, "false"},
+		{"checkOnly already pending", "DESKTOP-1", "MZ-BUILD", false, "MZ-BUILD", true, "", false, "true"},
+		{"checkOnly back to the active name", "MZ-BUILD", "MZ-OTHER", false, "MZ-BUILD", true, "", true, "false"},
 		{"domain machine already named", "MZ-BUILD", "MZ-BUILD", true, "MZ-BUILD", false, "", false, "false"},
 		{"domain machine already pending", "DESKTOP-1", "MZ-BUILD", true, "MZ-BUILD", false, "", false, "true"},
 	}
@@ -82,8 +84,13 @@ func TestRename(t *testing.T) {
 			if want := "restartNeeded;isOutput=true]" + tt.restart; !strings.Contains(out.String(), want) {
 				t.Errorf("output lacks %q:\n%s", want, out.String())
 			}
-			if tt.restart == "true" && !strings.Contains(out.String(), "does not restart the machine") {
-				t.Errorf("no restart warning:\n%s", out.String())
+			// Check only warns of a restart only for a rename already pending; one it would make is a plain log line.
+			wouldRename := tt.checkOnly && tt.changed
+			if warned := strings.Contains(out.String(), "A restart is needed for the new computer name MZ-BUILD to take effect%3B this task does not restart the machine"); warned != (tt.restart == "true" && !wouldRename) {
+				t.Errorf("restart warning %v:\n%s", warned, out.String())
+			}
+			if logged := strings.Contains(out.String(), "A real run would need a restart afterwards"); logged != (tt.restart == "true" && wouldRename) {
+				t.Errorf("would-restart line %v:\n%s", logged, out.String())
 			}
 			if tt.checkOnly && tt.changed && !strings.Contains(out.String(), "Would rename the computer to MZ-BUILD") {
 				t.Errorf("checkOnly does not say what it would do:\n%s", out.String())

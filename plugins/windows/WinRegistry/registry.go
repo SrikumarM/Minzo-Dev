@@ -137,8 +137,8 @@ func run(r *task.Run, open opener) error {
 	if err != nil {
 		return err
 	}
-	// Strings are compared exactly, so the data is read without the trimming task.Input does.
-	data := os.Getenv("INPUT_DATA")
+	// Strings are compared exactly, so only the line break a multi-line box or a YAML block adds at the end is dropped.
+	data := strings.TrimRight(os.Getenv("INPUT_DATA"), "\r\n")
 	var want value
 	if state != "absent" && name != "" {
 		if want, err = parseValue(typ, data); err != nil {
