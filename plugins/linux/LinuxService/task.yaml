@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 4a51a097-4bf6-41d3-aa93-03aeb66c18f4
+name: LinuxService
+version: 1.0.0
+friendlyName: Linux service (systemd)
+description: Start, stop, restart, reload, enable or disable a systemd unit on the agent's machine, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Unit name
+    required: true
+    helpMarkDown: The systemd unit, such as nginx or nginx.service.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      started: Started
+      stopped: Stopped
+      restarted: Restarted
+      reloaded: Reloaded
+    helpMarkDown: Leave empty to keep the current state. Restarted and reloaded always count as a change.
+  - name: enabled
+    type: boolean
+    label: Start at boot
+    helpMarkDown: true enables the unit, false disables it; leave it out to keep the current setting.
+  - name: daemonReload
+    type: boolean
+    label: Reload systemd's unit files first
+    default: false
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 020ce19b-46ae-43a1-adad-114703f64bc6
+name: WinService
+version: 1.0.0
+friendlyName: Windows service
+description: Start, stop or restart a Windows service on the agent's machine and set its start mode, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Service name
+    required: true
+    helpMarkDown: The service's key name, such as Spooler, not its display name.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      started: Started
+      stopped: Stopped
+      restarted: Restarted
+    helpMarkDown: Leave empty to keep the current state. Restarted always counts as a change.
+  - name: startMode
+    type: pickList
+    label: Start mode
+    options:
+      auto: Automatic
+      delayed: Automatic (delayed start)
+      manual: Manual
+      disabled: Disabled
+    helpMarkDown: Leave empty to keep the current start mode.
+  - name: timeout
+    type: int
+    label: Timeout in seconds
+    default: 60
+    helpMarkDown: How long to wait for the service to start or stop.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]
