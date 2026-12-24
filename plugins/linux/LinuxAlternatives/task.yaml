@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+id: fe7f88df-0c26-405f-9b3c-95cc75fce3af
+name: LinuxAlternatives
+version: 1.0.0
+friendlyName: Linux alternatives (default program)
+description: Pick which program an alternatives group such as java or editor points to, adding or removing an alternative, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Group name
+    required: true
+    helpMarkDown: The alternatives group, such as java or editor. Letters, digits and _ . + -, not starting with -.
+  - name: path
+    type: string
+    label: Program path
+    helpMarkDown: The absolute path of the alternative, such as /usr/lib/jvm/java-21-openjdk-amd64/bin/java. Required unless state is auto; it must exist for selected and present.
+  - name: link
+    type: string
+    label: Generic link
+    helpMarkDown: The absolute link the group provides, such as /usr/bin/java. Needed only when the group is new; an existing group keeps its link.
+  - name: priority
+    type: int
+    label: Priority
+    helpMarkDown: The priority of an alternative this task adds, 0 or more; leave empty for 50. The priority of an alternative that already exists is not changed.
+  - name: state
+    type: pickList
+    label: State
+    default: selected
+    options:
+      selected: Selected (add it if missing and make it the default)
+      present: Present (add it if missing, keep the current default)
+      auto: Automatic (the highest priority wins)
+      absent: Absent (remove this alternative)
+    helpMarkDown: What to do with the alternative.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

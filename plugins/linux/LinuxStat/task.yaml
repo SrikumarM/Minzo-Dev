@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+id: f4d1c519-a644-420e-a1c7-898a740516b8
+name: LinuxStat
+version: 1.0.0
+friendlyName: Linux path facts
+description: Read the type, size, owner, mode, time and optional checksum of a path on the agent's machine into output variables, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: string
+    label: Path
+    required: true
+    helpMarkDown: The absolute path to read, such as /etc/app/app.conf.
+  - name: follow
+    type: boolean
+    label: Follow symbolic links
+    default: true
+    helpMarkDown: true reads what a link points to; false reads the link itself. linkTarget is set either way.
+  - name: checksum
+    type: pickList
+    label: Checksum
+    options:
+      none: None
+      sha256: SHA-256
+      sha1: SHA-1
+      md5: MD5
+    default: none
+    helpMarkDown: A checksum of a regular file's content, in hex. Not computed for folders, links read with follow false, or other types.
+  - name: maxSize
+    type: int
+    label: Largest file to checksum, in bytes
+    default: 1073741824
+    helpMarkDown: The task fails rather than read a larger file for its checksum. The default is 1 GiB.
+  - name: failIfMissing
+    type: boolean
+    label: Fail if the path is missing
+    default: false
+    helpMarkDown: false sets exists to false and leaves the other outputs empty; true fails the step.
+outputs:
+  - name: changed
+  - name: exists
+  - name: type
+  - name: size
+  - name: mode
+  - name: owner
+  - name: group
+  - name: uid
+  - name: gid
+  - name: mtime
+  - name: linkTarget
+  - name: checksum
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

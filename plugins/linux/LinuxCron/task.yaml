@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 991fb97b-a18a-48b7-acce-4766944de6bd
+name: LinuxCron
+version: 1.0.0
+friendlyName: Linux cron entry
+description: Keep one named cron job or cron variable in a user's crontab or in a file under /etc/cron.d, or remove it.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Entry name
+    required: true
+    helpMarkDown: Names the entry through the comment line `# minzo: <name>` written above it. Letters, digits, space and _ . @ : + -. With env, the variable's name.
+  - name: job
+    type: string
+    label: Command
+    helpMarkDown: The command cron runs, on one line. Required when state is present. With env, the variable's value. Cron reads a % in the command as a line break; write \% for a percent sign.
+  - name: minute
+    type: string
+    label: Minute
+    helpMarkDown: 0-59. Leave empty for *. Each time field takes *, a number, a range a-b, a step */n or a-b/n, and lists of these such as 0,30.
+  - name: hour
+    type: string
+    label: Hour
+    helpMarkDown: 0-23. Leave empty for *.
+  - name: day
+    type: string
+    label: Day of month
+    helpMarkDown: 1-31. Leave empty for *.
+  - name: month
+    type: string
+    label: Month
+    helpMarkDown: 1-12 or jan-dec. Leave empty for *.
+  - name: weekday
+    type: string
+    label: Day of week
+    helpMarkDown: 0-7 (0 and 7 are Sunday) or sun-sat. Leave empty for *.
+  - name: special
+    type: pickList
+    label: Special time
+    options:
+      reboot: At boot
+      hourly: Hourly
+      daily: Daily
+      weekly: Weekly
+      monthly: Monthly
+      yearly: Yearly
+    helpMarkDown: Instead of the five time fields. Leave empty to use them.
+  - name: user
+    type: string
+    label: User
+    default: root
+    helpMarkDown: Whose crontab to change, or, with cronFile, the user the job runs as.
+  - name: cronFile
+    type: string
+    label: File in /etc/cron.d
+    helpMarkDown: A file name such as myapp. Writes /etc/cron.d/<cronFile>, with the user on the line, instead of the user's crontab. Letters, digits, _ and -.
+  - name: disabled
+    type: boolean
+    label: Disabled
+    default: false
+    helpMarkDown: Keep the entry as a comment, so cron does not run it.
+  - name: env
+    type: boolean
+    label: Variable
+    default: false
+    helpMarkDown: Write the variable line <name>=<job>, such as MAILTO or PATH, instead of a job. A new variable goes at the top, so it applies to every job below it.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Absent removes the entry and its comment line.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

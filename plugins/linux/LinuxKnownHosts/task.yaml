@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+id: c941cbf3-0c94-4023-a740-675614ad3444
+name: LinuxKnownHosts
+version: 1.0.0
+friendlyName: Linux known hosts
+description: Add a host's public key to a known_hosts file, or remove every key of a host, so ssh can trust it without asking.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Host
+    required: true
+    helpMarkDown: The host the key belongs to, as ssh is given it. A host name, an IP address, or [host]:port for a port other than 22.
+  - name: key
+    type: string
+    label: Host key
+    helpMarkDown: One known_hosts line, such as `git.example.com ssh-ed25519 AAAA...`, or just `ssh-ed25519 AAAA...`. Needed when the state is present. The task never fetches keys from the network; take the key from a source you trust.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present adds the key, replacing another key of the same type for the host. Absent removes every key of the host.
+  - name: hashHost
+    type: boolean
+    label: Hash the host name
+    default: false
+    helpMarkDown: Write the host as a salted hash, as `ssh-keygen -H` does, so the file does not show which hosts it knows. Hashed entries are always found when reading.
+  - name: user
+    type: string
+    label: User
+    helpMarkDown: Change this user's ~/.ssh/known_hosts. Root when both user and path are empty. Not together with path.
+  - name: path
+    type: filePath
+    label: File
+    helpMarkDown: An absolute path to the known_hosts file to change instead, such as /etc/ssh/ssh_known_hosts. Not together with user.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

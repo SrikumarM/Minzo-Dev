@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 33fe55ea-c628-4bff-90e9-c974beec6623
+name: LinuxSnap
+version: 1.0.0
+friendlyName: Linux snaps
+description: Install, remove or refresh snap packages on the agent's machine, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: names
+    type: multiLine
+    label: Snap names
+    required: true
+    helpMarkDown: One snap per line, or several separated by commas, such as hello-world, lxd. Lower-case letters, digits and dashes, as snap names are.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+      latest: Latest
+    default: present
+    helpMarkDown: Present installs missing snaps and leaves installed ones as they are. Latest also refreshes installed snaps that have an update. Absent removes them.
+  - name: channel
+    type: string
+    label: Channel
+    helpMarkDown: Optional, such as latest/stable, 1.2/edge or stable. Missing snaps are installed from it, and installed snaps that track another channel are switched to it. Empty leaves the channel as it is.
+  - name: classic
+    type: boolean
+    label: Classic confinement
+    default: false
+    helpMarkDown: Install with classic confinement, which some snaps need. Applies only when a snap is installed, not to snaps already there.
+  - name: devmode
+    type: boolean
+    label: Developer mode
+    default: false
+    helpMarkDown: Install in developer mode. Cannot be used with classic. Applies only when a snap is installed.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

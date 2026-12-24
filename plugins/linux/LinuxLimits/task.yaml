@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: Apache-2.0
+id: fafebf91-219b-4f77-b37e-7f3070c03cf6
+name: LinuxLimits
+version: 1.0.0
+friendlyName: Linux limits
+description: Keep one pam_limits entry, such as the open file limit of a user, in a limits file.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: domain
+    type: string
+    label: Domain
+    required: true
+    helpMarkDown: Who the limit is for. A user name, @ and a group name, * for everyone, a user id range such as 1000:2000 or 1000: (1000 and up), or a group id range such as @1000:2000. A range with only the upper number, such as :1000, means exactly that id.
+  - name: limitType
+    type: pickList
+    label: Limit type
+    required: true
+    options:
+      soft: Soft
+      hard: Hard
+      both: Both (soft and hard)
+    helpMarkDown: Soft is the limit a session starts with, hard the most it may raise it to. Both writes one line with - that sets the two.
+  - name: item
+    type: pickList
+    label: Item
+    required: true
+    options:
+      core: core (core file size, KB)
+      data: data (data size, KB)
+      fsize: fsize (file size, KB)
+      memlock: memlock (locked memory, KB)
+      nofile: nofile (open files)
+      rss: rss (resident set size, KB)
+      stack: stack (stack size, KB)
+      cpu: cpu (CPU time, minutes)
+      nproc: nproc (processes)
+      as: as (address space, KB)
+      maxlogins: maxlogins (logins of this user)
+      maxsyslogins: maxsyslogins (logins on the system)
+      priority: priority (process priority)
+      locks: locks (file locks)
+      sigpending: sigpending (pending signals)
+      msgqueue: msgqueue (POSIX message queue bytes)
+      nice: nice (highest nice priority)
+      rtprio: rtprio (highest real-time priority)
+  - name: value
+    type: string
+    label: Value
+    helpMarkDown: The limit. A whole number, or unlimited (also written infinity). For nice and priority a number from -20 to 19, and unlimited is not allowed. Needed when the state is present.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present keeps one line for this domain, type and item with the value; absent removes every such line.
+  - name: file
+    type: string
+    label: Limits file
+    default: /etc/security/limits.d/90-minzo.conf
+    helpMarkDown: A .conf file directly in /etc/security/limits.d, or /etc/security/limits.conf. Other lines of the file are kept. A new file gets mode 0644. Limits apply to sessions that start after the change; running sessions keep theirs.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]
