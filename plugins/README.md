@@ -1,10 +1,20 @@
 # Machine tasks
 
-Plugin tasks that set up the machine the agent runs on: services, and later packages, files, users. Each one is a Go program packed as a plugin bundle ([docs/plugin-sdk.md](../docs/plugin-sdk.md)) and imported like any other plugin task. They act on the agent's own machine only. There is no SSH or WinRM: to change a machine, run an agent on it.
+Plugin tasks that set up the machine the agent runs on: services, packages, files, users and the firewall. Each one is a Go program packed as a plugin bundle ([docs/plugin-sdk.md](../docs/plugin-sdk.md)) and imported like any other plugin task. They act on the agent's own machine only. There is no SSH or WinRM: to change a machine, run an agent on it.
 
 | Task | Runs on | What it does |
 |---|---|---|
 | `LinuxService@1` | linux-x64 | Starts, stops, restarts or reloads a systemd unit, and enables or disables it |
+| `LinuxPackage@1` | linux-x64 | Installs, removes or upgrades packages with apt, dnf, yum, zypper or apk |
+| `LinuxPackageRepo@1` | linux-x64 | Adds or removes a package repository and its signing key |
+| `LinuxFirewall@1` | linux-x64 | Opens or closes a port or service with firewalld or ufw |
+| `LinuxUser@1` | linux-x64 | Creates, changes or removes a local user |
+| `LinuxGroup@1` | linux-x64 | Creates, changes the id of, or removes a local group |
+| `LinuxFile@1` | linux-x64 | Makes sure a file, folder or link exists or is gone, with its owner and mode |
+| `LinuxLineInFile@1` | linux-x64 | Makes sure a line is, or is not, in a text file |
+| `LinuxBlockInFile@1` | linux-x64 | Keeps a marked block of text in a file |
+| `LinuxReplace@1` | linux-x64 | Replaces every match of a pattern in a file |
+| `LinuxWaitFor@1` | linux-x64 | Waits for a TCP port, or for a file or a pattern in it |
 | `WinService@1` | windows-x64 | Starts, stops or restarts a Windows service, and sets its start mode |
 
 ## Layout
@@ -12,6 +22,7 @@ Plugin tasks that set up the machine the agent runs on: services, and later pack
 ```
 plugins/
   internal/task/        shared code: inputs, logging commands, the changed/checkOnly rule
+  internal/textfile/    shared code: read and write a text file keeping its line endings, owner and mode
   linux/<Name>/         a Linux task: task.yaml, main.go, its logic and tests
   windows/<Name>/       a Windows task: the same, with the Windows calls in *_windows.go
   tools/bundle/         writes the zip, as the build image has no zip tool
@@ -25,7 +36,7 @@ bash plugins/build.sh                                   # needs Docker; writes p
 minzo-server task import plugins/dist/LinuxService-1.0.0.zip
 ```
 
-Or upload the zip with the **Import task** button on the Guide home. A version is imported once, so raise `version` in `task.yaml` for every change.
+Or upload the zip with **Import task** on **Agents > Tasks**. A version is imported once, so raise `version` in `task.yaml` for every change.
 
 ## Using a task
 
@@ -56,4 +67,4 @@ steps:
 - **Code.** Standard library first; `golang.org/x/sys` is the only other module. Keep the logic testable with the system calls faked, so `go test ./...` passes on any OS.
 - A new `id` (a UUID v4) per task, kept the same across its versions.
 
-Changing a service needs rights the agent may not have. On Windows the agent must run with administrator rights; a `checkOnly` run needs only read rights. On Linux the packaged agent runs as the `minzo` user, so `systemctl start`, `enable` and the like fail with an authentication error unless the agent runs as root or a polkit rule allows that user to manage the units; reading state works either way.
+Changing the machine needs rights the agent may not have. On Windows the agent must run with administrator rights; a `checkOnly` run needs only read rights. On Linux the packaged agent runs as the `minzo` user, so `systemctl start`, package installs, user and firewall changes and edits of files under `/etc` fail unless the agent runs as root (or, for services, a polkit rule allows that user to manage the units); reading state and `checkOnly` work either way.
