@@ -233,3 +233,43 @@ func mustOct(s string) uint64 {
 	}
 	return n
 }
+
+func TestTouchExisting(t *testing.T) {
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "d"), 0o755)
+	if changed, err := try(t, dir, false, "PATH", "d", "STATE", "touch"); err != nil || !changed {
+		t.Errorf("touch on a folder changed %v, %v", changed, err)
+	}
+}
+
+func TestRecurseThroughLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX modes only")
+	}
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "real/u"), 0o755)
+	os.WriteFile(filepath.Join(dir, "real/u/f"), nil, 0o644)
+	if err := os.Symlink("real", filepath.Join(dir, "l")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	twice(t, dir, "PATH", "l", "STATE", "directory", "MODE", "0750", "RECURSE", "true")
+	for _, p := range []string{"real/u", "real/u/f"} {
+		if fi, _ := os.Stat(filepath.Join(dir, p)); fi.Mode().Perm() != 0o750 {
+			t.Errorf("%s mode %v", p, fi.Mode())
+		}
+	}
+}
+
+func TestOwnerKeepsSetuid(t *testing.T) {
+	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+		t.Skip("needs root on Linux")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "tool")
+	os.WriteFile(p, nil, 0o755)
+	os.Chmod(p, 0o755|fs.ModeSetuid)
+	twice(t, dir, "PATH", "tool", "OWNER", "1", "MODE", "4755")
+	if fi, _ := os.Stat(p); fi.Mode()&modeBits != 0o755|fs.ModeSetuid {
+		t.Errorf("mode %v after the owner changed", fi.Mode())
+	}
+}

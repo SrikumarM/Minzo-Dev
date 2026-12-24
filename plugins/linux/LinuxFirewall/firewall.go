@@ -90,6 +90,10 @@ func run(r *task.Run, s sys) error {
 			rule = fmt.Sprintf("%d:%d/%s", lo, hi, proto)
 		}
 		forms = []string{rule}
+		if hi == lo {
+			// ufw allow 8080, with no protocol, opens tcp and udp and is listed so.
+			forms = append(forms, strconv.Itoa(lo))
+		}
 	} else {
 		b, _ := os.ReadFile(filepath.Join(s.root, "etc", "services"))
 		if f := ufwForm(string(b), service); f != "" {
@@ -171,27 +175,36 @@ func firewalld(r *task.Run, s sys, open bool, kind, value, zone string) error {
 	return nil
 }
 
-// ufw reads the rules added with ufw allow, which works while ufw is inactive, and adds or deletes rule.
+// ufw reads the rules added with ufw allow, which works while ufw is inactive. It adds rule, or deletes
+// every listed rule that matches one of forms, each in the form ufw lists it.
 func ufw(r *task.Run, s sys, open bool, rule string, forms []string) error {
 	out, _, err := s.run("ufw", "show", "added")
 	if err != nil {
 		return err
 	}
-	on := false
+	var found []string
 	for line := range strings.Lines(out) {
 		// ufw allow 8080/tcp, maybe followed by comment '...'; rules with from, to or on are other rules.
 		f := strings.Fields(line)
-		if len(f) >= 3 && f[0] == "ufw" && f[1] == "allow" && slices.Contains(forms, f[2]) && (len(f) == 3 || f[3] == "comment") {
-			on = true
+		if len(f) >= 3 && f[0] == "ufw" && f[1] == "allow" && slices.Contains(forms, f[2]) && (len(f) == 3 || f[3] == "comment") && !slices.Contains(found, f[2]) {
+			found = append(found, f[2])
 		}
 	}
-	if on == open {
+	if (len(found) > 0) == open {
 		return nil
 	}
 	if open {
 		return r.Change("allow "+rule+" in ufw", func() error { _, _, err := s.run("ufw", "allow", rule); return err })
 	}
-	return r.Change("delete the ufw rule allow "+rule, func() error { _, _, err := s.run("ufw", "delete", "allow", rule); return err })
+	for _, f := range found {
+		if !strings.Contains(f, "/") && strings.Contains(rule, "/") {
+			task.Warning(fmt.Sprintf("the ufw rule allow %s is for tcp and udp: deleting it closes both", f))
+		}
+		if err := r.Change("delete the ufw rule allow "+f, func() error { _, _, err := s.run("ufw", "delete", "allow", f); return err }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ufwForm is how ufw lists a rule for a service of /etc/services: the service's port, with /tcp or

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: f636a2df-acbf-4807-9de8-8a574c4fcb4b
 name: LinuxFile
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux file, folder or link
 description: Make sure a path is a file, folder, symbolic or hard link, or is gone, with the wanted owner, group and mode.
 category: Deploy

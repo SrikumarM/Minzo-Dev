@@ -25,9 +25,15 @@ type manager struct {
 // validName is a plain package name: no option, version, architecture, glob or shell syntax.
 var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 
+// aptLock makes apt-get wait up to 10 minutes for the lock another apt or dpkg holds, not fail at once.
+// Older apt ignores the option.
+// shortcut: zypper and apk still fail at once on a held lock, add ZYPP_LOCK_TIMEOUT or apk --wait when it is seen.
+var aptLock = []string{"-o", "DPkg::Lock::Timeout=600"}
+
 // managers in the order they are looked for; dnf before yum, as yum is often a link to dnf.
 var managers = []manager{
-	{"apt-get", []string{"apt-get", "update"}, []string{"apt-get", "install", "-y"}, []string{"apt-get", "remove", "-y"}, []string{"apt-get", "install", "-y", "--only-upgrade"}},
+	{"apt-get", slices.Concat([]string{"apt-get"}, aptLock, []string{"update"}), slices.Concat([]string{"apt-get"}, aptLock, []string{"install", "-y"}),
+		slices.Concat([]string{"apt-get"}, aptLock, []string{"remove", "-y"}), slices.Concat([]string{"apt-get"}, aptLock, []string{"install", "-y", "--only-upgrade"})},
 	{"dnf", []string{"dnf", "makecache"}, []string{"dnf", "install", "-y"}, []string{"dnf", "remove", "-y"}, []string{"dnf", "upgrade", "-y"}},
 	{"yum", []string{"yum", "makecache"}, []string{"yum", "install", "-y"}, []string{"yum", "remove", "-y"}, []string{"yum", "update", "-y"}},
 	{"zypper", []string{"zypper", "-n", "refresh"}, []string{"zypper", "-n", "install"}, []string{"zypper", "-n", "remove"}, []string{"zypper", "-n", "update"}},
@@ -40,6 +46,8 @@ func run(r *task.Run, sh runner, has func(string) bool) error {
 		return errors.New("the input names is required")
 	}
 	// shortcut: plain names only; a version pin (curl=8.1) or an arch (libc6:i386) is never seen as installed.
+	// shortcut: with apt and apk a virtual name (mail-transport-agent) is never seen as installed, so it is
+	// installed again on every run; read the Provides of the installed packages when that is needed.
 	for _, n := range names {
 		if !validName.MatchString(n) {
 			return fmt.Errorf("the package name %q is not valid", n)
@@ -74,7 +82,7 @@ func run(r *task.Run, sh runner, has func(string) bool) error {
 
 	var have, missing []string
 	for _, n := range names {
-		ok, err := installed(sh, m.tool, n)
+		ok, err := installed(sh, m.tool, n, state != "absent")
 		if err != nil {
 			return err
 		}
@@ -113,23 +121,37 @@ func change(r *task.Run, sh runner, verb string, cmd, pkgs []string) error {
 	})
 }
 
-// installed asks the package database whether pkg is installed.
-func installed(sh runner, tool, pkg string) (bool, error) {
+// installed asks the package database whether pkg is installed. With provides, an rpm package that
+// provides pkg (webserver, provided by httpd) counts too; absent removes real names only.
+func installed(sh runner, tool, pkg string, provides bool) (bool, error) {
 	var out string
 	var code int
 	var err error
 	switch tool {
 	case "apt-get":
-		out, code, err = sh("dpkg-query", "-W", "-f=${Status}", pkg)
+		// One status a line: a multi-arch package has one per architecture.
+		out, code, err = sh("dpkg-query", "-W", `-f=${Status}\n`, pkg)
 	case "apk":
 		_, code, err = sh("apk", "info", "-e", pkg)
 	default:
-		_, code, err = sh("rpm", "-q", "--quiet", pkg)
+		args := []string{"-q", "--quiet", pkg}
+		if provides {
+			args = []string{"-q", "--quiet", "--whatprovides", pkg}
+		}
+		_, code, err = sh("rpm", args...)
 	}
 	switch code {
 	case 0:
 		// dpkg keeps a removed package as "deinstall ok config-files"; only "... ok installed" is installed.
-		return tool != "apt-get" || strings.HasSuffix(strings.TrimSpace(out), " installed"), nil
+		if tool != "apt-get" {
+			return true, nil
+		}
+		for line := range strings.Lines(out) {
+			if strings.HasSuffix(strings.TrimSpace(line), " installed") {
+				return true, nil
+			}
+		}
+		return false, nil
 	case 1:
 		return false, nil
 	}

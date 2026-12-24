@@ -198,8 +198,13 @@ func run(r *task.Run) error {
 	if err := a.apply(r, path, fi, follow); err != nil || !recurse {
 		return err
 	}
-	return filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || p == path {
+	// WalkDir does not enter a root that is a link, so walk the folder the link points to.
+	root, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == root {
 			return err
 		}
 		info, err := d.Info()
@@ -213,12 +218,19 @@ func run(r *task.Run) error {
 // apply sets the owner and mode of p where they differ from fi; follow false changes a link itself.
 func (a attrs) apply(r *task.Run, p string, fi fs.FileInfo, follow bool) error {
 	if uid, gid, ok := textfile.Owner(fi); ok && (a.uid >= 0 && uid != a.uid || a.gid >= 0 && gid != a.gid) {
-		chown := os.Chown
+		chown, stat := os.Chown, os.Stat
 		if !follow {
-			chown = os.Lchown
+			chown, stat = os.Lchown, os.Lstat
 		}
 		if err := r.Change(fmt.Sprintf("set the owner of %s to %s:%s (was %d:%d)", p, id(a.uid), id(a.gid), uid, gid), func() error { return chown(p, a.uid, a.gid) }); err != nil {
 			return err
+		}
+		// chown clears setuid and setgid on a file, so the mode is compared with the new state.
+		if !r.CheckOnly {
+			var err error
+			if fi, err = stat(p); err != nil {
+				return err
+			}
 		}
 	}
 	if !a.hasMode || fi.Mode()&fs.ModeSymlink != 0 {
@@ -280,7 +292,13 @@ func octal(m fs.FileMode) uint32 {
 	return n
 }
 
+// touch sets the times of path, and creates it as an empty file first only when it is missing, so an
+// existing folder or read-only file is touched too.
 func touch(path string) error {
+	now := time.Now()
+	if err := os.Chtimes(path, now, now); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
@@ -288,7 +306,6 @@ func touch(path string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	now := time.Now()
 	return os.Chtimes(path, now, now)
 }
 

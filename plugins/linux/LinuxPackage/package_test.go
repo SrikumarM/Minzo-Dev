@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ import (
 // records every call that would change the machine.
 type fake struct {
 	tools     string            // space separated
-	installed map[string]string // package -> dpkg status; any value counts for rpm and apk
+	installed map[string]string // package -> dpkg statuses, one per arch split by |; any value counts for rpm and apk; "provides:x" is a name only rpm --whatprovides sees
 	sim       string
 	simCode   int
 	calls     []string
@@ -29,11 +30,15 @@ func (f *fake) run(name string, args ...string) (string, int, error) {
 	switch {
 	case name == "dpkg-query":
 		if s, ok := f.installed[pkg]; ok {
-			return s, 0, nil
+			sep := "" // dpkg-query writes the format once per arch, with no separator of its own
+			if strings.HasSuffix(args[1], `\n`) {
+				sep = "\n"
+			}
+			return strings.ReplaceAll(s, "|", sep) + sep, 0, nil
 		}
 		return "", 1, errors.New("no packages found")
 	case name == "rpm", name == "apk" && args[0] == "info":
-		if f.installed[pkg] != "" {
+		if f.installed[pkg] != "" || slices.Contains(args, "--whatprovides") && f.installed["provides:"+pkg] != "" {
 			return "", 0, nil
 		}
 		return "", 1, errors.New("not installed")
@@ -61,14 +66,14 @@ func TestRun(t *testing.T) {
 		calls       string
 		changed     bool
 	}{
-		{"install the missing one", "apt-get", map[string]string{"git": ok}, nil, "", 0, false, "apt-get install -y curl", true},
+		{"install the missing one", "apt-get", map[string]string{"git": ok}, nil, "", 0, false, "apt-get -o DPkg::Lock::Timeout=600 install -y curl", true},
 		{"all installed", "apt-get", map[string]string{"git": ok, "curl": ok}, nil, "", 0, false, "", false},
 		{"config files left is not installed", "apt-get", map[string]string{"git": ok, "curl": "deinstall ok config-files"},
-			map[string]string{"STATE": "absent"}, "", 0, false, "apt-get remove -y git", true},
+			map[string]string{"STATE": "absent"}, "", 0, false, "apt-get -o DPkg::Lock::Timeout=600 remove -y git", true},
 		{"absent and none installed", "apt-get", nil, map[string]string{"STATE": "absent"}, "", 0, false, "", false},
 		{"latest installs and upgrades", "apt-get", map[string]string{"git": ok}, map[string]string{"STATE": "latest"},
 			"Inst git [1:2.47-1] (1:2.47-2 Debian:13/stable [amd64])\nConf git (1:2.47-2 Debian:13/stable [amd64])\n", 0, false,
-			"apt-get install -y curl|apt-get install -y --only-upgrade git", true},
+			"apt-get -o DPkg::Lock::Timeout=600 install -y curl|apt-get -o DPkg::Lock::Timeout=600 install -y --only-upgrade git", true},
 		{"latest and newest already", "apt-get", map[string]string{"git": ok, "curl": ok}, map[string]string{"STATE": "latest"},
 			"git is already the newest version (1:2.47-2).\n", 0, false, "", false},
 		{"dnf upgrade", "dnf yum", map[string]string{"git": "y", "curl": "y"}, map[string]string{"STATE": "latest"},
@@ -85,8 +90,11 @@ func TestRun(t *testing.T) {
 			"(1/1) Upgrading curl (8.5.0-r0 -> 8.6.0-r0)\nOK: 10 MiB in 20 packages\n", 0, false, "apk add -u curl", true},
 		{"checkOnly changes nothing", "apt-get", nil, map[string]string{"UPDATECACHE": "true"}, "", 0, true, "", true},
 		{"cache update alone is no change", "apt-get", map[string]string{"git": ok, "curl": ok}, map[string]string{"UPDATECACHE": "true"},
-			"", 0, false, "apt-get update", false},
-		{"one call for all missing", "apt-get", nil, nil, "", 0, false, "apt-get install -y git curl", true},
+			"", 0, false, "apt-get -o DPkg::Lock::Timeout=600 update", false},
+		{"multi-arch with config files left on one arch", "apt-get", map[string]string{"git": ok, "curl": ok + "|deinstall ok config-files"}, nil, "", 0, false, "", false},
+		{"rpm name provided by another package", "dnf", map[string]string{"git": "y", "provides:curl": "y"}, nil, "", 0, false, "", false},
+		{"absent removes real names only", "dnf", map[string]string{"git": "y", "provides:curl": "y"}, map[string]string{"STATE": "absent"}, "", 0, false, "dnf remove -y git", true},
+		{"one call for all missing", "apt-get", nil, nil, "", 0, false, "apt-get -o DPkg::Lock::Timeout=600 install -y git curl", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
