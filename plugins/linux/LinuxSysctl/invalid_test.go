@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/linux/internal/negtest"
@@ -22,6 +23,13 @@ func sandbox(t *testing.T, dir string) machine {
 	}
 	if err := os.WriteFile(m.real(fwd), []byte("0\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// Windows updates a folder's time a moment after a child is made; fix the times so a snapshot is stable.
+	at := time.Unix(1_700_000_000, 0)
+	for _, p := range []string{"/proc", "/proc/sys", "/proc/sys/net", "/proc/sys/net/ipv4", "/proc/sys/net/ipv4/conf", "/proc/sys/net/ipv4/conf/all", "/etc", "/etc/sysctl.d"} {
+		if err := os.Chtimes(m.real(p), at, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return m
 }

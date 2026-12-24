@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+id: ed29b9bd-e471-4e28-9e4a-6d86ab0b8821
+name: WinStat
+version: 1.0.0
+friendlyName: Windows path facts
+description: Read facts about a file, folder or link on a Windows machine, such as its size, times, owner and version, and set them as output variables, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: string
+    label: Path
+    required: true
+    helpMarkDown: The file, folder or link on the agent's machine, such as C:\app\app.exe. A link is described itself, not the path it points to.
+  - name: checksum
+    type: pickList
+    label: Checksum
+    default: none
+    options:
+      none: None
+      sha256: SHA-256
+      sha1: SHA-1
+      md5: MD5
+    helpMarkDown: Read the whole file and set the checksum output, in lower-case hex. A link to a file is read through the link. A folder has no checksum.
+  - name: maxSize
+    type: int
+    label: Largest file to checksum (bytes)
+    default: 1073741824
+    helpMarkDown: The step fails when the file to checksum is larger than this. The default is 1 GiB.
+  - name: failIfMissing
+    type: boolean
+    label: Fail if the path is missing
+    default: false
+    helpMarkDown: Without it a missing path only sets exists to false.
+outputs:
+  - name: changed
+  - name: exists
+  - name: type
+  - name: size
+  - name: lastWriteTime
+  - name: creationTime
+  - name: attributes
+  - name: owner
+  - name: linkTarget
+  - name: fileVersion
+  - name: productVersion
+  - name: checksum
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

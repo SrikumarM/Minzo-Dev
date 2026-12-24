@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 72e6edd8-d0a7-426e-a1ae-ce216178ca51
+name: LinuxTimezone
+version: 1.0.0
+friendlyName: Linux time zone
+description: Set the time zone of the agent's machine, and whether the hardware clock keeps UTC or local time, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Time zone
+    required: true
+    helpMarkDown: An IANA time zone name such as Asia/Singapore, Europe/Berlin or UTC. It must be a zone file under /usr/share/zoneinfo (the tzdata package).
+  - name: hwclock
+    type: pickList
+    label: Hardware clock
+    options:
+      UTC: UTC
+      local: Local time
+    helpMarkDown: Whether the hardware clock keeps UTC or local time, set with timedatectl set-local-rtc (needs systemd). Leave empty to keep it.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]
