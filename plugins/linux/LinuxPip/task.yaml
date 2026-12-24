@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 22e5b18c-518d-4416-95d0-87c690b5f0a0
+name: LinuxPip
+version: 1.0.0
+friendlyName: Linux Python packages (pip)
+description: Install, remove or upgrade Python packages with pip on the agent's machine, system-wide or in a virtualenv, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: names
+    type: multiLine
+    label: Packages
+    helpMarkDown: One package per line, such as requests or requests==2.32.3. A version may follow ==, >=, <= or ~= (numbers and dots only), and only with the state present. URLs, paths and pip options are refused. Leave empty when a requirements file is given.
+  - name: requirements
+    type: filePath
+    label: Requirements file
+    helpMarkDown: Absolute path to a file with one package per line, written as in Packages, and # comments. Lines with pip options (-r, -e, --index-url) or URLs are refused. Cannot be used with Packages.
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+      latest: Latest
+    helpMarkDown: Present installs what is missing or does not match its version; absent removes; latest also upgrades installed packages that pip reports as outdated.
+  - name: virtualenv
+    type: string
+    label: Virtualenv folder
+    helpMarkDown: Absolute path of a virtualenv to work in. It is created with python -m venv when it does not exist. Leave empty to use the Python of the machine.
+  - name: python
+    type: string
+    label: Python program
+    default: python3
+    helpMarkDown: The Python that runs pip, or creates the virtualenv. A program name on PATH, such as python3.12, or an absolute path.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]
