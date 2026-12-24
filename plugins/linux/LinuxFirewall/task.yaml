@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+id: b4aea0bb-d68b-4a76-b2ff-113c94d0001e
+name: LinuxFirewall
+version: 1.0.0
+friendlyName: Linux firewall port
+description: Open or close a port or a service in firewalld or ufw on the agent's machine, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: port
+    type: string
+    label: Port
+    helpMarkDown: A port such as 8080, or a range such as 8000-8100. Set either port or service.
+  - name: protocol
+    type: pickList
+    label: Protocol
+    options:
+      tcp: TCP
+      udp: UDP
+    default: tcp
+    helpMarkDown: Used with port; a service brings its own protocols.
+  - name: service
+    type: string
+    label: Service
+    helpMarkDown: A firewalld service, or for ufw a name of /etc/services or an application profile, such as http. Set either port or service.
+  - name: state
+    type: pickList
+    label: State
+    required: true
+    options:
+      open: Open
+      closed: Closed
+  - name: zone
+    type: string
+    label: Zone (firewalld)
+    helpMarkDown: Leave empty for firewalld's default zone. ufw has no zones.
+  - name: backend
+    type: pickList
+    label: Firewall
+    options:
+      auto: Auto
+      firewalld: firewalld
+      ufw: ufw
+    default: auto
+    helpMarkDown: Auto uses firewalld when it is running, otherwise ufw.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

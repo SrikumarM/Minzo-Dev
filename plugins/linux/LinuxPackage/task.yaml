@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+id: abe1db25-cea6-4beb-a309-bb7a6f7777e5
+name: LinuxPackage
+version: 1.0.0
+friendlyName: Linux packages
+description: Install, remove or upgrade packages on the agent's machine with apt-get, dnf, yum, zypper or apk, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: names
+    type: multiLine
+    label: Package names
+    required: true
+    helpMarkDown: One package per line, or several separated by commas, such as curl, git. Plain names only, without a version or an architecture.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+      latest: Latest
+    default: present
+    helpMarkDown: Present installs missing packages and leaves installed ones as they are. Latest also upgrades installed packages that have an update. Absent removes them.
+  - name: updateCache
+    type: boolean
+    label: Update the package cache first
+    default: false
+    helpMarkDown: Refreshes the package lists before anything else. This alone does not count as a change.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]
