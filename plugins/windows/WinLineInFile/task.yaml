@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 6328b96c-b9b7-40f2-b3fa-04532eae758a
+name: WinLineInFile
+version: 1.0.0
+friendlyName: Windows line in file
+description: Make sure one line is in a text file on a Windows machine, or is not, keeping the file's encoding and line endings.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: string
+    label: File
+    required: true
+    helpMarkDown: The text file to change, such as C:\app\app.config. UTF-8 with or without a byte order mark; a UTF-16 file fails the step and is left as it is.
+  - name: line
+    type: string
+    label: Line
+    helpMarkDown: The whole line the file must hold. Needed when the state is present.
+  - name: regexp
+    type: string
+    label: Regular expression
+    helpMarkDown: Finds the line to change. With present, the last line it matches is replaced by the line; with absent, every line it matches is removed. Without it, the line itself is looked for.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+  - name: insertAfter
+    type: string
+    label: Insert after
+    helpMarkDown: Where a new line goes when nothing matches. A regular expression (after the last line it matches), or EOF. The end of the file when nothing matches.
+  - name: insertBefore
+    type: string
+    label: Insert before
+    helpMarkDown: A regular expression (before the last line it matches), or BOF for the top of the file. Not together with insertAfter.
+  - name: newline
+    type: pickList
+    label: Line ending
+    options:
+      auto: The file's own (CRLF for a new file)
+      windows: CRLF
+      unix: LF
+    default: auto
+    helpMarkDown: CRLF or LF rewrites every line ending of the file to that one, which counts as a change when they differ.
+  - name: create
+    type: boolean
+    label: Create the file if missing
+    default: false
+  - name: backup
+    type: boolean
+    label: Keep a backup
+    default: false
+    helpMarkDown: Copy the file to <path>.<timestamp>~ before changing it.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]
