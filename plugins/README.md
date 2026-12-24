@@ -15,6 +15,24 @@ Plugin tasks that set up the machine the agent runs on: services, packages, feat
 | `LinuxBlockInFile@1` | linux-x64 | Keeps a marked block of text in a file |
 | `LinuxReplace@1` | linux-x64 | Replaces every match of a pattern in a file |
 | `LinuxWaitFor@1` | linux-x64 | Waits for a TCP port, or for a file or a pattern in it |
+| `LinuxCron@1` | linux-x64 | Keeps one named cron job or variable in a user's crontab or in /etc/cron.d, or removes it |
+| `LinuxSysctl@1` | linux-x64 | Sets a kernel parameter now and keeps it across restarts |
+| `LinuxMount@1` | linux-x64 | Mounts or unmounts a file system and keeps its /etc/fstab line |
+| `LinuxAuthorizedKey@1` | linux-x64 | Adds SSH public keys to a user's authorized_keys file, or removes them |
+| `LinuxSudoers@1` | linux-x64 | Keeps one sudo rule in /etc/sudoers.d, checked with visudo before it goes in place |
+| `LinuxSelinux@1` | linux-x64 | Sets the SELinux mode, policy and booleans |
+| `LinuxHostname@1` | linux-x64 | Sets the host name in /etc/hostname and the kernel, and optionally /etc/hosts |
+| `LinuxTimezone@1` | linux-x64 | Sets the time zone, and whether the hardware clock keeps UTC |
+| `LinuxStat@1` | linux-x64 | Reads a path's type, size, owner, mode, times and checksum into output variables; changes nothing |
+| `LinuxPip@1` | linux-x64 | Installs, removes or upgrades Python packages, system-wide or in a virtualenv |
+| `LinuxArchive@1` | linux-x64 | Makes a .tar.gz, .tar or .zip of files, written again only when its content would differ |
+| `LinuxLimits@1` | linux-x64 | Keeps one pam_limits entry, such as a user's open file limit |
+| `LinuxModprobe@1` | linux-x64 | Loads or unloads a kernel module, and optionally loads it at boot with its options |
+| `LinuxAlternatives@1` | linux-x64 | Picks the program an alternatives group, such as java or editor, points to |
+| `LinuxLocale@1` | linux-x64 | Generates or removes a locale, and optionally makes it the system default |
+| `LinuxKnownHosts@1` | linux-x64 | Adds a host's key to a known_hosts file, or removes the host's keys |
+| `LinuxFilesystem@1` | linux-x64 | Creates or grows a filesystem; refuses a device that is mounted, in use or holds data unless forced |
+| `LinuxSnap@1` | linux-x64 | Installs, removes or refreshes snap packages |
 | `WinService@1` | windows-x64 | Starts, stops or restarts a Windows service, and sets its start mode |
 | `WinFeature@1` | windows-x64 | Turns Windows features (Server roles, or client optional features) on or off; sets `restartNeeded` |
 | `WinPackage@1` | windows-x64 | Installs or removes an MSI or EXE, checked by its product id; sets `restartNeeded` |
@@ -26,6 +44,19 @@ Plugin tasks that set up the machine the agent runs on: services, packages, feat
 | `WinFile@1` | windows-x64 | Makes sure a file or folder exists or is gone, with its read-only and hidden bits |
 | `WinLineInFile@1` | windows-x64 | Makes sure a line is, or is not, in a text file, keeping its encoding and line endings |
 | `WinWaitFor@1` | windows-x64 | Waits for a TCP port, or for a file or a pattern in it |
+| `WinAcl@1` | windows-x64 | Gives or removes one account's access to a file or folder, and sets its owner and inheritance |
+| `WinShare@1` | windows-x64 | Creates, changes or removes an SMB share and its access |
+| `WinScheduledTask@1` | windows-x64 | Creates, changes or removes a Task Scheduler task |
+| `WinCertificate@1` | windows-x64 | Imports a certificate into a certificate store, or removes one |
+| `WinHosts@1` | windows-x64 | Makes sure a host name maps to an IP address in the hosts file, or is gone from it |
+| `WinDnsClient@1` | windows-x64 | Sets the DNS servers of a network adapter, or gives them back to DHCP |
+| `WinStat@1` | windows-x64 | Reads a path's size, times, owner, checksum and version into output variables; changes nothing |
+| `WinChocolatey@1` | windows-x64 | Installs, upgrades or removes Chocolatey packages (needs choco on the agent) |
+| `WinTimezone@1` | windows-x64 | Sets the time zone |
+| `WinHostname@1` | windows-x64 | Renames the machine, taking effect at the next restart, which the task never starts; sets `restartNeeded` |
+| `WinPageFile@1` | windows-x64 | Sets the page file to system-managed, or sets or removes one drive's page file |
+| `WinRobocopy@1` | windows-x64 | Copies or mirrors a folder with robocopy, copying only the files that differ |
+| `WinDsc@1` | windows-x64 | Brings one PowerShell DSC resource to the given settings, only when its own test says it differs |
 
 ## Layout
 
