@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 7948e8bd-2cea-4059-9928-882c4eefbb97
+name: WinHostname
+version: 1.0.0
+friendlyName: Windows computer name
+description: Rename the agent's machine, to take effect at the next restart, which this task never starts.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Computer name
+    required: true
+    helpMarkDown: The short name, 1 to 15 characters, such as BUILD-01. Letters A-Z, digits and hyphens only, not only digits, and not starting or ending with a hyphen. A full DNS name such as build-01.example.com is refused. A machine joined to a domain is not renamed, as that needs domain credentials.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+  - name: restartNeeded
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

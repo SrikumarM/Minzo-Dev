@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 686f5c4e-fd13-452b-a06a-05503f01adcd
+name: WinAcl
+version: 1.0.0
+friendlyName: Windows file and folder access
+description: Give or remove one account's access to a file or folder, and set its owner and inheritance, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: filePath
+    label: Path
+    required: true
+    helpMarkDown: The absolute path of an existing file or folder, such as C:\Data\App. A drive root, a link or a junction is refused.
+  - name: user
+    type: string
+    label: Account
+    helpMarkDown: The user or group the access entry is for, such as builder, .\builder, CONTOSO\builder, BUILTIN\Users or a SID such as S-1-5-32-545. Accounts are compared by SID, so each way of writing a name matches. Leave empty to set only the owner or the inheritance.
+  - name: rights
+    type: multiLine
+    label: Rights
+    helpMarkDown: One or more of FullControl, Modify, ReadAndExecute, ListDirectory, Read, Write and Delete, one per line or separated by commas, or a hex mask such as 0x1200a9. The entry gets exactly these rights. Required with the state present when an account is given.
+  - name: type
+    type: pickList
+    label: Type
+    default: allow
+    options:
+      allow: Allow
+      deny: Deny
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+    helpMarkDown: Present makes one explicit entry of this account, type and inheritance hold exactly the rights, merging duplicates; entries of the account with other inheritance stay. Absent removes every explicit entry of this account and type. Inherited entries are never edited.
+  - name: inherit
+    type: pickList
+    label: Applies to
+    options:
+      none: This folder or file only
+      containers: This folder and subfolders
+      objects: This folder and files
+      both: This folder, subfolders and files
+    helpMarkDown: Leave empty for this folder, subfolders and files on a folder, and this file only on a file. A file takes only none.
+  - name: propagation
+    type: pickList
+    label: Propagation
+    default: none
+    options:
+      none: To all levels below
+      noPropagate: To the first level below only
+      inheritOnly: To the levels below only, not this folder
+    helpMarkDown: Needs Applies to set to subfolders, files or both.
+  - name: owner
+    type: string
+    label: Owner
+    helpMarkDown: An account to make the owner, written as for Account. Giving the path to another account needs an agent running as administrator. Leave empty to keep the owner.
+  - name: inheritance
+    type: pickList
+    label: Inheritance
+    default: keep
+    options:
+      keep: Keep as it is
+      enable: Inherit from the parent folder
+      disableCopy: Stop inheriting, keeping the inherited entries as explicit ones
+      disableRemove: Stop inheriting, removing the inherited entries
+    helpMarkDown: Turning inheritance on again on a folder also updates the entries its files and subfolders inherit.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]
