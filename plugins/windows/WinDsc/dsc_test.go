@@ -200,6 +200,7 @@ func TestExplain(t *testing.T) {
 		{exitNoModule, "", "the module MinzoModule 2.0 is not installed on this agent"},
 		{1, "The term 'x' is not recognized", "The term 'x' is not recognized"},
 		{1, "", "exited with code 1"},
+		{1, "#< CLIXML\r\nThe client cannot connect. See the WS-Management docs.", "The client cannot connect. See the WS-Management docs.; Invoke-DscResource needs the WinRM service"},
 		{1, "#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">The client cannot connect to the destination specified in the request. Consult the WS-Management service docs._x000D__x000A_</S></Objs>",
 			"The client cannot connect to the destination specified in the request. Consult the WS-Management service docs.; Invoke-DscResource needs the WinRM service: run winrm quickconfig"},
 	} {
@@ -218,5 +219,14 @@ func TestTooLong(t *testing.T) {
 	f := &fake{}
 	if err := run(&task.Run{}, f); err == nil || !strings.Contains(err.Error(), "the input properties is too long") || len(f.calls) != 0 {
 		t.Errorf("err %v calls %q", err, f.calls)
+	}
+}
+
+func TestPlainErrors(t *testing.T) {
+	if got := plainErrors("#< CLIXML\r\nThe client cannot connect."); got != "The client cannot connect." {
+		t.Errorf("%q", got)
+	}
+	if got := plainErrors("plain text"); got != "plain text" {
+		t.Errorf("%q", got)
 	}
 }

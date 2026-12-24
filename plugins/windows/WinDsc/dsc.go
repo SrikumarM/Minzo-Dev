@@ -315,5 +315,5 @@ func plainErrors(msg string) string {
 	if s := strings.TrimSpace(b.String()); s != "" {
 		return s
 	}
-	return msg
+	return strings.TrimSpace(strings.TrimPrefix(msg, "#< CLIXML"))
 }
