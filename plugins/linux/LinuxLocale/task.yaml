@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 8bae4500-95eb-4a1f-b515-c3cbdd18b8e6
+name: LinuxLocale
+version: 1.0.0
+friendlyName: Linux locale
+description: Generate or remove a locale on the agent's machine and optionally make it the system default, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Locale
+    required: true
+    helpMarkDown: The locale, such as en_US.UTF-8 or de_DE@euro. Case and utf8 or UTF-8 do not matter.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present generates the locale when it is missing; absent removes it. On Debian the locale must be listed in /usr/share/i18n/SUPPORTED.
+  - name: setDefault
+    type: boolean
+    label: Make it the system default
+    default: false
+    helpMarkDown: Sets LANG with localectl when systemd runs, else in /etc/default/locale (Debian) or /etc/locale.conf. Needs state present.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]
