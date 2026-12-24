@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 93dea53e-b827-41b5-baaa-a9b54ba580e5
 name: WinGroup
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows local group
 description: Create, change or remove a local group on the agent's machine and its members, changing only what differs.
 category: Deploy

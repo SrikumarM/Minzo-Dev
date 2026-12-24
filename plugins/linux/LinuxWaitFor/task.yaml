@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 900763e0-fdd0-49f3-bf0c-7495fd3119ce
 name: LinuxWaitFor
-version: 1.0.1
+version: 1.0.2
 friendlyName: Wait for a port or file
 description: Wait until a TCP port opens or closes, or a file appears, disappears or holds a pattern, and fail when the timeout passes.
 category: Utility

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: fc32b167-3d91-4d0e-a580-362a6847b4cc
 name: WinRegistry
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows registry
 description: Create, set or delete a registry key or value on the agent's machine, changing only what differs.
 category: Deploy

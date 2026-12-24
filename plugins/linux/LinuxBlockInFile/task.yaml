@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: c0392141-32b9-4b44-b4b1-8d47bdb5f792
 name: LinuxBlockInFile
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux block in file
 description: Keep one block of lines between two marker lines in a text file, or remove it.
 category: Deploy

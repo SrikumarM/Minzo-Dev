@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: abe1db25-cea6-4beb-a309-bb7a6f7777e5
 name: LinuxPackage
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux packages
 description: Install, remove or upgrade packages on the agent's machine with apt-get, dnf, yum, zypper or apk, changing only what differs.
 category: Deploy

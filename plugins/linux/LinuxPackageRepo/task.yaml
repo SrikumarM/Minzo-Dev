@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 96b4e597-c914-4157-8902-2c5e06317d74
 name: LinuxPackageRepo
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux package repository
 description: Add or remove a package repository on the agent's machine for apt, dnf, yum or zypper, rewriting its file only when it differs.
 category: Deploy

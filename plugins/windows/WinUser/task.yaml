@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 51d9d1a2-80b9-404f-8e7f-0ef72da41224
 name: WinUser
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows local user
 description: Create, change or remove a local user account on the agent's machine and its local groups, changing only what differs.
 category: Deploy

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 6328b96c-b9b7-40f2-b3fa-04532eae758a
 name: WinLineInFile
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows line in file
 description: Make sure one line is in a text file on a Windows machine, or is not, keeping the file's encoding and line endings.
 category: Deploy
