@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+id: bf00b48c-11ee-4586-a99d-2069a1062fad
+name: LinuxReplace
+version: 1.0.0
+friendlyName: Linux replace in file
+description: Replace every match of a regular expression in a text file, writing the file only when its text changes.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: string
+    label: File
+    required: true
+    helpMarkDown: The text file to change. It must exist.
+  - name: regexp
+    type: string
+    label: Regular expression
+    required: true
+    helpMarkDown: Go (RE2) syntax, in multi-line mode, so ^ and $ match at each line. Write it so it no longer matches once replaced, such as ^#?Port .* rather than Port, or every run changes the file again.
+  - name: replace
+    type: string
+    label: Replace with
+    helpMarkDown: The new text; ${1} or $1 is the first group. Empty removes each match.
+  - name: backup
+    type: boolean
+    label: Keep a backup
+    default: false
+    helpMarkDown: Copy the file to <path>.<timestamp>~ before changing it.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

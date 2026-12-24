@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+id: f636a2df-acbf-4807-9de8-8a574c4fcb4b
+name: LinuxFile
+version: 1.0.0
+friendlyName: Linux file, folder or link
+description: Make sure a path is a file, folder, symbolic or hard link, or is gone, with the wanted owner, group and mode.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: string
+    label: Path
+    required: true
+    helpMarkDown: The file, folder or link on the agent's machine, such as /etc/app/app.conf.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      file: File (must exist already)
+      directory: Folder (created with its parents if missing)
+      link: Symbolic link to src
+      hard: Hard link to src
+      absent: Absent (a folder goes with all it holds)
+      touch: Touch (create if missing, set the times to now)
+    default: file
+    helpMarkDown: File only sets owner, group and mode, and fails when the file is missing. Touch always counts as a change.
+  - name: owner
+    type: string
+    label: Owner
+    helpMarkDown: A user name or id. Leave empty to keep the owner.
+  - name: group
+    type: string
+    label: Group
+    helpMarkDown: A group name or id. Leave empty to keep the group.
+  - name: mode
+    type: string
+    label: Mode
+    helpMarkDown: Octal permissions such as 0644 or 2775. Leave empty to keep the mode. Not for a symbolic link.
+  - name: src
+    type: string
+    label: Link target
+    helpMarkDown: What a link points to. Needed for link and hard. A symbolic link's target is written as given, so a relative one is relative to the link's folder.
+  - name: recurse
+    type: boolean
+    label: Apply to everything inside
+    default: false
+    helpMarkDown: For a folder, set owner, group and mode on everything inside it too. Symbolic links inside get the owner and group only.
+  - name: force
+    type: boolean
+    label: Replace a file in the way
+    default: false
+    helpMarkDown: For link and hard, replace a file or an empty folder that stands at the path.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]
