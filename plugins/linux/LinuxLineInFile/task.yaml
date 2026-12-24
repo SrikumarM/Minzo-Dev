@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 80446af4-1483-4bed-816a-b30b5f98ed39
 name: LinuxLineInFile
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux line in file
 description: Make sure one line is in a text file, or is not, replacing or removing the lines a regular expression finds.
 category: Deploy

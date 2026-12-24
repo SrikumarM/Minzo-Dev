@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 8bae4500-95eb-4a1f-b515-c3cbdd18b8e6
 name: LinuxLocale
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux locale
 description: Generate or remove a locale on the agent's machine and optionally make it the system default, changing only what differs.
 category: Deploy

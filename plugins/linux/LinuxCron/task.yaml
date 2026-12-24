@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 991fb97b-a18a-48b7-acce-4766944de6bd
 name: LinuxCron
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux cron entry
 description: Keep one named cron job or cron variable in a user's crontab or in a file under /etc/cron.d, or remove it.
 category: Deploy

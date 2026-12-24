@@ -331,7 +331,7 @@ func save(r *task.Run, a attrs, path string, d *textfile.Doc, raw []byte, what s
 		}
 		task.Warning(msg)
 	}
-	// Not textfile.Save: a Doc from Parse keeps no copy of the old bytes, so Save would skip a file left empty.
+	// Not textfile.Save: it has no fallback to writing in place when Windows refuses to replace the file.
 	err = r.Change("update "+path+": "+what, func() error {
 		err := writeText(path, data)
 		if errors.Is(err, fs.ErrPermission) && writeInPlace(path, data) == nil {

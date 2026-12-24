@@ -50,6 +50,9 @@ func TestRun(t *testing.T) {
 		{"one line without newline gets crlf", "a", map[string]string{"LINE": "b"}, "a\r\nb"},
 		{"newline windows converts", "a\nb\n", map[string]string{"LINE": "b", "NEWLINE": "windows"}, "a\r\nb\r\n"},
 		{"newline unix converts", "a\r\nb\r\n", map[string]string{"LINE": "c", "NEWLINE": "unix"}, "a\nb\nc\n"},
+		{"mixed endings kept when nothing changes", "a\r\nb\nc\r\n", map[string]string{"LINE": "b"}, "a\r\nb\nc\r\n"},
+		{"mixed endings: a CRLF line is found", "a\nb\r\n", map[string]string{"LINE": "b", "STATE": "absent"}, "a\n"},
+		{"newline windows converts a mixed file", "a\r\nb\n", map[string]string{"LINE": "b", "NEWLINE": "windows"}, "a\r\nb\r\n"},
 		{"newline unix on a new file", "", map[string]string{"LINE": "x", "CREATE": "true", "NEWLINE": "unix"}, "x\n"},
 	}
 	for _, tt := range tests {

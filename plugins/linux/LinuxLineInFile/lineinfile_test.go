@@ -28,6 +28,8 @@ func TestRun(t *testing.T) {
 		{"insert at the top", "a\n", map[string]string{"LINE": "x", "INSERTBEFORE": "BOF"}, "x\na\n"},
 		{"indent kept", "a\n", map[string]string{"LINE": "    listen 80;"}, "a\n    listen 80;\n"},
 		{"crlf kept", "a\r\nb\r\n", map[string]string{"LINE": "c"}, "a\r\nb\r\nc\r\n"},
+		{"mixed endings: a CRLF line is removed", "a\nb\r\n", map[string]string{"STATE": "absent", "LINE": "b"}, "a\n"},
+		{"mixed endings: a CRLF line is found", "a\nb\r\n", map[string]string{"LINE": "b"}, "a\nb\r\n"},
 		{"absent by regexp", "a\n#x\nx=1\nx=2\n", map[string]string{"STATE": "absent", "REGEXP": "^x="}, "a\n#x\n"},
 		{"absent by line", "a\nb\na\n", map[string]string{"STATE": "absent", "LINE": "a"}, "b\n"},
 		{"pattern spaces kept", "ListenBackLog 5\nListen 80\nListenX\n", map[string]string{"LINE": "Listen 8080", "REGEXP": "^Listen "}, "ListenBackLog 5\nListen 8080\nListenX\n"},

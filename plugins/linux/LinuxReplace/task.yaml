@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: bf00b48c-11ee-4586-a99d-2069a1062fad
 name: LinuxReplace
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux replace in file
 description: Replace every match of a regular expression in a text file, writing the file only when its text changes.
 category: Deploy

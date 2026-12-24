@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: b7538de5-da18-4d32-8f0e-de0277ca7f04
 name: LinuxSelinux
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux SELinux mode and booleans
 description: Set the SELinux mode, policy and booleans on the agent's machine, changing only what differs.
 category: Deploy

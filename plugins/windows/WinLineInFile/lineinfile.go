@@ -96,14 +96,9 @@ func run(r *task.Run, a attrs) error {
 	}
 	switch {
 	case newline == "windows", newline != "unix" && !bytes.Contains(raw, []byte("\n")): // a new or one-line file has no line ending to keep
-		if d.EOL == "\n" {
-			for i, l := range d.Lines {
-				d.Lines[i] = strings.TrimSuffix(l, "\r")
-			}
-		}
-		d.EOL = "\r\n"
+		d.EOL, d.Mixed = "\r\n", false // not Mixed: every line ending is written, also in a file that mixes them
 	case newline == "unix":
-		d.EOL = "\n"
+		d.EOL, d.Mixed = "\n", false
 	}
 
 	if state == "absent" {

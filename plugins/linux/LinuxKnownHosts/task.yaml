@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: c941cbf3-0c94-4023-a740-675614ad3444
 name: LinuxKnownHosts
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux known hosts
 description: Add a host's public key to a known_hosts file, or remove every key of a host, so ssh can trust it without asking.
 category: Deploy

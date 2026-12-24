@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: d4a3c751-2f47-40c3-8519-f53faaeb8911
 name: LinuxSysctl
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux kernel parameter
 description: Set a kernel parameter now and keep it across restarts in a sysctl file, or remove it from that file.
 category: Deploy

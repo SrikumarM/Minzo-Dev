@@ -12,7 +12,8 @@ import (
 )
 
 func TestRoundTrip(t *testing.T) {
-	for _, in := range []string{"", "\n", "a", "a\n", "a\nb", "a\nb\n", "a\r\nb\r\n", "a\r\nb", "\xEF\xBB\xBFx\ny\n", "\n\n"} {
+	for _, in := range []string{"", "\n", "a", "a\n", "a\nb", "a\nb\n", "a\r\nb\r\n", "a\r\nb", "\xEF\xBB\xBFx\ny\n", "\n\n",
+		"a\r\nb\nc\r\n", "a\nb\r\n", "a\r\nb\r"} {
 		if got := string(Parse([]byte(in)).Bytes()); got != in {
 			t.Errorf("round trip %q gives %q", in, got)
 		}
@@ -37,6 +38,22 @@ func TestParse(t *testing.T) {
 	d.SetText(strings.ReplaceAll(d.Text(), "b", "c"))
 	if got := string(d.Bytes()); got != "a\r\nc" {
 		t.Errorf("SetText = %q", got)
+	}
+}
+
+func TestMixedEndings(t *testing.T) {
+	d := Parse([]byte("a\nb\r\nc\n"))
+	if !d.Mixed || d.EOL != "\n" || !slices.Equal(d.Lines, []string{"a", "b", "c"}) {
+		t.Fatalf("Parse = %+v", d)
+	}
+	d.Lines = slices.Delete(d.Lines, 2, 3)
+	if got := string(d.Bytes()); got != "a\nb\n" {
+		t.Errorf("a changed mixed file gets one ending: %q", got)
+	}
+	d = Parse([]byte("a\r\nb\n"))
+	d.Mixed = false
+	if got := string(d.Bytes()); got != "a\r\nb\r\n" {
+		t.Errorf("Mixed false writes every ending: %q", got)
 	}
 }
 
@@ -94,6 +111,24 @@ func TestWriteKeepsLink(t *testing.T) {
 		t.Error("the link was replaced by a file")
 	}
 	if b, _ := os.ReadFile(target); string(b) != "b\n" {
+		t.Errorf("target holds %q", b)
+	}
+}
+
+func TestWriteKeepsDanglingLink(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(filepath.Join("conf", "app.conf"), link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	os.Mkdir(filepath.Join(dir, "conf"), 0o755)
+	if err := Write(link, []byte("b\n")); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Lstat(link); fi.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link was replaced by a file")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "conf", "app.conf")); string(b) != "b\n" {
 		t.Errorf("target holds %q", b)
 	}
 }

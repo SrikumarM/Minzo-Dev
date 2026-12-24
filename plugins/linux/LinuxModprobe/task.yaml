@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 149780ba-53fc-40ff-aca9-837dd090a2b6
 name: LinuxModprobe
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux kernel module (modprobe)
 description: Load or unload a kernel module on the agent's machine and, if asked, load it at every boot with its options.
 category: Deploy

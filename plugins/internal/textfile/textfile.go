@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package textfile reads a text file into lines and writes it back the same way: its line ending,
-// final newline and UTF-8 byte order mark are kept. Writes are atomic and keep the file's mode and owner.
+// final newline and UTF-8 byte order mark are kept. Writes are atomic and keep the file's mode, owner and
+// permissions (Linux ACLs and extended attributes, the Windows DACL).
 package textfile
 
 import (
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,12 +29,16 @@ type Doc struct {
 	FinalEOL bool   // whether the last line ends with EOL
 	BOM      bool
 	Exists   bool // false when Read found no file
-	orig     []byte
+	// Mixed: the file has both CRLF and LF line endings. While no line changes, Bytes gives the file back as
+	// it was; once one does, every line ends with EOL. Set it false to write every line with EOL anyway.
+	Mixed bool
+	orig  []byte
 }
 
 // Parse splits data into lines. An empty input gives no lines and FinalEOL true, so added lines end with a newline.
+// The CR of every CRLF ending is removed, whichever ending the first line has.
 func Parse(data []byte) *Doc {
-	d := &Doc{EOL: "\n", FinalEOL: true, Exists: true}
+	d := &Doc{EOL: "\n", FinalEOL: true, Exists: true, orig: data}
 	if bytes.HasPrefix(data, bom) {
 		d.BOM, data = true, data[len(bom):]
 	}
@@ -45,16 +51,27 @@ func Parse(data []byte) *Doc {
 	}
 	text, d.FinalEOL = strings.CutSuffix(text, "\n")
 	d.Lines = strings.Split(text, "\n")
-	if d.EOL == "\r\n" {
-		for i, l := range d.Lines {
-			d.Lines[i] = strings.TrimSuffix(l, "\r")
+	ended, crlf := len(d.Lines), 0 // the lines a "\n" follows, and how many of them end in "\r\n"
+	if !d.FinalEOL {
+		ended--
+	}
+	for i := range ended {
+		if l, ok := strings.CutSuffix(d.Lines[i], "\r"); ok {
+			d.Lines[i], crlf = l, crlf+1
 		}
 	}
+	d.Mixed = crlf != 0 && crlf != ended
 	return d
 }
 
 // Bytes joins the lines back as Parse found them.
+// shortcut: a mixed file that changed gets EOL on every line; keep each line's own ending if users ask for it.
 func (d *Doc) Bytes() []byte {
+	if d.Mixed {
+		if o := Parse(d.orig); slices.Equal(d.Lines, o.Lines) && d.EOL == o.EOL && d.FinalEOL == o.FinalEOL && d.BOM == o.BOM {
+			return bytes.Clone(d.orig)
+		}
+	}
 	var b bytes.Buffer
 	if d.BOM {
 		b.Write(bom)
@@ -94,9 +111,7 @@ func Read(path string) (*Doc, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := Parse(data)
-	d.orig = data
-	return d, nil
+	return Parse(data), nil
 }
 
 // Save writes d to path when its bytes differ from what Read found, through r so checkOnly changes nothing.
@@ -123,20 +138,53 @@ func Save(r *task.Run, path string, d *Doc, backup bool, what string) error {
 }
 
 // Write replaces path with data atomically: a temporary file in the same folder, synced, then renamed.
-// An existing file keeps its mode and owner, and a symbolic link keeps pointing at it; a new file gets 0644.
+// An existing file keeps its mode, owner and permissions, and a symbolic link keeps pointing at it, also when
+// its target does not exist yet; a new file gets 0644.
 func Write(path string, data []byte) error {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-	}
-	fi, err := os.Stat(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	path, err := resolve(path)
+	if err != nil {
 		return err
 	}
-	return write(path, data, fi)
+	if _, err := os.Stat(path); err == nil {
+		return write(path, data, path)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return write(path, data, "")
 }
 
-// write writes data to path through a temporary file, with the mode and owner of like (nil: 0644, our owner).
-func write(path string, data []byte, like fs.FileInfo) (err error) {
+// resolve follows the symbolic links of path, also a link whose target is missing, so that a write goes to
+// the target and the link stays.
+func resolve(path string) (string, error) {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real, nil
+	}
+	for range 40 {
+		fi, err := os.Lstat(path)
+		if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+			return path, nil
+		}
+		to, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(filepath.Dir(path), to)
+		}
+		path = to
+	}
+	return "", fmt.Errorf("%s: too many levels of symbolic links", path)
+}
+
+// write writes data to path through a temporary file, with the mode, owner and permissions of the file from
+// ("": 0644, our owner, the folder's permissions).
+func write(path string, data []byte, from string) (err error) {
+	var like fs.FileInfo
+	if from != "" {
+		if like, err = os.Stat(from); err != nil {
+			return err
+		}
+	}
 	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
@@ -171,24 +219,30 @@ func write(path string, data []byte, like fs.FileInfo) (err error) {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	// After the chmod: a Linux ACL sets the group bits of the mode as well.
+	var warning string
+	if from != "" {
+		if warning, err = keepSecurity(f.Name(), from); err != nil {
+			return fmt.Errorf("keep the permissions of %s: %w", from, err)
+		}
+	}
+	if err = os.Rename(f.Name(), path); err == nil && warning != "" {
+		task.Warning(warning) // only now: a caller that falls back to writing in place keeps the owner after all
+	}
+	return err
 }
 
-// Backup copies path to <path>.<timestamp>~ with the same mode and owner, and returns the copy's name.
+// Backup copies path to <path>.<timestamp>~ with the same mode, owner and permissions, and returns the copy's name.
 func Backup(path string) (string, error) {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
-	}
-	fi, err := os.Stat(path)
-	if err != nil {
-		return "", err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
 	name := path + "." + time.Now().Format("20060102T150405.000000") + "~"
-	return name, write(name, data, fi)
+	return name, write(name, data, path)
 }
 
 // Position is the index to insert new lines at. after and before are a regular expression matched

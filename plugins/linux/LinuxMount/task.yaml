@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: a85f8d11-0f38-4502-bb83-927c6abe14b9
 name: LinuxMount
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux mount
 description: Mount or unmount a file system on the agent's machine and keep its /etc/fstab line, changing only what differs.
 category: Deploy

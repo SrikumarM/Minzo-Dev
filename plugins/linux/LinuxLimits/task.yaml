@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: fafebf91-219b-4f77-b37e-7f3070c03cf6
 name: LinuxLimits
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux limits
 description: Keep one pam_limits entry, such as the open file limit of a user, in a limits file.
 category: Deploy
