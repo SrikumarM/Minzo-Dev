@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 51d9d1a2-80b9-404f-8e7f-0ef72da41224
+name: WinUser
+version: 1.0.0
+friendlyName: Windows local user
+description: Create, change or remove a local user account on the agent's machine and its local groups, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: User name
+    required: true
+    helpMarkDown: The account's logon name, at most 20 characters.
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+    helpMarkDown: Absent deletes the account; its profile folder is kept.
+  - name: fullName
+    type: string
+    label: Full name
+    helpMarkDown: Leave empty to keep the current one.
+  - name: description
+    type: string
+    label: Description
+    helpMarkDown: Leave empty to keep the current one.
+  - name: password
+    type: string
+    label: Password
+    helpMarkDown: Pass it from a secret variable. It is masked in the log and handed to Windows directly, never on a command line. Needed to create the user.
+  - name: updatePassword
+    type: pickList
+    label: Update the password
+    default: on_create
+    options:
+      on_create: Only when the user is created
+      always: Whenever it differs
+    helpMarkDown: Always tests the password with a network logon first and sets it only when that logon fails. A failed test counts as a failed logon, so a lockout policy can lock the account after repeated runs, check-only runs included.
+  - name: passwordNeverExpires
+    type: boolean
+    label: Password never expires
+    helpMarkDown: Leave empty to keep the current setting.
+  - name: userCannotChangePassword
+    type: boolean
+    label: User cannot change the password
+    helpMarkDown: Leave empty to keep the current setting.
+  - name: accountDisabled
+    type: boolean
+    label: Account disabled
+    helpMarkDown: Leave empty to keep the current setting.
+  - name: groups
+    type: string
+    label: Local groups
+    helpMarkDown: Local groups, separated by commas, such as Users, Remote Desktop Users. Each must exist. Leave empty to keep the user's groups as they are.
+  - name: groupsAction
+    type: pickList
+    label: Groups action
+    default: add
+    options:
+      add: Add the user to the listed groups, keep the others
+      remove: Remove the user from the listed groups
+      replace: Make the listed groups the user's only local groups
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Reading a user needs no administrator rights; a change does.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

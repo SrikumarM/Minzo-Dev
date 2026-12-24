@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 93dea53e-b827-41b5-baaa-a9b54ba580e5
+name: WinGroup
+version: 1.0.0
+friendlyName: Windows local group
+description: Create, change or remove a local group on the agent's machine and its members, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Group name
+    required: true
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+  - name: description
+    type: string
+    label: Description
+    helpMarkDown: Leave empty to keep the current one.
+  - name: members
+    type: multiLine
+    label: Members
+    helpMarkDown: Users or groups, one per line or separated by commas, such as builder, .\builder or CONTOSO\builder. A name without a domain is looked up on this machine first. Members are compared by their security id, so each way of writing a name matches. Leave empty to keep the members as they are.
+  - name: membersAction
+    type: pickList
+    label: Members action
+    default: add
+    options:
+      add: Add the listed members, keep the others
+      remove: Remove the listed members
+      replace: Make the listed members the only ones
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Reading a group needs no administrator rights; a change does.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+id: f5dee93e-a7a7-4334-aacf-0c970541d835
+name: WinEnvironment
+version: 1.0.0
+friendlyName: Windows environment variable
+description: Set, extend or remove a lasting environment variable on the agent's machine, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Variable name
+    required: true
+    helpMarkDown: Such as JAVA_HOME or Path, matched without case. The change is stored for new processes; the running agent, and so the later steps of this job, keep the old environment until the agent restarts.
+  - name: value
+    type: string
+    label: Value
+    helpMarkDown: The whole value. A value holding %NAME% references is stored as an expandable string. Leave empty when pathEntries is used.
+  - name: scope
+    type: pickList
+    label: Scope
+    default: machine
+    options:
+      machine: Machine (all users)
+      user: User (the user the agent runs as)
+    helpMarkDown: Machine needs an agent running as administrator. User changes the environment of the account the agent runs as, which for a service agent is the service account, not a person.
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+    helpMarkDown: Absent deletes the whole variable.
+  - name: pathEntries
+    type: multiLine
+    label: Path entries
+    helpMarkDown: For a list variable such as Path, the entries to add or remove, one per line or separated by semicolons. Entries are matched without case and without a trailing backslash; the other entries and their order are kept, and an entry already there is not added again.
+  - name: pathAction
+    type: pickList
+    label: Path action
+    default: add
+    options:
+      add: Add the entries at the end
+      remove: Remove the entries
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]
