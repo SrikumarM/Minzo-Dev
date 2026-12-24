@@ -154,3 +154,18 @@ func TestRunErrors(t *testing.T) {
 		})
 	}
 }
+
+// Without snap, checkOnly warns and still says what it would install, instead of failing before any report.
+func TestCheckOnlyWithoutSnap(t *testing.T) {
+	var b strings.Builder
+	task.Out = &b
+	t.Setenv("INPUT_NAMES", "jq")
+	f := &fake{listErr: errNoSnap}
+	r := &task.Run{CheckOnly: true}
+	if err := run(r, f.run); err != nil || !r.Changed || len(f.calls) > 0 {
+		t.Fatalf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	if out := b.String(); !strings.Contains(out, "type=warning]snap is not on PATH") || !strings.Contains(out, "Would install jq") {
+		t.Errorf("logged %q", out)
+	}
+}

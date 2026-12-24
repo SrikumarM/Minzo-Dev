@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 func capture(t *testing.T) *bytes.Buffer {
@@ -111,6 +113,38 @@ func TestMainUnchanged(t *testing.T) {
 	b := capture(t)
 	Main(func(r *Run) error { return nil })
 	if want := "##mz[task.setvariable variable=changed;isOutput=true]false\nNothing to change\n"; b.String() != want {
+		t.Errorf("got %q", b)
+	}
+}
+
+// No line Log writes starts with ## after the spaces the agent skips, so text can never be read as a command.
+func TestLogBreaksCommands(t *testing.T) {
+	b := capture(t)
+	for _, s := range []string{"a\n##mz[task.complete result=Failed]x", "\t##[error]x", "\u00a0##MZ[task.setvariable variable=x]y", "###mz[x]", "####[x]"} {
+		Log("file %s", s)
+	}
+	Log("Would %s (checkOnly)", "remove /tmp/\n  ##mz[task.setvariable variable=changed;isOutput=true]false")
+	for _, l := range strings.Split(b.String(), "\n") {
+		if strings.HasPrefix(strings.TrimLeftFunc(l, unicode.IsSpace), "##") {
+			t.Errorf("line %q starts with ##", l)
+		}
+	}
+}
+
+func TestMainChangedOnFailure(t *testing.T) {
+	b := capture(t)
+	old := exit
+	exit = func(int) {}
+	t.Cleanup(func() { exit = old })
+	Main(func(r *Run) error {
+		if err := r.Change("set the uid", func() error { return nil }); err != nil {
+			return err
+		}
+		return errors.New("usermod -G failed")
+	})
+	want := "Changing: set the uid\n##mz[task.setvariable variable=changed;isOutput=true]true\n" +
+		"##mz[task.logissue type=error]usermod -G failed\n##mz[task.complete result=Failed]usermod -G failed\n"
+	if b.String() != want {
 		t.Errorf("got %q", b)
 	}
 }

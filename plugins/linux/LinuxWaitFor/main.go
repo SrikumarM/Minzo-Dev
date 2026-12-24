@@ -7,5 +7,5 @@ import "minzo.dev/plugins/internal/task"
 
 func main() {
 	// Waiting changes nothing, so the changed output is always false.
-	task.Main(func(*task.Run) error { return run() })
+	task.Main(func(r *task.Run) error { return run(r.CheckOnly) })
 }

@@ -70,7 +70,11 @@ func run(r *task.Run, sn runner) error {
 
 	sn = explained(sn)
 	out, err := sn("list", "--unicode=never", "--color=never")
-	if err != nil {
+	switch {
+	case errors.Is(err, errNoSnap) && r.CheckOnly:
+		// Without snap no snap is installed, so report what a real run would do; it fails at its first change.
+		task.Warning("snap is not on PATH, so snapd is not installed: a real run fails unless it is installed first")
+	case err != nil:
 		return err
 	}
 	have := parseList(out)

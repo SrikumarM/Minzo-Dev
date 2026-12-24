@@ -23,7 +23,7 @@ var hostName = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,252})$`)
 // unit is one second of the timeout, delay and sleep inputs; tests make it shorter.
 var unit = time.Second
 
-func run() error {
+func run(checkOnly bool) error {
 	host := task.Input("host")
 	if host == "" {
 		host = "127.0.0.1"
@@ -108,6 +108,12 @@ func run() error {
 		if err := check.Path("path", path); err != nil {
 			return err
 		}
+	}
+	if checkOnly {
+		// Check once and never fail: in a dry run the step that would make it hold has changed nothing.
+		now := map[bool]string{true: "it holds now", false: "it does not hold now"}[holds(time.Now().Add(time.Second))]
+		task.Log("Would wait up to %ds for %s (checkOnly); %s", secs["timeout"], what, now)
+		return nil
 	}
 	task.Log("Waiting up to %ds for %s", secs["timeout"], what)
 	time.Sleep(time.Duration(secs["delay"]) * unit)

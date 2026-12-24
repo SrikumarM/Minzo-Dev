@@ -40,21 +40,21 @@ func TestPortOpen(t *testing.T) {
 	}
 	defer l.Close()
 	setup(t, map[string]string{"PORT": strconv.Itoa(l.Addr().(*net.TCPAddr).Port), "TIMEOUT": "50"})
-	if err := run(); err != nil {
+	if err := run(false); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestPortStopped(t *testing.T) {
 	setup(t, map[string]string{"PORT": freePort(t), "PORTSTATE": "stopped", "TIMEOUT": "50"})
-	if err := run(); err != nil {
+	if err := run(false); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestPortTimesOut(t *testing.T) {
 	setup(t, map[string]string{"PORT": freePort(t), "TIMEOUT": "20"})
-	if err := run(); err == nil || !strings.Contains(err.Error(), "timed out") {
+	if err := run(false); err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("err %v", err)
 	}
 }
@@ -64,14 +64,14 @@ func TestFileAppears(t *testing.T) {
 	// The server sends every input's default, so host, portState and pathState always arrive set.
 	setup(t, map[string]string{"PATH": path, "TIMEOUT": "100", "SLEEP": "1", "HOST": "127.0.0.1", "PORTSTATE": "started", "PATHSTATE": "present"})
 	go func() { time.Sleep(50 * time.Millisecond); os.WriteFile(path, nil, 0o644) }()
-	if err := run(); err != nil {
+	if err := run(false); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestFileAbsent(t *testing.T) {
 	setup(t, map[string]string{"PATH": filepath.Join(t.TempDir(), "gone"), "PATHSTATE": "absent", "TIMEOUT": "0"})
-	if err := run(); err != nil {
+	if err := run(false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -82,11 +82,11 @@ func TestSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	setup(t, map[string]string{"PATH": path, "SEARCH": `listening on :\d+`, "TIMEOUT": "10"})
-	if err := run(); err != nil {
+	if err := run(false); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("INPUT_SEARCH", "ready")
-	if err := run(); err == nil || !strings.Contains(err.Error(), "timed out") {
+	if err := run(false); err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("err %v", err)
 	}
 }
@@ -99,7 +99,7 @@ func TestSearchLineAnchors(t *testing.T) {
 			t.Fatal(err)
 		}
 		setup(t, map[string]string{"PATH": path, "SEARCH": "^a=2$", "TIMEOUT": "1"})
-		if err := run(); err != nil {
+		if err := run(false); err != nil {
 			t.Errorf("%q endings: %v", nl, err)
 		}
 	}
@@ -125,9 +125,23 @@ func TestErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			setup(t, tt.inputs)
-			if err := run(); err == nil || !strings.Contains(err.Error(), tt.want) {
+			if err := run(false); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// checkOnly checks once and returns at once, whether or not the wait would hold.
+func TestCheckOnlyDoesNotWait(t *testing.T) {
+	setup(t, map[string]string{"PORT": freePort(t), "TIMEOUT": "300", "DELAY": "300"})
+	var b strings.Builder
+	task.Out = &b
+	start := time.Now()
+	if err := run(true); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 2*time.Second || !strings.Contains(b.String(), "does not hold now") {
+		t.Errorf("took %s, logged %q", time.Since(start), b.String())
 	}
 }

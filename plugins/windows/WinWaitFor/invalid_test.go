@@ -58,5 +58,5 @@ func TestInvalidInputs(t *testing.T) {
 			c.Inputs["timeout"] = "0"
 		}
 	}
-	checktest.Run(t, cases, func(*task.Run) ([]string, error) { return nil, run() })
+	checktest.Run(t, cases, func(r *task.Run) ([]string, error) { return nil, run(r.CheckOnly) })
 }

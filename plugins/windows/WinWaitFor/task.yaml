@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 38920a85-3a82-4764-841b-c5fa31dc8d68
 name: WinWaitFor
-version: 1.0.3
+version: 1.0.4
 friendlyName: Windows wait for a port or file
 description: Wait until a TCP port opens or closes, or a file appears, disappears or holds a pattern, and fail when the timeout passes.
 category: Utility
@@ -53,6 +53,11 @@ inputs:
     type: int
     label: Seconds between checks
     default: 1
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Check once and report whether the port or file is in the wanted state now, without waiting or failing.
 outputs:
   - name: changed
 execution:

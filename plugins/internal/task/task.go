@@ -97,8 +97,11 @@ var escaper = strings.NewReplacer("%", "%25", ";", "%3B", "\r", "%0D", "\n", "%0
 // Escape encodes s for a logging command property or message (docs/logging-commands.md).
 func Escape(s string) string { return escaper.Replace(s) }
 
-// Log writes a plain log line.
-func Log(format string, a ...any) { fmt.Fprintf(Out, format+"\n", a...) }
+// Log writes a plain log line. Every ## becomes "# #": the agent reads a line that starts with ##mz[ or ##[
+// as a command, and a file name or command output in the text may hold one after a line break.
+func Log(format string, a ...any) {
+	fmt.Fprintln(Out, strings.ReplaceAll(fmt.Sprintf(format, a...), "##", "# #"))
+}
 
 // Debug writes a line the agent keeps only when System.Debug is true.
 func Debug(msg string) { fmt.Fprintf(Out, "##[debug]%s\n", Escape(msg)) }
@@ -146,19 +149,19 @@ func (r *Run) Change(what string, apply func() error) error {
 	return nil
 }
 
-// Main runs fn with the checkOnly input read, then sets the changed output, or fails the step.
+// Main runs fn with the checkOnly input read, sets the changed output, and fails the step when fn fails.
 func Main(fn func(r *Run) error) {
 	checkOnly, _, err := Bool("checkOnly")
+	r := &Run{CheckOnly: checkOnly}
+	if err == nil {
+		err = fn(r)
+	}
+	// Set even on failure, so a later step sees a change made before the error.
+	SetOutput("changed", strconv.FormatBool(r.Changed))
 	if err != nil {
 		Fail(err)
 		return
 	}
-	r := &Run{CheckOnly: checkOnly}
-	if err := fn(r); err != nil {
-		Fail(err)
-		return
-	}
-	SetOutput("changed", strconv.FormatBool(r.Changed))
 	if !r.Changed {
 		Log("Nothing to change")
 	}

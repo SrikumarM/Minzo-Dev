@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 33fe55ea-c628-4bff-90e9-c974beec6623
 name: LinuxSnap
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux snaps
 description: Install, remove or refresh snap packages on the agent's machine, changing only what differs.
 category: Deploy

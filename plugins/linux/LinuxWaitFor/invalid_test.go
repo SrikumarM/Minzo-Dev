@@ -56,6 +56,6 @@ func TestInvalid(t *testing.T) {
 	}
 	negtest.Run(t, cases, func(t *testing.T, dir string) (string, negtest.Try) {
 		unit = 10 * time.Millisecond
-		return dir, func(bool) (bool, []string, error) { return false, nil, run() }
+		return dir, func(checkOnly bool) (bool, []string, error) { return false, nil, run(checkOnly) }
 	})
 }
