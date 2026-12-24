@@ -7,13 +7,13 @@ package main
 import (
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"syscall"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+	"minzo.dev/plugins/internal/task"
 )
 
 var uninstallKeys = []string{
@@ -58,8 +58,10 @@ func (winMachine) Exec(cmdline string) (int, error) {
 	cmd := exec.Command(exe)
 	// The command line goes to the program as written, so installer arguments keep their own quoting.
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: cmdline}
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	var out task.LineLog
+	cmd.Stdout, cmd.Stderr = &out, &out
 	err = cmd.Run()
+	out.Flush()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return ee.ExitCode(), nil

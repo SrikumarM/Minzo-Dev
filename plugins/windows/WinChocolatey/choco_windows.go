@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows"
+	"minzo.dev/plugins/internal/task"
 )
 
 type winMachine struct{}
@@ -51,8 +52,10 @@ func (winMachine) Read(exe string, args ...string) (string, int, error) {
 // Exec runs a changing choco command with its output in the step log.
 func (winMachine) Exec(exe string, args ...string) (int, error) {
 	cmd := exec.Command(exe, args...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	var out task.LineLog
+	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
+	out.Flush()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return ee.ExitCode(), nil

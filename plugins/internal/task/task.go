@@ -5,6 +5,7 @@
 package task
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -101,6 +102,30 @@ func Escape(s string) string { return escaper.Replace(s) }
 // as a command, and a file name or command output in the text may hold one after a line break.
 func Log(format string, a ...any) {
 	fmt.Fprintln(Out, strings.ReplaceAll(fmt.Sprintf(format, a...), "##", "# #"))
+}
+
+// LineLog is a writer for a program's output: each line goes to the step log through Log, so the program
+// cannot write a logging command. Give the same LineLog as Stdout and Stderr, and call Flush when it ends.
+type LineLog struct{ buf []byte }
+
+func (l *LineLog) Write(p []byte) (int, error) {
+	l.buf = append(l.buf, p...)
+	for {
+		i := bytes.IndexByte(l.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		Log("%s", strings.TrimSuffix(string(l.buf[:i]), "\r"))
+		l.buf = l.buf[i+1:]
+	}
+}
+
+// Flush logs the last line when the program did not end it with a line break.
+func (l *LineLog) Flush() {
+	if len(l.buf) > 0 {
+		Log("%s", l.buf)
+		l.buf = nil
+	}
 }
 
 // Debug writes a line the agent keeps only when System.Debug is true.

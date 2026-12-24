@@ -131,6 +131,17 @@ func TestLogBreaksCommands(t *testing.T) {
 	}
 }
 
+func TestLineLog(t *testing.T) {
+	b := capture(t)
+	var l LineLog
+	l.Write([]byte("ok\r\n#"))
+	l.Write([]byte("#mz[task.complete result=Failed]x\nlast"))
+	l.Flush()
+	if got := b.String(); got != "ok\n# #mz[task.complete result=Failed]x\nlast\n" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestMainChangedOnFailure(t *testing.T) {
 	b := capture(t)
 	old := exit

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 580b51dd-6032-4610-994a-8d02ae1a9465
 name: WinChocolatey
-version: 1.0.0
+version: 1.0.1
 friendlyName: Chocolatey packages
 description: Install, upgrade or remove Chocolatey packages on the agent's machine, only when they are not already in the wanted state.
 category: Deploy
