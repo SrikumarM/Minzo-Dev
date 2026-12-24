@@ -42,6 +42,12 @@ func checkout(ctx context.Context, s *stepRun) (string, error) {
 			return "", fmt.Errorf("fetchDepth must be 0 or a positive whole number, not %q", v)
 		}
 	}
+	// The server keeps these as text; a typo must not read as false.
+	for _, k := range []string{"clean", "persistCredentials", "workspaceRepo"} {
+		if v := option(s.step, k); v != "" && !strings.EqualFold(v, "true") && !strings.EqualFold(v, "false") {
+			return "", fmt.Errorf("%s must be true or false, not %q", k, v)
+		}
+	}
 	clean := strings.EqualFold(option(s.step, "clean"), "true")
 	dirs := strings.Fields(option(s.step, "sparseCheckoutDirectories"))
 	var patterns []string

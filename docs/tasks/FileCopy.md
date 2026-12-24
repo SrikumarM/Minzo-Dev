@@ -47,12 +47,14 @@ None.
    Windows-style patterns work on every agent; a Windows agent ignores case. `*` and `?` match
    names that start with `.` too. Every match is found before the first copy, so a
    `TargetFolder` inside `SourceFolder` is not copied into itself. Folder links are not
-   followed; a file link is copied as its content.
+   followed; a file link is copied as its content. A pattern that matches a file outside
+   `SourceFolder`, such as `../**`, fails the task before anything is deleted or copied.
 2. No file matches:
    - `failOnEmpty: false`: the task succeeds and copies nothing.
    - `failOnEmpty: true`: the task fails.
 3. With `CleanTargetFolder: true`, delete the contents of `TargetFolder`. The task refuses to
-   empty a drive or share root, `Pipeline.Workspace` or `Build.SourcesDirectory`.
+   empty a drive or share root, `Pipeline.Workspace`, `Build.SourcesDirectory`, or a folder that
+   holds one of them, such as the agent's work folder.
 4. Create the target folders. With `ignoreMakeDirErrors: true`, a folder that cannot be
    created does not stop the task by itself.
 5. Copy each matched file:

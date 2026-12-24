@@ -46,7 +46,8 @@ None.
    apply in order and a `!` line removes earlier matches. When no archive matches, the task
    fails.
 3. With `cleanDestinationFolder: true`, delete the contents of `destinationFolder`. The task
-   refuses to empty a drive or share root, `Pipeline.Workspace` or `Build.SourcesDirectory`.
+   refuses to empty a drive or share root, `Pipeline.Workspace`, `Build.SourcesDirectory`, or a
+   folder that holds one of them, such as the agent's work folder.
 4. Extract each archive into `destinationFolder`, in sorted path order. The task decides the
    format from the file header, not from the extension: zip, gzip (read as a gzip-compressed
    tar), bzip2 (read as a bzip2-compressed tar) or tar.

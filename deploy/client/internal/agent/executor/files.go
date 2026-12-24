@@ -48,6 +48,12 @@ func runFileCopy(ctx context.Context, s *stepRun) (string, error) {
 		s.log("No files matched under " + src + ", so nothing was copied")
 		return protocol.Succeeded, nil
 	}
+	// A pattern such as ../** can match outside SourceFolder; refuse before the clean or any copy.
+	for _, p := range matches {
+		if rel, err := filepath.Rel(src, p); err != nil || !filepath.IsLocal(rel) {
+			return "", fmt.Errorf("the file %s is outside SourceFolder %s", p, src)
+		}
+	}
 	if boolInput(s, "CleanTargetFolder", false) {
 		if err := cleanFolder(s, target); err != nil {
 			return "", err
@@ -68,10 +74,7 @@ func runFileCopy(ctx context.Context, s *stepRun) (string, error) {
 		if fi.IsDir() { // a folder link, which is not followed
 			continue
 		}
-		rel, err := filepath.Rel(src, p)
-		if err != nil || !filepath.IsLocal(rel) {
-			return "", fmt.Errorf("the file %s is outside SourceFolder %s", p, src)
-		}
+		rel, _ := filepath.Rel(src, p) // inside src, checked above
 		if flatten {
 			rel = filepath.Base(rel)
 		}
@@ -184,11 +187,12 @@ func removeAll(p string) error {
 }
 
 // cleanFolder empties dir, creating it when missing. It refuses a drive or share root, the
-// workspace and the sources folder, which the job and its checkout own (KTD3).
+// workspace and the sources folder, which the job and its checkout own, and any folder that
+// holds them, such as the agent's work folder (KTD3).
 func cleanFolder(s *stepRun, dir string) error {
 	d := filepath.Clean(dir)
-	if isRoot(d) || samePath(d, s.workspace) || samePath(d, s.sources) {
-		return fmt.Errorf("the task will not empty %s: it is a root folder, Pipeline.Workspace or Build.SourcesDirectory", d)
+	if isRoot(d) || within(s.workspace, d) || within(s.sources, d) {
+		return fmt.Errorf("the task will not empty %s: it is a root folder, Pipeline.Workspace or Build.SourcesDirectory, or holds one of them", d)
 	}
 	entries, err := os.ReadDir(d)
 	if err != nil && !os.IsNotExist(err) {
