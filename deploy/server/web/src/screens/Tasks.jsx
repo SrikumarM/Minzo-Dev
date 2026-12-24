@@ -7,9 +7,10 @@ import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { startUploads } from '../lib/uploads.js';
 import { usePoll } from '../hooks.js';
+import { bytes } from '../lib/run.js';
 import { Dialog } from '../ui/Dialog.jsx';
+import { DropZone } from '../ui/DropZone.jsx';
 import { Empty } from '../ui/Empty.jsx';
-import { Field } from '../ui/Field.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -87,17 +88,29 @@ export default function Tasks({ session }) {
 }
 
 // ImportTask hands each bundle zip to the upload card in the corner (lib/uploads.js) and closes.
+// MAX_BUNDLE is the server's bundle limit (tasks.MaxBundleZip); a file over it, or not a .zip, is
+// flagged here and keeps Import task off.
+const MAX_BUNDLE = 100 << 20;
+const problem = (f) => (!/\.zip$/i.test(f.name) ? 'not a .zip file' : f.size > MAX_BUNDLE ? 'more than 100 MiB' : '');
+
+// ImportTask takes zips by drop or Browse, as the secure file and agent version uploads do.
 function ImportTask({ onClose }) {
   const [files, setFiles] = useState([]);
+  const bad = files.some(problem);
   const submit = () => {
     startUploads(files.map((file) => ({ kind: 'task', name: file.name, size: file.size, url: '/api/tasks/import', type: 'application/zip', file })));
     onClose();
   };
   return (
-    <Dialog title="Import task" onClose={onClose} onSubmit={submit} submitLabel="Import task">
-      <Field label="Bundles" hint="One or more zips, each with task.yaml at its root and at most 100 MiB. A version imported once cannot be imported again.">
-        <input type="file" accept=".zip,application/zip" multiple required onChange={(e) => setFiles([...e.target.files])} />
-      </Field>
+    <Dialog title="Import task" onClose={onClose} onSubmit={submit} submitLabel="Import task" submitDisabled={!files.length || bad}>
+      <DropZone text="Drag and drop task bundles here or click Browse to select them." multiple onFiles={(l) => setFiles([...l])} />
+      {files.map((f) => (
+        <p key={f.name} className={`mb-1 ${problem(f) ? 'text-bad' : 'text-ink-2'}`}>
+          {f.name}, {bytes(f.size)}
+          {problem(f) && `: ${problem(f)}`}
+        </p>
+      ))}
+      <p className="mt-3 text-ink-2">Each zip has task.yaml at its root and is at most 100 MiB. A version imported once cannot be imported again.</p>
     </Dialog>
   );
 }
