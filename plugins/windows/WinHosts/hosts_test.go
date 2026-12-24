@@ -198,12 +198,31 @@ func TestNeedsAdministrator(t *testing.T) {
 	task.Out = io.Discard
 	p := filepath.Join(t.TempDir(), "hosts")
 	os.WriteFile(p, []byte("10.0.0.1 mz-a\r\n"), 0o644)
-	writeText = func(path string, _ []byte) error { return &fs.PathError{Op: "open", Path: path, Err: fs.ErrPermission} }
-	t.Cleanup(func() { writeText = textfile.Write })
+	denied := func(path string, _ []byte) error { return &fs.PathError{Op: "open", Path: path, Err: fs.ErrPermission} }
+	inPlace := writeInPlace
+	writeText, writeInPlace = denied, denied
+	t.Cleanup(func() { writeText, writeInPlace = textfile.Write, inPlace })
 	f := newFake()
 	err := run(&task.Run{}, f, inputs(map[string]string{"hostname": "mz-a", "ip": "10.0.0.2", "file": p}), "")
 	if err == nil || !strings.Contains(err.Error(), "needs an agent running as administrator") || len(f.adds) != 0 {
 		t.Errorf("err %v, adds %v", err, f.adds)
+	}
+}
+
+// TestRenameRefused: Defender refuses replacing the real hosts file by a rename; the task then writes it in place.
+func TestRenameRefused(t *testing.T) {
+	task.Out = io.Discard
+	p := filepath.Join(t.TempDir(), "hosts")
+	os.WriteFile(p, []byte("10.0.0.1 mz-a\r\n"), 0o644)
+	writeText = func(path string, _ []byte) error {
+		return &fs.PathError{Op: "rename", Path: path, Err: fs.ErrPermission}
+	}
+	t.Cleanup(func() { writeText = textfile.Write })
+	if err := run(&task.Run{}, newFake(), inputs(map[string]string{"hostname": "mz-a", "ip": "10.0.0.2", "file": p}), ""); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); !strings.Contains(string(b), "10.0.0.2") {
+		t.Errorf("file not written in place: %q", b)
 	}
 }
 

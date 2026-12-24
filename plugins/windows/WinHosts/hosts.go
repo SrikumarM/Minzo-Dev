@@ -297,6 +297,22 @@ func run(r *task.Run, a attrs, get func(string) string, def string) error {
 // does without rights.
 var writeText = textfile.Write
 
+// writeInPlace overwrites the existing file. Defender refuses to replace the real hosts file by a rename,
+// even for an administrator, but allows writing into it, which also keeps its ACL and attributes.
+// shortcut: not atomic, a crash mid-write can leave the file short; the hosts file is small, keep it unless a
+// cut file is ever seen.
+var writeInPlace = func(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
 // save writes d when its bytes differ from raw, through r so checkOnly changes nothing. A read-only file
 // fails clearly; the new file gets the hidden and system attributes of the old one back.
 func save(r *task.Run, a attrs, path string, d *textfile.Doc, raw []byte, what string) error {
@@ -316,7 +332,13 @@ func save(r *task.Run, a attrs, path string, d *textfile.Doc, raw []byte, what s
 		task.Warning(msg)
 	}
 	// Not textfile.Save: a Doc from Parse keeps no copy of the old bytes, so Save would skip a file left empty.
-	err = r.Change("update "+path+": "+what, func() error { return writeText(path, data) })
+	err = r.Change("update "+path+": "+what, func() error {
+		err := writeText(path, data)
+		if errors.Is(err, fs.ErrPermission) && writeInPlace(path, data) == nil {
+			return nil
+		}
+		return err
+	})
 	if errors.Is(err, fs.ErrPermission) {
 		return fmt.Errorf("%w; changing %s needs an agent running as administrator", err, path)
 	}

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 8d31e724-a88d-4a66-880c-32280222119b
 name: WinHosts
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows hosts entry
 description: Make sure a host name maps to an IP address in the Windows hosts file, or is gone from it, keeping comments and other lines.
 category: Deploy
