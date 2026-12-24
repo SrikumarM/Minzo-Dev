@@ -6,7 +6,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"unicode/utf16"
 )
 
 type winCopier struct{}
@@ -58,18 +56,4 @@ func (winCopier) Robocopy(args []string) (int, string, error) {
 		out += "\n" + e
 	}
 	return code, out, nil
-}
-
-// decode reads robocopy's /UNICODE output, UTF-16 little endian after a byte order mark; anything else is
-// taken as it is.
-func decode(b []byte) string {
-	if !bytes.HasPrefix(b, []byte{0xff, 0xfe}) {
-		return string(b)
-	}
-	b = b[2:]
-	u := make([]uint16, len(b)/2)
-	for i := range u {
-		u[i] = binary.LittleEndian.Uint16(b[2*i:])
-	}
-	return string(utf16.Decode(u))
 }

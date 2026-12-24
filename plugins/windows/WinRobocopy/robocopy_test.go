@@ -256,3 +256,24 @@ func TestSystemRoot(t *testing.T) {
 		}
 	}
 }
+
+// TestDecode: robocopy /UNICODE writes a byte order mark and then, through a pipe, often single-byte text.
+func TestDecode(t *testing.T) {
+	ascii := "  Files :         3         1\r\n"
+	u16 := []byte{0xff, 0xfe}
+	for _, r := range "Dirs : caf\u00e9\r\n" {
+		u16 = append(u16, byte(r), byte(r>>8))
+	}
+	for name, tc := range map[string]struct {
+		in   []byte
+		want string
+	}{
+		"no mark":            {[]byte(ascii), ascii},
+		"mark then one byte": {append([]byte{0xff, 0xfe}, ascii...), ascii},
+		"mark then utf-16":   {u16, "Dirs : caf\u00e9\r\n"},
+	} {
+		if got := decode(tc.in); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}

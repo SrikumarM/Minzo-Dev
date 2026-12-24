@@ -3,10 +3,13 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
@@ -404,4 +407,22 @@ func systemRoot() string {
 		return p
 	}
 	return `C:\Windows`
+}
+
+// decode reads robocopy's /UNICODE output. Through a pipe robocopy writes the UTF-16 byte order mark and then,
+// on Windows 11 at least, plain single-byte text; only bytes that hold the zero high bytes of UTF-16 are
+// decoded as UTF-16 little endian. Anything else is taken as it is.
+func decode(b []byte) string {
+	if !bytes.HasPrefix(b, []byte{0xff, 0xfe}) {
+		return string(b)
+	}
+	b = b[2:]
+	if bytes.Count(b, []byte{0}) < len(b)/4 {
+		return string(b)
+	}
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	}
+	return string(utf16.Decode(u))
 }
