@@ -27,7 +27,7 @@ inputs:
   - name: opts
     type: string
     label: Extra mkfs options
-    helpMarkDown: Options passed to the mkfs tool, separated by spaces. Each must start with - and hold only letters, digits and = , . _ : -, such as -Ldata or -Elazy_itable_init=0.
+    helpMarkDown: 'Options passed to the mkfs tool, separated by spaces. Each must start with - and hold only letters, digits and = , . _ : -, such as -Ldata or -Elazy_itable_init=0.'
   - name: force
     type: boolean
     label: Overwrite other data

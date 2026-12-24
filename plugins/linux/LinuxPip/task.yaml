@@ -15,7 +15,7 @@ inputs:
   - name: requirements
     type: filePath
     label: Requirements file
-    helpMarkDown: Absolute path to a file with one package per line, written as in Packages, and # comments. Lines with pip options (-r, -e, --index-url) or URLs are refused. Cannot be used with Packages.
+    helpMarkDown: 'Absolute path to a file with one package per line, written as in Packages, and # comments. Lines with pip options (-r, -e, --index-url) or URLs are refused. Cannot be used with Packages.'
   - name: state
     type: pickList
     label: State

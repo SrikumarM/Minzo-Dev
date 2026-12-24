@@ -12,7 +12,7 @@ inputs:
     type: string
     label: Entry name
     required: true
-    helpMarkDown: Names the entry through the comment line `# minzo: <name>` written above it. Letters, digits, space and _ . @ : + -. With env, the variable's name.
+    helpMarkDown: 'Names the entry through the comment line `# minzo: <name>` written above it. Letters, digits, space and _ . @ : + -. With env, the variable''s name.'
   - name: job
     type: string
     label: Command

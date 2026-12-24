@@ -12,7 +12,7 @@ inputs:
     type: string
     label: Domain
     required: true
-    helpMarkDown: Who the limit is for. A user name, @ and a group name, * for everyone, a user id range such as 1000:2000 or 1000: (1000 and up), or a group id range such as @1000:2000. A range with only the upper number, such as :1000, means exactly that id.
+    helpMarkDown: 'Who the limit is for. A user name, @ and a group name, * for everyone, a user id range such as 1000:2000 or 1000: (1000 and up), or a group id range such as @1000:2000. A range with only the upper number, such as :1000, means exactly that id.'
   - name: limitType
     type: pickList
     label: Limit type

@@ -12,7 +12,7 @@ inputs:
     type: string
     label: Share name
     required: true
-    helpMarkDown: The share name, 1 to 80 characters, none of \ / [ ] : | < > + = ; , ? * " and no $ except as the last character, which hides the share from browsing, such as Builds$. Windows administrative shares such as C$ and ADMIN$ can be read but not changed.
+    helpMarkDown: 'The share name, 1 to 80 characters, none of \ / [ ] : | < > + = ; , ? * " and no $ except as the last character, which hides the share from browsing, such as Builds$. Windows administrative shares such as C$ and ADMIN$ can be read but not changed.'
   - name: state
     type: pickList
     label: State

@@ -24,7 +24,7 @@ inputs:
   - name: commands
     type: multiLine
     label: Commands
-    helpMarkDown: One command per line, as an absolute path with optional arguments, such as /usr/bin/systemctl restart web, or ALL. Commas, backslashes and # are not allowed. Needed when the state is present.
+    helpMarkDown: 'One command per line, as an absolute path with optional arguments, such as /usr/bin/systemctl restart web, or ALL. Commas, backslashes and # are not allowed. Needed when the state is present.'
   - name: runAs
     type: string
     label: Run as
