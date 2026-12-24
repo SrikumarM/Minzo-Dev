@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: f4d1c519-a644-420e-a1c7-898a740516b8
 name: LinuxStat
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux path facts
 description: Read the type, size, owner, mode, time and optional checksum of a path on the agent's machine into output variables, changing nothing.
 category: Utility

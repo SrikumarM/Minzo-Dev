@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: cc15e4b9-e890-4899-9316-4dc554b34a11
 name: WinFile
-version: 1.0.1
+version: 1.0.2
 friendlyName: Windows file or folder
 description: Make sure a path on a Windows machine is a file or a folder, or is gone, with the wanted read-only and hidden attributes.
 category: Deploy

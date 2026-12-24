@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 98038a9f-efe4-41ab-b2cc-2b3cefe11b79
 name: LinuxSudoers
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux sudoers rule
 description: Keep one sudo rule file in /etc/sudoers.d, checked with visudo before it goes in place, or remove it.
 category: Deploy

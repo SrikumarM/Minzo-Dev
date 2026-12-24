@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: f5dee93e-a7a7-4334-aacf-0c970541d835
 name: WinEnvironment
-version: 1.0.1
+version: 1.0.2
 friendlyName: Windows environment variable
 description: Set, extend or remove a lasting environment variable on the agent's machine, changing only what differs.
 category: Deploy

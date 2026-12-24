@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 9bb5537b-439b-4e02-97ba-53339d072fb7
 name: WinScheduledTask
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows scheduled task
 description: Create, change or remove a Task Scheduler task on the agent's machine, changing only the parts that differ.
 category: Deploy

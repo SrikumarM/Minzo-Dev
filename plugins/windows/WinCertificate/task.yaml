@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: df8459d0-bdef-4b31-9c0a-ab9a041e5772
 name: WinCertificate
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows certificate
 description: Import a certificate into a Windows certificate store, or remove one, changing nothing when it is already as wanted.
 category: Deploy

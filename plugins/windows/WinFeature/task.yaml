@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 9502db79-d22d-4a28-9dae-aa0a3de9b6c6
 name: WinFeature
-version: 1.0.1
+version: 1.0.2
 friendlyName: Windows features
 description: Install or remove Windows Server roles and features, or Windows optional features on a client, on the agent's machine, changing only what differs.
 category: Deploy

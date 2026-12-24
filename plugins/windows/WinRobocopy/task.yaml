@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 458f923e-219d-46f7-8653-8c32679d14a5
 name: WinRobocopy
-version: 1.0.1
+version: 1.0.2
 friendlyName: Windows folder copy (robocopy)
 description: Copy or mirror a folder on the agent's machine with robocopy.exe, copying only the files that differ.
 category: Deploy

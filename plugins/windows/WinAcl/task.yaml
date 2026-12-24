@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 686f5c4e-fd13-452b-a06a-05503f01adcd
 name: WinAcl
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows file and folder access
 description: Give or remove one account's access to a file or folder, and set its owner and inheritance, changing only what differs.
 category: Deploy

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 020ce19b-46ae-43a1-adad-114703f64bc6
 name: WinService
-version: 1.0.1
+version: 1.0.2
 friendlyName: Windows service
 description: Start, stop or restart a Windows service on the agent's machine and set its start mode, changing only what differs.
 category: Deploy

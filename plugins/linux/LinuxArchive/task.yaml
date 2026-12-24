@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: b942411e-4912-4ad2-88dd-660e96fc7e0f
 name: LinuxArchive
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux archive
 description: Make a .tar.gz, .tgz, .tar or .zip archive of files and folders on the agent's machine, written again only when its content would differ.
 category: Deploy

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: ed29b9bd-e471-4e28-9e4a-6d86ab0b8821
 name: WinStat
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows path facts
 description: Read facts about a file, folder or link on a Windows machine, such as its size, times, owner and version, and set them as output variables, changing nothing.
 category: Utility

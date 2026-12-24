@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: c086547e-c86c-4885-8909-60451a3f5168
 name: WinFirewallRule
-version: 1.0.1
+version: 1.0.2
 friendlyName: Windows firewall rule
 description: Create, update or remove a Windows Defender Firewall rule on the agent's machine, changing only the settings that differ.
 category: Deploy

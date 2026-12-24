@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: f698857b-9b71-4154-8ef9-c07ce30581cc
 name: WinTimezone
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows time zone
 description: Set the time zone of the agent's Windows machine, changing it only when it differs.
 category: Deploy

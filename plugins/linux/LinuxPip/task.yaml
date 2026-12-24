@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 22e5b18c-518d-4416-95d0-87c690b5f0a0
 name: LinuxPip
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux Python packages (pip)
 description: Install, remove or upgrade Python packages with pip on the agent's machine, system-wide or in a virtualenv, changing only what differs.
 category: Deploy

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 4a51a097-4bf6-41d3-aa93-03aeb66c18f4
 name: LinuxService
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux service (systemd)
 description: Start, stop, restart, reload, enable or disable a systemd unit on the agent's machine, changing only what differs.
 category: Deploy
