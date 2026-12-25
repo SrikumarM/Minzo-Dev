@@ -2,7 +2,7 @@
 
 Plugin tasks that set up the machine the agent runs on: packages, services, files, users, the registry, the firewall, disks, IIS and more. Each one is a Go program packed as a plugin bundle ([docs/plugin-sdk.md](../docs/plugin-sdk.md)) and imported like any other plugin task. They act on the agent's own machine only. There is no SSH or WinRM: to change a machine, run an agent on it.
 
-There are 163 tasks: `Play*` helpers that run on both systems, `Linux*` tasks, `Win*` tasks, and `WinIis*` tasks for IIS.
+There are 162 tasks: `Play*` helpers that run on both systems, `Linux*` tasks, `Win*` tasks, and `WinIis*` tasks for IIS.
 
 ## Helpers for both systems
 
@@ -111,7 +111,6 @@ These change nothing on the machine. They print, check, wait or set variables, s
 | `WinDnsRecord@1` | windows-x64 | Keep the records of one name and type in a zone of the DNS Server on the agent's machine, adding and removing only the values that differ. |
 | `WinDnsRecordInfo@1` | windows-x64 | List the records of a zone on the DNS server running on this Windows machine, all of them or those of one name or type, changing nothing. |
 | `WinDnsZone@1` | windows-x64 | Create, change or remove a zone on the DNS Server of the agent's machine, changing only the settings that differ. |
-| `WinDsc@1` | windows-x64 | Bring one PowerShell Desired State Configuration resource to the given settings on the agent's machine, changing it only when its own test says it differs. |
 | `WinDsc3@1` | windows-x64 | Test a DSC version 3 configuration document with the dsc command on the agent's machine, and set it only when a resource is not in its desired state. |
 | `WinEnvironment@1` | windows-x64 | Set, extend or remove a lasting environment variable on the agent's machine, changing only what differs. |
 | `WinEventlog@1` | windows-x64 | Create, change, clear or remove a classic event log and its sources on the agent's machine, changing only what differs. |
@@ -200,7 +199,7 @@ These need a Windows Server agent with the Web Server (IIS) role and its IIS Man
 - **LinuxGit or the built-in `checkout`:** `checkout` fetches the pipeline's own repository into the working folder. LinuxGit keeps another repository at a path on the machine, at a branch, tag or commit.
 - **LinuxCopy / WinCopy or the built-in FileCopy:** the Linux and Win tasks set the owner, mode or ACL, write only files that differ and set `changed`; FileCopy copies build output between folders.
 - **WinFeature or WinOptionalFeature:** WinFeature is for Windows Server roles by their Server Manager names (Web-Server). WinOptionalFeature is for feature names on any edition (TelnetClient, Microsoft-Windows-Subsystem-Linux).
-- **WinDsc or WinDsc3:** WinDsc runs one resource of PowerShell DSC 1.1 or 2; WinDsc3 runs a configuration document with the `dsc` command of DSC 3.
+- **WinDsc3:** runs a configuration document with the `dsc` command of DSC 3. There is no task for PowerShell DSC 1.1 or 2: its Invoke-DscResource needs the WinRM service, and the tasks need no WinRM.
 - **WinIis\* or the built-in IISSiteManage / IISSiteDeploy:** the built-in tasks install IIS, run appcmd and deploy or restore a site's files. The WinIis* tasks keep one site, pool, application or setting as given, with `changed` and `checkOnly`.
 
 ## Steps that need no task
