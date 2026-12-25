@@ -4,6 +4,8 @@ package api
 
 import (
 	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -332,6 +334,25 @@ func TestSecureFileRoute(t *testing.T) {
 		if got.Name != name || string(got.Content) != "bytes of "+name {
 			t.Errorf("%s: got %q %q", ref, got.Name, got.Content)
 		}
+	}
+	// An agent with a seal key that asks for it gets the content sealed to that key, for this dispatch
+	// and agent; one that does not ask gets the content, as an older agent does.
+	sk, _ := ecdh.X25519().GenerateKey(rand.Reader)
+	var agentID int64
+	f.pool.QueryRow(ctx, "UPDATE agents SET seal_key = $2 WHERE id = (SELECT agent_id FROM dispatches WHERE id = $1) RETURNING id",
+		j.id, sk.PublicKey().Bytes()).Scan(&agentID)
+	sealed := f.do(req{method: "POST", path: fmt.Sprintf("%s/dispatches/%d/secure-file", agentAPI, j.id), bearer: j.secret,
+		body: protocol.SecureFileRequest{SecureFile: "a.keystore", Seal: true}, headers: map[string]string{protocol.JobTokenHeader: j.token}}).want(http.StatusOK)
+	var sf protocol.SecureFileResponse
+	decodeBody(t, sealed, &sf)
+	if plain, err := protocol.OpenSecrets(sk, j.id, agentID, sf.Sealed); err != nil || string(plain) != "bytes of a.keystore" || sf.Content != nil ||
+		strings.Contains(sealed.Body.String(), base64.StdEncoding.EncodeToString([]byte("bytes of a.keystore"))) {
+		t.Fatalf("sealed: %v %q %s", err, plain, sealed.Body)
+	}
+	sf = protocol.SecureFileResponse{}
+	decodeBody(t, get(j, j.token, "a.keystore").want(http.StatusOK), &sf)
+	if string(sf.Content) != "bytes of a.keystore" || sf.Sealed != "" {
+		t.Fatalf("unsealed: %+v", sf)
 	}
 	if r := get(j, j.token, "b.keystore").want(http.StatusNotFound); !strings.Contains(r.Body.String(), "secure file 'b.keystore' is not available to this job") {
 		t.Fatalf("b.keystore: %s", r.Body)

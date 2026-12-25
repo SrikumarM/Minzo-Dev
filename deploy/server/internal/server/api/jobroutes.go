@@ -231,7 +231,18 @@ func (s *Server) secureFile(c *agentCall) error {
 	if err != nil {
 		return unprocessable(nil, "secure file '%s' cannot be read with this server's master key", f.Name)
 	}
-	writeJSON(c.w, http.StatusOK, protocol.SecureFileResponse{Name: f.Name, Content: content})
+	out := protocol.SecureFileResponse{Name: f.Name, Content: content}
+	switch {
+	case b.Seal && c.key.SealKey != nil:
+		if out.Sealed, err = protocol.SealSecrets(c.key.SealKey, k.Dispatch, c.key.ID, content); err != nil {
+			return err
+		}
+		out.Content = nil
+	case s.opts.RequireSealedSecrets:
+		return &apiError{status: http.StatusForbidden, code: "forbidden", msg: fmt.Sprintf("secure file '%s' was not sent: this agent cannot take it sealed, "+
+			"and the server requires sealed secrets (MZ_REQUIRE_SEALED_SECRETS); update the agent and restart it, or run configure again", f.Name)}
+	}
+	writeJSON(c.w, http.StatusOK, out)
 	return nil
 }
 

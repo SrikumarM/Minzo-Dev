@@ -5,6 +5,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/ecdh"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -30,11 +31,15 @@ type Client struct {
 	mu          sync.Mutex
 	agentID     int64
 	key         ed25519.PrivateKey
+	sealKey     *ecdh.PrivateKey // asks for secure files sealed to it; nil asks for none
 	accessUntil time.Time
 }
 
 // UseKey enables signed assertions and short-lived access tokens.
 func (c *Client) UseKey(agentID int64, key ed25519.PrivateKey) { c.agentID, c.key = agentID, key }
+
+// UseSealKey makes SecureFile ask for the content sealed to key, and open it.
+func (c *Client) UseSealKey(key *ecdh.PrivateKey) { c.sealKey = key }
 
 func (c *Client) ensureAccess(ctx context.Context) error {
 	if len(c.key) == 0 {
@@ -314,8 +319,18 @@ func (c *Client) TaskBundle(ctx context.Context, id, version string, w io.Writer
 func (c *Client) SecureFile(ctx context.Context, id int64, jobToken, ref string) (protocol.SecureFileResponse, error) {
 	var out protocol.SecureFileResponse
 	_, err := c.do(ctx, "POST", "/dispatches/"+strconv.FormatInt(id, 10)+"/secure-file", requestTimeout,
-		map[string]string{protocol.JobTokenHeader: jobToken}, protocol.SecureFileRequest{SecureFile: ref}, &out)
-	return out, err
+		map[string]string{protocol.JobTokenHeader: jobToken}, protocol.SecureFileRequest{SecureFile: ref, Seal: c.sealKey != nil}, &out)
+	if err != nil || out.Sealed == "" {
+		return out, err
+	}
+	if c.sealKey == nil {
+		return out, errors.New("the server sent the secure file sealed, and this agent has no seal key")
+	}
+	if out.Content, err = protocol.OpenSecrets(c.sealKey, id, c.agentID, out.Sealed); err != nil {
+		return out, fmt.Errorf("the sealed secure file: %w", err)
+	}
+	out.Sealed = ""
+	return out, nil
 }
 
 // Presign asks for a presigned URL of an artifact of the dispatch in r.

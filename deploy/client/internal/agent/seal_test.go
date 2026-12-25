@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"minzo.dev/minzo/internal/agent/executor"
 	"minzo.dev/minzo/internal/protocol"
@@ -187,5 +188,71 @@ func TestEnsureSealKey(t *testing.T) {
 	os.WriteFile(file, nil, 0o644)
 	if k := EnsureSealKey(context.Background(), file, nil, c, log); k != nil || len(sent) != 2 {
 		t.Fatalf("unwritable folder: key %v, sent %q", k, sent)
+	}
+}
+
+// TestEnsureSealKeyRetries: a seal key the server could not take at start, such as while it is out
+// of reach after a restart, is sent again until it is taken, and then no more.
+func TestEnsureSealKeyRetries(t *testing.T) {
+	old := sealRetry
+	sealRetry = 10 * time.Millisecond
+	t.Cleanup(func() { sealRetry = old })
+	var mu sync.Mutex
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(s.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if EnsureSealKey(ctx, t.TempDir(), nil, NewClient(s.URL, "mzs_test"), log) == nil {
+		t.Fatal("no key")
+	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return calls }
+	for end := time.Now().Add(10 * time.Second); count() < 3 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond) // a taken key is not sent again
+	if n := count(); n != 3 {
+		t.Fatalf("sent %d times, want 3", n)
+	}
+}
+
+// TestSecureFileSealed: a client with a seal key asks for the secure file sealed and opens it; one
+// without asks for none.
+func TestSecureFileSealed(t *testing.T) {
+	key, _ := NewSealKey()
+	var asked []bool
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b protocol.SecureFileRequest
+		json.NewDecoder(r.Body).Decode(&b)
+		asked = append(asked, b.Seal)
+		out := protocol.SecureFileResponse{Name: b.SecureFile, Content: []byte("pfx bytes")}
+		if b.Seal {
+			out.Sealed, _ = protocol.SealSecrets(key.PublicKey().Bytes(), 7, 0, out.Content)
+			out.Content = nil
+		}
+		json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(s.Close)
+	c := NewClient(s.URL, "mzs_test")
+	for _, k := range []*ecdh.PrivateKey{nil, key} {
+		c.UseSealKey(k)
+		f, err := c.SecureFile(context.Background(), 7, "mzj_x", "a.pfx")
+		if err != nil || string(f.Content) != "pfx bytes" || f.Sealed != "" {
+			t.Fatalf("key %v: %+v %v", k != nil, f, err)
+		}
+	}
+	if len(asked) != 2 || asked[0] || !asked[1] {
+		t.Fatalf("asked %v", asked)
 	}
 }

@@ -49,7 +49,7 @@ GET  /jobs/next?wait=30                                     →  204 | JobMessag
 POST /dispatches/{id}/timeline   [{seq,name,kind?,inputs?,status,result,startedAt,finishedAt,issues}]
 POST /dispatches/{id}/logs       {stepSeq, fromLine, lines:[{ts,text}]}   (idempotent by line_no)
 POST /dispatches/{id}/variables  [{name,value,isSecret,isOutput,stepName}]
-POST /dispatches/{id}/secure-file  {secureFile}             →  {name, content}
+POST /dispatches/{id}/secure-file  {secureFile, seal?}       →  {name, content | sealed}
 POST /dispatches/{id}/tests      {key, stepSeq, run | coverage}  →  204
 POST /dispatches/{id}/complete   {result, outputs, issues}  →  204
 POST /artifacts/presign          {dispatchId, op:"put"|"get", artifact, file?, size?, runId?} → {url, contentType?, sha256?, size?}
@@ -397,7 +397,7 @@ TLS alone leaves the claim's answer readable wherever TLS ends: a reverse proxy,
 - `sealed` is base64 without padding of an HPKE (RFC 9180) base-mode message, single shot: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM, the encapsulated key first. Its `info` is `minzo claim seal v1\ndispatch <dispatchId>\nagent <agentId>`, so a blob opens for that dispatch and that agent only. The code is `internal/protocol/seal.go`.
 - The agent opens it right after the claim and puts the values back where an unsealed answer has them, so its steps and its masker see the same values. A blob it cannot open, sealed to another key, for another dispatch or agent, or changed on the way, completes the job `Failed` with `the job's secrets could not be opened with this agent's seal key, so no step ran: …`, and no secret is used.
 - An agent without a seal key gets the answer in plain, as before. With `MZ_REQUIRE_SEALED_SECRETS=true` the server instead fails such a claim of a job with secrets or connections with a `SecretMissing` issue that names the setting, sends no secret and answers `204`. A job without them still goes to that agent.
-- `jobToken` stays plain: the agent sends it in a header on every job call and to the git proxy, so sealing it here would hide nothing. Secure files (`POST /dispatches/{id}/secure-file`) and the secret variables an agent posts (`POST /dispatches/{id}/variables`) are not sealed; they rely on TLS alone.
+- `jobToken` stays plain: the agent sends it in a header on every job call and to the git proxy, so sealing it here would hide nothing. Since 2026-12-26 a secure file is sealed too, when the agent asks for it ([POST /dispatches/{id}/secure-file](#post-dispatchesidsecure-file)). The secret variables an agent posts (`POST /dispatches/{id}/variables`) are not sealed; they rely on TLS alone.
 - Sealing hides the values from what only reads the traffic. Whoever can change the traffic and holds the agent's access token can claim the job itself, so it is no defence against that.
 
 ### Containers
@@ -579,6 +579,8 @@ Fetches a secure file for a `SecureFileDownload@1` step, or for a task's `secure
 ```
 
 Answer `200 OK`: `{"name": "release.keystore", "content": "<base64>"}`, with the file's name as uploaded and its bytes (at most 1 MiB).
+
+- `seal`: optional. `true` asks for the content sealed to the agent's seal key. When the agent has one, the answer carries `"content": null` and `"sealed"`: the file's bytes, sealed as a claim's secrets are ([Sealed secrets](#sealed-secrets)), for this dispatch and agent. An agent without a key, or one that leaves `seal` out, as an agent older than this field does, gets `content`. With `MZ_REQUIRE_SEALED_SECRETS=true`, a request that cannot be answered sealed is `403 forbidden`, naming the file. The agent asks for it from version 1.0.12.
 
 - `secureFile` is the file's name, in any letter case, or its id. A file with that name wins over a file with that id, so an id never hides a file named after it. A step of this dispatch's stored job message must name it with the same text, in any letter case: the `secureFile` input of `SecureFileDownload`, `sshKeySecureFile` of `SshKeySetup`, `apksignerKeystoreFile` of `ApkSign`, `certSecureFile` of `InstallSigningCertificate`, `provProfileSecureFile` of `InstallProvisioningProfile`, or a plugin input that `task.inputTypes` marks `secureFile`. So a runtime `$(variable)` in that input is refused (TD-67).
 - The file must belong to the project of the dispatch's run, and the run must not be from a fork.

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"minzo.dev/minzo/internal/protocol"
 )
@@ -39,6 +40,31 @@ func EnsureSealKey(ctx context.Context, dir string, key *ecdh.PrivateKey, c *Cli
 		}
 		key = k
 	}
+	if !sendSealKey(ctx, c, key, log) {
+		// The server may be out of reach for a while, as right after the machine restarted: until it
+		// holds the key it sends this agent's secrets unsealed, or refuses them where seals are required.
+		go func() {
+			for wait := sealRetry; ; wait = min(wait*2, 5*time.Minute) {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
+				}
+				if sendSealKey(ctx, c, key, log) {
+					return
+				}
+			}
+		}()
+	}
+	return key
+}
+
+// sealRetry is the first wait before the seal key is sent again; it doubles up to 5 minutes.
+var sealRetry = 5 * time.Second
+
+// sendSealKey sends key once and says whether it is settled: taken, or an answer that sending it
+// again cannot change.
+func sendSealKey(ctx context.Context, c *Client, key *ecdh.PrivateKey, log *slog.Logger) bool {
 	var e *APIError
 	switch err := c.SetSealKey(ctx, key.PublicKey()); {
 	case err == nil:
@@ -47,9 +73,10 @@ func EnsureSealKey(ctx context.Context, dir string, key *ecdh.PrivateKey, c *Cli
 	case errors.As(err, &e) && e.Status == http.StatusConflict:
 		log.Error("the server holds another seal key for this agent, so every job with secrets fails until configure runs again", "err", err)
 	default:
-		log.Warn("the seal key could not be sent; the next start sends it again", "err", err)
+		log.Warn("the seal key could not be sent; it is sent again soon", "err", err)
+		return false
 	}
-	return key
+	return true
 }
 
 // openSealed opens a job message's sealed field and puts its secrets and connection auth back

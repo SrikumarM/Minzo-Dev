@@ -554,12 +554,17 @@ type ResolveResponse struct {
 // SecureFileDownload@1 step of the job, a secure file's name or id.
 type SecureFileRequest struct {
 	SecureFile string `json:"secureFile"`
+	// Seal asks for the content sealed to the agent's seal key (SealSecrets, bound to the dispatch and
+	// the agent), for an agent that can open it. An older agent leaves it out and gets the content.
+	Seal bool `json:"seal,omitempty"`
 }
 
 // SecureFileResponse is the answer: the file's name and content, base64 in JSON (at most 1 MiB).
+// Sealed holds the content instead, sealed, when the request asked for it and the agent has a seal key.
 type SecureFileResponse struct {
 	Name    string `json:"name"`
 	Content []byte `json:"content"`
+	Sealed  string `json:"sealed,omitempty"`
 }
 
 // ResolvedArtifact is one artifact of a resolved run. File is the name of the file when the

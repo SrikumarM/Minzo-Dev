@@ -143,6 +143,9 @@ func runAgent(dir string, sig <-chan service.Signal, log *slog.Logger) int {
 	}
 	client.UseKey(c.AgentID, cr.PrivateKey)
 	cr.SealKey = agent.EnsureSealKey(context.Background(), dir, cr.SealKey, client, log)
+	if cr.SealKey != nil {
+		client.UseSealKey(cr.SealKey)
+	}
 	caps := agent.Capabilities(c.Name, c.Tags, c.Capabilities)
 	cfg := executor.Config{Client: client, Work: c.Work, Secret: cr.Secret, Agent: agentVariables(c), Capabilities: len(caps),
 		InstallID: installID, CanRestart: service.CanRestart}
