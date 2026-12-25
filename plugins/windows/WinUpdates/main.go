@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // WinUpdates searches for, downloads or installs Windows updates through the Windows Update Agent
-// on the agent's machine. It never restarts the machine; it sets rebootRequired instead.
+// on the agent's machine. It sets rebootRequired, and with reboot true asks the agent to restart
+// the machine after the job ends.
 package main
 
 import "minzo.dev/plugins/internal/task"

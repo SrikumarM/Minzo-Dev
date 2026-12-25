@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 373fd550-31b2-4257-8158-4245130ecc92
 name: WinUpdates
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows updates
-description: Search for, download or install Windows updates on the agent's machine through the Windows Update Agent, never restarting it; sets rebootRequired when a restart is due.
+description: Search for, download or install Windows updates on the agent's machine through the Windows Update Agent; sets rebootRequired when a restart is due, and can have the agent restart the machine after the job.
 category: Deploy
 minimumAgentVersion: 1.0.0
 demands: []
@@ -49,6 +49,11 @@ inputs:
     type: filePath
     label: Log file
     helpMarkDown: Optional. An absolute path of a file to add a line to for each step of the run, such as C:\Logs\updates.log. Its folder must exist. A checkOnly run does not write it.
+  - name: reboot
+    type: boolean
+    label: Restart when needed
+    default: false
+    helpMarkDown: true asks the agent to restart the machine when updates were installed and Windows needs a restart, as WinReboot does. The restart happens after the job ends, never during it, so put the checks that need the restarted machine in a later job (dependsOn) that runs on the same agent. It needs agent 1.0.11 or later, running as a Windows service with the right to shut down the system, or the step fails; an older agent ignores the request with a warning.
   - name: checkOnly
     type: boolean
     label: Check only

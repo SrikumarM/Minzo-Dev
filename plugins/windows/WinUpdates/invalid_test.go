@@ -26,6 +26,8 @@ func TestInvalidInputs(t *testing.T) {
 		{"server dash", map[string]string{"serverSelection": "-default"}, "the input serverSelection"},
 		{"skipOptional yes", map[string]string{"skipOptional": "yes"}, "the input skipOptional"},
 		{"skipOptional 1", map[string]string{"skipOptional": "1"}, "the input skipOptional"},
+		{"reboot yes", map[string]string{"reboot": "yes"}, "the input reboot"},
+		{"reboot injection", map[string]string{"reboot": "true;echo INJECTED"}, "the input reboot"},
 		{"bad accept pattern", map[string]string{"acceptList": "Cumulative ("}, "the input acceptList"},
 		{"bad reject pattern", map[string]string{"rejectList": "[a-"}, "the input rejectList"},
 		{"accept NUL", map[string]string{"acceptList": "a\x01b"}, "the input acceptList"},

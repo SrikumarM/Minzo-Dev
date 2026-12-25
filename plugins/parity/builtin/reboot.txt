@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-# blocked until a job can resume after a reboot
+# The agent restarts the machine after the job ends (task.restart), so the job never waits for the machine to come back.
 task: LinuxReboot
 preRebootDelay
 postRebootDelay
-rebootTimeout
-testCommand
+rebootTimeout skip: the job ends before the restart; check the restarted machine in a later job
+testCommand skip: the job ends before the restart; check the restarted machine in a later job
 msg
-searchPaths
-bootTimeCommand
-rebootCommand
+searchPaths skip: the job ends before the restart; the agent runs systemctl reboot or shutdown -r now by full path
+bootTimeCommand skip: the job ends before the restart; check the restarted machine in a later job
+rebootCommand skip: the job ends before the restart; the agent runs systemctl reboot or shutdown -r now by full path
 connectTimeout skip: no connection: the agent runs on the machine

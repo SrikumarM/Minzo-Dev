@@ -2,7 +2,7 @@
 
 Plugin tasks that set up the machine the agent runs on: packages, services, files, users, the registry, the firewall, disks, IIS and more. Each one is a Go program packed as a plugin bundle ([docs/plugin-sdk.md](../docs/plugin-sdk.md)) and imported like any other plugin task. They act on the agent's own machine only. There is no SSH or WinRM: to change a machine, run an agent on it.
 
-There are 161 tasks: `Play*` helpers that run on both systems, `Linux*` tasks, `Win*` tasks, and `WinIis*` tasks for IIS.
+There are 163 tasks: `Play*` helpers that run on both systems, `Linux*` tasks, `Win*` tasks, and `WinIis*` tasks for IIS.
 
 ## Helpers for both systems
 
@@ -62,6 +62,7 @@ These change nothing on the machine. They print, check, wait or set variables, s
 | `LinuxPackageFacts@1` | linux-x64 | List the packages installed on the agent's machine, with their versions and architectures, from its package manager, changing nothing. |
 | `LinuxPackageRepo@1` | linux-x64 | Add or remove a package repository on the agent's machine for apt, dnf, yum or zypper, rewriting its file only when it differs. |
 | `LinuxPip@1` | linux-x64 | Install, remove or upgrade Python packages with pip on the agent's machine, system-wide or in a virtualenv, changing only what differs. |
+| `LinuxReboot@1` | linux-x64 | Ask the agent to restart its Linux machine after the job ends and its result is sent; put the checks that need the restarted machine in a later job on the same agent. |
 | `LinuxReplace@1` | linux-x64 | Replace every match of a regular expression in a text file, writing the file only when its text changes. |
 | `LinuxRpmKey@1` | linux-x64 | Import an OpenPGP key into the rpm database, or remove one, changing only what differs. |
 | `LinuxScript@1` | linux-x64 | Run a script file from the repository, or an absolute path, with its arguments on the agent's machine, unless a creates or removes path says it already ran. |
@@ -147,6 +148,7 @@ These change nothing on the machine. They print, check, wait or set variables, s
 | `WinPath@1` | windows-x64 | Add folders to, or remove them from, a lasting path-like environment variable such as PATH, keeping its other entries. |
 | `WinPowershell@1` | windows-x64 | Run a PowerShell script on the agent's machine that reports through an $mz object whether it changed anything, whether it failed, and a result for later steps. |
 | `WinProductFacts@1` | windows-x64 | Read the Windows product id, edition, license channel and activation state, whether the firmware holds a product key, and the BIOS facts of the agent's machine into a JSON result and output variables, changing nothing. |
+| `WinReboot@1` | windows-x64 | Ask the agent to restart its Windows machine after the job ends and its result is sent; put the checks that need the restarted machine in a later job on the same agent. |
 | `WinRebootInfo@1` | windows-x64 | Read whether the agent's Windows machine waits for a restart, and why, from the registry markers that servicing, Windows Update, file renames, a computer rename and a domain join leave, changing nothing and never restarting. |
 | `WinRegStat@1` | windows-x64 | Read whether a registry key or value exists, with its type and data, the key's subkeys and its values, into a JSON result and output variables, changing nothing. |
 | `WinRegion@1` | windows-x64 | Set the home location, regional format and system locale, and copy them to the welcome screen and new user profiles. |
@@ -164,7 +166,7 @@ These change nothing on the machine. They print, check, wait or set variables, s
 | `WinTempfile@1` | windows-x64 | Create a new, empty file or folder with a unique name on a Windows machine and set its path as an output variable. |
 | `WinTemplate@1` | windows-x64 | Render a Jinja2-style template file with the job's variables and write the result to a file on a Windows machine, only when its content differs. |
 | `WinTimezone@1` | windows-x64 | Set the time zone of the agent's Windows machine, changing it only when it differs. |
-| `WinUpdates@1` | windows-x64 | Search for, download or install Windows updates on the agent's machine through the Windows Update Agent, never restarting it; sets rebootRequired when a restart is due. |
+| `WinUpdates@1` | windows-x64 | Search for, download or install Windows updates on the agent's machine through the Windows Update Agent; sets rebootRequired when a restart is due, and can have the agent restart the machine after the job. |
 | `WinUri@1` | windows-x64 | Send an HTTP or HTTPS request from the Windows agent's machine, check its status, and set the answer as outputs or save it to a file. |
 | `WinUser@1` | windows-x64 | Create, change or remove a local user account on the agent's machine and its local groups, changing only what differs. |
 | `WinUserProfile@1` | windows-x64 | Create the profile folder of a local or domain user on the agent's machine, or remove one, changing only what differs. |
@@ -216,7 +218,7 @@ Some steps of a configuration script are part of the pipeline itself:
 | Wait for a machine to come back | The agent's own heartbeat, and `offlineTargets` for a deployment ([docs/deployment-strategies.md](../docs/deployment-strategies.md)) |
 | Run a raw command without the usual tools | LinuxShell: the agent needs no interpreter on the machine |
 | Ask a person to confirm | A ManualApproval or ManualPause step in a server job, or an approval on the environment |
-| Restart the machine | Not yet: a job cannot go on after its agent's machine restarts. Tasks that need a restart set the `rebootRequired` (or `restartNeeded`) output and never restart. |
+| Restart the machine | `LinuxReboot` or `WinReboot` (or `WinUpdates` with `reboot: true`): the agent restarts the machine after the job ends, so put the checks that need the restarted machine in a later job on the same agent ([docs/agents.md](../docs/agents.md#restarting-the-machine)). Other tasks that need a restart set the `rebootRequired` (or `restartNeeded`) output and never restart. |
 
 ## Layout
 

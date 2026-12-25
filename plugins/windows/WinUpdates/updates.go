@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"minzo.dev/plugins/internal/infoout"
+	machine "minzo.dev/plugins/internal/restart"
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
 )
@@ -89,6 +90,7 @@ type options struct {
 	server       string
 	skipOptional bool
 	logPath      string
+	reboot       bool
 }
 
 var (
@@ -135,6 +137,9 @@ func inputs() (options, error) {
 		o.server = "default"
 	}
 	if o.skipOptional, _, err = task.Bool("skipOptional"); err != nil {
+		return o, err
+	}
+	if o.reboot, _, err = task.Bool("reboot"); err != nil {
 		return o, err
 	}
 	if o.logPath = task.Input("logPath"); o.logPath != "" {
@@ -326,8 +331,8 @@ func run(r *task.Run, a agent) error {
 			return nil
 		})
 	}
-	if rep.RebootRequired {
-		lg.log("A restart is needed; the task does not restart the machine")
+	if rep.RebootRequired && !o.reboot {
+		lg.log("A restart is needed; the task does not restart the machine, as the input reboot is false")
 	}
 	task.SetOutput("rebootRequired", strconv.FormatBool(rep.RebootRequired))
 	task.SetOutput("foundCount", strconv.Itoa(len(rep.Updates)))
@@ -341,6 +346,15 @@ func run(r *task.Run, a agent) error {
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d of %d updates failed; see the log and the failureHResult of each in resultFile", failed, len(pending))
+	}
+	switch {
+	case !o.reboot || o.state != "installed":
+	case r.CheckOnly && len(pending) > 0:
+		task.Log("Would restart the machine after this job ends, if the updates need it (checkOnly)")
+	case installed > 0 && rep.RebootRequired:
+		// The agent restarts the machine once the job's result is sent (docs/logging-commands.md).
+		lg.log("The updates need a restart: the agent restarts the machine after this job ends")
+		machine.Ask(0, 0, "Restart after Windows updates")
 	}
 	return nil
 }

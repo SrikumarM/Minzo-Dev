@@ -224,6 +224,45 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+// reboot true asks the agent for a restart only when updates were installed and need one, and
+// never in a check-only run or one that failed.
+func TestReboot(t *testing.T) {
+	needs := func([]string, bool) applied {
+		return applied{RebootRequired: true, Updates: []outcome{{ID: "u1", Downloaded: true, Installed: true}, {ID: "u3", Downloaded: true, Installed: true}}}
+	}
+	partly := func([]string, bool) applied {
+		return applied{RebootRequired: true, Updates: []outcome{{ID: "u1", Downloaded: true, Installed: true}, {ID: "u3", HResult: 1}}}
+	}
+	const line = "##mz[task.restart delay=0;postDelay=0]Restart after Windows updates\n"
+	for _, tc := range []struct {
+		name      string
+		in        map[string]string
+		result    func([]string, bool) applied
+		checkOnly bool
+		restart   bool
+		out       string
+	}{
+		{"installed and needed", map[string]string{"reboot": "true"}, needs, false, true, "the agent restarts the machine after this job ends"},
+		{"reboot false", map[string]string{"reboot": "false"}, needs, false, false, "does not restart"},
+		{"reboot unset", nil, needs, false, false, "does not restart"},
+		{"not needed", map[string]string{"reboot": "true"}, nil, false, false, ""},
+		{"downloaded only", map[string]string{"reboot": "true", "state": "downloaded"}, needs, false, false, ""},
+		{"checkOnly", map[string]string{"reboot": "true"}, needs, true, false, "Would restart the machine"},
+		{"an update failed", map[string]string{"reboot": "true"}, partly, false, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			task.Out = &out
+			setInputs(t, tc.in)
+			run(&task.Run{CheckOnly: tc.checkOnly}, &fake{found: offer(), result: tc.result})
+			if got := strings.Count(out.String(), "##mz[task.restart"); got != map[bool]int{true: 1}[tc.restart] ||
+				tc.restart && !strings.Contains(out.String(), line) || !strings.Contains(out.String(), tc.out) {
+				t.Fatalf("%d restart lines, output:\n%s", got, out.String())
+			}
+		})
+	}
+}
+
 func TestLogPath(t *testing.T) {
 	task.Out = &bytes.Buffer{}
 	path := filepath.Join(t.TempDir(), "updates.log")

@@ -7,7 +7,7 @@ state
 serverSelection
 skipOptional
 logPath
-reboot skip: the agent cannot resume a job after a reboot; the task sets rebootRequired instead
-rebootTimeout skip: the agent cannot resume a job after a reboot; the task sets rebootRequired instead
-postRebootDelay skip: the agent cannot resume a job after a reboot; the task sets rebootRequired instead
-maximumRetriesOnFailedUpdates skip: the agent cannot resume a job after a reboot; the task sets rebootRequired instead (the retries only happen after a reboot)
+reboot
+rebootTimeout skip: the job ends before the restart; check the restarted machine in a later job
+postRebootDelay skip: the restart comes after the job ends; use WinReboot after this task for a wait after the restart
+maximumRetriesOnFailedUpdates skip: the retries only happen after a restart; run the task again in a later job
