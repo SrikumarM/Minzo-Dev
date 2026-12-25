@@ -19,6 +19,7 @@ type ApprovalRequest struct {
 	Name         string // of the object, "" for one without a name, such as the sign-in rules
 	Project      string // "" for an object that belongs to no project
 	Method, Path string // the call, its path with the query
+	ContentType  string // of the body, "" for JSON
 	Body         []byte // sealed; nil once the request is closed
 	Events       []RequestEvent
 	MinApprovals int
@@ -72,7 +73,7 @@ func (d ApprovalRequest) DecidedBy(user int64) bool {
 // A request past expires_at reads as expired, whether or not its row says so yet.
 const (
 	requestStatus = "CASE WHEN d.status = 'pending' AND d.expires_at <= now() THEN 'expired' ELSE d.status END"
-	requestCols   = `d.id, d.kind, d.name, d.project, d.method, d.path, d.body, d.events, d.min_approvals, ` + requestStatus + `,
+	requestCols   = `d.id, d.kind, d.name, d.project, d.method, d.path, d.content_type, d.body, d.events, d.min_approvals, ` + requestStatus + `,
 		d.requested_by_user_id, u.username, d.created_at, d.expires_at, d.closed_at, ` + resultWaits + `,
 		(SELECT coalesce(jsonb_agg(jsonb_build_object('userId', x.user_id, 'user', xu.username, 'decision', x.decision,
 			'comment', x.comment, 'at', x.created_at) ORDER BY x.created_at), '[]')
@@ -83,7 +84,7 @@ const (
 
 func scanRequest(row pgx.Row) (d ApprovalRequest, err error) {
 	var decisions json.RawMessage
-	err = row.Scan(&d.ID, &d.Kind, &d.Name, &d.Project, &d.Method, &d.Path, &d.Body, &d.Events, &d.MinApprovals, &d.Status,
+	err = row.Scan(&d.ID, &d.Kind, &d.Name, &d.Project, &d.Method, &d.Path, &d.ContentType, &d.Body, &d.Events, &d.MinApprovals, &d.Status,
 		&d.RequesterID, &d.Requester, &d.CreatedAt, &d.ExpiresAt, &d.ClosedAt, &d.HasResult, &decisions)
 	if err != nil {
 		return d, err
@@ -105,9 +106,9 @@ func CreateApprovalRequest(ctx context.Context, tx pgx.Tx, d ApprovalRequest) (i
 	if err := expireApprovalRequests(ctx, tx); err != nil {
 		return 0, err
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO approval_requests (kind, name, project, method, path, body, events, min_approvals, requested_by_user_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-		d.Kind, d.Name, d.Project, d.Method, d.Path, d.Body, d.Events, d.MinApprovals, d.RequesterID).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO approval_requests (kind, name, project, method, path, content_type, body, events, min_approvals, requested_by_user_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+		d.Kind, d.Name, d.Project, d.Method, d.Path, d.ContentType, d.Body, d.Events, d.MinApprovals, d.RequesterID).Scan(&id)
 	return id, conflict(err)
 }
 

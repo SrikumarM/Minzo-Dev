@@ -346,7 +346,7 @@ func (s *Server) table() []route {
 		critical("securefile.delete", project(r("DELETE", "/api/secure-files/{id}", rbac.SecureFilesDelete, s.deleteSecureFile))),
 		project(r("GET", "/api/secure-files/{id}", rbac.SecureFilesView, s.secureFileDetail)),
 		critical("securefile.update", project(r("PATCH", "/api/secure-files/{id}", rbac.SecureFilesEdit, s.updateSecureFile))),
-		project(r("POST", "/api/secure-files/{id}/content", rbac.SecureFilesEdit, s.replaceSecureFileContent)),
+		critical("securefile.replace", project(r("POST", "/api/secure-files/{id}/content", rbac.SecureFilesEdit, s.replaceSecureFileContent))),
 		critical("securefile.pipelines", project(r("PUT", "/api/secure-files/{id}/pipelines", rbac.SecureFilesEdit, s.setSecureFilePipelines))),
 		project(r("GET", "/api/secure-files/{id}/checks", rbac.SecureFilesView, s.secureFileChecks)),
 		critical("securefile.checks", project(r("POST", "/api/secure-files/{id}/checks", rbac.SecureFilesChecksEdit, s.replaceSecureFileChecks))),

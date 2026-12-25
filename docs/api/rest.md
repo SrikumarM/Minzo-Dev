@@ -2555,6 +2555,7 @@ Some changes wait until other people approve them ([ADR 0071](../adr/0071-approv
 | `connection.save` | `POST /api/connections`, `PATCH /api/connections/{id}` | no |
 | `variablegroup.save` | `POST /api/variable-groups`, `PATCH /api/variable-groups/{id}` | no |
 | `securefile.update` | `PATCH /api/secure-files/{id}` | no |
+| `securefile.replace` | `POST /api/secure-files/{id}/content` | no |
 | `securefile.pipelines` | `PUT /api/secure-files/{id}/pipelines` | no |
 | `securefile.checks` | `POST /api/secure-files/{id}/checks` | no |
 | `template.save` | `POST /api/templates`, `PATCH /api/templates/{id}`, `PUT` and `DELETE` of a tag | no |

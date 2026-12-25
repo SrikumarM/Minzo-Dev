@@ -256,6 +256,9 @@ func (s *Server) makeApproved(ctx context.Context, tx pgx.Tx, d store.ApprovalRe
 		return nil, err
 	}
 	r, err := http.NewRequestWithContext(ctx, d.Method, d.Path, bytes.NewReader(body))
+	if err == nil && d.ContentType != "" {
+		r.Header.Set("Content-Type", d.ContentType)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +363,8 @@ func (s *Server) holdChange(c *call) error {
 	if others == 0 { // nobody else can approve, as on a server with one administrator
 		return c.rt.h(c)
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, maxBody))
+	// room for a secure file of maxSecureFile and its multipart framing; the handler checks its own limit again
+	body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, max(maxBody, maxSecureFile)+64<<10))
 	if err != nil {
 		return badRequest("invalid body: %v", err)
 	}
@@ -370,7 +374,8 @@ func (s *Server) holdChange(c *call) error {
 		x.r.Body, x.r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 		return &x
 	}
-	d := store.ApprovalRequest{Method: c.r.Method, Path: c.r.URL.RequestURI(), RequesterID: c.p.User.ID, Events: []store.RequestEvent{}}
+	d := store.ApprovalRequest{Method: c.r.Method, Path: c.r.URL.RequestURI(), ContentType: c.r.Header.Get("Content-Type"),
+		RequesterID: c.p.User.ID, Events: []store.RequestEvent{}}
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		x := again()
 		x.w, x.txn, x.trial, x.events = &answer{}, tx, true, &d.Events
