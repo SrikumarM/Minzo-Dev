@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 70f5e636-c37a-4044-bea0-5357f3bb83dc
+name: WinInitializeDiskInfo
+version: 1.0.0
+friendlyName: Windows disk initialization info
+description: List the disks of a Windows machine with their partition style and whether they are initialized, online and writable, or the one picked by number, unique id or path, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: diskNumber
+    type: int
+    label: Disk number
+    helpMarkDown: List only the disk with this number, the Number that Get-Disk shows, such as 1. Use only one of diskNumber, uniqueid and path; with none of them every disk is listed.
+  - name: uniqueid
+    type: string
+    label: Disk unique id
+    helpMarkDown: List only the disk with this unique id, the UniqueId that Get-Disk shows.
+  - name: path
+    type: string
+    label: Disk path
+    helpMarkDown: List only the disk with this path, the Path that Get-Disk shows, starting with \\?\.
+outputs:
+  - name: changed
+  - name: exists
+  - name: count
+  - name: uninitialized
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

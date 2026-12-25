@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+id: a54ab383-5452-4f7a-ab44-b202d95bed1e
+name: WinAuditRule
+version: 1.0.0
+friendlyName: Windows audit entry
+description: Add, change or remove one account's audit entry on a file, folder or registry key, so Windows logs that account's access to it.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: string
+    label: Path
+    required: true
+    helpMarkDown: The absolute path of an existing file or folder, such as C:\Data\App, or a registry key such as HKLM:\SOFTWARE\Contoso (HKLM, HKCU, HKCR and HKU, with or without the colon). A drive root, a registry hive root, a link or a junction is refused.
+  - name: user
+    type: string
+    label: Account
+    required: true
+    helpMarkDown: The user or group whose access is audited, such as builder, .\builder, CONTOSO\builder, Everyone or a SID such as S-1-1-0. Accounts are compared by SID.
+  - name: rights
+    type: multiLine
+    label: Rights
+    helpMarkDown: The kinds of access to audit, one per line or separated by commas, or a hex mask such as 0x1200a9. For files and folders, any of FullControl, Modify, ReadAndExecute, Read, Write, ListDirectory, ReadData, WriteData, CreateFiles, CreateDirectories, AppendData, ReadExtendedAttributes, WriteExtendedAttributes, ExecuteFile, Traverse, DeleteSubdirectoriesAndFiles, ReadAttributes, WriteAttributes, Delete, ReadPermissions, ChangePermissions, TakeOwnership and Synchronize. For registry keys, any of FullControl, ReadKey, WriteKey, ExecuteKey, QueryValues, SetValue, CreateSubKey, EnumerateSubKeys, Notify, CreateLink, Delete, ReadPermissions, ChangePermissions and TakeOwnership. Required with the state present.
+  - name: inheritanceFlags
+    type: multiLine
+    label: Inheritance
+    helpMarkDown: ContainerInherit (subfolders or subkeys get the entry), ObjectInherit (files get it), both, or None. Leave empty for both on a folder, ContainerInherit on a registry key and None on a file, which takes only None.
+  - name: propagationFlags
+    type: multiLine
+    label: Propagation
+    helpMarkDown: None (the default), InheritOnly (the entry applies below but not to the path itself), NoPropagateInherit (only the first level below inherits it), or both of the last two. Needs inheritance other than None.
+  - name: auditFlags
+    type: multiLine
+    label: Audit when
+    helpMarkDown: Success, Failure or both, one per line or separated by commas. Required with the state present.
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+    helpMarkDown: Present makes the account's explicit entry with this inheritance and propagation hold exactly these rights and audit flags, merging duplicates; entries of the account with other inheritance stay. Absent removes the account's explicit entries that match every one of rights, inheritance, propagation and audit flags given; with none of them given, it removes all the account's explicit entries. Inherited entries are never edited.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Reading audit entries also needs an agent running as administrator.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

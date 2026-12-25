@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+id: aa4a8ef0-8f1c-4d3b-b349-3da2490cd356
+name: WinDsc3
+version: 1.0.1
+friendlyName: DSC v3 configuration
+description: Test a DSC version 3 configuration document with the dsc command on the agent's machine, and set it only when a resource is not in its desired state.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: config
+    type: multiLine
+    label: Configuration document
+    helpMarkDown: "The configuration document as YAML or JSON: a mapping with a resources list, each with a name, a type and properties. $schema may be left out; the bundled version 3 document schema is then used. Give this or configFile, not both. It reaches dsc on its standard input. Windows caps an input at about 32000 characters; put a larger document in configFile."
+  - name: configFile
+    type: filePath
+    label: Configuration file
+    helpMarkDown: The absolute path of a configuration document file on the agent's machine, such as C:\Config\web.dsc.config.yaml. Give this or config, not both. Relative include paths in it are read from its folder.
+  - name: parameters
+    type: multiLine
+    label: Parameters
+    helpMarkDown: "Optional. Values for the document's parameters as a YAML or JSON mapping of name to value, such as {\"siteName\": \"web\"}. They go to dsc in a temporary file that is removed after the run, never on its command line, but dsc's result, which the step log and the json output show, can hold the values a resource was set to, so do not pass secrets. Give this or parametersFile, not both."
+  - name: parametersFile
+    type: filePath
+    label: Parameters file
+    helpMarkDown: Optional. The absolute path of a JSON or YAML file on the agent's machine holding a mapping with a parameters key. Give this or parameters, not both.
+  - name: chdir
+    type: filePath
+    label: Working folder
+    helpMarkDown: Optional. The absolute path of the folder dsc runs in. With config, it is also given to the document as DSC_CONFIG_ROOT, so relative include paths are read from it.
+  - name: executable
+    type: filePath
+    label: dsc program
+    helpMarkDown: Optional. The absolute path of dsc.exe, such as C:\Tools\dsc\dsc.exe. Empty finds dsc.exe on the agent's PATH. An install for one user puts it in that user's own folders, which a service agent does not search.
+  - name: resourcePath
+    type: multiLine
+    label: Resource folders
+    helpMarkDown: Optional. Absolute folder paths, one per line, where dsc looks for resource manifests instead of the PATH. Include dsc's own folder to keep its built-in resources.
+  - name: systemRoot
+    type: filePath
+    label: System root
+    helpMarkDown: Optional. The root folder of a Windows installation that is not the running one, such as a mounted offline image.
+  - name: ignoreSettingsFile
+    type: boolean
+    label: Ignore settings file
+    default: false
+    helpMarkDown: Tell dsc to ignore its settings and policy files. Needs dsc 3.3 or later.
+  - name: traceLevel
+    type: pickList
+    label: Trace level
+    options:
+      error: Error
+      warn: Warning
+      info: Information
+      debug: Debug
+      trace: Trace
+    default: warn
+    helpMarkDown: How much dsc writes to the step log. Trace writes every value dsc handles, parameters included, unmasked, so use it only to debug with test values.
+  - name: diff
+    type: boolean
+    label: Show differences
+    default: false
+    helpMarkDown: Log, for each resource that is not in its desired state, its current and desired values of the properties that differ.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Only test the document, report which resources differ, and set nothing.
+outputs:
+  - name: changed
+  - name: rebootRequired
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

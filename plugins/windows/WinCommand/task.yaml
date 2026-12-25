@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+id: e6e301fe-ed47-4588-87b1-1a5d762a7d1f
+name: WinCommand
+version: 1.0.1
+friendlyName: Windows command
+description: Run one program on the agent's Windows machine without a shell, unless a creates or removes path says it already ran.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: cmd
+    type: string
+    label: Command line
+    helpMarkDown: 'The program and its arguments as one Windows command line, such as `whoami /groups`, passed to the program exactly as written. Quote a program path that holds spaces. No shell reads it, so `&`, `|`, `>` and `%NAME%` reach the program as they are; use WinShell for those. Give this or argv.'
+  - name: argv
+    type: multiLine
+    label: Arguments
+    helpMarkDown: 'The program on the first line, then one argument per line; the task quotes them with the Windows rules, so spaces, quotes and backslashes arrive as written. Blank lines are left out and each line is trimmed. A batch file (.bat, .cmd) or cmd.exe itself cannot be given here, as cmd.exe would read the arguments again by its own rules. Give this or cmd.'
+  - name: chdir
+    type: string
+    label: Working folder
+    helpMarkDown: 'Optional. An absolute folder, such as C:\work, to run the program in. Empty runs it in the step''s working folder.'
+  - name: creates
+    type: string
+    label: Skip when this exists
+    helpMarkDown: 'Optional. A path or wildcard pattern; when something matches it, the program does not run and nothing changes. A relative path is taken from the working folder.'
+  - name: removes
+    type: string
+    label: Run only when this exists
+    helpMarkDown: 'Optional. A path or wildcard pattern; when nothing matches it, the program does not run and nothing changes. A relative path is taken from the working folder.'
+  - name: stdin
+    type: multiLine
+    label: Standard input
+    helpMarkDown: 'Optional. Text written to the program''s standard input, exactly as given. Empty gives the program no input.'
+  - name: outputEncodingOverride
+    type: string
+    label: Output encoding
+    helpMarkDown: 'Optional. The encoding the program writes in, such as utf-16, windows-1252, cp437 or a code page number, for a program that does not write UTF-8. The stdout and stderr outputs are then read in it; the log still shows the bytes as written. Empty keeps the output as the program wrote it.'
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Check the inputs and the creates and removes paths, log whether the program would run, and run nothing.
+outputs:
+  - name: changed
+  - name: rc
+  - name: stdout
+  - name: stderr
+  - name: skipped
+  - name: start
+  - name: end
+  - name: delta
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

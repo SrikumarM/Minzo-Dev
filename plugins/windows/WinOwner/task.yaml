@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 7ed38a31-decc-4f8d-a5a0-afe799c7781b
+name: WinOwner
+version: 1.0.0
+friendlyName: Windows file and folder owner
+description: Make one account the owner of a file or folder, and optionally of everything in the folder, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: filePath
+    label: Path
+    required: true
+    helpMarkDown: The absolute path of an existing file or folder, such as C:\Data\App. A drive root, a link or a junction is refused.
+  - name: user
+    type: string
+    label: Owner
+    required: true
+    helpMarkDown: The account to make the owner, such as builder, .\builder, CONTOSO\builder, builder@contoso.com, BUILTIN\Administrators or a SID such as S-1-5-32-544. Owners are compared by SID. Making an account other than the agent's own the owner needs an agent running as administrator.
+  - name: recurse
+    type: boolean
+    label: Include the folder's contents
+    default: false
+    helpMarkDown: Also set the owner of every file and folder inside the folder. Links and junctions inside are skipped, so nothing outside the folder changes.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Works without administrator rights.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

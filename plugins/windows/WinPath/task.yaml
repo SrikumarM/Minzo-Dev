@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+id: da2c2782-acd2-4cef-b334-20d743fc1be5
+name: WinPath
+version: 1.0.0
+friendlyName: Windows path variable
+description: Add folders to, or remove them from, a lasting path-like environment variable such as PATH, keeping its other entries.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Variable name
+    default: PATH
+    helpMarkDown: The list variable to edit, matched without case. Empty means PATH. The change is stored for new processes; the running agent, and so the later steps of this job, keep the old value until the agent restarts.
+  - name: elements
+    type: multiLine
+    label: Elements
+    required: true
+    helpMarkDown: The folders to add or remove, one per line or separated by semicolons. Entries are compared without case and without a trailing backslash. References such as %SystemRoot%\bin are stored as written, not expanded. To add, give an absolute folder, a \\server\share folder, or one starting with %NAME%.
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present (add the missing ones at the end)
+      absent: Absent (remove every matching entry)
+    helpMarkDown: Present adds the missing elements after the existing entries, in the order given; entries already there stay where they are. Absent removes every entry that matches. The other entries and their order are always kept.
+  - name: scope
+    type: pickList
+    label: Scope
+    default: machine
+    options:
+      machine: Machine (all users)
+      user: User (the user the agent runs as)
+    helpMarkDown: Machine needs an agent running as administrator. User changes the variable of the account the agent runs as, which for a service agent is the service account, not a person.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

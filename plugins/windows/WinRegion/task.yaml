@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 057decb5-e72f-4d9d-8855-9b2b03c5c762
+name: WinRegion
+version: 1.0.0
+friendlyName: Windows region and language
+description: Set the home location, regional format and system locale, and copy them to the welcome screen and new user profiles.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: location
+    type: int
+    label: Home location
+    helpMarkDown: "The home location as a Windows geographical id (GeoID), such as 244 for the United States, 242 for the United Kingdom or 12 for Australia. It is set for the account the agent runs as: an agent running as LocalSystem sets it for the SYSTEM account, which is also the welcome screen's. Leave empty to keep it."
+  - name: format
+    type: string
+    label: Regional format
+    helpMarkDown: The culture whose date, time, number and currency formats to use, such as en-GB or de-DE. Like the home location it is set for the account the agent runs as. Leave empty to keep it.
+  - name: unicodeLanguage
+    type: string
+    label: System locale
+    helpMarkDown: The language for programs that do not use Unicode, for the whole machine, such as en-US or ja-JP. It takes effect at the next restart, reported in rebootRequired; this task never restarts the machine. Leave empty to keep it.
+  - name: copySettings
+    type: boolean
+    label: Copy to the welcome screen and new users
+    default: false
+    helpMarkDown: Copies the agent account's regional settings and keyboard layouts, after the changes above, to the welcome screen (the .DEFAULT profile, which is also the SYSTEM account's) and to the default profile new users start from. Under LocalSystem the welcome screen already has them. Only values that differ are written. Needs an agent running as administrator.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Comparing the default profile needs administrator rights; without them check only warns and skips it.
+outputs:
+  - name: changed
+  - name: rebootRequired
+  - name: restartNeeded
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

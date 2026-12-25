@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+id: dc1df13e-b3d7-45f0-a2e1-4a47fc074922
+name: WinFirewallRuleInfo
+version: 1.0.0
+friendlyName: Windows firewall rule info
+description: List the rules of the agent's Windows firewall with their direction, action, ports, addresses, program and profiles, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Rule name
+    helpMarkDown: Optional. The rule's name as the firewall console shows it, matched without case. * (any text) and ? (one character) are wildcards, such as Minzo*. Empty lists the rules of every name.
+  - name: group
+    type: string
+    label: Group
+    helpMarkDown: Optional. The group the rules are listed under in the firewall console, such as Remote Desktop, matched as the name is. Empty lists the rules of every group.
+  - name: direction
+    type: pickList
+    label: Direction
+    options:
+      in: Inbound
+      out: Outbound
+    helpMarkDown: Optional. Only the inbound or only the outbound rules. Empty lists both.
+  - name: enabled
+    type: pickList
+    label: Enabled
+    default: any
+    options:
+      any: Both
+      "true": Only the rules in force
+      "false": Only the rules turned off
+    helpMarkDown: Whether to list the rules in force, the ones turned off, or both.
+outputs:
+  - name: changed
+  - name: exists
+  - name: count
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

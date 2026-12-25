@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+id: b518a10b-71e8-4225-8d07-82adfdf463b5
+name: WinDiskInfo
+version: 1.0.0
+friendlyName: Windows disk info
+description: List the disks of a Windows machine, or the one picked by number, unique id or path, with their partitions, volumes and backing devices, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: diskNumber
+    type: int
+    label: Disk number
+    helpMarkDown: List only the disk with this number, the Number that Get-Disk shows, such as 1. Use only one of diskNumber, uniqueId and path; with none of them every disk is listed.
+  - name: uniqueId
+    type: string
+    label: Disk unique id
+    helpMarkDown: List only the disk with this unique id, the UniqueId that Get-Disk shows.
+  - name: path
+    type: string
+    label: Disk path
+    helpMarkDown: List only the disk with this path, the Path that Get-Disk shows, starting with \\?\.
+  - name: filter
+    type: multiLine
+    label: Details
+    helpMarkDown: "What to add to each disk, one per line or separated by commas: partitions, volumes (under each partition, so it adds partitions too), physicalDisk, virtualDisk and win32DiskDrive. Empty adds all of them; none adds nothing, leaving the disk's own properties. A machine with many disks gives a result too big for the json output: read resultFile then."
+outputs:
+  - name: changed
+  - name: exists
+  - name: count
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

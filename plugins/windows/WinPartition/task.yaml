@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 62d7cbec-2fed-4a26-ac9f-41c4d4bb09fc
+name: WinPartition
+version: 1.0.1
+friendlyName: Windows partition
+description: Create, resize, change or remove a partition of a disk of the agent's machine, changing only what differs; never removes or shrinks the Windows partition or the one holding the agent.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: driveLetter
+    type: string
+    label: Drive letter
+    helpMarkDown: The drive letter of the partition, such as E or E:. A partition is found by its letter unless partitionNumber is given; then the partition found by number gets this letter. To create a partition, give driveLetter and diskNumber; a later run finds it by the letter.
+  - name: diskNumber
+    type: int
+    label: Disk number
+    helpMarkDown: The number of the disk, as Disk Management shows it. Needed to create a partition and with partitionNumber.
+  - name: partitionNumber
+    type: int
+    label: Partition number
+    helpMarkDown: Optional. The number of an existing partition on the disk, from 1. Windows numbers a new partition itself, so this cannot name a partition to create.
+  - name: partitionSize
+    type: string
+    label: Size
+    helpMarkDown: The size, needed to create a partition, such as 500 MiB, 100GB or max (or -1) for all the free space after it. Units are B, KB, MB, GB, TB (powers of 1000) and KiB, MiB, GiB, TiB (powers of 1024); no unit means bytes. An existing partition is grown or shrunk when its size is 1 MiB or more off. Leave empty to keep the size.
+  - name: readOnly
+    type: boolean
+    label: Read-only
+    helpMarkDown: Optional. True makes the partition read-only, false writable. Leave empty to keep it.
+  - name: active
+    type: boolean
+    label: Active
+    helpMarkDown: Optional. MBR disks only. True marks the partition as the one the BIOS starts from, false clears that. Refused on the system and boot disks. Leave empty to keep it.
+  - name: hidden
+    type: boolean
+    label: Hidden
+    helpMarkDown: Optional. True hides the partition from Explorer and gives it no drive letter at startup. Leave empty to keep it.
+  - name: offline
+    type: boolean
+    label: Offline
+    helpMarkDown: Optional. True takes the partition offline, so its volume cannot be used; false brings it online. Leave empty to keep it.
+  - name: mbrType
+    type: pickList
+    label: MBR type
+    options:
+      fat12: FAT12
+      fat16: FAT16
+      extended: Extended
+      huge: Huge
+      ifs: IFS (NTFS, ReFS, exFAT)
+      fat32: FAT32
+    helpMarkDown: Optional. MBR disks only. The type of a new partition; Windows uses IFS when it is empty. The type of an existing partition is not changed; a different one fails.
+  - name: gptType
+    type: string
+    label: GPT type
+    helpMarkDown: Optional. GPT disks only. The type of a new partition, as basic_data, system_partition, microsoft_reserved, microsoft_recovery or a type GUID such as {ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}; Windows uses basic_data when it is empty. The type of an existing partition is not changed; a different one fails.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present creates or changes the partition. Absent removes it and all data on it. The partition holding Windows or the agent's folders, the system and boot partitions, and EFI system, recovery and Microsoft reserved partitions are never removed or shrunk.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+  - name: partitionNumber
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

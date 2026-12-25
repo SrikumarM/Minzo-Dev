@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 71fce79d-0c77-4468-a246-8e953f7a4158
+name: WinMappedDrive
+version: 1.0.1
+friendlyName: Windows mapped drive
+description: Map a drive letter to a network share for the account the agent runs as, or remove the mapping, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: letter
+    type: string
+    label: Drive letter
+    required: true
+    helpMarkDown: 'One letter, such as Z (Z: is fine too). A letter a local disk or another device uses is refused.'
+  - name: path
+    type: string
+    label: Share path
+    helpMarkDown: The network path, such as \\fileserver\builds or \\fileserver\builds\nightly. Needed for present. With absent, the mapping is only removed when it points here; a mapping to another path fails the step. Leave empty with absent to remove whatever the letter maps to.
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present, map the letter
+      absent: Absent, remove the mapping
+    helpMarkDown: The mapping is kept in the agent account's profile and belongs to that account. A remembered mapping that is not connected, as after the agent restarted, is connected again. An agent running as a user maps the letter for its own logon only, so other users do not see it. An agent running as Local System maps it for the whole machine, connected with the machine's own account; other users see the letter but may not be allowed into the share, and a user's own mapping of the same letter hides it.
+  - name: username
+    type: string
+    label: User name
+    helpMarkDown: The account to connect to the share with, such as CONTOSO\builder. Leave empty to connect as the agent's own account, or with credentials saved for the server in Credential Manager.
+  - name: password
+    type: string
+    label: Password
+    helpMarkDown: The password of the user name. Pass it through a secret variable. It is masked in the log and never compared, so a mapping with the same path and user name counts as unchanged even when the password differs; remove the mapping first to connect again with a new password.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

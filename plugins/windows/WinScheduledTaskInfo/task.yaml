@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 242ea34d-6a15-4fd1-bca0-81a69b562eed
+name: WinScheduledTaskInfo
+version: 1.0.0
+friendlyName: Windows scheduled task info
+description: List the tasks of a Task Scheduler folder on the agent's machine, and read one task's actions, triggers, account, settings and last and next run, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: string
+    label: Folder
+    default: \
+    helpMarkDown: The Task Scheduler folder, starting with a backslash, such as \ or \Minzo\ (the last backslash may be left out). folderExists, folderTaskCount and folderTaskNames describe it; hidden tasks count too.
+  - name: name
+    type: string
+    label: Task name
+    helpMarkDown: 'Optional. One task of the folder, by its exact name without the folder. Then taskExists says whether it is there, and the result holds its actions, triggers, principal, registrationInfo, settings and state. It cannot hold \ / : * ? " < > | or start with a dash.'
+outputs:
+  - name: changed
+  - name: folderExists
+  - name: folderTaskCount
+  - name: taskExists
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

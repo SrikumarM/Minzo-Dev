@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+id: b1229b6b-b445-402b-85a9-faf478fbf0b9
+name: WinUserRight
+version: 1.0.0
+friendlyName: Windows user right
+description: Grant or revoke a user right or privilege, such as Log on as a service, for users and groups in the agent machine's local security policy, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Right
+    required: true
+    helpMarkDown: The constant name of the right or privilege, such as SeServiceLogonRight, SeBatchLogonRight or SeBackupPrivilege. A domain policy may set the right again at its next refresh.
+  - name: users
+    type: multiLine
+    label: Users
+    required: true
+    helpMarkDown: Users or groups, one per line or separated by commas, such as builder, .\builder, CONTOSO\builder, BUILTIN\Administrators or a security id such as S-1-5-32-544 (also written *S-1-5-32-544). Accounts are compared by their security id.
+  - name: action
+    type: pickList
+    label: Action
+    default: set
+    options:
+      add: Add, give the right to the listed accounts and keep the others
+      remove: Remove, take the right from the listed accounts
+      set: Set, make the listed accounts the only ones with the right
+    helpMarkDown: To keep the agent working, the task refuses to give a SeDeny...Right to the account the agent runs as or to a group it is in (such as Everyone, Authenticated Users or Administrators), and refuses to take SeServiceLogonRight or SeBatchLogonRight away from the agent's own account and groups when that leaves it without the right. A built-in service account (Local System, Local Service, Network Service) does not need those two rights, so for it they are not guarded.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Reading the policy also needs an agent running as administrator.
+outputs:
+  - name: changed
+  - name: added
+  - name: removed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

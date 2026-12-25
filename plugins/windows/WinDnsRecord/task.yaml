@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+id: a4a01dcd-b77f-429e-9c39-92724922bf11
+name: WinDnsRecord
+version: 1.0.0
+friendlyName: Windows DNS record
+description: Keep the records of one name and type in a zone of the DNS Server on the agent's machine, adding and removing only the values that differ.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: zone
+    type: string
+    label: Zone
+    required: true
+    helpMarkDown: The zone the records are in, such as corp.example.com or 1.168.192.in-addr.arpa.
+  - name: name
+    type: string
+    label: Record name
+    required: true
+    helpMarkDown: The name in the zone, such as www, _ldap._tcp or * for a wildcard, or @ for the zone itself. A full name ending in the zone's name is accepted too.
+  - name: type
+    type: pickList
+    label: Record type
+    required: true
+    options:
+      A: A (IPv4 address)
+      AAAA: AAAA (IPv6 address)
+      CNAME: CNAME (alias)
+      DHCID: DHCID
+      MX: MX (mail server)
+      NS: NS (name server)
+      PTR: PTR (reverse lookup)
+      SRV: SRV (service)
+      TXT: TXT (text)
+  - name: value
+    type: multiLine
+    label: Values
+    helpMarkDown: One value per line. An address for A and AAAA, a host name for CNAME, MX, NS, PTR and SRV, the text for TXT (commas are kept), base64 for DHCID. With state present the name keeps exactly these values; with absent these values are removed, or every record of the name and type when left empty.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+  - name: ttl
+    type: int
+    label: Time to live
+    helpMarkDown: Seconds, from 1 to 31557600 (a year). Leave empty to keep the records' own, or for new records the time to live the other records of the name have, else 3600.
+  - name: priority
+    type: int
+    label: Priority
+    helpMarkDown: MX and SRV records only, and needed for them, from 0 to 65535. The preference of an MX record, or the priority of an SRV record; lower is tried first.
+  - name: weight
+    type: int
+    label: Weight
+    helpMarkDown: SRV records only, and needed for them, from 0 to 65535. Shares load among SRV records of the same priority.
+  - name: port
+    type: int
+    label: Port
+    helpMarkDown: SRV records only, and needed for them, from 0 to 65535. The port the service listens on.
+  - name: aging
+    type: boolean
+    label: Aging
+    helpMarkDown: True stamps the records with a time so the server's scavenging can remove them once stale; false keeps them static. A record whose aging differs is removed and added again. Leave empty to keep it, or static for new records.
+  - name: allowUpdateAny
+    type: boolean
+    label: Any user may update
+    default: false
+    helpMarkDown: True lets any signed-in user update the new records, as a client registering itself does. It applies to records the task adds; existing ones keep theirs.
+  - name: zoneScope
+    type: string
+    label: Zone scope
+    helpMarkDown: Optional. The zone scope the records are in, for a zone split by DNS policies. Leave empty for the zone's default scope.
+  - name: computerName
+    type: string
+    label: Computer name
+    helpMarkDown: Leave empty. The task acts on the DNS Server of the agent's own machine; this machine's name, localhost or . are accepted, any other name fails. To change another server, run the step on an agent there.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

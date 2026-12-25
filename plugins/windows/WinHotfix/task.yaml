@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+id: de81be3a-eefd-46d0-8f9d-850aa729c5d8
+name: WinHotfix
+version: 1.0.0
+friendlyName: Windows hotfix
+description: Install or remove a Windows update from an .msu or .cab file on the agent's machine; it never restarts the machine and sets rebootRequired instead.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: hotfixIdentifier
+    type: string
+    label: Package name
+    helpMarkDown: Optional with Present, where it must be a package the file holds. The DISM package name of the update, such as Package_for_KB5034441~31bf3856ad364e35~amd64~~19041.3920.1.0. `dism /Online /Get-Packages` lists them. With Absent, give this or the KB; the name is the surer of the two.
+  - name: hotfixKb
+    type: string
+    label: KB number
+    helpMarkDown: Optional with Present, where it must be the KB of the file. The KB number of the update, such as KB5034441. With Absent, give this or the package name. A cumulative update's package name does not carry its KB, so the task then asks DISM for the KB of each installed update package.
+  - name: source
+    type: filePath
+    label: Update file
+    helpMarkDown: The full path of the .msu or .cab file on the agent's machine, such as C:\Updates\windows10.0-kb5034441-x64.msu. Required with Present; not used with Absent. When a package name or KB is given and already installed, the file is not opened.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present installs the update unless it is installed or a later one replaced it. Absent removes it. An update waiting for a restart counts as done.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. DISM reads the state only with administrator rights, so this too needs an agent running as administrator.
+outputs:
+  - name: changed
+  - name: identifier
+  - name: identifiers
+  - name: kb
+  - name: kbs
+  - name: rebootRequired
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

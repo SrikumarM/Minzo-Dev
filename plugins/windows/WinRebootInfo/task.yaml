@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+id: edcdb574-555f-4e13-988a-a9f64d2050ac
+name: WinRebootInfo
+version: 1.0.0
+friendlyName: Windows pending restart check
+description: Read whether the agent's Windows machine waits for a restart, and why, from the registry markers that servicing, Windows Update, file renames, a computer rename and a domain join leave, changing nothing and never restarting.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs: []
+outputs:
+  - name: changed
+  - name: rebootRequired
+  - name: reasons
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

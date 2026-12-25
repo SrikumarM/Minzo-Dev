@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 64ab12da-a0af-46d5-8a33-1056cb1b359b
+name: WinDhcpLease
+version: 1.0.0
+friendlyName: Windows DHCP lease or reservation
+description: Turn an IPv4 lease of the DHCP Server on the agent's machine into a reservation, or create, change, release or remove a lease or reservation.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: mac
+    type: string
+    label: MAC address
+    helpMarkDown: The client's MAC address, such as 00-15-5D-01-02-03 or 00:15:5d:01:02:03. Give the MAC address, the IP address or both. With both, the task acts on the lease or reservation that has both.
+  - name: ip
+    type: string
+    label: IP address
+    helpMarkDown: The IPv4 address of the lease or reservation, such as 192.168.1.50.
+  - name: scopeId
+    type: string
+    label: Scope
+    helpMarkDown: The scope's network address, such as 192.168.1.0. Needed to create a reservation or lease that does not exist yet; when given, an existing one must be in this scope.
+  - name: type
+    type: pickList
+    label: Type
+    options:
+      reservation: Reservation
+      lease: Lease
+    default: reservation
+    helpMarkDown: Reservation keeps the address for this client for good, and turns an existing lease into one. Lease removes the reservation and leaves the client a lease, or creates a lease.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present keeps the reservation or lease. Absent removes the reservation and the lease, whatever the type.
+  - name: reservationName
+    type: string
+    label: Reservation name
+    helpMarkDown: Reservations only. The name the DHCP console shows for it. Leave empty to keep it, or to use the lease's host name when a lease becomes a reservation.
+  - name: description
+    type: string
+    label: Description
+    helpMarkDown: Optional. The reservation's description, or a new lease's. Leave empty to keep it.
+  - name: duration
+    type: int
+    label: Lease days
+    helpMarkDown: New leases only. Days, from 1 to 3650, until the lease ends. Leave empty for the scope's own lease time.
+  - name: dnsHostname
+    type: string
+    label: Host name
+    helpMarkDown: New leases only. The client's host name, such as pc1.corp.example.com.
+  - name: dnsRegtype
+    type: pickList
+    label: DNS registration
+    options:
+      aptr: A and PTR records
+      a: A record only
+      noreg: No DNS registration
+    helpMarkDown: New leases only. Which DNS records the DHCP Server registers for the lease. Leave empty for the server's setting.
+  - name: computerName
+    type: string
+    label: Computer name
+    helpMarkDown: Leave empty. The task acts on the DHCP Server of the agent's own machine; this machine's name, localhost or . are accepted, any other name fails. To change another server, run the step on an agent there.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+  - name: ipAddress
+  - name: mac
+  - name: scopeId
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

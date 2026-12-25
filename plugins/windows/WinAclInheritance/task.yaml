@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 55724e01-3399-4bff-bfed-1aaa7fca286d
+name: WinAclInheritance
+version: 1.0.0
+friendlyName: Windows access inheritance
+description: Turn on or off whether a file or folder takes its access entries from its parent folder, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: path
+    type: filePath
+    label: Path
+    required: true
+    helpMarkDown: The absolute path of an existing file or folder, such as C:\Data\App. A drive root, a link or a junction is refused.
+  - name: state
+    type: pickList
+    label: Inheritance
+    default: absent
+    options:
+      absent: Off, stop taking entries from the parent
+      present: On, take entries from the parent
+    helpMarkDown: Turning inheritance on again on a folder also updates the entries its files and subfolders take from it.
+  - name: reorganize
+    type: boolean
+    label: Reorganize the entries
+    default: false
+    helpMarkDown: When turning inheritance off, keep the entries that came from the parent as the path's own entries; left false, they are removed, and a path with no own entries is then closed to everyone but its owner. When turning inheritance on, remove the path's own entries that only repeat an entry now coming from the parent. Nothing is done when inheritance is already as wanted.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

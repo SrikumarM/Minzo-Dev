@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: Apache-2.0
+id: bfb42844-a968-40fd-8d8c-334c9c5e10cc
+name: WinComputerDescription
+version: 1.0.0
+friendlyName: Windows computer description
+description: Set the agent machine's description and its registered owner and organization.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: description
+    type: string
+    label: Description
+    helpMarkDown: The text shown as the computer description in System properties and on the network, at most 256 characters, such as Build agent 3. Leave empty to keep the current description.
+  - name: organization
+    type: string
+    label: Organization
+    helpMarkDown: The organization Windows is registered to, shown by winver. Leave empty to keep it.
+  - name: owner
+    type: string
+    label: Owner
+    helpMarkDown: The person or team Windows is registered to, shown by winver. Leave empty to keep it.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Needs only read rights; a real change needs an agent running as administrator.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

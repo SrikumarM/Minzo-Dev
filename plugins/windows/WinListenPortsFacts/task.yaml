@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 0f5ac53d-a09a-4058-affc-30b4a6ce7bd7
+name: WinListenPortsFacts
+version: 1.0.0
+friendlyName: Windows listening ports
+description: List the TCP and UDP ports open on the agent's Windows machine, with the process, account and start time that own each, into a JSON result and output variables, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: dateFormat
+    type: string
+    label: Start time format
+    default: '%c'
+    helpMarkDown: 'How the start time of each owning process is written, in the agent''s local time, with % codes: %Y year, %m month, %d day, %H hour, %M minute, %S second, %y, %b, %B, %a, %A, %e, %j, %I, %p, %z, %Z, %s (Unix seconds), %u, %w, %%, and the shortcuts %c (Thu Dec 25 13:45:00 2026), %F (2026-12-25), %T (13:45:00), %D, %R, %x and %X. Other text is kept as it is.'
+  - name: tcpFilter
+    type: string
+    label: TCP states
+    default: Listen
+    helpMarkDown: 'Comma-separated TCP connection states to list: Listen, Established, SynSent, SynReceived, FinWait1, FinWait2, CloseWait, Closing, LastAck, TimeWait, Closed, DeleteTCB or Bound. Every UDP port is listed, as UDP has no states.'
+outputs:
+  - name: changed
+  - name: tcpCount
+  - name: udpCount
+  - name: tcpPorts
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

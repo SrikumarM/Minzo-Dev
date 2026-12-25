@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 3205b395-e778-4d8d-803b-5d49d2501c2e
+name: WinPowershell
+version: 1.0.2
+friendlyName: Windows PowerShell script with results
+description: Run a PowerShell script on the agent's machine that reports through an $mz object whether it changed anything, whether it failed, and a result for later steps.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: script
+    type: multiLine
+    label: Script
+    helpMarkDown: "The PowerShell code to run. Give this or path, not both. The script reads its named parameters through a param() block and can set $mz.Changed (true unless set), $mz.Failed, $mz.Result and $mz.Diff; it can read $mz.CheckMode, $mz.DiffMode, $mz.Verbose, $mz.Debug and $mz.Tmpdir, a folder that is removed after the run. Add a line #mz:checkmode when the script honours $mz.CheckMode; check-only runs skip any other script."
+  - name: path
+    type: filePath
+    label: Script file
+    helpMarkDown: Optional. A .ps1 file on the agent to run instead of script, absolute or relative to the working folder (the checked-out repository). It is read as UTF-8, or UTF-16 when it starts with that byte order mark, and run the same way as an inline script.
+  - name: parameters
+    type: multiLine
+    label: Parameters
+    helpMarkDown: "Optional. Named parameters for the script's param() block, as a JSON object such as {\"Name\": \"web\", \"Ports\": [80, 443]}, or as Name: value lines (text, numbers, true, false, null; quote a value to keep it text). Use JSON for lists and nested values. They are passed as data, never written into the script."
+  - name: sensitiveParameters
+    type: multiLine
+    label: Secret parameters
+    helpMarkDown: "Optional. Named parameters that hold secrets, one per line: Name=value gives the script a SecureString, Name:credential=user:password a PSCredential (the user name ends at the first colon). Fill the values from secret variables, such as Token=$(apiToken). Every value is masked in the log before anything runs and never reaches a command line or a file. A name cannot also be in parameters."
+  - name: arguments
+    type: multiLine
+    label: PowerShell arguments
+    helpMarkDown: Optional. Extra arguments for the PowerShell program itself, one per line, such as -Sta. They are not the script's parameters. The task's own -Command, -EncodedCommand, -File, -NoExit, -NoProfile, -NoLogo, -NonInteractive, -ExecutionPolicy, -InputFormat and -OutputFormat cannot be given.
+  - name: executable
+    type: pickList
+    label: PowerShell
+    options:
+      powershell: Windows PowerShell 5.1 (powershell.exe)
+      pwsh: PowerShell 7 (pwsh)
+    default: powershell
+    helpMarkDown: The PowerShell to run the script with; it must be on the agent's PATH.
+  - name: chdir
+    type: string
+    label: Working folder
+    helpMarkDown: Optional. An absolute folder to run the script in; relative creates and removes paths are taken from it. Leave empty for the working folder.
+  - name: creates
+    type: string
+    label: Skip when this exists
+    helpMarkDown: Optional. A path or wildcard pattern; when something matches it the script is skipped and nothing changes.
+  - name: removes
+    type: string
+    label: Run only when this exists
+    helpMarkDown: Optional. A path or wildcard pattern; when nothing matches it the script is skipped and nothing changes.
+  - name: errorAction
+    type: pickList
+    label: Error action
+    options:
+      silently_continue: Silently continue (ignore errors)
+      continue: Continue (record errors, stop only on terminating ones)
+      stop: Stop (any error stops the script and fails the step)
+    default: continue
+    helpMarkDown: The $ErrorActionPreference the script starts with.
+  - name: depth
+    type: int
+    label: Output depth
+    default: 2
+    helpMarkDown: How many levels of nested objects the result and output keep when turned into JSON, from 1 to 100.
+  - name: diff
+    type: boolean
+    label: Show diff
+    default: false
+    helpMarkDown: Log the difference between $mz.Diff.before and $mz.Diff.after when the script sets them.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: 'Run only a script marked #mz:checkmode, with $mz.CheckMode and $WhatIfPreference set; any other script is skipped and reported as a change it would make.'
+outputs:
+  - name: changed
+  - name: failed
+  - name: result
+  - name: output
+  - name: error
+  - name: warning
+  - name: verbose
+  - name: debug
+  - name: information
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

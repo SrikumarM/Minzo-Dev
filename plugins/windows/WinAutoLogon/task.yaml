@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 5d6c72a3-fdcf-4aac-a290-01e29972233e
+name: WinAutoLogon
+version: 1.0.0
+friendlyName: Windows automatic logon
+description: Turn on automatic logon of one account at start-up, with its password kept as an LSA secret, or turn it off.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Automatic logon on
+      absent: Automatic logon off
+    helpMarkDown: Present makes Windows log this account on at each start. Absent turns automatic logon off and deletes the stored password and logon count; the last user name is left, as Windows writes it itself at each logon.
+  - name: username
+    type: string
+    label: User name
+    helpMarkDown: The account to log on, such as kiosk, .\kiosk, CONTOSO\kiosk or kiosk@contoso.com. A name without a domain, or with .\, is a local account; its domain is written as this machine's name, as Windows itself writes it after each logon. With a name@domain name the stored domain is left as it is. Required when the state is present.
+  - name: password
+    type: string
+    label: Password
+    helpMarkDown: The account's password. Pass it from a secret variable. It is masked in the log and kept as the LSA secret Windows reads for automatic logon, never as a plain registry value; a plain DefaultPassword value left by other tools is deleted. Leave empty to keep the stored password as it is.
+  - name: logonCount
+    type: int
+    label: Logon count
+    helpMarkDown: How many automatic logons are left. Windows counts it down at each logon and turns automatic logon off at zero, so a later run reports a change while it counts. 0 removes the limit. Leave empty to keep the current limit.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Needs only read rights; without administrator rights the stored password cannot be read, so check only does not compare it. A real run needs an agent running as administrator.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

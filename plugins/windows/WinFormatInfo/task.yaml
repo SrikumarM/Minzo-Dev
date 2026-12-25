@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+id: d99e3d20-f4c7-4b5d-9f50-f7f59c32172e
+name: WinFormatInfo
+version: 1.0.1
+friendlyName: Windows volume format info
+description: List the volumes of a Windows machine with their file system, label, allocation unit size and free space, or the one picked by drive letter, path or label, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: driveLetter
+    type: string
+    label: Drive letter
+    helpMarkDown: List only the volume with this drive letter, one letter such as E. Use only one of driveLetter, path and label; with none of them every volume is listed.
+  - name: path
+    type: string
+    label: Volume path
+    helpMarkDown: List only the volume with this path, as Get-Volume shows it, such as \\?\Volume{3f0e6f2b-1c2d-4e5f-8a9b-0c1d2e3f4a5b}\.
+  - name: label
+    type: string
+    label: Volume label
+    helpMarkDown: List only the volumes with this label, matched without case, such as Data.
+outputs:
+  - name: changed
+  - name: exists
+  - name: count
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

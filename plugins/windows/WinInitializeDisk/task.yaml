@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 1a94afc3-e9ed-43ba-994b-6f10040c7129
+name: WinInitializeDisk
+version: 1.0.1
+friendlyName: Windows initialize disk
+description: Initialize a new, empty disk of the agent's machine with a GPT or MBR partition style, and bring it online or take it offline; never the system or boot disk.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: diskNumber
+    type: int
+    label: Disk number
+    helpMarkDown: The number of the disk, as Disk Management shows it, such as 1. Give exactly one of diskNumber, uniqueid and path. Disk numbers can change after a restart or when disks are added; uniqueid and path do not.
+  - name: uniqueid
+    type: string
+    label: Unique id
+    helpMarkDown: The unique id of the disk, as Get-Disk shows it in UniqueId. Matched whole, ignoring case.
+  - name: path
+    type: string
+    label: Disk path
+    helpMarkDown: The device path of the disk, as Get-Disk shows it in Path, starting with \\?\. Matched whole, ignoring case.
+  - name: style
+    type: pickList
+    label: Partition style
+    options:
+      gpt: GPT
+      mbr: MBR
+    default: gpt
+    helpMarkDown: The partition style to initialize the disk with. GPT suits most disks; MBR holds at most 2 TiB and four primary partitions.
+  - name: online
+    type: boolean
+    label: Online
+    default: true
+    helpMarkDown: True leaves the disk online, bringing it online when it is offline. False takes it offline at the end; an offline disk is brought online first when it needs initializing.
+  - name: force
+    type: boolean
+    label: Erase and initialize again
+    default: false
+    helpMarkDown: Only for a disk that is already initialized with the other partition style. True erases every partition and all data on it, then initializes it with the style above. False fails instead. A disk that already has the style above is left as it is either way. The system disk, the boot disk and a disk holding the agent's folders are refused even with force.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+  - name: diskNumber
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

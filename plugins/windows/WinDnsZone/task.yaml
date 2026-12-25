@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 50aad59d-c69f-42a0-b52e-44345abfb83a
+name: WinDnsZone
+version: 1.0.0
+friendlyName: Windows DNS zone
+description: Create, change or remove a zone on the DNS Server of the agent's machine, changing only the settings that differ.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Zone name
+    required: true
+    helpMarkDown: The zone's name, such as corp.example.com, or a reverse zone such as 1.168.192.in-addr.arpa.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present creates the zone or brings it to the settings below. Absent removes it with all its records.
+  - name: type
+    type: pickList
+    label: Zone type
+    options:
+      primary: Primary
+      secondary: Secondary
+      stub: Stub
+      forwarder: Conditional forwarder
+    helpMarkDown: Needed to create a zone. On a zone that exists, a secondary or stub zone can become primary and a primary zone can become secondary; other type changes fail. Leave empty to keep the zone's type.
+  - name: replication
+    type: pickList
+    label: Replication
+    options:
+      forest: Every DNS server in the forest
+      domain: Every DNS server in the domain
+      legacy: Every domain controller in the domain
+      none: None, a zone file on this server
+    helpMarkDown: Where the zone is stored. Forest, domain and legacy store it in Active Directory, which needs the server to be a domain controller. A secondary zone is always a zone file. Leave empty to keep it, or none when creating.
+  - name: dynamicUpdate
+    type: pickList
+    label: Dynamic updates
+    options:
+      secure: Secure only
+      none: None
+      nonsecureandsecure: Secure and nonsecure
+    helpMarkDown: Primary zones only. Secure needs a zone stored in Active Directory. Leave empty to keep it, or none when creating.
+  - name: dnsServers
+    type: string
+    label: DNS servers
+    helpMarkDown: The IP addresses, separated by commas, a secondary or stub zone copies from or a conditional forwarder sends queries to, in the order they are tried. Needed to create those zones. Leave empty to keep them.
+  - name: forwarderTimeout
+    type: int
+    label: Forwarder timeout
+    helpMarkDown: Conditional forwarders only. Seconds, from 0 to 15, to wait for a forwarder to answer. Leave empty to keep it, or the server's default when creating.
+  - name: directoryPartition
+    type: string
+    label: Directory partition
+    helpMarkDown: Optional. An Active Directory application partition that exists, such as AppZones.corp.example.com, to store the zone in, in place of a replication scope; leave replication empty with it. Not for secondary zones.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+  - name: zoneType
+  - name: replication
+  - name: dynamicUpdate
+  - name: dnsServers
+  - name: reverseLookup
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

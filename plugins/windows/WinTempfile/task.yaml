@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 5177f112-4eb5-452f-aae6-6ad85b671e39
+name: WinTempfile
+version: 1.0.0
+friendlyName: Windows temporary file or folder
+description: Create a new, empty file or folder with a unique name on a Windows machine and set its path as an output variable.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: state
+    type: pickList
+    label: Create
+    default: file
+    options:
+      file: A file
+      directory: A folder
+    helpMarkDown: Whether to create an empty file or an empty folder.
+  - name: path
+    type: string
+    label: Folder
+    helpMarkDown: The existing folder to create it in, as an absolute path such as C:\build\tmp. Empty uses the temporary folder of the account the agent runs as (TEMP). Every run makes a new name; delete it in a later step when it is no longer needed.
+  - name: prefix
+    type: string
+    label: Name start
+    default: mz.
+    helpMarkDown: The text the new name starts with; a random number follows it. Empty uses mz. It cannot hold \ / or a character Windows refuses in a name.
+  - name: suffix
+    type: string
+    label: Name end
+    helpMarkDown: The text the new name ends with, such as .txt. It cannot end in a dot or a space, which Windows would drop.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Check the inputs and the folder and create nothing. The path output is then empty, and changed is true, as every real run creates something.
+outputs:
+  - name: changed
+  - name: path
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

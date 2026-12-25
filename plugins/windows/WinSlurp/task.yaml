@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 2945bb25-d99c-439d-b785-739f5dca4408
+name: WinSlurp
+version: 1.0.0
+friendlyName: Windows read file as base64
+description: Read a small file on a Windows machine and set its bytes, base64 encoded, as an output variable, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: src
+    type: string
+    label: File
+    required: true
+    helpMarkDown: The file on the agent's machine to read, as an absolute path such as C:\app\app.conf. A link is read through to the file it points to. The file can be at most 24534 bytes, which is what one output line can carry once base64 encoded; that one output then takes about half of the 64 KiB a job's outputs may use together, so a job should read only one such file.
+outputs:
+  - name: changed
+  - name: content
+  - name: encoding
+  - name: source
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 5587e4a6-721e-40c3-a6ec-3293c955c44f
+name: WinCredential
+version: 1.0.0
+friendlyName: Windows Credential Manager entry
+description: Create, change or remove one Credential Manager entry of the account the agent runs as.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Target name
+    required: true
+    helpMarkDown: "The target the entry is for, such as git:https://git.example.com, a server name such as files01, or *.example.com for a whole domain. Entries are kept per user account: they land in the store of the account the agent runs as. An agent running as LocalSystem writes to the SYSTEM account's store, which no signed-in user and no program running as another account can see or use. Run the agent as the account that will use the entry."
+  - name: type
+    type: pickList
+    label: Type
+    required: true
+    options:
+      generic_password: Generic password
+      generic_certificate: Generic certificate
+      domain_password: Windows (domain) password
+      domain_certificate: Windows (domain) certificate
+    helpMarkDown: The kind of entry. Generic entries are read back by programs; Windows (domain) entries are used by Windows itself to sign in to the target, such as a file share. The name and the type together pick the entry.
+  - name: state
+    type: pickList
+    label: State
+    default: present
+    options:
+      present: Present
+      absent: Absent
+    helpMarkDown: Absent deletes the entry of this name and type; the other inputs are then checked but not used.
+  - name: username
+    type: string
+    label: User name
+    helpMarkDown: "The account the entry signs in as, such as CONTOSO\\svc-build or svc-build@contoso.com. Needed to create a Windows (domain) entry. For the two certificate types, give the certificate's SHA-1 thumbprint, 40 hex digits; the certificate must be in the agent account's personal store. Leave empty to keep it."
+  - name: secret
+    type: string
+    label: Secret
+    helpMarkDown: The password, token or certificate PIN. Pass it from a secret variable. It is masked in the log and handed to Windows directly, never logged or put on a command line. At most 2560 bytes once encoded. Leave empty to keep the stored secret.
+  - name: secretFormat
+    type: pickList
+    label: Secret format
+    default: text
+    options:
+      text: Text
+      base64: Base64 bytes
+    helpMarkDown: Text is stored as UTF-16 (little-endian), the way Windows and its tools store passwords. Base64 stores the decoded bytes exactly, for a program that needs other bytes.
+  - name: updateSecret
+    type: pickList
+    label: Update the secret
+    default: always
+    options:
+      always: Whenever it differs
+      on_create: Only when the entry is created
+    helpMarkDown: Windows never gives the secret of a Windows (domain) entry back, so with always such an entry's secret is written again, and reported as a change, on every run. Use on_create to avoid that.
+  - name: persistence
+    type: pickList
+    label: Persistence
+    options:
+      local: This machine
+      enterprise: Roam with the user's profile
+    helpMarkDown: Local keeps the entry on this machine for the account. Enterprise also lets it roam to other machines with a roaming domain profile. A new entry is local when this is empty; an existing one keeps its setting.
+  - name: alias
+    type: string
+    label: Alias
+    helpMarkDown: Another name for the target, such as a NetBIOS name for a DNS target, at most 256 characters. Leave empty to keep it.
+  - name: comment
+    type: string
+    label: Comment
+    helpMarkDown: A note about the entry, at most 256 characters. Leave empty to keep it.
+  - name: attributes
+    type: multiLine
+    label: Attributes
+    helpMarkDown: "Extra data a program stores with the entry, one keyword=value per line, such as region=eu. Write keyword:base64=AAEC for a value given as base64 bytes; a plain value is stored as UTF-8 text. At most 64 attributes, keywords of at most 256 characters, values of at most 256 bytes. When given, the entry gets exactly these attributes; leave empty to keep its attributes."
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

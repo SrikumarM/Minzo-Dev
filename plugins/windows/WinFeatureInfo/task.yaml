@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+id: dd2805a2-e913-4fef-9575-ca01114e62c0
+name: WinFeatureInfo
+version: 1.0.0
+friendlyName: Windows feature info
+description: List the Windows features of the agent's machine (Server roles and features, or a client's optional features) and whether each is installed, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Feature name
+    default: '*'
+    helpMarkDown: The feature's name, such as Web-Server on Windows Server or Microsoft-Hyper-V on a client, matched without case. * (any text) and ? (one character) are wildcards, such as Web-*. Empty or * lists every feature. On a client Windows the list holds its optional features, as WinFeature changes them, and only name, displayName, installed, installState and featureType are filled in.
+outputs:
+  - name: changed
+  - name: exists
+  - name: count
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 4f9ed1b3-dc7b-4302-b848-3a8020b50af7
+name: WinInetProxy
+version: 1.0.0
+friendlyName: Windows Internet Options proxy
+description: Sets the Internet Options proxy of the account the agent runs as, for the LAN or one dial-up or VPN connection.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: autoDetect
+    type: boolean
+    label: Detect settings automatically
+    default: true
+    helpMarkDown: Look for a proxy on the network (WPAD), the Automatically detect settings box in Internet Options.
+  - name: autoConfigUrl
+    type: string
+    label: Setup script URL
+    helpMarkDown: "The http, https or file URL of a proxy setup script (PAC), such as http://wpad.example.com/proxy.pac. The inputs together are the whole setting: left empty, no setup script is used."
+  - name: proxy
+    type: string
+    label: Proxy
+    helpMarkDown: "The proxy as host:port, such as proxy.example.com:8080, or one per protocol as protocol=host:port separated by ;, such as http=proxy1:8080;https=proxy2:8443 (protocols http, https, ftp, socks). Left empty, no fixed proxy is used. All these settings belong to the account the agent runs as: an agent running as LocalSystem changes LocalSystem's settings, not a person's, so run the agent as that person to change theirs."
+  - name: bypass
+    type: multiLine
+    label: Bypass list
+    helpMarkDown: "Hosts reached without the proxy, one per line or separated by commas or ;, such as *.example.com or 10.*. Use <local> for every name without a dot. Needs proxy. Left empty, the proxy has no bypass list."
+  - name: connection
+    type: string
+    label: Connection
+    helpMarkDown: The name of a dial-up or VPN connection, as Internet Options lists it under Connections, to set the proxy of that connection only. Leave empty for the LAN settings.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

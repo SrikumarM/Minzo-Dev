@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 7e7a3998-ea21-4b39-a652-3a5d41b9db7f
+name: WinFormat
+version: 1.0.1
+friendlyName: Windows format volume
+description: Format a volume of the agent's machine with a file system and label, only when it does not have that file system yet; never the Windows volume or the one holding the agent.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: driveLetter
+    type: string
+    label: Drive letter
+    helpMarkDown: The drive letter of the volume, such as E or E:. Give exactly one of driveLetter, path and label.
+  - name: path
+    type: string
+    label: Volume path
+    helpMarkDown: The volume GUID path, as Get-Volume shows it in Path, such as \\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\. Use it for a volume without a drive letter.
+  - name: label
+    type: string
+    label: Current label
+    helpMarkDown: The label the volume has now, matched ignoring case. Exactly one volume must have it.
+  - name: fileSystem
+    type: pickList
+    label: File system
+    required: true
+    options:
+      ntfs: NTFS
+      refs: ReFS
+      exfat: exFAT
+      fat32: FAT32
+      fat: FAT
+    helpMarkDown: The file system the volume must have. A volume that already has it (and the allocation unit size, when given) is never formatted again; at most its label is set.
+  - name: newLabel
+    type: string
+    label: New label
+    helpMarkDown: Optional. The label to give the volume, at most 32 characters (11 for FAT and FAT32, 15 for exFAT). Leave empty to keep the current label, also when the volume is formatted.
+  - name: allocationUnitSize
+    type: int
+    label: Allocation unit size
+    helpMarkDown: Optional. The cluster size in bytes, a power of two such as 4096 or 65536. A volume with another cluster size is formatted again, which needs force when it has a file system. Leave empty for the size Windows picks.
+  - name: largeFrs
+    type: boolean
+    label: Large file records
+    helpMarkDown: Optional. NTFS only. True formats with large file record segments, for volumes holding very large or very fragmented files. Used only when the volume is formatted.
+  - name: compress
+    type: boolean
+    label: Compress
+    helpMarkDown: Optional. NTFS only. True turns on compression for the whole new volume. Used only when the volume is formatted.
+  - name: integrityStreams
+    type: boolean
+    label: Integrity streams
+    helpMarkDown: Optional. ReFS only. True turns on checksums for file data, false turns them off. Used only when the volume is formatted.
+  - name: full
+    type: boolean
+    label: Full format
+    default: false
+    helpMarkDown: True writes over every sector, which takes long on a big volume; false does a quick format.
+  - name: force
+    type: boolean
+    label: Format a volume that may hold data
+    default: false
+    helpMarkDown: 'A volume that already has a file system may hold data, so formatting it with another file system or cluster size needs true here, and then loses everything on it. A volume with no file system Windows can read (RAW, such as a new partition) is formatted without it, unless BitLocker keeps it locked or its first sector cannot be read: such a volume is refused. The Windows volume, the system partition and a volume holding the agent''s folders are refused even with force.'
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]
