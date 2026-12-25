@@ -10,3 +10,7 @@ import "errors"
 func open(string, string, bool) (store, error) {
 	return nil, errors.New("WinRegistry runs on Windows agents only")
 }
+
+func loadHiveFile(string, string) (func() error, error) {
+	return nil, errors.New("WinRegistry runs on Windows agents only")
+}

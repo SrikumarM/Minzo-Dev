@@ -51,6 +51,17 @@ func TestRun(t *testing.T) {
 		{"checkOnly changes nothing", map[string]string{"NAME": "app"}, true, "", true},
 		{"remove", map[string]string{"NAME": "web", "STATE": "absent"}, false, "groupdel -- web", true},
 		{"already absent", map[string]string{"NAME": "app", "STATE": "absent"}, false, "", false},
+		{"force remove", map[string]string{"NAME": "web", "STATE": "absent", "FORCE": "true"}, false, "groupdel -f -- web", true},
+		{"create with a shared id", map[string]string{"NAME": "app", "GID": "1001", "NONUNIQUE": "true"}, false, "groupadd -g 1001 -o -- app", true},
+		{"change to a shared id", map[string]string{"NAME": "web", "GID": "0", "NONUNIQUE": "true"}, false, "groupmod -g 0 -o -- web", true},
+		{"same id with nonUnique", map[string]string{"NAME": "web", "GID": "1001", "NONUNIQUE": "true"}, false, "", false},
+		{"create in a range", map[string]string{"NAME": "app", "GIDMIN": "5000", "GIDMAX": "5999"}, false, "groupadd -K GID_MIN=5000 -K GID_MAX=5999 -- app", true},
+		{"system group in a range", map[string]string{"NAME": "app", "SYSTEM": "true", "GIDMAX": "499"}, false, "groupadd -r -K SYS_GID_MAX=499 -- app", true},
+		{"range ignored for an existing group", map[string]string{"NAME": "web", "GIDMIN": "5000"}, false, "", false},
+		{"local create", map[string]string{"NAME": "app", "GID": "900", "LOCAL": "true"}, false, "lgroupadd -g 900 -- app", true},
+		{"local change id", map[string]string{"NAME": "web", "GID": "2000", "LOCAL": "true"}, false, "lgroupmod -g 2000 -- web", true},
+		{"local remove", map[string]string{"NAME": "web", "STATE": "absent", "LOCAL": "true"}, false, "lgroupdel -- web", true},
+		{"local checkOnly", map[string]string{"NAME": "web", "STATE": "absent", "LOCAL": "true"}, true, "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,6 +92,10 @@ func TestRunErrors(t *testing.T) {
 		{"bad state", map[string]string{"NAME": "web", "STATE": "gone"}, "not one of"},
 		{"bad gid", map[string]string{"NAME": "web", "GID": "abc"}, "not an integer"},
 		{"negative gid", map[string]string{"NAME": "web", "GID": "-5"}, "0 or more"},
+		{"nonUnique without gid", map[string]string{"NAME": "web", "NONUNIQUE": "true"}, "needs the input gid"},
+		{"min above max", map[string]string{"NAME": "app", "GIDMIN": "6000", "GIDMAX": "5000"}, "more than gidMax"},
+		{"local with force", map[string]string{"NAME": "web", "STATE": "absent", "LOCAL": "true", "FORCE": "true"}, "input local"},
+		{"local with a range", map[string]string{"NAME": "app", "LOCAL": "true", "GIDMIN": "5000"}, "input local"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

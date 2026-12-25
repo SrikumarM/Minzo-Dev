@@ -42,6 +42,18 @@ type ace struct {
 
 func (a ace) inherited() bool { return a.Flags&flagInherited != 0 }
 
+// uninherit makes a copied inherited entry explicit. A raw entry (object, callback or conditional) is written
+// from its bytes, so the flag is cleared there too (byte 1 of the ACE header); else Windows would still read it
+// as inherited and could drop it from the protected list.
+func uninherit(e ace) ace {
+	e.Flags &^= flagInherited
+	if len(e.Raw) > 1 {
+		e.Raw = bytes.Clone(e.Raw)
+		e.Raw[1] &^= flagInherited
+	}
+	return e
+}
+
 func sameACE(a, b ace) bool {
 	return a.Type == b.Type && a.Flags == b.Flags && a.Mask == b.Mask && a.SID == b.SID && bytes.Equal(a.Raw, b.Raw)
 }
@@ -155,6 +167,10 @@ func run(r *task.Run, o objects) error {
 	if err != nil {
 		return err
 	}
+	follow, _, err := task.Bool("follow")
+	if err != nil {
+		return err
+	}
 	rights := task.List("rights")
 	if err := check.Line("rights", strings.Join(rights, ",")); err != nil {
 		return err
@@ -184,6 +200,11 @@ func run(r *task.Run, o objects) error {
 		return fmt.Errorf("the input propagation %s needs the input inherit set to containers, objects or both", propagation)
 	}
 
+	if follow {
+		if path, err = resolve(path); err != nil {
+			return err
+		}
+	}
 	fi, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("the input path %q does not exist", path)
@@ -192,7 +213,7 @@ func run(r *task.Run, o objects) error {
 		return err
 	}
 	if fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
-		return fmt.Errorf("the input path %q is a link or junction; give the real file or folder", path)
+		return fmt.Errorf("the input path %q is a link or junction; give the real file or folder, or set follow to true", path)
 	}
 	if !fi.IsDir() && (inherit != "" && inherit != "none" || propagation != "none") {
 		return fmt.Errorf("the inputs inherit and propagation apply to folders only; %s is a file", path)
@@ -245,8 +266,7 @@ func run(r *task.Run, o objects) error {
 	case inheritance == "disableCopy" && !protected:
 		protected = true
 		for _, e := range inherited {
-			e.Flags &^= flagInherited
-			explicit = append(explicit, e)
+			explicit = append(explicit, uninherit(e))
 		}
 		notes = append(notes, fmt.Sprintf("turn inheritance off, keeping the %d inherited entries as explicit ones", len(inherited)))
 	case inheritance == "disableRemove" && !protected:
@@ -319,4 +339,26 @@ func setACE(explicit []ace, want ace, name, typ string) ([]ace, string) {
 	out := append(slices.Clone(explicit[:i]), want)
 	out = append(out, rest...)
 	return out, fmt.Sprintf("set the %s entry of %s with flags 0x%x from rights 0x%x to 0x%x", typ, name, want.Flags, old, want.Mask)
+}
+
+// resolve follows every link and junction in path to the real file or folder, and checks that one as the input
+// path is checked, so a link cannot lead the change to a drive root or a device.
+func resolve(path string) (string, error) {
+	real, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("the input path %q does not exist, or is a link to nothing", path)
+	}
+	if err != nil {
+		return "", fmt.Errorf("follow the input path %q: %w", path, err)
+	}
+	if err := check.Path("path", real); err != nil {
+		return "", fmt.Errorf("the input path %q leads to %q, which is refused: %w", path, real, err)
+	}
+	if c := filepath.Clean(real); filepath.Dir(c) == c {
+		return "", fmt.Errorf("the input path %q leads to %q; changing the access of a drive or share root is refused", path, real)
+	}
+	if real != path {
+		task.Log("Following %s to %s", path, real)
+	}
+	return real, nil
 }

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: bfff66bb-65b9-4925-bc07-509241d7c32a
 name: LinuxHostname
-version: 1.0.1
+version: 1.1.1
 friendlyName: Linux host name
 description: Set the host name of the agent's machine in /etc/hostname and the kernel, changing only what differs.
 category: Deploy
@@ -18,6 +18,20 @@ inputs:
     label: Keep a 127.0.1.1 line in /etc/hosts
     default: false
     helpMarkDown: true makes /etc/hosts hold a `127.0.1.1 <name>` line, replacing the old name on that line, so the machine can resolve its own name.
+  - name: use
+    type: pickList
+    label: How to set it
+    default: auto
+    options:
+      auto: Automatic
+      systemd: hostnamectl (systemd)
+      debian: Debian (/etc/hostname)
+      alpine: Alpine (/etc/hostname)
+      openrc: OpenRC (/etc/conf.d/hostname)
+      redhat: Older Red Hat (/etc/sysconfig/network)
+      sles: SUSE (/etc/HOSTNAME)
+      generic: Kernel only
+    helpMarkDown: Automatic uses hostnamectl when systemd runs, else sets the kernel's name and writes /etc/hostname. The others set the kernel's name and write the file named (systemd leaves both to hostnamectl); kernel only keeps no name across a reboot.
   - name: checkOnly
     type: boolean
     label: Check only

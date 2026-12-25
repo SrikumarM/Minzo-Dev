@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"time"
@@ -120,3 +121,7 @@ func noVersion(err error) bool {
 	}
 	return false
 }
+
+func (winSystem) Resolve(path string) (string, error) { return filepath.EvalSymlinks(path) }
+
+func (winSystem) DirSize(path string) (int64, error) { return dirSize(path) }

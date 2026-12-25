@@ -20,7 +20,7 @@ func try(t *testing.T, dir string, inputs ...string) (map[string]string, string,
 	t.Helper()
 	var out bytes.Buffer
 	task.Out = &out
-	for _, k := range []string{"PATH", "FOLLOW", "CHECKSUM", "MAXSIZE", "FAILIFMISSING"} {
+	for _, k := range []string{"PATH", "FOLLOW", "CHECKSUM", "MAXSIZE", "FAILIFMISSING", "GETMIME", "GETATTRIBUTES", "GETSELINUXCONTEXT"} {
 		t.Setenv("INPUT_"+k, "")
 	}
 	for i := 0; i < len(inputs); i += 2 {
@@ -90,6 +90,9 @@ func TestFile(t *testing.T) {
 		"sha256": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
 		"SHA1":   "f572d396fae9206628714fb2ce00f72e94f2258f",
 		"md5":    "b1946ac92492d2347c6235b4d2611184",
+		"sha224": "2d6d67d91d0badcdd06cbbba1fe11538a68a37ec9c2e26457ceff12b",
+		"sha384": "1d0f284efe3edea4b9ca3bd514fa134b17eae361ccc7a1eefeff801b9bd6604e01f21f6bf249ef030599f0c218f2ba8c",
+		"sha512": "e7c22b994c59d9cf2b48e549b1e24666636045930d3da7c1acb299d1c3b7f931f94aae41edda2c2b207a36e10f8bcb8d45223e54878f5b316e7ce3b6bc019629",
 		"none":   "",
 	} {
 		got, _, err := try(t, dir, "PATH", "f", "CHECKSUM", algo)
@@ -218,5 +221,36 @@ func TestFollowDefaultsToTrue(t *testing.T) {
 	o, err := readInputs()
 	if err != nil || !o.follow || o.algo != "none" || o.maxSize != 1<<30 || o.failIfMissing {
 		t.Fatalf("%+v %v", o, err)
+	}
+}
+
+func TestMime(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "text"), "hello\n")
+	write(t, filepath.Join(dir, "bin"), "\x7fELF\x02\x01\x01\x00\x00\x00")
+	write(t, filepath.Join(dir, "png"), "\x89PNG\r\n\x1a\n0000")
+	write(t, filepath.Join(dir, "empty"), "")
+	os.Mkdir(filepath.Join(dir, "d"), 0o755)
+	for name, w := range map[string][2]string{"text": {"text/plain", "utf-8"}, "bin": {"application/octet-stream", "binary"},
+		"png": {"image/png", "binary"}, "empty": {"inode/x-empty", "binary"}, "d": {"inode/directory", "binary"}} {
+		got, _, err := try(t, dir, "PATH", name, "GETMIME", "true")
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		want(t, got, "mimeType", w[0], "charset", w[1])
+	}
+	got, _, err := try(t, dir, "PATH", "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, got, "mimeType", "", "charset", "", "attrFlags", "", "attributes", "", "selinuxContext", "")
+}
+
+func TestDecodeFlags(t *testing.T) {
+	for flags, w := range map[uint32][2]string{0: {"", ""}, 0x80000: {"e", "extents"},
+		0x10 | 0x20 | 0x80000: {"iae", "immutable,append_only,extents"}, 0x80 | 0x40: {"dA", "no_dump,no_atime"}} {
+		if l, n := decodeFlags(flags); l != w[0] || n != w[1] {
+			t.Errorf("decodeFlags(%#x) = %q %q, want %q %q", flags, l, n, w[0], w[1])
+		}
 	}
 }

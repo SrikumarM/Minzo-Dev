@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 id: f636a2df-acbf-4807-9de8-8a574c4fcb4b
 name: LinuxFile
-version: 1.0.2
+version: 1.1.1
 friendlyName: Linux file, folder or link
-description: Make sure a path is a file, folder, symbolic or hard link, or is gone, with the wanted owner, group and mode.
+description: Make sure a path is a file, folder, symbolic or hard link, or is gone, with the wanted owner, group, mode, times, attributes and SELinux context.
 category: Deploy
 minimumAgentVersion: 1.0.0
 demands: []
@@ -24,7 +24,7 @@ inputs:
       absent: Absent (a folder goes with all it holds)
       touch: Touch (create if missing, set the times to now)
     default: file
-    helpMarkDown: File only sets owner, group and mode, and fails when the file is missing. Touch always counts as a change.
+    helpMarkDown: File only sets what the other inputs ask, and fails when the file is missing. Touch sets both times to now unless the time inputs say otherwise, so by default it always counts as a change.
   - name: owner
     type: string
     label: Owner
@@ -45,12 +45,55 @@ inputs:
     type: boolean
     label: Apply to everything inside
     default: false
-    helpMarkDown: For a folder, set owner, group and mode on everything inside it too. Symbolic links inside get the owner and group only.
+    helpMarkDown: For a folder, set owner, group, mode, attributes and SELinux context on everything inside it too (not the times). Symbolic links inside are never followed and get the owner, group and SELinux context only.
   - name: force
     type: boolean
     label: Replace a file in the way
     default: false
     helpMarkDown: For link and hard, replace a file or an empty folder that stands at the path.
+  - name: follow
+    type: boolean
+    label: Follow a link at the path
+    default: true
+    helpMarkDown: When the path is a symbolic link, work on what it points to. False works on the link itself, and makes the states file and directory fail on a link. The state link always works on the link itself.
+  - name: modificationTime
+    type: string
+    label: Modification time
+    helpMarkDown: now, preserve, or a time written in the format below, such as 202612251030.00. Empty is now for touch and preserve otherwise. A fixed time counts as a change only when it differs.
+  - name: modificationTimeFormat
+    type: string
+    label: Modification time format
+    default: '%Y%m%d%H%M.%S'
+    helpMarkDown: 'How the modification time is written, in strftime letters: %Y %y %m %d %j %H %I %M %S %p %b %B %a %A %z %Z %%, with only space - _ : . / , T between them. Without %z the time is the machine''s local time.'
+  - name: accessTime
+    type: string
+    label: Access time
+    helpMarkDown: now, preserve, or a time written in the format below. Empty is now for touch and preserve otherwise.
+  - name: accessTimeFormat
+    type: string
+    label: Access time format
+    default: '%Y%m%d%H%M.%S'
+    helpMarkDown: How the access time is written, in the same letters as the modification time format.
+  - name: attributes
+    type: string
+    label: File attributes
+    helpMarkDown: chattr letters such as +i, -a or =A; letters without + or - set exactly those. Only for files and folders, not a symbolic link. Where the file system has none, a warning says so and they are left out.
+  - name: seuser
+    type: string
+    label: SELinux user
+    helpMarkDown: The user part of the SELinux context, such as system_u. Left out with a warning when SELinux is not enabled.
+  - name: serole
+    type: string
+    label: SELinux role
+    helpMarkDown: The role part of the SELinux context, such as object_r.
+  - name: setype
+    type: string
+    label: SELinux type
+    helpMarkDown: The type part of the SELinux context, such as httpd_sys_content_t.
+  - name: selevel
+    type: string
+    label: SELinux level
+    helpMarkDown: The level part of the SELinux context, such as s0.
   - name: checkOnly
     type: boolean
     label: Check only

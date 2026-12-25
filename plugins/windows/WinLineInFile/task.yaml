@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 6328b96c-b9b7-40f2-b3fa-04532eae758a
 name: WinLineInFile
-version: 1.0.2
+version: 1.1.1
 friendlyName: Windows line in file
 description: Make sure one line is in a text file on a Windows machine, or is not, keeping the file's encoding and line endings.
 category: Deploy
@@ -12,7 +12,7 @@ inputs:
     type: string
     label: File
     required: true
-    helpMarkDown: The text file to change, such as C:\app\app.config. UTF-8 with or without a byte order mark; a UTF-16 file fails the step and is left as it is.
+    helpMarkDown: The text file to change, such as C:\app\app.config, in the encoding below.
   - name: line
     type: string
     label: Line
@@ -54,6 +54,25 @@ inputs:
     label: Keep a backup
     default: false
     helpMarkDown: Copy the file to <path>.<timestamp>~ before changing it.
+  - name: backrefs
+    type: boolean
+    label: Use groups from the match
+    default: false
+    helpMarkDown: With regexp, the line may hold ${1} or ${name} for the groups the regular expression matched, as Go writes them. When no line matches, nothing is added.
+  - name: validate
+    type: string
+    label: Check command
+    helpMarkDown: Optional. A program and its arguments, separated by blanks, with %s where the file to check goes, such as C:\tools\check.exe %s. The new content is written to a temporary file and checked first; when the program fails, the file is left as it is and the step fails. It runs straight, without a shell, and not in check only. A path with a blank needs its short form.
+  - name: encoding
+    type: pickList
+    label: Encoding
+    options:
+      auto: From the byte order mark (UTF-8 when there is none)
+      utf-8: UTF-8
+      utf-16le: UTF-16 LE
+      utf-16be: UTF-16 BE
+    default: auto
+    helpMarkDown: How the file is read and written back. Auto reads a UTF-16 file by its byte order mark. Give utf-16le or utf-16be for a UTF-16 file without one, or for a new UTF-16 file. Other code pages are not supported.
   - name: checkOnly
     type: boolean
     label: Check only

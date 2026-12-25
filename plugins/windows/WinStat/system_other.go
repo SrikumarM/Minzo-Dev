@@ -20,3 +20,5 @@ func (winSystem) Readlink(string) (string, error)        { return "", errWindows
 func (winSystem) Open(string) (io.ReadCloser, error)     { return nil, errWindowsOnly }
 func (winSystem) Owner(string) (string, error)           { return "", errWindowsOnly }
 func (winSystem) Version(string) (string, string, error) { return "", "", errWindowsOnly }
+func (winSystem) Resolve(string) (string, error)         { return "", errWindowsOnly }
+func (winSystem) DirSize(string) (int64, error)          { return 0, errWindowsOnly }

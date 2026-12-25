@@ -93,8 +93,13 @@ func TestRun(t *testing.T) {
 			"", 0, false, "apt-get -o DPkg::Lock::Timeout=600 update", false},
 		{"multi-arch with config files left on one arch", "apt-get", map[string]string{"git": ok, "curl": ok + "|deinstall ok config-files"}, nil, "", 0, false, "", false},
 		{"rpm name provided by another package", "dnf", map[string]string{"git": "y", "provides:curl": "y"}, nil, "", 0, false, "", false},
+		{"latest checks real names only", "dnf", map[string]string{"git": "y", "provides:curl": "y"}, map[string]string{"STATE": "latest"}, "", 0, false, "dnf install -y curl", true},
 		{"absent removes real names only", "dnf", map[string]string{"git": "y", "provides:curl": "y"}, map[string]string{"STATE": "absent"}, "", 0, false, "dnf remove -y git", true},
 		{"one call for all missing", "apt-get", nil, nil, "", 0, false, "apt-get -o DPkg::Lock::Timeout=600 install -y git curl", true},
+		{"use yum where dnf is first", "dnf yum", map[string]string{"git": "y"}, map[string]string{"USE": "yum"}, "", 0, false, "yum install -y curl", true},
+		{"use apt", "dnf apt-get", map[string]string{"git": ok}, map[string]string{"USE": "apt"}, "", 0, false, "apt-get -o DPkg::Lock::Timeout=600 install -y curl", true},
+		{"use auto takes the first", "dnf yum", map[string]string{"git": "y"}, map[string]string{"USE": "auto"}, "", 0, false, "dnf install -y curl", true},
+		{"use apk, checkOnly", "apt-get apk", map[string]string{"git": "y"}, map[string]string{"USE": "APK"}, "", 0, true, "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,6 +131,8 @@ func TestRunErrors(t *testing.T) {
 		{"space in a name", "apt-get", map[string]string{"NAMES": "curl\nmy pkg"}, "not valid"},
 		{"bad state", "apt-get", map[string]string{"NAMES": "curl", "STATE": "removed"}, "not one of"},
 		{"no package manager", "", map[string]string{"NAMES": "curl"}, "no package manager"},
+		{"use a manager not on PATH", "apt-get", map[string]string{"NAMES": "curl", "USE": "dnf"}, "use is dnf, but dnf is not on PATH"},
+		{"use apt without apt-get", "apk", map[string]string{"NAMES": "curl", "USE": "apt"}, "apt-get is not on PATH"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

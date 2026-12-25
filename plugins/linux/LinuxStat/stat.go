@@ -3,15 +3,12 @@
 package main
 
 import (
-	"crypto/md5"
-	"crypto/sha1"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -20,21 +17,24 @@ import (
 	"strings"
 	"time"
 
+	"minzo.dev/plugins/internal/checksum"
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/internal/textfile"
 )
 
 // outputs are every output the task sets besides changed, in the order it sets them.
-var outputs = []string{"exists", "type", "size", "mode", "owner", "group", "uid", "gid", "mtime", "linkTarget", "checksum"}
-
-var hashes = map[string]func() hash.Hash{"sha256": sha256.New, "sha1": sha1.New, "md5": md5.New}
+var outputs = []string{"exists", "type", "size", "mode", "owner", "group", "uid", "gid", "mtime", "linkTarget", "checksum",
+	"mimeType", "charset", "attrFlags", "attributes", "selinuxContext"}
 
 type opts struct {
 	path          string
 	follow        bool
-	algo          string // none, sha256, sha1 or md5
+	algo          string // none or one of checksum.Algos
 	maxSize       int64
 	failIfMissing bool
+	mime          bool
+	attributes    bool
+	selinux       bool
 }
 
 func run(r *task.Run) error {
@@ -71,7 +71,7 @@ func readInputs() (opts, error) {
 		return o, err
 	}
 	o.follow = follow || !set
-	if o.algo, err = task.Choice("checksum", "none", "sha256", "sha1", "md5"); err != nil {
+	if o.algo, err = task.Choice("checksum", append([]string{"none"}, checksum.Algos...)...); err != nil {
 		return o, err
 	}
 	if o.algo == "" {
@@ -86,6 +86,15 @@ func readInputs() (opts, error) {
 	}
 	o.maxSize = int64(n)
 	if o.failIfMissing, _, err = task.Bool("failIfMissing"); err != nil {
+		return o, err
+	}
+	if o.mime, _, err = task.Bool("getMime"); err != nil {
+		return o, err
+	}
+	if o.attributes, _, err = task.Bool("getAttributes"); err != nil {
+		return o, err
+	}
+	if o.selinux, _, err = task.Bool("getSelinuxContext"); err != nil {
 		return o, err
 	}
 	return o, nil
@@ -139,6 +148,17 @@ func stat(o opts) (map[string]string, error) {
 			return nil, err
 		}
 	}
+	if o.mime {
+		if f["mimeType"], f["charset"], err = mime(o.path, fi); err != nil {
+			return nil, err
+		}
+	}
+	if o.attributes {
+		f["attrFlags"], f["attributes"] = attributes(o.path, fi)
+	}
+	if o.selinux {
+		f["selinuxContext"] = selinuxContext(o.path, o.follow)
+	}
 	task.Log("%s: %s, %s bytes, mode %s, owner %s:%s", o.path, f["type"], f["size"], f["mode"], f["owner"], f["group"])
 	return f, nil
 }
@@ -162,7 +182,10 @@ func sum(o opts) (string, error) {
 		return "", err
 	}
 	defer file.Close()
-	h := hashes[o.algo]()
+	h, err := checksum.New(o.algo)
+	if err != nil {
+		return "", err
+	}
 	n, err := io.Copy(h, io.LimitReader(file, o.maxSize+1))
 	if err != nil {
 		return "", fmt.Errorf("read %s: %w", o.path, err)
@@ -201,4 +224,97 @@ func octal(m fs.FileMode) uint32 {
 		}
 	}
 	return n
+}
+
+// mime names the content type and character set of a path, as the file tool's --mime-type and --mime-encoding
+// do: inode/<kind> for what is not a regular file, and the charset binary for content that is not text.
+// shortcut: Go's content sniffing knows fewer types than the file tool (an ELF program is application/octet-stream).
+func mime(path string, fi fs.FileInfo) (string, string, error) {
+	m := fi.Mode()
+	switch {
+	case m&fs.ModeSymlink != 0:
+		return "inode/symlink", "binary", nil
+	case m.IsDir():
+		return "inode/directory", "binary", nil
+	case m&fs.ModeNamedPipe != 0:
+		return "inode/fifo", "binary", nil
+	case m&fs.ModeSocket != 0:
+		return "inode/socket", "binary", nil
+	case m&fs.ModeCharDevice != 0:
+		return "inode/chardevice", "binary", nil
+	case m&fs.ModeDevice != 0:
+		return "inode/blockdevice", "binary", nil
+	case !m.IsRegular():
+		return "", "", nil
+	case fi.Size() == 0:
+		return "inode/x-empty", "binary", nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", "", err
+	}
+	defer file.Close()
+	head := make([]byte, 512)
+	n, err := io.ReadFull(file, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return "", "", fmt.Errorf("read %s for its content type: %w", path, err)
+	}
+	typ, params, _ := strings.Cut(http.DetectContentType(head[:n]), ";")
+	charset := "binary"
+	if _, v, ok := strings.Cut(params, "charset="); ok {
+		charset = v
+	}
+	return typ, charset, nil
+}
+
+// fileFlags are the inode flags chattr sets, with the letter lsattr shows and a name.
+var fileFlags = []struct {
+	bit    uint32
+	letter byte
+	name   string
+}{
+	{0x1, 's', "secure_deletion"}, {0x2, 'u', "undelete"}, {0x8, 'S', "synchronous_updates"},
+	{0x10000, 'D', "synchronous_directory_updates"}, {0x10, 'i', "immutable"}, {0x20, 'a', "append_only"},
+	{0x40, 'd', "no_dump"}, {0x80, 'A', "no_atime"}, {0x4, 'c', "compression_requested"}, {0x800, 'E', "encrypted"},
+	{0x4000, 'j', "journaled_data"}, {0x1000, 'I', "indexed_directory"}, {0x8000, 't', "no_tailmerging"},
+	{0x20000, 'T', "top_of_directory_hierarchies"}, {0x80000, 'e', "extents"}, {0x800000, 'C', "no_cow"},
+	{0x2000000, 'x', "dax"}, {0x40000000, 'F', "casefold"}, {0x10000000, 'N', "inline_data"},
+	{0x20000000, 'P', "project_hierarchy"}, {0x100000, 'V', "verity"}, {0x400, 'm', "dont_compress"},
+}
+
+// decodeFlags turns inode flags into lsattr's letters and a comma-separated list of names.
+func decodeFlags(flags uint32) (string, string) {
+	var letters []byte
+	var names []string
+	for _, f := range fileFlags {
+		if flags&f.bit != 0 {
+			letters = append(letters, f.letter)
+			names = append(names, f.name)
+		}
+	}
+	return string(letters), strings.Join(names, ",")
+}
+
+// attributes reads the inode flags of a file or folder; other types, and file systems without flags, give none.
+func attributes(path string, fi fs.FileInfo) (string, string) {
+	if !fi.Mode().IsRegular() && !fi.IsDir() {
+		task.Log("No attributes: %s is a %s", path, kind(fi.Mode()))
+		return "", ""
+	}
+	flags, err := inodeFlags(path)
+	if err != nil {
+		task.Warning(fmt.Sprintf("No attributes for %s: %v", path, err))
+		return "", ""
+	}
+	return decodeFlags(flags)
+}
+
+// selinuxContext reads the security.selinux label; a machine without SELinux has none.
+func selinuxContext(path string, follow bool) string {
+	label, err := xattr(path, "security.selinux", follow)
+	if err != nil {
+		task.Log("No SELinux context for %s: %v", path, err)
+		return ""
+	}
+	return strings.TrimRight(label, "\x00")
 }

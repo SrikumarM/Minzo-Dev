@@ -31,6 +31,7 @@ const (
 	maxPreferredLength     = 0xffffffff
 	ufScript               = 0x1
 	ufAccountDisable       = 0x2
+	ufLockout              = 0x10
 	ufPasswdCantChange     = 0x40
 	ufDontExpirePasswd     = 0x10000
 	userPrivUser           = 1
@@ -38,9 +39,26 @@ const (
 	logon32ProviderDefault = 0
 )
 
-type userInfo20 struct {
-	name, fullName, comment *uint16
-	flags, userID           uint32
+// userInfo3 is USER_INFO_3, field for field; Go lays it out as C does on 64-bit Windows.
+type userInfo3 struct {
+	name, password              *uint16
+	passwordAge, priv           uint32
+	homeDir, comment            *uint16
+	flags                       uint32
+	scriptPath                  *uint16
+	authFlags                   uint32
+	fullName, usrComment, parms *uint16
+	workstations                *uint16
+	lastLogon, lastLogoff       uint32
+	acctExpires, maxStorage     uint32
+	unitsPerWeek                uint32
+	logonHours                  *byte
+	badPwCount, numLogons       uint32
+	logonServer                 *uint16
+	countryCode, codePage       uint32
+	userID, primaryGroupID      uint32
+	profile, homeDirDrive       *uint16
+	passwordExpired             uint32
 }
 
 type userInfo1 struct {
@@ -83,17 +101,21 @@ func toFlags(flags uint32, a account) uint32 {
 			flags &^= bit
 		}
 	}
+	// The lockout bit can only be cleared, which unlocks the account; setting it does nothing.
+	if !a.Locked {
+		flags &^= ufLockout
+	}
 	return flags
 }
 
-func (netUsers) info(name string) (*userInfo20, *byte, uintptr) {
+func (netUsers) info(name string) (*userInfo3, *byte, uintptr) {
 	var buf *byte
-	if rc := windows.NetUserGetInfo(nil, ptr(name), 20, &buf); rc != nil {
+	if rc := windows.NetUserGetInfo(nil, ptr(name), 3, &buf); rc != nil {
 		var e syscall.Errno
 		errors.As(rc, &e)
 		return nil, nil, uintptr(e)
 	}
-	return (*userInfo20)(unsafe.Pointer(buf)), buf, 0
+	return (*userInfo3)(unsafe.Pointer(buf)), buf, 0
 }
 
 func (n netUsers) Get(name string) (account, bool, error) {
@@ -108,6 +130,8 @@ func (n netUsers) Get(name string) (account, bool, error) {
 	return account{
 		FullName: windows.UTF16PtrToString(i.fullName), Description: windows.UTF16PtrToString(i.comment),
 		NeverExpires: i.flags&ufDontExpirePasswd != 0, CannotChange: i.flags&ufPasswdCantChange != 0, Disabled: i.flags&ufAccountDisable != 0,
+		HomeDir: windows.UTF16PtrToString(i.homeDir), Script: windows.UTF16PtrToString(i.scriptPath), Profile: windows.UTF16PtrToString(i.profile),
+		Locked: i.flags&ufLockout != 0, PasswordExpired: i.passwordExpired != 0,
 	}, true, nil
 }
 
@@ -117,16 +141,16 @@ func setInfo(name string, level uintptr, data unsafe.Pointer, what string) error
 }
 
 func (n netUsers) Create(name, password string, a account) error {
-	u := userInfo1{name: ptr(name), password: ptr(password), priv: userPrivUser, comment: ptr(a.Description), flags: toFlags(ufScript, a)}
+	u := userInfo1{name: ptr(name), password: ptr(password), priv: userPrivUser, comment: ptr(a.Description), flags: toFlags(ufScript, a),
+		homeDir: ptr(a.HomeDir), scriptPath: ptr(a.Script)}
 	rc, _, _ := netUserAdd.Call(0, 1, uintptr(unsafe.Pointer(&u)), 0)
 	if err := netErr(rc, "create the user %s", name); err != nil {
 		return err
 	}
-	if a.FullName == "" {
+	if a.FullName == "" && a.Profile == "" {
 		return nil
 	}
-	full := ptr(a.FullName)
-	return setInfo(name, 1011, unsafe.Pointer(&full), "full name")
+	return n.Update(name, a) // the full name and the profile path have no place in USER_INFO_1
 }
 
 // Update sets each part that differs; the flags word is read again so bits this task does not own are kept.
@@ -148,12 +172,40 @@ func (n netUsers) Update(name string, a account) error {
 			return err
 		}
 	}
+	for _, t := range []struct {
+		level     uintptr
+		want, has string
+		what      string
+	}{{1006, a.HomeDir, windows.UTF16PtrToString(i.homeDir), "home directory"}, {1009, a.Script, windows.UTF16PtrToString(i.scriptPath), "logon script"},
+		{1052, a.Profile, windows.UTF16PtrToString(i.profile), "profile path"}} {
+		if t.want != t.has {
+			v := ptr(t.want)
+			if err := setInfo(name, t.level, unsafe.Pointer(&v), t.what); err != nil {
+				return err
+			}
+		}
+	}
 	if flags := toFlags(i.flags, a); flags != i.flags {
 		if err := setInfo(name, 1008, unsafe.Pointer(&flags), "account flags"); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// SetPasswordExpired writes USER_INFO_3 back as read, with only password_expired changed; the password field
+// reads as NULL, which leaves the password as it is.
+func (n netUsers) SetPasswordExpired(name string, expired bool) error {
+	i, buf, rc := n.info(name)
+	if err := netErr(rc, "read the user %s", name); err != nil {
+		return err
+	}
+	defer windows.NetApiBufferFree(buf)
+	i.password, i.passwordExpired = nil, 0
+	if expired {
+		i.passwordExpired = 1
+	}
+	return setInfo(name, 3, unsafe.Pointer(i), "password expiry")
 }
 
 func (netUsers) SetPassword(name, password string) error {

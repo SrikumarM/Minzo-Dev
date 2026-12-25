@@ -30,8 +30,12 @@ func TestInvalid(t *testing.T) {
 		{"state unknown", w("STATE", "removed"), "input state"},
 		{"updateCache yes", w("UPDATECACHE", "yes"), "input updateCache"},
 		{"updateCache maybe", w("UPDATECACHE", "maybe"), "input updateCache"},
+		{"use unknown", w("USE", "pacman"), "input use"},
+		{"use apt-get", w("USE", "apt-get"), "input use"},
+		{"use not on PATH", w("USE", "zypper"), "input use"},
 	}
 	cases = append(cases, negtest.Inject("NAMES", base, "not valid")...)
+	cases = append(cases, negtest.Inject("USE", base, "input use")...)
 	negtest.Run(t, cases, func(t *testing.T, dir string) (string, negtest.Try) {
 		f := &fake{tools: "apt-get", installed: map[string]string{"git": ok}}
 		return dir, func(checkOnly bool) (bool, []string, error) {

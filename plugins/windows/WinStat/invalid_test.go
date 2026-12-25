@@ -55,7 +55,7 @@ func TestInvalidInputs(t *testing.T) {
 		{"newline in the path", with("path", at("a\nb.txt")), "the input path"},
 		{"tab in the path", with("path", at("a\tb.txt")), "the input path"},
 		{"carriage return in the path", with("path", at("a\rb")), "the input path"},
-		{"checksum unknown", with("checksum", "sha512"), "the input checksum"},
+		{"checksum unknown", with("checksum", "sha224"), "the input checksum"},
 		{"checksum spelled out", with("checksum", "SHA-256"), "the input checksum"},
 		{"checksum injection", with("checksum", "sha256;echo INJECTED"), "the input checksum"},
 		{"checksum leading dash", with("checksum", "-sha256"), "the input checksum"},
@@ -74,6 +74,10 @@ func TestInvalidInputs(t *testing.T) {
 		{"failIfMissing yes", with("failIfMissing", "yes"), "the input failIfMissing"},
 		{"failIfMissing 1", with("failIfMissing", "1"), "the input failIfMissing"},
 		{"failIfMissing injection", with("failIfMissing", "true;echo INJECTED"), "the input failIfMissing"},
+		{"follow yes", with("follow", "yes"), "the input follow"},
+		{"follow injection", with("follow", "true;echo INJECTED"), "the input follow"},
+		{"getSize 1", with("getSize", "1"), "the input getSize"},
+		{"getSize newline", with("getSize", "true\nfalse"), "the input getSize"},
 		// The first bad input is named, and a bad checksum fails also when the path is missing.
 		{"bad checksum on a missing path", with("path", at("nope"), "checksum", "crc32", "failIfMissing", "true"), "the input checksum"},
 		{"bad path and checksum", with("path", "rel", "checksum", "crc32"), "the input path"},
@@ -132,7 +136,11 @@ func FuzzInputs(f *testing.F) {
 			}
 		}
 		task.Out = io.Discard
-		for k, v := range map[string]string{"path": path, "checksum": checksum, "maxSize": maxSize, "failIfMissing": failIfMissing} {
+		// follow and getSize take turns from the lengths, so the seeds reach them without a wider target.
+		follow := map[bool]string{true: "true", false: ""}[len(path)%2 == 1]
+		getSize := []string{"", "true", "false", "maybe"}[len(checksum)%4]
+		for k, v := range map[string]string{"path": path, "checksum": checksum, "maxSize": maxSize, "failIfMissing": failIfMissing,
+			"follow": follow, "getSize": getSize} {
 			t.Setenv("INPUT_"+task.EnvName(k), v)
 		}
 		_, verr := readInputs()

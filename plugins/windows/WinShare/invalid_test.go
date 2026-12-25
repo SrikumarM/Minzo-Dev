@@ -46,6 +46,16 @@ func TestInvalidInputs(t *testing.T) {
 		{"name wildcard", with("name", "Build*"), "the input name"},
 		{"name brackets", with("name", "[ab]"), "the input name"},
 		{"state unknown", with("state", "removed"), "the input state"},
+		{"list yes", with("list", "yes"), "the input list"},
+		{"list 0", with("list", "0"), "the input list"},
+		{"ruleAction unknown", with("ruleAction", "replace"), "the input ruleAction"},
+		{"ruleAction injection", with("ruleAction", "add;echo INJECTED"), "the input ruleAction"},
+		{"scopeName starting with -", with("scopeName", "-fs01"), "the input scopeName"},
+		{"scopeName with a space", with("scopeName", "fs 01"), "the input scopeName"},
+		{"scopeName with a new line", with("scopeName", "fs01\nx"), "the input scopeName"},
+		{"scopeName payload", with("scopeName", "$(echo INJECTED)"), "the input scopeName"},
+		{"scopeName wildcard", with("scopeName", "*"), "the input scopeName"},
+		{"scopeName too long", with("scopeName", strings.Repeat("a", 256)), "the input scopeName"},
 		{"force yes", with("force", "yes"), "the input force"},
 		{"encryptData 1", with("encryptData", "1"), "the input encryptData"},
 		{"encryptData yes", with("encryptData", "yes"), "the input encryptData"},
@@ -124,7 +134,10 @@ func FuzzInputs(f *testing.F) {
 		dir := t.TempDir()
 		path = strings.ReplaceAll(path, "DIR", dir)
 		in := map[string]string{"NAME": name, "PATH": path, "FULLACCESS": full, "READACCESS": read, "DENYACCESS": deny,
-			"CACHINGMODE": caching, "ENCRYPTDATA": encrypt, "STATE": state, "FORCE": force}
+			"CACHINGMODE": caching, "ENCRYPTDATA": encrypt, "STATE": state, "FORCE": force,
+			// The new inputs take turns from the lengths, so the seeds reach them without a wider target.
+			"RULEACTION": []string{"", "add", "set", "merge"}[len(name)%4], "LIST": []string{"", "true", "false", "1"}[len(path)%4],
+			"SCOPENAME": []string{"", "fs01", "-x"}[len(full)%3]}
 		for k, v := range in {
 			if strings.ContainsRune(v, 0) {
 				t.Skip("the environment cannot carry NUL")

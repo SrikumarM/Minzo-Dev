@@ -31,6 +31,12 @@ type store interface {
 	Close()
 }
 
+// hiveMount is the key under HKLM that the hive input's file is loaded at for the run.
+const hiveMount = "MinzoHive"
+
+// loadHive loads a hive file at HKLM\<mount> and returns the call that unloads it; tests replace it.
+var loadHive = loadHiveFile
+
 // opener opens hive (HKLM, HKCU, HKCR or HKU) in view 64 or 32; readOnly asks for read rights only.
 type opener func(hive, view string, readOnly bool) (store, error)
 
@@ -95,7 +101,7 @@ func parseValue(typ, data string) (value, error) {
 	return value{}, fmt.Errorf("the type %q is not one this task writes", typ)
 }
 
-func run(r *task.Run, open opener) error {
+func run(r *task.Run, open opener) (err error) {
 	p, err := task.Required("path")
 	if err != nil {
 		return err
@@ -137,6 +143,26 @@ func run(r *task.Run, open opener) error {
 	if err != nil {
 		return err
 	}
+	deleteKey, set, err := task.Bool("deleteKey")
+	if err != nil {
+		return err
+	}
+	deleteKey = deleteKey || !set
+	if !deleteKey && (state != "absent" || name != "") {
+		return fmt.Errorf("the input deleteKey false applies to the state absent with no value name, where it empties the (Default) value instead of deleting the key")
+	}
+	hiveFile := task.Input("hive")
+	if hiveFile != "" {
+		if err := check.Path("hive", hiveFile); err != nil {
+			return err
+		}
+		if first, _, _ := strings.Cut(path, `\`); hive != "HKLM" || !strings.EqualFold(first, hiveMount) {
+			return fmt.Errorf("the input hive is loaded at HKLM\\%s, so the input path must be below it, such as HKLM:\\%s\\Software\\App, not %s", hiveMount, hiveMount, p)
+		}
+		if fi, err := os.Stat(hiveFile); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("the input hive is %q, which is not an existing file", hiveFile)
+		}
+	}
 	// Strings are compared exactly, so only the line break a multi-line box or a YAML block adds at the end is dropped.
 	data := strings.TrimRight(os.Getenv("INPUT_DATA"), "\r\n")
 	var want value
@@ -150,6 +176,29 @@ func run(r *task.Run, open opener) error {
 		return fmt.Errorf("the input data does not apply to the state absent, which deletes the value or key whatever it holds")
 	}
 
+	// A key straight under a hive, such as HKLM\SOFTWARE, HKCR\CLSID or HKCR\.exe, holds the whole machine's settings.
+	if state == "absent" && name == "" && deleteKey && !strings.Contains(path, `\`) {
+		hint := ""
+		if hive == "HKCR" {
+			hint = `; to remove one program's class, delete HKLM\SOFTWARE\Classes\` + path + ` or HKCU\Software\Classes\` + path
+		}
+		return fmt.Errorf("deleting %s is refused: it is a hive or a key straight under one%s", hive+`\`+path, hint)
+	}
+
+	if hiveFile != "" {
+		// Loaded in checkOnly too, as reading the keys needs it; the deferred unload runs after s.Close below
+		// and sets the named result err, so a failed unload fails the step.
+		unload, lerr := loadHive(hiveFile, hiveMount)
+		if lerr != nil {
+			return lerr
+		}
+		task.Log("Loaded the hive file %s at HKLM\\%s", hiveFile, hiveMount)
+		defer func() {
+			if uerr := unload(); uerr != nil && err == nil {
+				err = fmt.Errorf("unload the hive file %s from HKLM\\%s: %w", hiveFile, hiveMount, uerr)
+			}
+		}()
+	}
 	s, err := open(hive, view, r.CheckOnly)
 	if err != nil {
 		return err
@@ -162,6 +211,9 @@ func run(r *task.Run, open opener) error {
 	}
 	label := fmt.Sprintf("value %q of %s", name, key)
 
+	if state == "absent" && !deleteKey {
+		name, valueName, label = "(Default)", "", fmt.Sprintf("value %q of %s", "(Default)", key)
+	}
 	if state == "absent" {
 		if name != "" {
 			if !exists {
@@ -177,14 +229,6 @@ func run(r *task.Run, open opener) error {
 				return nil
 			}
 			return r.Change("delete the "+label, func() error { return s.DeleteValue(path, valueName) })
-		}
-		// A key straight under a hive, such as HKLM\SOFTWARE, HKCR\CLSID or HKCR\.exe, holds the whole machine's settings.
-		if !strings.Contains(path, `\`) {
-			hint := ""
-			if hive == "HKCR" {
-				hint = `; to remove one program's class, delete HKLM\SOFTWARE\Classes\` + path + ` or HKCU\Software\Classes\` + path
-			}
-			return fmt.Errorf("deleting %s is refused: it is a hive or a key straight under one%s", key, hint)
 		}
 		if !exists {
 			task.Log("The key %s does not exist", key)

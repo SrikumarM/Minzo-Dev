@@ -57,12 +57,19 @@ func run(r *task.Run, s system) error {
 	if err != nil {
 		return err
 	}
-
-	// Read everything first, so a read error cannot stop the task halfway through its changes.
-	hostnamePath := filepath.Join(s.root, "/etc/hostname")
-	file, err := readHostname(hostnamePath)
+	use, err := task.Choice("use", "auto", "systemd", "debian", "alpine", "openrc", "redhat", "sles", "generic")
 	if err != nil {
 		return err
+	}
+	st := stores[use]
+	st.path = filepath.Join(s.root, st.path)
+
+	// Read everything first, so a read error cannot stop the task halfway through its changes.
+	file := name // generic keeps no name across boots
+	if use != "generic" {
+		if file, err = st.read(); err != nil {
+			return err
+		}
 	}
 	kernel, err := s.kernel()
 	if err != nil {
@@ -89,7 +96,10 @@ func run(r *task.Run, s system) error {
 
 	if file != name || kernel != name {
 		_, noCtl := s.lookPath("hostnamectl")
-		if noCtl == nil && isDir(filepath.Join(s.root, "/run/systemd/system")) {
+		if use == "systemd" && noCtl != nil {
+			return errors.New("hostnamectl is not on PATH: use systemd needs it")
+		}
+		if use == "systemd" || (use == "" || use == "auto") && noCtl == nil && isDir(filepath.Join(s.root, "/run/systemd/system")) {
 			err = change("set the host name to "+name+" with hostnamectl", func() error {
 				return s.run("hostnamectl", "set-hostname", "--", name)
 			})
@@ -119,7 +129,7 @@ func run(r *task.Run, s system) error {
 				}
 			}
 			if file != name {
-				if err := change("write "+name+" to /etc/hostname", writeFile(hostnamePath, []byte(name+"\n"))); err != nil {
+				if err := change("write "+name+" to "+st.path, st.write(name)); err != nil {
 					return err
 				}
 			}
@@ -129,6 +139,73 @@ func run(r *task.Run, s system) error {
 		return change("set the 127.0.1.1 line of /etc/hosts to "+name, writeFile(hostsPath, hosts.Bytes()))
 	}
 	return nil
+}
+
+// store is the file that keeps the name across boots: a file holding only the name, or one key=value line in it.
+type store struct {
+	path   string // under the root
+	key    string // empty: the whole file is the name
+	quoted bool   // the value is written in double quotes
+}
+
+// stores are the files of each use value; auto and systemd keep /etc/hostname, which hostnamectl writes too.
+var stores = map[string]store{
+	"": {path: "/etc/hostname"}, "auto": {path: "/etc/hostname"}, "systemd": {path: "/etc/hostname"},
+	"debian": {path: "/etc/hostname"}, "alpine": {path: "/etc/hostname"}, "generic": {},
+	"openrc": {path: "/etc/conf.d/hostname", key: "hostname", quoted: true},
+	"redhat": {path: "/etc/sysconfig/network", key: "HOSTNAME"},
+	"sles":   {path: "/etc/HOSTNAME"},
+}
+
+func (st store) read() (string, error) {
+	if st.key == "" {
+		return readHostname(st.path)
+	}
+	d, err := textfile.Read(st.path)
+	if err != nil {
+		return "", err
+	}
+	if i := st.line(d); i >= 0 {
+		_, v, _ := strings.Cut(d.Lines[i], "=")
+		return strings.Trim(strings.TrimSpace(v), `"'`), nil
+	}
+	return "", nil
+}
+
+// line is the index of the last key= line, as a shell that reads the file keeps the last; -1 when there is none.
+func (st store) line(d *textfile.Doc) int {
+	for i := len(d.Lines) - 1; i >= 0; i-- {
+		if k, _, ok := strings.Cut(d.Lines[i], "="); ok && strings.TrimSpace(k) == st.key {
+			return i
+		}
+	}
+	return -1
+}
+
+// write replaces the file with the name, or sets the key= line and keeps the others.
+func (st store) write(name string) func() error {
+	if st.key == "" {
+		return writeFile(st.path, []byte(name+"\n"))
+	}
+	return func() error {
+		d, err := textfile.Read(st.path)
+		if err != nil {
+			return err
+		}
+		line := st.key + "=" + name
+		if st.quoted {
+			line = st.key + `="` + name + `"`
+		}
+		if i := st.line(d); i >= 0 {
+			d.Lines[i] = line
+		} else {
+			d.Lines = append(d.Lines, line)
+		}
+		if err := os.MkdirAll(filepath.Dir(st.path), 0o755); err != nil {
+			return err
+		}
+		return writeFile(st.path, d.Bytes())()
+	}
 }
 
 // readHostname is the first line of /etc/hostname that is not empty or a comment; "" when there is none.

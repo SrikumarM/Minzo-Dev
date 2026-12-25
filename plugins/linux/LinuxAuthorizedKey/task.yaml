@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: d85b35b0-99e3-4ec2-b420-ba40c0d4b047
 name: LinuxAuthorizedKey
-version: 1.0.1
+version: 1.0.3
 friendlyName: Linux SSH authorized key
 description: Add SSH public keys to a user's authorized_keys file, or remove them.
 category: Deploy

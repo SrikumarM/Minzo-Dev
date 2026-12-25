@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 686f5c4e-fd13-452b-a06a-05503f01adcd
 name: WinAcl
-version: 1.0.1
+version: 1.1.0
 friendlyName: Windows file and folder access
 description: Give or remove one account's access to a file or folder, and set its owner and inheritance, changing only what differs.
 category: Deploy
@@ -68,6 +68,11 @@ inputs:
       disableCopy: Stop inheriting, keeping the inherited entries as explicit ones
       disableRemove: Stop inheriting, removing the inherited entries
     helpMarkDown: Turning inheritance on again on a folder also updates the entries its files and subfolders inherit.
+  - name: follow
+    type: boolean
+    label: Follow links
+    default: false
+    helpMarkDown: When the path is a symbolic link or junction, change the access of the file or folder it leads to. Without it a link fails the step, so a link cannot redirect the change unnoticed.
   - name: checkOnly
     type: boolean
     label: Check only

@@ -196,11 +196,21 @@ func ufw(r *task.Run, s sys, open bool, rule string, forms []string) error {
 	if open {
 		return r.Change("allow "+rule+" in ufw", func() error { _, _, err := s.run("ufw", "allow", rule); return err })
 	}
+	port, proto, _ := strings.Cut(rule, "/")
 	for _, f := range found {
-		if !strings.Contains(f, "/") && strings.Contains(rule, "/") {
-			task.Warning(fmt.Sprintf("the ufw rule allow %s is for tcp and udp: deleting it closes both", f))
+		what, keep := "delete the ufw rule allow "+f, ""
+		if !strings.Contains(f, "/") && proto != "" {
+			// allow 53 opens tcp and udp: closing one of them keeps the other open.
+			keep = port + "/" + map[string]string{"tcp": "udp", "udp": "tcp"}[proto]
+			what += " and allow " + keep + " again, so only " + rule + " closes"
 		}
-		if err := r.Change("delete the ufw rule allow "+f, func() error { _, _, err := s.run("ufw", "delete", "allow", f); return err }); err != nil {
+		if err := r.Change(what, func() error {
+			if _, _, err := s.run("ufw", "delete", "allow", f); err != nil || keep == "" {
+				return err
+			}
+			_, _, err := s.run("ufw", "allow", keep)
+			return err
+		}); err != nil {
 			return err
 		}
 	}

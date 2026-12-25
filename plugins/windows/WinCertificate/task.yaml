@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: df8459d0-bdef-4b31-9c0a-ab9a041e5772
 name: WinCertificate
-version: 1.0.1
+version: 1.1.0
 friendlyName: Windows certificate
 description: Import a certificate into a Windows certificate store, or remove one, changing nothing when it is already as wanted.
 category: Deploy
@@ -45,6 +45,37 @@ inputs:
     label: Private key exportable
     default: false
     helpMarkDown: Lets the private key of an imported pfx be exported again later. Only used when a pfx is imported; a certificate already in the store keeps its key as it is.
+  - name: storeType
+    type: pickList
+    label: Store type
+    default: system
+    options:
+      system: The store location above
+      service: A service's own store
+    helpMarkDown: Service uses the store of the Windows service named in serviceName, such as W3SVC\My, with storeLocation LocalMachine. A change there needs an agent running as administrator.
+  - name: serviceName
+    type: string
+    label: Service
+    helpMarkDown: The short name of the service whose store is used, such as W3SVC. Needed with storeType service only.
+  - name: keyStorage
+    type: pickList
+    label: Private key store
+    default: default
+    options:
+      default: The store location's (the machine's for LocalMachine and a service)
+      machine: The machine's key store
+      user: The key store of the user the agent runs as
+    helpMarkDown: Where the private key of an imported pfx is kept. Only used when a pfx is imported.
+  - name: fileType
+    type: pickList
+    label: File type
+    default: auto
+    options:
+      auto: From the file's extension
+      der: DER certificate
+      pem: PEM certificate
+      pkcs12: Pfx (PKCS 12) with its key
+    helpMarkDown: How the file in path is read. Give it for a file whose name has no .pfx, .p12, .cer, .crt or .pem extension, such as a secure file.
   - name: state
     type: pickList
     label: State

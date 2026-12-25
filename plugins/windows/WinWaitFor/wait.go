@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"minzo.dev/plugins/internal/task"
@@ -19,6 +21,18 @@ import (
 
 // hostName is a DNS name or a NetBIOS name; an IP address is checked with net.ParseIP.
 var hostName = regexp.MustCompile(`^[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,252})$`)
+
+// tcpConns lists the TCP connections whose local port is port; tests replace it.
+var tcpConns = listConns
+
+// conn is one TCP connection as the machine's connection table holds it.
+type conn struct {
+	state  uint32 // a MIB_TCP_STATE value
+	remote net.IP
+}
+
+// The MIB_TCP_STATE values of a connection that is not active: closed, listening, in TIME_WAIT or being deleted.
+var inactive = map[uint32]bool{1: true, 2: true, 11: true, 12: true}
 
 // unit is one second of the timeout, delay and sleep inputs; tests make it shorter.
 var unit = time.Second
@@ -33,7 +47,7 @@ func run(checkOnly bool) error {
 		return err
 	}
 	path, search := task.Input("path"), task.Input("search")
-	portState, err := task.Choice("portState", "started", "stopped")
+	portState, err := task.Choice("portState", "started", "stopped", "drained")
 	if err != nil {
 		return err
 	}
@@ -45,7 +59,7 @@ func run(checkOnly bool) error {
 	for _, in := range []struct {
 		name     string
 		def, min int
-	}{{"timeout", 300, 0}, {"delay", 0, 0}, {"sleep", 1, 1}} {
+	}{{"timeout", 300, 0}, {"delay", 0, 0}, {"sleep", 1, 1}, {"connectTimeout", 1, 1}} {
 		if secs[in.name], err = task.Int(in.name, in.def); err != nil {
 			return err
 		}
@@ -55,6 +69,13 @@ func run(checkOnly bool) error {
 		// More would overflow the time.Duration the wait is counted in.
 		if secs[in.name] > math.MaxInt32 {
 			return fmt.Errorf("the input %s is %d, more than %d", in.name, secs[in.name], math.MaxInt32)
+		}
+	}
+
+	excludes := task.List("excludeHosts")
+	for _, h := range excludes {
+		if net.ParseIP(h) == nil && !hostName.MatchString(h) {
+			return fmt.Errorf("the input excludeHosts holds %q; give host names or IP addresses", h)
 		}
 	}
 
@@ -69,13 +90,32 @@ func run(checkOnly bool) error {
 		return fmt.Errorf("the input port is %d, not between 1 and 65535", port)
 	case path == "" && search != "":
 		return errors.New("the input search needs the input path")
+	case len(excludes) > 0 && (path != "" || portState != "drained"):
+		return errors.New("the input excludeHosts needs a port with port state drained")
+	case path == "" && portState == "drained":
+		skip, err := resolveAll(excludes)
+		if err != nil {
+			return err
+		}
+		what = fmt.Sprintf("the connections to local port %d to close", port)
+		if len(excludes) > 0 {
+			what += " (other than from " + strings.Join(excludes, ", ") + ")"
+		}
+		holds = func(time.Time) bool {
+			conns, err := tcpConns(port)
+			if err != nil {
+				task.Warning("read the connection table: " + err.Error())
+				return false
+			}
+			return active(conns, skip) == 0
+		}
 	case path == "":
 		addr := net.JoinHostPort(host, strconv.Itoa(port))
 		open := portState != "stopped"
 		what = map[bool]string{true: addr + " to accept connections", false: addr + " to refuse connections"}[open]
 		holds = func(deadline time.Time) bool {
-			// Each try waits at most 1s, so a closed port that drops packets is not waited on forever.
-			c, err := net.DialTimeout("tcp", addr, min(max(time.Until(deadline), 100*time.Millisecond), time.Second))
+			// Each try waits at most connectTimeout, so a closed port that drops packets is not waited on forever.
+			c, err := net.DialTimeout("tcp", addr, min(max(time.Until(deadline), 100*time.Millisecond), time.Duration(secs["connectTimeout"])*unit))
 			if err == nil {
 				c.Close()
 			}
@@ -130,4 +170,66 @@ func run(checkOnly bool) error {
 		}
 		time.Sleep(min(time.Duration(secs["sleep"])*unit, left))
 	}
+}
+
+// resolveAll turns the excluded hosts into addresses: an IP address as written, a name through DNS.
+func resolveAll(hosts []string) ([]net.IP, error) {
+	var out []net.IP
+	for _, h := range hosts {
+		if ip := net.ParseIP(h); ip != nil {
+			out = append(out, ip)
+			continue
+		}
+		ips, err := net.LookupIP(h)
+		if err != nil {
+			return nil, fmt.Errorf("the input excludeHosts: the host %s cannot be resolved: %w", h, err)
+		}
+		out = append(out, ips...)
+	}
+	return out, nil
+}
+
+// active counts the connections that are open or closing and come from no excluded address.
+func active(conns []conn, exclude []net.IP) int {
+	n := 0
+	for _, c := range conns {
+		if inactive[c.state] {
+			continue
+		}
+		skipped := false
+		for _, ip := range exclude {
+			skipped = skipped || ip.Equal(c.remote)
+		}
+		if !skipped {
+			n++
+		}
+	}
+	return n
+}
+
+// parseTable reads a MIB_TCPTABLE (v6 false) or MIB_TCP6TABLE (v6 true) and keeps the rows whose local port is
+// port. Ports are stored in network byte order in the low 16 bits of a DWORD; addresses as their bytes in order.
+func parseTable(buf []byte, v6 bool, port int) ([]conn, error) {
+	if len(buf) < 4 {
+		return nil, nil
+	}
+	// Row size and the offsets of the local port and the remote address. MIB_TCPROW: state, local address, local
+	// port, remote address, remote port. MIB_TCP6ROW: state, local address, scope, local port, remote address, scope, port.
+	size, localPort, remote, ipLen := 20, 8, 12, 4
+	if v6 {
+		size, localPort, remote, ipLen = 52, 24, 28, 16
+	}
+	n := int(binary.LittleEndian.Uint32(buf))
+	if n < 0 || n > (len(buf)-4)/size {
+		return nil, fmt.Errorf("the connection table says %d rows but holds %d bytes", n, len(buf))
+	}
+	var out []conn
+	for i := range n {
+		row := buf[4+i*size : 4+(i+1)*size]
+		if p := int(row[localPort])<<8 | int(row[localPort+1]); p != port {
+			continue
+		}
+		out = append(out, conn{state: binary.LittleEndian.Uint32(row), remote: net.IP(bytes.Clone(row[remote : remote+ipLen]))})
+	}
+	return out, nil
 }

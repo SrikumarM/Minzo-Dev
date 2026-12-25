@@ -33,6 +33,14 @@ func TestInvalidInputs(t *testing.T) {
 		{"group too long", map[string]string{"name": "builder", "groups": strings.Repeat("g", 257)}, "the input groups"},
 		{"group payload", map[string]string{"name": "builder", "groups": "x';Write-Output INJECTED;'"}, "the input groups"},
 		{"create without a password", map[string]string{"name": "svc"}, "needs a password"},
+		{"passwordExpired yes", map[string]string{"name": "builder", "passwordExpired": "yes"}, "the input passwordExpired"},
+		{"accountLocked true", map[string]string{"name": "builder", "accountLocked": "true"}, "the input accountLocked"},
+		{"accountLocked 0", map[string]string{"name": "builder", "accountLocked": "0"}, "the input accountLocked"},
+		{"expired on a never-expiring account", map[string]string{"name": "builder", "passwordExpired": "true"}, "passwordNeverExpires"},
+		{"expired and never expires", map[string]string{"name": "builder", "passwordExpired": "true", "passwordNeverExpires": "true"}, "passwordNeverExpires"},
+		{"homeDirectory with a new line", map[string]string{"name": "builder", "homeDirectory": "C:\\h\nD:\\x"}, "the input homeDirectory"},
+		{"loginScript with a tab", map[string]string{"name": "builder", "loginScript": "a\tb.cmd"}, "the input loginScript"},
+		{"profile with a new line", map[string]string{"name": "builder", "profile": "C:\\p\nx"}, "the input profile"},
 	}
 	for _, c := range `\/[]:;|=,+*?<>@"` {
 		cases = append(cases, checktest.Case{Name: "name with " + string(c), Inputs: map[string]string{"name": "a" + string(c) + "b", "password": "P@ss-1234"}, Want: "the input name"})

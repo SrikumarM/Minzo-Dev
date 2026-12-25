@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/internal/textfile"
@@ -21,11 +20,13 @@ import (
 // modeBits are the parts of a mode the mode input sets.
 const modeBits = fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky
 
-// attrs is the wanted owner, group and mode; -1 and hasMode false mean "leave it".
+// attrs is the wanted owner, group, mode, chattr flags and SELinux context; -1, false, nil and "" mean "leave it".
 type attrs struct {
 	uid, gid int
 	mode     fs.FileMode
 	hasMode  bool
+	flags    *flagSpec
+	se       [4]string // SELinux user, role, type and level
 }
 
 func run(r *task.Run) error {
@@ -68,12 +69,31 @@ func run(r *task.Run) error {
 		}
 		a.hasMode = true
 	}
+	if a.flags, err = parseFlags(task.Input("attributes")); err != nil {
+		return err
+	}
+	if a.se, err = readLabel(); err != nil {
+		return err
+	}
 	src := task.Input("src")
 	recurse, _, err := task.Bool("recurse")
 	if err != nil {
 		return err
 	}
 	force, _, err := task.Bool("force")
+	if err != nil {
+		return err
+	}
+	follow, set, err := task.Bool("follow")
+	if err != nil {
+		return err
+	}
+	follow = follow || !set
+	atime, err := readStamp("accessTime", state == "touch")
+	if err != nil {
+		return err
+	}
+	mtime, err := readStamp("modificationTime", state == "touch")
 	if err != nil {
 		return err
 	}
@@ -88,8 +108,10 @@ func run(r *task.Run) error {
 		return errors.New("the input recurse is only for the state directory")
 	case state == "link" && a.hasMode:
 		return errors.New("the input mode does not apply to a symbolic link")
-	case state == "absent" && (a.uid >= 0 || a.gid >= 0 || a.hasMode):
-		return errors.New("owner, group and mode do not apply to the state absent")
+	case state == "link" && a.flags != nil:
+		return errors.New("the input attributes does not apply to a symbolic link")
+	case state == "absent" && (a.uid >= 0 || a.gid >= 0 || a.hasMode || a.flags != nil || a.se != [4]string{} || atime.set() || mtime.set()):
+		return errors.New("owner, group, mode, attributes, the SELinux context and the times do not apply to the state absent")
 	}
 
 	fi, err := os.Lstat(path)
@@ -97,7 +119,6 @@ func run(r *task.Run) error {
 	if err != nil && !missing {
 		return err
 	}
-	follow := true
 	switch state {
 	case "absent":
 		if c := filepath.Clean(path); filepath.Dir(c) == c { // the root folder, or the working folder
@@ -114,7 +135,7 @@ func run(r *task.Run) error {
 		return r.Change("remove "+path, func() error { return os.RemoveAll(path) })
 
 	case "file":
-		if !missing {
+		if !missing && follow {
 			fi, err = os.Stat(path)
 		}
 		switch {
@@ -122,12 +143,17 @@ func run(r *task.Run) error {
 			return fmt.Errorf("the file %s does not exist; use the state touch to create it", path)
 		case err != nil:
 			return err
+		case fi.Mode()&fs.ModeSymlink != 0:
+			return fmt.Errorf("%s is a symbolic link; set follow to true to work on what it points to", path)
 		case !fi.Mode().IsRegular():
 			return fmt.Errorf("%s is not a file", path)
 		}
 
 	case "directory":
 		if !missing {
+			if fi.Mode()&fs.ModeSymlink != 0 && !follow {
+				return fmt.Errorf("%s is a symbolic link; set follow to true to work on what it points to", path)
+			}
 			if fi, err = os.Stat(path); err != nil {
 				return err
 			}
@@ -141,12 +167,22 @@ func run(r *task.Run) error {
 		}
 
 	case "touch":
-		if err := r.Change("touch "+path, func() error { return touch(path) }); err != nil {
-			return err
+		dangling := false // a link whose target is missing: with follow, the target is created
+		if !missing && follow && fi.Mode()&fs.ModeSymlink != 0 {
+			_, err := os.Stat(path)
+			dangling = errors.Is(err, fs.ErrNotExist)
+		}
+		if missing || dangling {
+			what := "create the file " + path
+			if dangling {
+				what = "create the file the link " + path + " points to"
+			}
+			if err := r.Change(what, func() error { return create(path, dangling) }); err != nil {
+				return err
+			}
 		}
 
 	case "link":
-		follow = false
 		switch cur, _ := os.Readlink(path); {
 		case missing:
 			err = r.Change("link "+path+" to "+src, func() error { return os.Symlink(src, path) })
@@ -186,58 +222,102 @@ func run(r *task.Run) error {
 	}
 
 	// A check-only run that would create the path has nothing to read the owner and mode from.
-	stat := os.Stat
-	if !follow {
-		stat = os.Lstat
+	// The state link and follow false work on the path itself; else on what a link at the path points to.
+	p := path
+	if fi, err = os.Lstat(p); err == nil && follow && state != "link" {
+		if p, err = filepath.EvalSymlinks(path); err == nil {
+			fi, err = os.Lstat(p)
+		}
 	}
-	if fi, err = stat(path); errors.Is(err, fs.ErrNotExist) && r.CheckOnly {
+	if errors.Is(err, fs.ErrNotExist) && r.CheckOnly {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	if err := a.apply(r, path, fi, follow); err != nil || !recurse {
+	if err := setStamps(r, p, fi, atime, mtime); err != nil {
 		return err
 	}
-	// WalkDir does not enter a root that is a link, so walk the folder the link points to.
-	root, err := filepath.EvalSymlinks(path)
-	if err != nil {
+	if err := a.apply(r, p, fi); err != nil || !recurse {
 		return err
 	}
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || p == root {
+	// Links inside are changed themselves, never followed, so the walk stays in the folder.
+	return filepath.WalkDir(p, func(q string, d fs.DirEntry, err error) error {
+		if err != nil || q == p {
 			return err
 		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
-		return a.apply(r, p, info, false)
+		return a.apply(r, q, info)
 	})
 }
 
-// apply sets the owner and mode of p where they differ from fi; follow false changes a link itself.
-func (a attrs) apply(r *task.Run, p string, fi fs.FileInfo, follow bool) error {
+// apply sets the owner, mode, SELinux context and chattr flags of p where they differ from fi.
+// A link at p is changed itself: the owner and context only.
+func (a attrs) apply(r *task.Run, p string, fi fs.FileInfo) error {
 	if uid, gid, ok := textfile.Owner(fi); ok && (a.uid >= 0 && uid != a.uid || a.gid >= 0 && gid != a.gid) {
-		chown, stat := os.Chown, os.Stat
-		if !follow {
-			chown, stat = os.Lchown, os.Lstat
-		}
-		if err := r.Change(fmt.Sprintf("set the owner of %s to %s:%s (was %d:%d)", p, id(a.uid), id(a.gid), uid, gid), func() error { return chown(p, a.uid, a.gid) }); err != nil {
+		if err := r.Change(fmt.Sprintf("set the owner of %s to %s:%s (was %d:%d)", p, id(a.uid), id(a.gid), uid, gid), func() error { return rootErr(os.Lchown(p, a.uid, a.gid)) }); err != nil {
 			return err
 		}
 		// chown clears setuid and setgid on a file, so the mode is compared with the new state.
 		if !r.CheckOnly {
 			var err error
-			if fi, err = stat(p); err != nil {
+			if fi, err = os.Lstat(p); err != nil {
 				return err
 			}
 		}
 	}
-	if !a.hasMode || fi.Mode()&fs.ModeSymlink != 0 {
+	if cur := fi.Mode() & modeBits; a.hasMode && fi.Mode()&fs.ModeSymlink == 0 && cur != a.mode {
+		if err := r.Change(fmt.Sprintf("set the mode of %s to %04o (was %04o)", p, octal(a.mode), octal(cur)), func() error { return rootErr(os.Chmod(p, a.mode)) }); err != nil {
+			return err
+		}
+	}
+	if err := a.setLabel(r, p); err != nil {
+		return err
+	}
+	// Flags only on files and folders: opening a device or a pipe to read them could have side effects.
+	if a.flags == nil || !fi.Mode().IsRegular() && !fi.IsDir() {
 		return nil
 	}
-	if cur := fi.Mode() & modeBits; cur != a.mode {
-		return r.Change(fmt.Sprintf("set the mode of %s to %04o (was %04o)", p, octal(a.mode), octal(cur)), func() error { return os.Chmod(p, a.mode) })
+	cur, err := getFlags(p)
+	switch {
+	case errors.Is(err, errUnsupported):
+		warnOnce("The file system has no chattr attributes; the input attributes is left out")
+		return nil
+	case err != nil:
+		return fmt.Errorf("read the attributes of %s: %w", p, err)
+	}
+	if want := a.flags.apply(cur); want != cur {
+		return r.Change(fmt.Sprintf("set the attributes of %s to %s (was %s)", p, letters(want), letters(cur)), func() error { return rootErr(setFlags(p, want)) })
+	}
+	return nil
+}
+
+// setLabel sets the SELinux context of p where the inputs ask and it differs.
+func (a attrs) setLabel(r *task.Run, p string) error {
+	if a.se == [4]string{} {
+		return nil
+	}
+	cur, err := getLabel(p)
+	if errors.Is(err, errUnsupported) {
+		warnOnce("SELinux is not enabled on this machine; seuser, serole, setype and selevel are left out")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the SELinux context of %s: %w", p, err)
+	}
+	parts := strings.SplitN(cur, ":", 4)
+	for len(parts) < 4 {
+		parts = append(parts, "")
+	}
+	for i, v := range a.se {
+		if v != "" {
+			parts[i] = v
+		}
+	}
+	if want := strings.TrimSuffix(strings.Join(parts, ":"), ":"); want != cur {
+		return r.Change(fmt.Sprintf("set the SELinux context of %s to %s (was %s)", p, want, cur), func() error { return rootErr(setLabel(p, want)) })
 	}
 	return nil
 }
@@ -292,21 +372,17 @@ func octal(m fs.FileMode) uint32 {
 	return n
 }
 
-// touch sets the times of path, and creates it as an empty file first only when it is missing, so an
-// existing folder or read-only file is touched too.
-func touch(path string) error {
-	now := time.Now()
-	if err := os.Chtimes(path, now, now); !errors.Is(err, fs.ErrNotExist) {
-		return err
+// create makes path an empty file. Unless follow, O_EXCL never follows a link put there meanwhile.
+func create(path string, follow bool) error {
+	flag := os.O_CREATE | os.O_WRONLY
+	if !follow {
+		flag |= os.O_EXCL
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, flag, 0o644)
 	if err != nil {
-		return err
+		return rootErr(err)
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Chtimes(path, now, now)
+	return f.Close()
 }
 
 // replace makes a new entry next to path with mk, then renames it over path, so path is never missing.

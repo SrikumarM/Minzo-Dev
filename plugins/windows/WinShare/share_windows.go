@@ -32,7 +32,8 @@ $r = @($all | ForEach-Object {
     [pscustomobject]@{ SID = $sid; Name = [string]$e.AccountName; Type = [string]$e.AccessControlType; Right = [string]$e.AccessRight }
   })
   [pscustomobject]@{ Name = [string]$s.Name; Path = [string]$s.Path; Description = [string]$s.Description; CachingMode = [string]$s.CachingMode
-    EncryptData = [bool]$s.EncryptData; Special = [bool]$s.Special; Access = $acc }
+    EncryptData = [bool]$s.EncryptData; Special = [bool]$s.Special; ScopeName = [string]$s.ScopeName
+    FolderEnumerationMode = [string]$s.FolderEnumerationMode; Access = $acc }
 })
 ConvertTo-Json -InputObject $r -Compress -Depth 4`
 	params = `$p = @{}
@@ -42,19 +43,23 @@ foreach ($x in ($env:MZ_SHARE_PARAMS | ConvertFrom-Json).psobject.Properties) { 
   if ($p.ContainsKey($k)) { $p[$k] = [string[]]@($p[$k] | ForEach-Object { ([System.Security.Principal.SecurityIdentifier]$_).Translate([System.Security.Principal.NTAccount]).Value }) }
 }
 New-SmbShare @p | Out-Null`
-	setScript = params + `Set-SmbShare -Name $env:MZ_SHARE_NAME @p -Force`
+	// scope names the share's scope to a cmdlet only when the input scopeName is given.
+	scope = `$sc = @{}
+if ($env:MZ_SHARE_SCOPE) { $sc['ScopeName'] = $env:MZ_SHARE_SCOPE }
+`
+	setScript = params + scope + `Set-SmbShare -Name $env:MZ_SHARE_NAME @sc @p -Force`
 	// An account that no longer exists has no name; its SID is passed as written.
-	account = `$a = $env:MZ_SHARE_SID
+	account = scope + `$a = $env:MZ_SHARE_SID
 try { $a = ([System.Security.Principal.SecurityIdentifier]$env:MZ_SHARE_SID).Translate([System.Security.Principal.NTAccount]).Value } catch { }
 `
-	removeScript = `Remove-SmbShare -Name $env:MZ_SHARE_NAME -Force`
+	removeScript = scope + `Remove-SmbShare -Name $env:MZ_SHARE_NAME @sc -Force`
 )
 
 var accessScripts = map[string]string{
-	"grant":   account + `Grant-SmbShareAccess -Name $env:MZ_SHARE_NAME -AccountName $a -AccessRight $env:MZ_SHARE_RIGHT -Force | Out-Null`,
-	"revoke":  account + `Revoke-SmbShareAccess -Name $env:MZ_SHARE_NAME -AccountName $a -Force | Out-Null`,
-	"block":   account + `Block-SmbShareAccess -Name $env:MZ_SHARE_NAME -AccountName $a -Force | Out-Null`,
-	"unblock": account + `Unblock-SmbShareAccess -Name $env:MZ_SHARE_NAME -AccountName $a -Force | Out-Null`,
+	"grant":   account + `Grant-SmbShareAccess -Name $env:MZ_SHARE_NAME @sc -AccountName $a -AccessRight $env:MZ_SHARE_RIGHT -Force | Out-Null`,
+	"revoke":  account + `Revoke-SmbShareAccess -Name $env:MZ_SHARE_NAME @sc -AccountName $a -Force | Out-Null`,
+	"block":   account + `Block-SmbShareAccess -Name $env:MZ_SHARE_NAME @sc -AccountName $a -Force | Out-Null`,
+	"unblock": account + `Unblock-SmbShareAccess -Name $env:MZ_SHARE_NAME @sc -AccountName $a -Force | Out-Null`,
 }
 
 type winShares struct{}
@@ -101,9 +106,11 @@ func (winShares) Resolve(account string) (member, error) {
 
 func (winShares) Create(p map[string]any) error { return change(createScript, p, "") }
 
-func (winShares) Set(name string, p map[string]any) error { return change(setScript, p, name) }
+func (winShares) Set(name, scope string, p map[string]any) error {
+	return change(setScript, p, name, "MZ_SHARE_SCOPE="+scope)
+}
 
-func (winShares) Access(name, op, sid, right string) error {
+func (winShares) Access(name, scope, op, sid, right string) error {
 	script, ok := accessScripts[op]
 	if !ok {
 		return fmt.Errorf("unknown access change %s", op)
@@ -111,19 +118,19 @@ func (winShares) Access(name, op, sid, right string) error {
 	if err := admin(); err != nil {
 		return err
 	}
-	_, err := powershell(script, "MZ_SHARE_NAME="+name, "MZ_SHARE_SID="+sid, "MZ_SHARE_RIGHT="+right)
+	_, err := powershell(script, "MZ_SHARE_NAME="+name, "MZ_SHARE_SCOPE="+scope, "MZ_SHARE_SID="+sid, "MZ_SHARE_RIGHT="+right)
 	return err
 }
 
-func (winShares) Remove(name string) error {
+func (winShares) Remove(name, scope string) error {
 	if err := admin(); err != nil {
 		return err
 	}
-	_, err := powershell(removeScript, "MZ_SHARE_NAME="+name)
+	_, err := powershell(removeScript, "MZ_SHARE_NAME="+name, "MZ_SHARE_SCOPE="+scope)
 	return err
 }
 
-func change(script string, p map[string]any, name string) error {
+func change(script string, p map[string]any, name string, env ...string) error {
 	if err := admin(); err != nil {
 		return err
 	}
@@ -131,7 +138,7 @@ func change(script string, p map[string]any, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = powershell(script, "MZ_SHARE_PARAMS="+string(b), "MZ_SHARE_NAME="+name)
+	_, err = powershell(script, append([]string{"MZ_SHARE_PARAMS=" + string(b), "MZ_SHARE_NAME=" + name}, env...)...)
 	return err
 }
 

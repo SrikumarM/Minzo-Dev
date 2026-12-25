@@ -3,6 +3,7 @@
 package main
 
 import (
+	"io"
 	"strings"
 	"testing"
 
@@ -50,7 +51,54 @@ func TestInvalid(t *testing.T) {
 		{"passwordHash with a colon", w("PASSWORDHASH", "$6$a:b"), "input passwordHash"},
 		{"passwordHash with a newline", w("PASSWORDHASH", "$6$a\nroot:x"), "input passwordHash"},
 	}
-	for _, b := range []string{"APPENDGROUPS", "CREATEHOME", "SYSTEM", "REMOVEHOME"} {
+	cases = append(cases, []negtest.Case{
+		{"uidMin a word", w("UIDMIN", "abc"), "input uidMin"},
+		{"uidMin negative", w("UIDMIN", "-1"), "input uidMin"},
+		{"uidMax 25 digits", w("UIDMAX", strings.Repeat("9", 25)), "input uidMax"},
+		{"uidMax over 32 bits", w("UIDMAX", "4294967296"), "input uidMax"},
+		{"uidMin over uidMax", w("UIDMIN", "3000", "UIDMAX", "2000"), "input uidMin"},
+		{"sshKeyBits zero", w("SSHKEYBITS", "0"), "input sshKeyBits"},
+		{"sshKeyBits huge", w("SSHKEYBITS", "99999"), "input sshKeyBits"},
+		{"sshKeyBits rsa too small", w("SSHKEYBITS", "512"), "input sshKeyBits"},
+		{"sshKeyBits ecdsa odd size", w("SSHKEYBITS", "300", "SSHKEYTYPE", "ecdsa"), "input sshKeyBits"},
+		{"seuser without SELinux", w("SEUSER", "staff_u"), "input seuser"},
+		{"sshKeyBits a word", w("SSHKEYBITS", "big"), "input sshKeyBits"},
+		{"sshKeyType dsa", w("SSHKEYTYPE", "dsa"), "input sshKeyType"},
+		{"sshKeyType injection", w("SSHKEYTYPE", "rsa;echo INJECTED"), "input sshKeyType"},
+		{"updatePassword unknown", w("UPDATEPASSWORD", "sometimes"), "input updatePassword"},
+		{"expires a word", w("EXPIRES", "tomorrow"), "input expires"},
+		{"expires a date", w("EXPIRES", "2027-01-01"), "input expires"},
+		{"expires NaN", w("EXPIRES", "NaN"), "input expires"},
+		{"expires past 9999", w("EXPIRES", "1e300"), "input expires"},
+		{"expires infinite", w("EXPIRES", "Inf"), "input expires"},
+		{"expires injection", w("EXPIRES", "1;echo INJECTED"), "input expires"},
+		{"sshKeyFile with dot dot", w("SSHKEYFILE", "../../etc/cron.d/x"), "input sshKeyFile"},
+		{"sshKeyFile absolute with dot dot", w("SSHKEYFILE", "/home/carol/../../etc/x"), "input sshKeyFile"},
+		{"sshKeyFile a folder", w("SSHKEYFILE", "/home/carol/.ssh/"), "input sshKeyFile"},
+		{"sshKeyFile with a newline", w("SSHKEYFILE", ".ssh/a\nb"), "input sshKeyFile"},
+		{"sshKeyComment with a newline", w("SSHKEYCOMMENT", "a\nssh-rsa AAAA"), "input sshKeyComment"},
+		{"sshKeyPassphrase too short", w("SSHKEYPASSPHRASE", "abcd"), "input sshKeyPassphrase"},
+		{"sshKeyPassphrase with a newline", w("SSHKEYPASSPHRASE", "abcdef\nghijk"), "input sshKeyPassphrase"},
+		{"seuser with a space", w("SEUSER", "staff u"), "input seuser"},
+		{"seuser with a colon", w("SEUSER", "staff_u:s0"), "input seuser"},
+		{"umask 9", w("UMASK", "099"), "input umask"},
+		{"umask two digits", w("UMASK", "27"), "input umask"},
+		{"umask five digits", w("UMASK", "00027"), "input umask"},
+		{"umask with 0o", w("UMASK", "0o27"), "input umask"},
+		{"skeleton relative", w("SKELETON", "etc/skel"), "input skeleton"},
+		{"skeleton with dot dot", w("SKELETON", "/etc/../root"), "input skeleton"},
+		{"skeleton like an option", w("SKELETON", "-x"), "input skeleton"},
+		{"skeleton without a home", w("SKELETON", "/etc/skel", "CREATEHOME", "false"), "input skeleton needs createHome"},
+	}...)
+	for _, in := range []string{"PASSWORDEXPIREMIN", "PASSWORDEXPIREMAX", "PASSWORDEXPIREWARN", "PASSWORDEXPIREACCOUNTDISABLE"} {
+		for _, v := range []string{"abc", "-2", "1.5", strings.Repeat("9", 25), "4294967296"} {
+			cases = append(cases, negtest.Case{in + " " + v, w(in, v), "input passwordExpire"})
+		}
+	}
+	cases = append(cases, negtest.Inject("SEUSER", base, "input seuser")...)
+	cases = append(cases, negtest.Inject("UMASK", base, "input umask")...)
+	cases = append(cases, negtest.Inject("UIDMIN", base, "input uidMin")...)
+	for _, b := range []string{"APPENDGROUPS", "CREATEHOME", "SYSTEM", "REMOVEHOME", "MOVEHOME", "FORCE", "NONUNIQUE", "GENERATESSHKEY", "PASSWORDLOCK"} {
 		for _, v := range []string{"yes", "1", "maybe"} {
 			cases = append(cases, negtest.Case{b + " " + v, w(b, v), "not true or false"})
 		}
@@ -63,6 +111,41 @@ func TestInvalid(t *testing.T) {
 			r := &task.Run{CheckOnly: checkOnly}
 			err := run(r, root, f.run)
 			return r.Changed, f.calls, err
+		}
+	})
+}
+
+// FuzzInputs runs the task on any inputs: it never panics, checkOnly makes no call, and a run that fails
+// before it changed anything made no call.
+func FuzzInputs(f *testing.F) {
+	task.Out = io.Discard
+	f.Add("carol", "1500", "web", "adm", "/bin/bash", "/home/carol", "", "", "", "", "", "", "", "false")
+	f.Add("bob", "", "", "", "", "", hash, "onCreate", "1798761600", "90", "true", "true", ".ssh/key", "false")
+	f.Add("bob", "", "", "", "", "/srv/bob", "!"+hash, "always", "-1", "-1", "false", "true", "/srv/keys/bob", "true")
+	f.Add("carol", "0", "", "", "", "", "", "", "", "", "true", "true", "", "false")
+	for _, p := range negtest.Injections {
+		f.Add(p[1], p[1], p[1], p[1], p[1], p[1], p[1], p[1], p[1], p[1], p[1], p[1], p[1], "false")
+	}
+	f.Add("carol", "-1", "", "", "../x", "home", "a:b", "x", "NaN", "-2", "1", "", "../../etc/x", "true")
+	f.Fuzz(func(t *testing.T, name, uid, group, groups, shell, home, hash, update, expires, maxDays, lock, genKey, keyFile, checkOnly string) {
+		in := map[string]string{"NAME": name, "UID": uid, "GROUP": group, "GROUPS": groups, "SHELL": shell, "HOME": home,
+			"PASSWORDHASH": hash, "UPDATEPASSWORD": update, "EXPIRES": expires, "PASSWORDEXPIREMAX": maxDays,
+			"PASSWORDLOCK": lock, "GENERATESSHKEY": genKey, "SSHKEYFILE": keyFile}
+		for k, v := range in {
+			if strings.ContainsRune(v, 0) {
+				return // the agent's environment variables cannot hold a NUL byte
+			}
+			t.Setenv("INPUT_"+k, v)
+		}
+		root := fakeRoot(t)
+		fk := &fake{root: root}
+		r := &task.Run{CheckOnly: checkOnly == "true"}
+		err := run(r, root, fk.run)
+		if r.CheckOnly && len(fk.calls) != 0 {
+			t.Fatalf("checkOnly made calls %q", fk.calls)
+		}
+		if err != nil && !r.Changed && len(fk.calls) != 0 {
+			t.Fatalf("error %v after calls %q", err, fk.calls)
 		}
 	})
 }

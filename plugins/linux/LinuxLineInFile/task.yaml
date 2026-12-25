@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 80446af4-1483-4bed-816a-b30b5f98ed39
 name: LinuxLineInFile
-version: 1.0.2
+version: 1.1.1
 friendlyName: Linux line in file
 description: Make sure one line is in a text file, or is not, replacing or removing the lines a regular expression finds.
 category: Deploy
@@ -20,7 +20,11 @@ inputs:
   - name: regexp
     type: string
     label: Regular expression
-    helpMarkDown: Finds the line to change. With present, the last line it matches is replaced by the line; with absent, every line it matches is removed. Without it, the line itself is looked for.
+    helpMarkDown: Finds the line to change, in Go (RE2) syntax. With present, the last line it matches (the first with firstmatch) is replaced by the line; with absent, every line it matches is removed. When nothing matches, the line is added unless it is in the file already. Without it, the line itself is looked for.
+  - name: searchString
+    type: string
+    label: Search text
+    helpMarkDown: Like regexp, but plain text that a line must contain, with no special characters. Not together with regexp or backrefs.
   - name: state
     type: pickList
     label: State
@@ -31,27 +35,86 @@ inputs:
   - name: insertAfter
     type: string
     label: Insert after
-    helpMarkDown: Where a new line goes when nothing matches. A regular expression (after the last line it matches), or EOF. The end of the file when nothing matches.
+    helpMarkDown: Where a new line goes when regexp or searchString finds nothing. A regular expression (after the last line it matches, the first with firstmatch), or EOF. The end of the file when nothing matches.
   - name: insertBefore
     type: string
     label: Insert before
-    helpMarkDown: A regular expression (before the last line it matches), or BOF for the top of the file. Not together with insertAfter.
+    helpMarkDown: A regular expression (before the last line it matches, the first with firstmatch), or BOF for the top of the file. Not together with insertAfter.
   - name: create
     type: boolean
     label: Create the file if missing
     default: false
+    helpMarkDown: With present, make a missing file, and the folders it needs, holding the line. Otherwise a missing file fails the task.
   - name: backup
     type: boolean
     label: Keep a backup
     default: false
-    helpMarkDown: Copy the file to <path>.<timestamp>~ before changing it.
+    helpMarkDown: Copy the file to <path>.<timestamp>~ before changing it. The output backupFile names the copy.
+  - name: backrefs
+    type: boolean
+    label: Use groups of the regular expression
+    default: false
+    helpMarkDown: With present, the line may use the groups regexp captured from the matched line, as ${1} or ${name} (write ${1}0, not $10; $$ is a dollar sign). When regexp matches no line, the file is left as it is. Needs regexp.
+  - name: firstmatch
+    type: boolean
+    label: Use the first match
+    default: false
+    helpMarkDown: Use the first line that regexp, searchString, insertAfter or insertBefore matches, not the last.
+  - name: validate
+    type: string
+    label: Check command
+    helpMarkDown: A command run on the new content before it replaces the file, with %s where the path of a temporary copy goes, such as visudo -cf %s or sshd -t -f %s. It runs without a shell, its words split on spaces; a nonzero exit fails the task and leaves the file as it was. Not run in checkOnly.
+  - name: mode
+    type: string
+    label: Mode
+    helpMarkDown: Permissions of the file, octal such as 0644 or symbolic such as u+rw,g-w,o-rwx. Leave empty to keep them; a new file gets 0644.
+  - name: owner
+    type: string
+    label: Owner
+    helpMarkDown: A user name or id for the file. Leave empty to keep the owner. Needs root.
+  - name: group
+    type: string
+    label: Group
+    helpMarkDown: A group name or id for the file. Leave empty to keep the group.
+  - name: attributes
+    type: string
+    label: File attributes
+    helpMarkDown: chattr letters for the file, such as +i, -a or =A; letters without + or - set exactly those. Where the file system has none, a warning says so and they are left out.
+  - name: seuser
+    type: string
+    label: SELinux user
+    helpMarkDown: The user part of the file's SELinux context, such as system_u. Left out with a warning when SELinux is not enabled.
+  - name: serole
+    type: string
+    label: SELinux role
+    helpMarkDown: The role part of the SELinux context, such as object_r.
+  - name: setype
+    type: string
+    label: SELinux type
+    helpMarkDown: The type part of the SELinux context, such as etc_t.
+  - name: selevel
+    type: string
+    label: SELinux level
+    helpMarkDown: The level part of the SELinux context, such as s0.
+  - name: unsafeWrites
+    type: boolean
+    label: Allow writing in place
+    default: false
+    helpMarkDown: When the safe write (a temporary file renamed over the old one) fails, as it does for a file bind-mounted into a container, write the file in place instead.
+  - name: diff
+    type: boolean
+    label: Show a diff
+    default: false
+    helpMarkDown: Log a unified diff of the change. It shows the lines, so leave it off when they hold a secret.
   - name: checkOnly
     type: boolean
     label: Check only
     default: false
-    helpMarkDown: Report what would change and change nothing.
+    helpMarkDown: Report what would change and change nothing. The check command is not run.
 outputs:
   - name: changed
+  - name: backupFile
+  - name: found
 execution:
   process:
     target: bin/task

@@ -83,6 +83,8 @@ func TestInvalidInputs(t *testing.T) {
 		{"inherit unknown", give(map[string]string{"inherit": "all"}), "the input inherit"},
 		{"propagation unknown", give(map[string]string{"propagation": "yes"}), "the input propagation"},
 		{"inheritance unknown", give(map[string]string{"inheritance": "disable"}), "the input inheritance"},
+		{"follow yes", give(map[string]string{"follow": "yes"}), "the input follow"},
+		{"follow number", give(map[string]string{"follow": "1"}), "the input follow"},
 		{"nothing to manage", map[string]string{"path": dir}, "nothing to manage"},
 		{"rights without a user", map[string]string{"path": dir, "rights": "Read", "owner": "other"}, "need the input user"},
 		{"inherit without a user", map[string]string{"path": dir, "inherit": "both", "inheritance": "enable"}, "need the input user"},
@@ -94,6 +96,13 @@ func TestInvalidInputs(t *testing.T) {
 	}
 	if hasLink {
 		cases = append(cases, checktest.Case{Name: "symbolic link", Inputs: give(map[string]string{"path": link}), Want: "link or junction"})
+		root := filepath.Join(tmp, "toroot")
+		dangling := filepath.Join(tmp, "dangling")
+		if os.Symlink(filepath.VolumeName(tmp)+sep, root) == nil && os.Symlink(filepath.Join(tmp, "gone"), dangling) == nil {
+			cases = append(cases,
+				checktest.Case{Name: "follow to a drive root", Inputs: give(map[string]string{"path": root, "follow": "true"}), Want: "drive or share root"},
+				checktest.Case{Name: "follow a dangling link", Inputs: give(map[string]string{"path": dangling, "follow": "true"}), Want: "the input path"})
+		}
 	}
 	checktest.Run(t, cases, func(r *task.Run) ([]string, error) {
 		f := &fakeObjects{sec: map[string]security{dir: {Owner: sidUser, Entries: parentEntries}, file: {Owner: sidUser}}}
@@ -111,6 +120,7 @@ func FuzzInputs(f *testing.F) {
 	f.Add("..", "`whoami`", "0x100000000", "grant", "gone", "all", "yes", "disable", "a\nb")
 	f.Add("app\\..\\..", `a\b\c`, "0x0", "deny", "absent", "none", "noPropagate", "disableRemove", "x|y")
 	f.Fuzz(func(t *testing.T, rel, user, rights, typ, state, inherit, propagation, inheritance, owner string) {
+		follow := map[bool]string{true: "true", false: ""}[len(user)%2 == 1]
 		task.Out = io.Discard
 		dir, file, fo := paths(t)
 		// Not filepath.Join, which would clean away the .. segments the checks must see.
@@ -122,7 +132,7 @@ func FuzzInputs(f *testing.F) {
 			path = file
 		}
 		in := map[string]string{"path": path, "user": user, "rights": rights, "type": typ, "state": state, "inherit": inherit,
-			"propagation": propagation, "inheritance": inheritance, "owner": owner}
+			"propagation": propagation, "inheritance": inheritance, "owner": owner, "follow": follow}
 		for _, v := range in {
 			if strings.ContainsRune(v, 0) {
 				t.Skip("the environment cannot hold a NUL byte")

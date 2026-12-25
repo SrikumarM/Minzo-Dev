@@ -16,10 +16,10 @@ func main() {
 	task.Main(func(r *task.Run) error { return run(r, command, onPath) })
 }
 
-// command runs a program from the root folder, without a shell; a failed run returns its stderr.
-func command(name string, args ...string) (string, error) {
+// command runs a program in dir, without a shell; a failed run returns its stderr.
+func command(dir, name string, args ...string) (string, error) {
 	c := exec.Command(name, args...)
-	c.Dir = "/"
+	c.Dir = dir
 	out, err := c.Output()
 	var ee *exec.ExitError
 	switch {
@@ -32,7 +32,7 @@ func command(name string, args ...string) (string, error) {
 			return "", fmt.Errorf("pip is not installed for %s: install pip (python3-pip) on the agent's machine", name)
 		}
 		if strings.Contains(msg, "externally-managed-environment") {
-			return "", fmt.Errorf("%s: the system's Python is managed by the OS package manager (PEP 668) and pip may not change it: set the input virtualenv", name)
+			return "", fmt.Errorf("%s: the system's Python is managed by the OS package manager (PEP 668) and pip may not change it: set the input virtualenv, or breakSystemPackages to change it anyway", name)
 		}
 		if len(msg) > 2000 {
 			msg = "..." + msg[len(msg)-2000:]

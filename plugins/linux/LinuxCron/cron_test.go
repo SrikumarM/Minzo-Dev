@@ -86,6 +86,16 @@ func TestCrontab(t *testing.T) {
 		{"other entries are not touched", job, "# minzo: backup2\n1 1 * * * y\n", false, false, "# minzo: backup2\n1 1 * * * y\n" + entry},
 		{"names and steps", with("MINUTE", "*/15", "HOUR", "8-18/2", "MONTH", "jan,jul", "WEEKDAY", "MON-fri"), "", true, false,
 			"# minzo: backup\n*/15 8-18/2 * jan,jul MON-fri /bin/backup\n"},
+		{"env after a variable", envVar("INSERTAFTER", "MAILTO"), others, false, false,
+			"MAILTO=me\r\n# minzo: PATH\nPATH=/usr/bin\n# keep\tthis\n*/5 * * * * other  job\n"},
+		{"env before a variable", envVar("INSERTBEFORE", "MAILTO"), others, false, false, "# minzo: PATH\nPATH=/usr/bin\n" + others},
+		{"env before an entry goes above its marker", envVar("INSERTBEFORE", "MAILTO"), "x\n# minzo: MAILTO\nMAILTO=me\n", false, false,
+			"x\n# minzo: PATH\nPATH=/usr/bin\n# minzo: MAILTO\nMAILTO=me\n"},
+		{"env after a last line without newline", envVar("INSERTAFTER", "MAILTO"), "MAILTO = me", false, false,
+			"MAILTO = me\n# minzo: PATH\nPATH=/usr/bin\n"},
+		{"env already there stays in place", envVar("INSERTAFTER", "MAILTO"), "# minzo: PATH\nPATH=/bin\nMAILTO=me\n", false, false,
+			"# minzo: PATH\nPATH=/usr/bin\nMAILTO=me\n"},
+		{"env after, checkOnly", envVar("INSERTAFTER", "MAILTO"), others, false, true, others},
 		{"shell syntax in the job is written as is", with("JOB", `cd /x && ./a "b" | c; $(d)`), "", true, false,
 			"# minzo: backup\n0 2 * * * cd /x && ./a \"b\" | c; $(d)\n"},
 	}
@@ -117,6 +127,95 @@ func TestCrontab(t *testing.T) {
 				t.Errorf("second run: err %v changed %v writes %q", err, r.Changed, f.writes)
 			}
 		})
+	}
+}
+
+// envVar is the variable PATH=/usr/bin with the pairs kv over it.
+func envVar(kv ...string) map[string]string {
+	m := map[string]string{"NAME": "PATH", "JOB": "/usr/bin", "ENV": "true"}
+	for i := 0; i+1 < len(kv); i += 2 {
+		m[kv[i]] = kv[i+1]
+	}
+	return m
+}
+
+func TestInsertNextToMissingVariable(t *testing.T) {
+	task.Out = io.Discard
+	for _, in := range []string{"INSERTAFTER", "INSERTBEFORE"} {
+		t.Run(in, func(t *testing.T) {
+			setInputs(t, envVar(in, "MAILTO"))
+			f := &fake{text: "#MAILTO=commented\nMAILTOX=1\n"}
+			r := &task.Run{}
+			if err := run(r, system{crontab: f.run}); err == nil || !strings.Contains(err.Error(), "MAILTO") || r.Changed || len(f.writes) != 0 {
+				t.Errorf("err %v changed %v writes %q", err, r.Changed, f.writes)
+			}
+		})
+	}
+}
+
+func TestBackup(t *testing.T) {
+	var log strings.Builder
+	task.Out = &log
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	setInputs(t, map[string]string{"NAME": "a", "JOB": "b", "BACKUP": "true"})
+
+	// No crontab yet: nothing to back up.
+	f := &fake{none: true}
+	if err := run(&task.Run{}, system{crontab: f.run}); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := os.ReadDir(tmp); len(files) != 0 {
+		t.Errorf("backed up an empty crontab: %v", files)
+	}
+	// checkOnly writes no backup.
+	f.text = others
+	if err := run(&task.Run{CheckOnly: true}, system{crontab: f.run}); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := os.ReadDir(tmp); len(files) != 0 {
+		t.Errorf("checkOnly backed up: %v", files)
+	}
+	t.Setenv("INPUT_JOB", "c")
+	if err := run(&task.Run{}, system{crontab: f.run}); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := os.ReadDir(tmp)
+	if len(files) != 1 || !strings.HasPrefix(files[0].Name(), "crontab-root-") {
+		t.Fatalf("backups %v", files)
+	}
+	bak := filepath.Join(tmp, files[0].Name())
+	data, _ := os.ReadFile(bak)
+	fi, _ := os.Stat(bak)
+	if string(data) != others || fi.Mode().Perm() != 0o600 {
+		t.Errorf("backup %q mode %v", data, fi.Mode())
+	}
+	if !strings.Contains(log.String(), "variable=backupFile;isOutput=true]"+bak) {
+		t.Errorf("no backupFile output in %q", log.String())
+	}
+	// Nothing to change: no new backup.
+	if err := run(&task.Run{}, system{crontab: f.run}); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := os.ReadDir(tmp); len(files) != 1 {
+		t.Errorf("backups %v after a run without change", files)
+	}
+
+	// In a cron.d file the copy goes beside it, ending in ~.
+	root := t.TempDir()
+	dir := filepath.Join(root, "etc", "cron.d")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "myapp"), []byte("SHELL=/bin/sh\n"), 0o644)
+	t.Setenv("INPUT_CRONFILE", "myapp")
+	if err := run(&task.Run{}, system{crontab: f.run, root: root}); err != nil {
+		t.Fatal(err)
+	}
+	copies, _ := filepath.Glob(filepath.Join(dir, "myapp.*~"))
+	if len(copies) != 1 {
+		t.Fatalf("copies %v", copies)
+	}
+	if data, _ := os.ReadFile(copies[0]); string(data) != "SHELL=/bin/sh\n" {
+		t.Errorf("copy %q", data)
 	}
 }
 

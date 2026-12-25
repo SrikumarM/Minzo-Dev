@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: b4aea0bb-d68b-4a76-b2ff-113c94d0001e
 name: LinuxFirewall
-version: 1.0.2
+version: 1.0.3
 friendlyName: Linux firewall port
 description: Open or close a port or a service in firewalld or ufw on the agent's machine, changing only what differs.
 category: Deploy

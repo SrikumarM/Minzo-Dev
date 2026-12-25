@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 22e5b18c-518d-4416-95d0-87c690b5f0a0
 name: LinuxPip
-version: 1.0.1
+version: 1.1.0
 friendlyName: Linux Python packages (pip)
 description: Install, remove or upgrade Python packages with pip on the agent's machine, system-wide or in a virtualenv, changing only what differs.
 category: Deploy
@@ -11,7 +11,11 @@ inputs:
   - name: names
     type: multiLine
     label: Packages
-    helpMarkDown: One package per line, such as requests or requests==2.32.3. A version may follow ==, >=, <= or ~= (numbers and dots only), and only with the state present. URLs, paths and pip options are refused. Leave empty when a requirements file is given.
+    helpMarkDown: One package per line, such as requests or requests==2.32.3. A version may follow ==, >=, <= or ~= (numbers and dots only), with the states present and forcereinstall. URLs, paths and pip options are refused. With editable, each line is instead the absolute path of a project folder. Leave empty when a requirements file is given.
+  - name: version
+    type: string
+    label: Version
+    helpMarkDown: The version of the one package in Packages, such as 2.32.3 (meaning ==2.32.3), >=2.0 or ~=1.4. Leave empty to take any version, or the one written in Packages.
   - name: requirements
     type: filePath
     label: Requirements file
@@ -24,16 +28,56 @@ inputs:
       present: Present
       absent: Absent
       latest: Latest
-    helpMarkDown: Present installs what is missing or does not match its version; absent removes; latest also upgrades installed packages that pip reports as outdated.
+      forcereinstall: Reinstall
+    helpMarkDown: Present installs what is missing or does not match its version; absent removes; latest also upgrades installed packages that pip reports as outdated; reinstall installs every package again on each run, so it always counts as a change.
   - name: virtualenv
     type: string
     label: Virtualenv folder
-    helpMarkDown: Absolute path of a virtualenv to work in. It is created with python -m venv when it does not exist. Leave empty to use the Python of the machine.
+    helpMarkDown: Absolute path of a virtualenv to work in. It is created when it does not exist, with python -m venv unless a virtualenv command is given. Leave empty to use the Python of the machine.
+  - name: virtualenvCommand
+    type: string
+    label: Virtualenv command
+    helpMarkDown: The program, with its options, that creates the virtualenv, such as virtualenv, /usr/local/bin/virtualenv --always-copy or python3.12 -m venv. The folder is added at the end. Words are split on blanks, without quoting. Leave empty for python -m venv.
+  - name: virtualenvPython
+    type: string
+    label: Virtualenv Python
+    helpMarkDown: The Python the new virtualenv uses, such as python3.12 or an absolute path. With the default command it runs venv; with a virtualenv command it is passed as -p. Not for a command that runs venv, which uses its own Python.
+  - name: virtualenvSitePackages
+    type: boolean
+    label: Virtualenv sees the system's packages
+    default: false
+    helpMarkDown: Create the virtualenv with access to the packages installed for the system's Python. An existing virtualenv is left as it is.
   - name: python
     type: string
     label: Python program
     default: python3
     helpMarkDown: The Python that runs pip, or creates the virtualenv. A program name on PATH, such as python3.12, or an absolute path.
+  - name: executable
+    type: string
+    label: pip program
+    helpMarkDown: A pip program to run instead of python -m pip, such as pip3.12 or /opt/tool/bin/pip. Cannot be used with a virtualenv, which has its own pip. Root is then not checked first, as the pip may belong to a user-owned environment.
+  - name: extraArgs
+    type: string
+    label: Extra pip options
+    helpMarkDown: 'Options added to every pip install and uninstall, such as --index-url https://pypi.example.com/simple or --user. Split on blanks, without quoting. Index options also go to the outdated check of the state latest.'
+  - name: editable
+    type: boolean
+    label: Editable install
+    default: false
+    helpMarkDown: Install the project folders given in Packages in development mode (pip install --editable), so changes in the folder take effect without reinstalling. A folder already installed that way counts as present. Not for the state latest or a requirements file.
+  - name: chdir
+    type: string
+    label: Working folder
+    helpMarkDown: Absolute path of the folder pip and the virtualenv command run in, for options in extraArgs with relative paths. Leave empty for the root folder.
+  - name: umask
+    type: string
+    label: Umask
+    helpMarkDown: An octal umask such as 0022 for the files pip and the virtualenv command create. Leave empty to keep the agent's.
+  - name: breakSystemPackages
+    type: boolean
+    label: Change an OS-managed Python
+    default: false
+    helpMarkDown: Pass --break-system-packages, so pip may change a system Python that the OS package manager marks as its own (PEP 668). Needs pip 23.0.1 or later. A virtualenv is the safer choice.
   - name: checkOnly
     type: boolean
     label: Check only

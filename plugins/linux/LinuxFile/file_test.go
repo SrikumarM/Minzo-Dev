@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -10,16 +11,20 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/internal/textfile"
 )
 
+var allInputs = []string{"PATH", "STATE", "OWNER", "GROUP", "MODE", "SRC", "RECURSE", "FORCE", "FOLLOW",
+	"MODIFICATIONTIME", "MODIFICATIONTIMEFORMAT", "ACCESSTIME", "ACCESSTIMEFORMAT", "ATTRIBUTES", "SEUSER", "SEROLE", "SETYPE", "SELEVEL"}
+
 // try runs the task with inputs (PATH and SRC relative to dir) and returns whether it changed anything.
 func try(t *testing.T, dir string, checkOnly bool, inputs ...string) (bool, error) {
 	t.Helper()
 	task.Out = io.Discard
-	for _, k := range []string{"PATH", "STATE", "OWNER", "GROUP", "MODE", "SRC", "RECURSE", "FORCE"} {
+	for _, k := range allInputs {
 		t.Setenv("INPUT_"+k, "")
 	}
 	for i := 0; i < len(inputs); i += 2 {
@@ -271,5 +276,163 @@ func TestOwnerKeepsSetuid(t *testing.T) {
 	twice(t, dir, "PATH", "tool", "OWNER", "1", "MODE", "4755")
 	if fi, _ := os.Stat(p); fi.Mode()&modeBits != 0o755|fs.ModeSetuid {
 		t.Errorf("mode %v after the owner changed", fi.Mode())
+	}
+}
+
+func mtime(t *testing.T, p string) time.Time {
+	t.Helper()
+	fi, err := os.Lstat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.ModTime()
+}
+
+func TestTimes(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "f")
+	os.WriteFile(p, nil, 0o644)
+	want := time.Date(2020, 1, 2, 15, 4, 5, 0, time.Local)
+	if changed, err := try(t, dir, true, "PATH", "f", "MODIFICATIONTIME", "202001021504.05"); err != nil || !changed || mtime(t, p).Equal(want) {
+		t.Fatalf("checkOnly changed %v, %v, or set the time", changed, err)
+	}
+	twice(t, dir, "PATH", "f", "MODIFICATIONTIME", "202001021504.05")
+	if got := mtime(t, p); !got.Equal(want) {
+		t.Errorf("mtime %v, want %v", got, want)
+	}
+	twice(t, dir, "PATH", "f", "ACCESSTIME", "2021-03-04 05:06:07 +0000", "ACCESSTIMEFORMAT", "%Y-%m-%d %H:%M:%S %z")
+	fi, _ := os.Stat(p)
+	if a, m := fileTimes(fi); runtime.GOOS == "linux" && !a.Equal(time.Date(2021, 3, 4, 5, 6, 7, 0, time.UTC)) || !m.Equal(want) {
+		t.Errorf("times %v %v", a, m)
+	}
+	for range 2 {
+		if changed, err := try(t, dir, false, "PATH", "f", "MODIFICATIONTIME", "now"); err != nil || !changed {
+			t.Errorf("now changed %v, %v", changed, err)
+		}
+	}
+	// touch with both times kept creates a missing file once, then changes nothing
+	twice(t, dir, "PATH", "g", "STATE", "touch", "MODIFICATIONTIME", "preserve", "ACCESSTIME", "preserve")
+	twice(t, dir, "PATH", "d", "STATE", "directory", "MODIFICATIONTIME", "200001010000.00")
+	twice(t, dir, "PATH", "h", "STATE", "touch", "MODIFICATIONTIME", "200001010000.00", "ACCESSTIME", "200001010000.00")
+	if got := mtime(t, filepath.Join(dir, "h")); got.Year() != 2000 {
+		t.Errorf("touch set mtime %v", got)
+	}
+}
+
+func TestStrftime(t *testing.T) {
+	for _, c := range []struct{ format, value string }{
+		{"", "202612251030.59"},
+		{"%Y-%m-%dT%H:%M:%S%z", "2026-12-25T10:30:59+0100"},
+		{"%d/%b/%Y:%H:%M:%S", "25/Dec/2026:10:30:59"},
+		{"%a, %d %B %y %I.%M.%S %p %Z", "Fri, 25 December 26 10.30.59 AM UTC"},
+		{"%Y %j %H_%M_%S %%", "2026 359 10_30_59 %"},
+		{"%A %d-%m-%Y %H%M%S", "Friday 25-12-2026 103059"},
+	} {
+		layout, err := strftime("f", c.format)
+		if err != nil {
+			t.Errorf("%q: %v", c.format, err)
+			continue
+		}
+		got, err := time.Parse(layout, c.value)
+		if err != nil || got.Year() != 2026 || got.Month() != 12 || got.Day() != 25 || got.Minute() != 30 || got.Second() != 59 {
+			t.Errorf("%q %q gave %v, %v", c.format, c.value, got, err)
+		}
+	}
+	for _, f := range []string{"%Q", "%", "%Y x", "2006", "%Y%m%d Jan", "%Y\n", "%Y;%m"} {
+		if _, err := strftime("f", f); err == nil {
+			t.Errorf("%q is accepted", f)
+		}
+	}
+}
+
+func TestFollow(t *testing.T) {
+	dir := t.TempDir()
+	f, l := filepath.Join(dir, "f"), filepath.Join(dir, "l")
+	os.WriteFile(f, nil, 0o644)
+	if err := os.Symlink("f", l); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	for _, st := range []string{"file", "directory"} {
+		if _, err := try(t, dir, false, "PATH", "l", "STATE", st, "FOLLOW", "false"); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+			t.Errorf("%s with follow false on a link: %v", st, err)
+		}
+	}
+	// follow (the default) sets the target's time; follow false the link's own
+	twice(t, dir, "PATH", "l", "MODIFICATIONTIME", "201001010000.00")
+	if mtime(t, f).Year() != 2010 || mtime(t, l).Year() == 2010 {
+		t.Errorf("follow: target %v link %v", mtime(t, f), mtime(t, l))
+	}
+	if runtime.GOOS == "linux" {
+		twice(t, dir, "PATH", "l", "STATE", "touch", "FOLLOW", "false", "MODIFICATIONTIME", "200501010000.00", "ACCESSTIME", "preserve")
+		if mtime(t, l).Year() != 2005 || mtime(t, f).Year() != 2010 {
+			t.Errorf("follow false: target %v link %v", mtime(t, f), mtime(t, l))
+		}
+		twice(t, dir, "PATH", "l", "STATE", "link", "SRC", "rel:f", "MODIFICATIONTIME", "200601010000.00")
+		if mtime(t, l).Year() != 2006 || mtime(t, f).Year() != 2010 {
+			t.Errorf("link state: target %v link %v", mtime(t, f), mtime(t, l))
+		}
+	}
+	// touch through a link whose target is missing creates the target
+	os.Symlink("new", filepath.Join(dir, "dangling"))
+	if changed, err := try(t, dir, false, "PATH", "dangling", "STATE", "touch"); err != nil || !changed || !exists(filepath.Join(dir, "new")) {
+		t.Errorf("touch through a dangling link changed %v, %v", changed, err)
+	}
+}
+
+func TestAttributes(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "f")
+	os.WriteFile(p, nil, 0o644)
+	if _, err := getFlags(p); errors.Is(err, errUnsupported) {
+		// the input is left out with a warning, and nothing counts as changed
+		if changed, err := try(t, dir, false, "PATH", "f", "ATTRIBUTES", "+A"); err != nil || changed {
+			t.Errorf("unsupported attributes changed %v, %v", changed, err)
+		}
+		t.Skip("the file system here has no chattr attributes")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := try(t, dir, true, "PATH", "f", "ATTRIBUTES", "+A"); err != nil || !changed {
+		t.Fatalf("checkOnly changed %v, %v", changed, err)
+	}
+	if cur, _ := getFlags(p); cur&flagBits['A'] != 0 {
+		t.Fatal("checkOnly set the flag")
+	}
+	twice(t, dir, "PATH", "f", "ATTRIBUTES", "+A")
+	if cur, _ := getFlags(p); cur&flagBits['A'] == 0 {
+		t.Error("A is not set")
+	}
+	twice(t, dir, "PATH", "f", "ATTRIBUTES", "-A")
+	os.MkdirAll(filepath.Join(dir, "d/e"), 0o755)
+	twice(t, dir, "PATH", "d", "STATE", "directory", "ATTRIBUTES", "+A", "RECURSE", "true")
+	if cur, _ := getFlags(filepath.Join(dir, "d/e")); cur&flagBits['A'] == 0 {
+		t.Error("recurse left the flag off")
+	}
+}
+
+func TestFlagSpec(t *testing.T) {
+	a, i, e := flagBits['A'], flagBits['i'], flagBits['e']
+	for _, c := range []struct {
+		in       string
+		cur, out uint32
+	}{{"+A", e, e | a}, {"-A", a | i, i}, {"=i", a | e, i | e}, {"A", i, a}, {"=", a | i | e, e}} {
+		f, err := parseFlags(c.in)
+		if err != nil || f.apply(c.cur) != c.out {
+			t.Errorf("%q on %x: %v, %v", c.in, c.cur, f, err)
+		}
+	}
+	if letters(a|i) != "Ai" || letters(0) != "none" {
+		t.Error(letters(a | i))
+	}
+}
+
+func TestSELinuxOff(t *testing.T) {
+	if _, err := os.Stat("/sys/fs/selinux/enforce"); err == nil {
+		t.Skip("SELinux is enabled here")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "f"), nil, 0o644)
+	if changed, err := try(t, dir, false, "PATH", "f", "SETYPE", "tmp_t", "SELEVEL", "s0:c1,c2"); err != nil || changed {
+		t.Errorf("without SELinux changed %v, %v", changed, err)
 	}
 }

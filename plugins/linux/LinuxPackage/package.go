@@ -64,8 +64,19 @@ func run(r *task.Run, sh runner, has func(string) bool) error {
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(managers, func(m manager) bool { return has(m.tool) })
-	if i < 0 {
+	use, err := task.Choice("use", "auto", "apt", "dnf", "yum", "zypper", "apk")
+	if err != nil {
+		return err
+	}
+	auto, tool := use == "" || use == "auto", use
+	if use == "apt" {
+		tool = "apt-get"
+	}
+	i := slices.IndexFunc(managers, func(m manager) bool { return has(m.tool) && (auto || m.tool == tool) })
+	switch {
+	case i < 0 && !auto:
+		return fmt.Errorf("the input use is %s, but %s is not on PATH", use, tool)
+	case i < 0:
 		return errors.New("no package manager found: LinuxPackage needs apt-get, dnf, yum, zypper or apk on PATH")
 	}
 	m := managers[i]
@@ -82,7 +93,7 @@ func run(r *task.Run, sh runner, has func(string) bool) error {
 
 	var have, missing []string
 	for _, n := range names {
-		ok, err := installed(sh, m.tool, n, state != "absent")
+		ok, err := installed(sh, m.tool, n, state == "present") // latest upgrades by real name only
 		if err != nil {
 			return err
 		}

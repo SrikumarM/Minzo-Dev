@@ -42,6 +42,16 @@ func TestInvalidInputs(t *testing.T) {
 		{"absent with value", map[string]string{"name": "APP_HOME", "state": "absent", "value": `C:\App`}, "the input value"},
 		{"scope unknown", map[string]string{"name": "APP_HOME", "value": "x", "scope": "process"}, "the input scope"},
 		{"state unknown", map[string]string{"name": "APP_HOME", "value": "x", "state": "unset"}, "the input state"},
+		{"name and variables", map[string]string{"name": "A", "variables": "B=1"}, "not both"},
+		{"variables with value", map[string]string{"variables": "B=1", "value": "x"}, "go with name"},
+		{"variables with pathEntries", map[string]string{"variables": "B=1", "pathEntries": `C:\y`}, "go with name"},
+		{"variables line without =", map[string]string{"variables": "B=1\nC"}, "the input variables"},
+		{"variables without a name", map[string]string{"variables": "=x"}, "the input variables"},
+		{"variables twice", map[string]string{"variables": "A=1\na=2"}, "twice"},
+		{"variables absent with values", map[string]string{"variables": "APP_HOME=x", "state": "absent"}, "names only"},
+		{"variables tab in value", map[string]string{"variables": "A=x\ty"}, "the input variables"},
+		{"variables injection stays data but newline splits", map[string]string{"variables": "A=1\nB"}, "the input variables"},
+		{"variables only blank lines", map[string]string{"variables": "\n \n"}, "name is required"},
 		{"pathAction unknown", map[string]string{"name": "Path", "pathEntries": `C:\y`, "pathAction": "prepend"}, "the input pathAction"},
 	}
 	checktest.Run(t, cases, func(r *task.Run) ([]string, error) {

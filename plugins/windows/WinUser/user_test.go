@@ -45,6 +45,11 @@ func (f *fakeUsers) SetPassword(n, p string) error {
 	f.calls = append(f.calls, "password")
 	return nil
 }
+func (f *fakeUsers) SetPasswordExpired(n string, e bool) error {
+	f.u[n].a.PasswordExpired = e
+	f.calls = append(f.calls, fmt.Sprintf("expired %v", e))
+	return nil
+}
 func (f *fakeUsers) PasswordMatches(n, p string) (bool, error) {
 	f.logons++
 	return f.u[n].password == p, nil
@@ -79,13 +84,13 @@ func TestRun(t *testing.T) {
 		calls     string
 	}{
 		{"create", map[string]string{"NAME": "svc", "PASSWORD": "p w;1", "FULLNAME": "Service", "ACCOUNTDISABLED": "true", "GROUPS": "Users, Admins"}, false,
-			"create {FullName:Service Description: NeverExpires:false CannotChange:false Disabled:true}|join Admins"},
+			"create {FullName:Service Description: NeverExpires:false CannotChange:false Disabled:true HomeDir: Script: Profile: Locked:false PasswordExpired:false}|join Admins"},
 		{"create with groups replace", map[string]string{"NAME": "svc", "PASSWORD": "x", "GROUPS": "Admins", "GROUPSACTION": "replace"}, false,
-			"create {FullName: Description: NeverExpires:false CannotChange:false Disabled:false}|join Admins|leave Users"},
+			"create {FullName: Description: NeverExpires:false CannotChange:false Disabled:false HomeDir: Script: Profile: Locked:false PasswordExpired:false}|join Admins|leave Users"},
 		{"nothing left out changes", map[string]string{"NAME": "builder"}, false, ""},
 		{"same values", map[string]string{"NAME": "builder", "FULLNAME": "Build", "PASSWORDNEVEREXPIRES": "true", "ACCOUNTDISABLED": "false", "PASSWORD": "new"}, false, ""},
 		{"one flag and the description", map[string]string{"NAME": "builder", "DESCRIPTION": "the CI", "PASSWORDNEVEREXPIRES": "false"}, false,
-			"update {FullName:Build Description:the CI NeverExpires:false CannotChange:false Disabled:false}"},
+			"update {FullName:Build Description:the CI NeverExpires:false CannotChange:false Disabled:false HomeDir: Script: Profile: Locked:false PasswordExpired:false}"},
 		{"password always", map[string]string{"NAME": "builder", "PASSWORD": "new", "UPDATEPASSWORD": "always"}, false, "password"},
 		{"same password always", map[string]string{"NAME": "builder", "PASSWORD": "old", "UPDATEPASSWORD": "always"}, false, ""},
 		{"groups add without case", map[string]string{"NAME": "builder", "GROUPS": "users,Admins"}, false, "join Admins"},
@@ -93,6 +98,18 @@ func TestRun(t *testing.T) {
 		{"groups replace", map[string]string{"NAME": "builder", "GROUPS": "Admins,Users", "GROUPSACTION": "replace"}, false, "join Admins|leave Remote Desktop Users"},
 		{"delete", map[string]string{"NAME": "builder", "STATE": "absent"}, false, "delete"},
 		{"delete an absent one", map[string]string{"NAME": "nope", "STATE": "absent"}, false, ""},
+		{"create with paths and an expired password", map[string]string{"NAME": "svc", "PASSWORD": "Pw-77q", "HOMEDIRECTORY": `\\fs\home\svc`, "LOGINSCRIPT": "logon.bat",
+			"PROFILE": `C:\Profiles\svc`, "PASSWORDEXPIRED": "true"}, false,
+			`create {FullName: Description: NeverExpires:false CannotChange:false Disabled:false HomeDir:\\fs\home\svc Script:logon.bat Profile:C:\Profiles\svc Locked:false PasswordExpired:false}|expired true`},
+		{"paths that differ", map[string]string{"NAME": "builder", "HOMEDIRECTORY": `D:\home`, "LOGINSCRIPT": "a.cmd", "PROFILE": `D:\p`}, false,
+			`update {FullName:Build Description:CI NeverExpires:true CannotChange:false Disabled:false HomeDir:D:\home Script:a.cmd Profile:D:\p Locked:false PasswordExpired:false}`},
+		{"expire the password", map[string]string{"NAME": "builder", "PASSWORDEXPIRED": "true", "PASSWORDNEVEREXPIRES": "false"}, false,
+			"update {FullName:Build Description:CI NeverExpires:false CannotChange:false Disabled:false HomeDir: Script: Profile: Locked:false PasswordExpired:false}|expired true"},
+		{"expiry after the new password", map[string]string{"NAME": "builder", "PASSWORD": "new", "UPDATEPASSWORD": "always", "PASSWORDEXPIRED": "true", "PASSWORDNEVEREXPIRES": "false"}, false,
+			"update {FullName:Build Description:CI NeverExpires:false CannotChange:false Disabled:false HomeDir: Script: Profile: Locked:false PasswordExpired:false}|password|expired true"},
+		{"passwordExpired false on a fresh password", map[string]string{"NAME": "builder", "PASSWORDEXPIRED": "false"}, false, ""},
+		{"accountLocked false on an unlocked account", map[string]string{"NAME": "builder", "ACCOUNTLOCKED": "false"}, false, ""},
+		{"checkOnly expire", map[string]string{"NAME": "builder", "PASSWORDEXPIRED": "true", "PASSWORDNEVEREXPIRES": "false"}, true, ""},
 		{"checkOnly create", map[string]string{"NAME": "svc", "PASSWORD": "x", "GROUPS": "Users"}, true, ""},
 		{"checkOnly update", map[string]string{"NAME": "builder", "ACCOUNTDISABLED": "true", "PASSWORD": "new", "UPDATEPASSWORD": "always"}, true, ""},
 	}
@@ -167,5 +184,29 @@ func TestRunErrors(t *testing.T) {
 				t.Errorf("err %v calls %v, want %q and no change", err, f.calls, want)
 			}
 		})
+	}
+}
+
+func TestUnlockAndClearExpiry(t *testing.T) {
+	task.Out = &bytes.Buffer{}
+	f := newFake()
+	f.u["builder"].a.Locked, f.u["builder"].a.PasswordExpired = true, true
+	open := func() (users, error) { return f, nil }
+	t.Setenv("INPUT_NAME", "builder")
+	if err := run(&task.Run{}, open); err != nil || len(f.calls) > 0 || !f.u["builder"].a.Locked {
+		t.Fatalf("a run without the inputs unlocked: calls %v err %v", f.calls, err)
+	}
+	t.Setenv("INPUT_ACCOUNTLOCKED", "false")
+	t.Setenv("INPUT_PASSWORDEXPIRED", "false")
+	r := &task.Run{}
+	if err := run(r, open); err != nil || !r.Changed || f.u["builder"].a.Locked || f.u["builder"].a.PasswordExpired {
+		t.Fatalf("calls %v err %v account %+v", f.calls, err, f.u["builder"].a)
+	}
+	if want := "update {FullName:Build Description:CI NeverExpires:true CannotChange:false Disabled:false HomeDir: Script: Profile: Locked:false PasswordExpired:true}|expired false"; strings.Join(f.calls, "|") != want {
+		t.Errorf("calls %q, want %q", strings.Join(f.calls, "|"), want)
+	}
+	f.calls = nil
+	if r := (&task.Run{}); run(r, open) != nil || r.Changed || len(f.calls) > 0 {
+		t.Errorf("second run: calls %v", f.calls)
 	}
 }

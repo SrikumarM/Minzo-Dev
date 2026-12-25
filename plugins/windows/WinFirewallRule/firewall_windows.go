@@ -34,13 +34,25 @@ foreach ($x in ($env:MZ_FW_PARAMS | ConvertFrom-Json).psobject.Properties) { $p[
 	findScript = byName + `$r = $rules | ForEach-Object {
   $pf = $_ | Get-NetFirewallPortFilter
   $af = $_ | Get-NetFirewallApplicationFilter
+  $adf = $_ | Get-NetFirewallAddressFilter
+  $sf = $_ | Get-NetFirewallServiceFilter
   [pscustomobject]@{ ID = $_.Name; DisplayName = $_.DisplayName; Enabled = [string]$_.Enabled; Direction = [string]$_.Direction
     Action = [string]$_.Action; Profile = [string]$_.Profile; Description = [string]$_.Description; Protocol = [string]$pf.Protocol
-    LocalPort = @($pf.LocalPort | ForEach-Object { [string]$_ }); RemotePort = @($pf.RemotePort | ForEach-Object { [string]$_ }); Program = [string]$af.Program }
+    LocalPort = @($pf.LocalPort | ForEach-Object { [string]$_ }); RemotePort = @($pf.RemotePort | ForEach-Object { [string]$_ }); Program = [string]$af.Program
+    Group = [string]$_.Group; DisplayGroup = [string]$_.DisplayGroup; Service = [string]$sf.Service
+    LocalAddress = @($adf.LocalAddress | ForEach-Object { [string]$_ }); RemoteAddress = @($adf.RemoteAddress | ForEach-Object { [string]$_ })
+    IcmpType = @($pf.IcmpType | ForEach-Object { [string]$_ }) }
 }
 ConvertTo-Json -InputObject @($r) -Compress -Depth 3`
 	createScript = params + `New-NetFirewallRule @p | Out-Null`
-	updateScript = params + byID + `$rules | Set-NetFirewallRule @p`
+	// Set-NetFirewallRule -Group picks rules by group, so the group is set on the rule's own object and saved from it.
+	updateScript = params + byID + `$g = $null
+if ($p.ContainsKey('Group')) { $g = [string]$p['Group']; $p.Remove('Group') }
+if ($p.Count -gt 0) { $rules | Set-NetFirewallRule @p }
+if ($null -ne $g) {
+` + byID + `  $rules[0].Group = $g
+  $rules[0] | Set-NetFirewallRule
+}`
 	removeScript = byName + `$rules | Remove-NetFirewallRule`
 )
 

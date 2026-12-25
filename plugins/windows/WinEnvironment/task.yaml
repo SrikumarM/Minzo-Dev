@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: f5dee93e-a7a7-4334-aacf-0c970541d835
 name: WinEnvironment
-version: 1.0.2
+version: 1.1.0
 friendlyName: Windows environment variable
 description: Set, extend or remove a lasting environment variable on the agent's machine, changing only what differs.
 category: Deploy
@@ -11,8 +11,7 @@ inputs:
   - name: name
     type: string
     label: Variable name
-    required: true
-    helpMarkDown: Such as JAVA_HOME or Path, matched without case. The change is stored for new processes; the running agent, and so the later steps of this job, keep the old environment until the agent restarts.
+    helpMarkDown: Such as JAVA_HOME or Path, matched without case. Needed unless variables is given. The change is stored for new processes; the running agent, and so the later steps of this job, keep the old environment until the agent restarts.
   - name: value
     type: string
     label: Value
@@ -44,6 +43,10 @@ inputs:
     options:
       add: Add the entries at the end
       remove: Remove the entries
+  - name: variables
+    type: multiLine
+    label: Several variables
+    helpMarkDown: Instead of name and value, several variables in the scope above, one NAME=value per line, such as JAVA_HOME=C:\jdk. NAME= with nothing after it deletes that variable. With the state absent give the names only, one per line, to delete them all. Running programs are told once, after the last change.
   - name: checkOnly
     type: boolean
     label: Check only

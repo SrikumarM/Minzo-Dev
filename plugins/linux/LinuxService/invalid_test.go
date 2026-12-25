@@ -27,6 +27,13 @@ func TestInvalid(t *testing.T) {
 		{"enabled 1", w("ENABLED", "1"), "input enabled"},
 		{"enabled maybe", w("ENABLED", "maybe"), "input enabled"},
 		{"daemonReload 1", w("DAEMONRELOAD", "1"), "input daemonReload"},
+		{"sleep a word", w("SLEEP", "abc"), "input sleep"},
+		{"sleep negative", w("SLEEP", "-1"), "input sleep"},
+		{"sleep too long", w("SLEEP", "86401"), "input sleep"},
+		{"sleep huge", w("SLEEP", strings.Repeat("9", 25)), "input sleep"},
+		{"sleep injection", w("SLEEP", "1;echo INJECTED"), "input sleep"},
+		{"pattern two lines", w("PATTERN", "webd\necho INJECTED"), "input pattern"},
+		{"pattern with a CR", w("PATTERN", "webd\recho INJECTED"), "input pattern"},
 	}
 	cases = append(cases, negtest.Inject("NAME", base, "not valid")...)
 	negtest.Run(t, cases, func(t *testing.T, dir string) (string, negtest.Try) {

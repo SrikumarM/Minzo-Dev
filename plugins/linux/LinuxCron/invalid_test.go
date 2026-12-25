@@ -36,6 +36,7 @@ func TestInvalid(t *testing.T) {
 	base := map[string]string{"NAME": "backup", "JOB": "/bin/backup", "MINUTE": "0", "HOUR": "2", "USER": "root"}
 	w := func(kv ...string) map[string]string { return negtest.With(base, kv...) }
 	inFile := w("CRONFILE", "myapp")
+	envVar := negtest.With(base, "ENV", "true", "NAME", "PATH", "MINUTE", "", "HOUR", "")
 	cases := []negtest.Case{
 		{"name missing", w("NAME", ""), "name is required"},
 		{"name spaces", w("NAME", "   "), "name is required"},
@@ -87,10 +88,21 @@ func TestInvalid(t *testing.T) {
 		{"cronFile folder", negtest.With(inFile, "CRONFILE", "a/b"), "input cronFile"},
 		{"cronFile too long", negtest.With(inFile, "CRONFILE", strings.Repeat("f", 65)), "input cronFile"},
 		{"bad minute in a file", negtest.With(inFile, "MINUTE", "x"), "input minute"},
+		{"backup yes", w("BACKUP", "yes"), "input backup"},
+		{"insertAfter without env", w("INSERTAFTER", "MAILTO"), "input insertAfter"},
+		{"insertBefore without env", w("INSERTBEFORE", "MAILTO"), "input insertBefore"},
+		{"insertAfter a regex", negtest.With(envVar, "INSERTAFTER", ".*"), "input insertAfter"},
+		{"insertBefore with a space", negtest.With(envVar, "INSERTBEFORE", "MAIL TO"), "input insertBefore"},
+		{"insertAfter and insertBefore", negtest.With(envVar, "INSERTAFTER", "MAILTO", "INSERTBEFORE", "MAILTO"), "insertAfter or insertBefore"},
+		{"insertAfter a missing variable", negtest.With(envVar, "INSERTAFTER", "NOPE"), "NOPE"},
+		{"insertBefore a missing variable in a file", negtest.With(envVar, "INSERTBEFORE", "NOPE", "CRONFILE", "myapp"), "NOPE"},
 	}
 	for _, in := range []struct{ name, want string }{{"NAME", "input name"}, {"MINUTE", "input minute"},
 		{"WEEKDAY", "input weekday"}, {"USER", "input user"}, {"CRONFILE", "input cronFile"}, {"SPECIAL", "input special"}} {
 		cases = append(cases, negtest.Inject(in.name, base, in.want)...)
+	}
+	for _, in := range []string{"INSERTAFTER", "INSERTBEFORE"} {
+		cases = append(cases, negtest.Inject(in, envVar, "input insert")...)
 	}
 	negtest.Run(t, cases, prepare)
 }

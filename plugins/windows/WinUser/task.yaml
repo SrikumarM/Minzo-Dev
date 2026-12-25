@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 51d9d1a2-80b9-404f-8e7f-0ef72da41224
 name: WinUser
-version: 1.0.2
+version: 1.1.0
 friendlyName: Windows local user
 description: Create, change or remove a local user account on the agent's machine and its local groups, changing only what differs.
 category: Deploy
@@ -53,6 +53,26 @@ inputs:
     type: boolean
     label: Account disabled
     helpMarkDown: Leave empty to keep the current setting.
+  - name: passwordExpired
+    type: boolean
+    label: Change password at next logon
+    helpMarkDown: True makes the user choose a new password at the next logon; false clears that. It is set after any new password. Not with passwordNeverExpires true. Leave empty to keep the current setting.
+  - name: accountLocked
+    type: boolean
+    label: Account locked
+    helpMarkDown: Only false, which unlocks an account Windows locked after failed logons. Leave empty to keep the lock as it is.
+  - name: homeDirectory
+    type: string
+    label: Home folder
+    helpMarkDown: Optional. The user's home folder, a local path such as C:\Users\svc or a share such as \\fs01\home\svc. Leave empty to keep the current one.
+  - name: loginScript
+    type: string
+    label: Logon script
+    helpMarkDown: Optional. The script run at logon, as a path relative to the machine's logon script folder, such as logon.cmd. Leave empty to keep the current one.
+  - name: profile
+    type: string
+    label: Profile path
+    helpMarkDown: Optional. The folder of the user's profile, such as C:\Profiles\svc or a roaming profile share. Leave empty to keep the current one.
   - name: groups
     type: string
     label: Local groups

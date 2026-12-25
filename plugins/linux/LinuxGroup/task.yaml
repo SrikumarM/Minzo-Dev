@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: dd976565-2a9e-4150-ae64-aee65425ed06
 name: LinuxGroup
-version: 1.0.1
+version: 1.1.0
 friendlyName: Linux group
 description: Create, change the id of, or remove a local group on the agent's machine, changing only what differs.
 category: Deploy
@@ -28,6 +28,29 @@ inputs:
     label: System group
     default: false
     helpMarkDown: Used only when the group is created; it then takes an id from the system range.
+  - name: local
+    type: boolean
+    label: Use the libuser tools
+    default: false
+    helpMarkDown: Use lgroupadd, lgroupmod and lgroupdel, which write only the local files, for a machine whose groups also come from a directory service. Cannot be used with nonUnique, force, gidMin or gidMax.
+  - name: nonUnique
+    type: boolean
+    label: Allow a shared id
+    default: false
+    helpMarkDown: Let the group take a gid that another group already has. Needs gid.
+  - name: force
+    type: boolean
+    label: Force removal
+    default: false
+    helpMarkDown: Used only with state absent; removes the group even when it is the primary group of a user.
+  - name: gidMin
+    type: int
+    label: Lowest id for a new group
+    helpMarkDown: Used only when a new group picks its own id; overrides GID_MIN (SYS_GID_MIN for a system group) of /etc/login.defs for this run.
+  - name: gidMax
+    type: int
+    label: Highest id for a new group
+    helpMarkDown: Used only when a new group picks its own id; overrides GID_MAX (SYS_GID_MAX for a system group) of /etc/login.defs for this run.
   - name: checkOnly
     type: boolean
     label: Check only

@@ -71,6 +71,12 @@ func TestRun(t *testing.T) {
 		{"delete an absent one", map[string]string{"NAME": "NOPE", "STATE": "absent"}, false, nil, false},
 		{"user scope", map[string]string{"NAME": "X", "VALUE": "1", "SCOPE": "user"}, false, fakeEnv{"x": {"1", false}}, true},
 		{"checkOnly", map[string]string{"NAME": "Path", "PATHENTRIES": `C:\new`}, true, nil, true},
+		{"variables set and delete", map[string]string{"VARIABLES": "APP_HOME=C:\\app\r\n\n JAVA_HOME= \nNOPE=\nURL=a=b"}, false,
+			fakeEnv{"app_home": {`C:\app`, false}, "java_home": {value: "gone"}, "url": {"a=b", false}}, true},
+		{"variables already so", map[string]string{"VARIABLES": "java_home=C:\\jdk\nNOPE="}, false, nil, false},
+		{"variables absent", map[string]string{"VARIABLES": "JAVA_HOME\nNOPE\n", "STATE": "absent"}, false, fakeEnv{"java_home": {value: "gone"}}, true},
+		{"variables keep expand", map[string]string{"VARIABLES": "Path=%SystemRoot%", "SCOPE": "user"}, false, fakeEnv{"path": {"%SystemRoot%", true}}, true},
+		{"variables checkOnly", map[string]string{"VARIABLES": "A=1\nB=2"}, true, nil, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

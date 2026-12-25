@@ -41,7 +41,10 @@ func TestInvalid(t *testing.T) {
 		{"follow maybe", w("FOLLOW", "maybe"), "input follow"},
 		{"failIfMissing yes", w("FAILIFMISSING", "yes"), "input failIfMissing"},
 		{"failIfMissing 0", w("FAILIFMISSING", "0"), "input failIfMissing"},
-		{"checksum sha512", w("CHECKSUM", "sha512"), "input checksum"},
+		{"checksum sha3", w("CHECKSUM", "sha3"), "input checksum"},
+		{"getMime yes", w("GETMIME", "yes"), "input getMime"},
+		{"getAttributes 1", w("GETATTRIBUTES", "1"), "input getAttributes"},
+		{"getSelinuxContext maybe", w("GETSELINUXCONTEXT", "maybe"), "input getSelinuxContext"},
 		{"checksum crc32", w("CHECKSUM", "crc32"), "input checksum"},
 		{"checksum two", w("CHECKSUM", "md5,sha1"), "input checksum"},
 		{"checksum true", w("CHECKSUM", "true"), "input checksum"},
@@ -60,6 +63,9 @@ func TestInvalid(t *testing.T) {
 	cases = append(cases, negtest.Inject("CHECKSUM", base, "input checksum")...)
 	cases = append(cases, negtest.Inject("MAXSIZE", base, "input maxSize")...)
 	cases = append(cases, negtest.Inject("FAILIFMISSING", base, "input failIfMissing")...)
+	cases = append(cases, negtest.Inject("GETMIME", base, "input getMime")...)
+	cases = append(cases, negtest.Inject("GETATTRIBUTES", base, "input getAttributes")...)
+	cases = append(cases, negtest.Inject("GETSELINUXCONTEXT", base, "input getSelinuxContext")...)
 	negtest.Run(t, cases, func(t *testing.T, dir string) (string, negtest.Try) {
 		if err := os.WriteFile(filepath.Join(dir, "f"), []byte("a\n"), 0o644); err != nil {
 			t.Fatal(err)

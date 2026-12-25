@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 38920a85-3a82-4764-841b-c5fa31dc8d68
 name: WinWaitFor
-version: 1.0.4
+version: 1.1.0
 friendlyName: Windows wait for a port or file
 description: Wait until a TCP port opens or closes, or a file appears, disappears or holds a pattern, and fail when the timeout passes.
 category: Utility
@@ -24,6 +24,12 @@ inputs:
     options:
       started: Accepts connections
       stopped: Refuses connections
+      drained: Has no open connections
+    helpMarkDown: Drained waits until no connection to this local port of the agent's machine is open or closing, whatever the host input says; connections from the excluded hosts below do not count.
+  - name: excludeHosts
+    type: string
+    label: Hosts to ignore
+    helpMarkDown: Only with port state drained. Host names or IP addresses separated by commas, such as 10.0.0.5, monitor.example.com, whose connections may stay open. Names are resolved once, before the wait.
   - name: path
     type: string
     label: Path
@@ -53,6 +59,11 @@ inputs:
     type: int
     label: Seconds between checks
     default: 1
+  - name: connectTimeout
+    type: int
+    label: Seconds per connection try
+    default: 1
+    helpMarkDown: How long one try to connect to the port may take before it counts as refused.
   - name: checkOnly
     type: boolean
     label: Check only

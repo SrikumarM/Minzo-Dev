@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 991fb97b-a18a-48b7-acce-4766944de6bd
 name: LinuxCron
-version: 1.0.1
+version: 1.1.1
 friendlyName: Linux cron entry
 description: Keep one named cron job or cron variable in a user's crontab or in a file under /etc/cron.d, or remove it.
 category: Deploy
@@ -67,6 +67,19 @@ inputs:
     label: Variable
     default: false
     helpMarkDown: Write the variable line <name>=<job>, such as MAILTO or PATH, instead of a job. A new variable goes at the top, so it applies to every job below it.
+  - name: insertAfter
+    type: string
+    label: Insert after variable
+    helpMarkDown: Only with env, for a variable that is not there yet. Put it right after the line that sets this variable, instead of at the top; the step fails when that variable is not set.
+  - name: insertBefore
+    type: string
+    label: Insert before variable
+    helpMarkDown: Only with env, for a variable that is not there yet. Put it right before the line that sets this variable (and that line's entry comment). Set insertAfter or insertBefore, not both.
+  - name: backup
+    type: boolean
+    label: Back up first
+    default: false
+    helpMarkDown: Before a change, save the old entries. A crontab goes to a private temporary file, a file in /etc/cron.d to <file>.<time>~ beside it. The backupFile output names the copy.
   - name: state
     type: pickList
     label: State
@@ -82,6 +95,7 @@ inputs:
     helpMarkDown: Report what would change and change nothing.
 outputs:
   - name: changed
+  - name: backupFile
 execution:
   process:
     target: bin/task

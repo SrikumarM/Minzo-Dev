@@ -22,7 +22,7 @@ func command(name string, args ...string) error {
 	var ee *exec.ExitError
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
-		return fmt.Errorf("%s is not on PATH: LinuxGroup needs the shadow tools groupadd, groupmod and groupdel (the passwd package on Debian, shadow on Alpine)", name)
+		return fmt.Errorf("%s is not on PATH: LinuxGroup needs the shadow tools groupadd, groupmod and groupdel (the passwd package on Debian, shadow on Alpine), or with local the libuser tools lgroupadd, lgroupmod and lgroupdel (the libuser package)", name)
 	case errors.As(err, &ee):
 		return fmt.Errorf("%s %s: %s", name, strings.Join(args, " "), strings.TrimSpace(string(out)))
 	}

@@ -21,6 +21,8 @@ func TestInvalid(t *testing.T) {
 		{"neither port nor path", p("PORT", ""), "either the input port or the input path"},
 		{"port and path", p("PATH", "{dir}/f"), "either the input port or the input path"},
 		{"port 0", p("PORT", "0"), "between 1 and 65535"},
+		{"timeout too big", p("TIMEOUT", "10000000000"), "more than 2147483647"},
+		{"delay too big", p("DELAY", "10000000000"), "more than 2147483647"},
 		{"port 65536", p("PORT", "65536"), "between 1 and 65535"},
 		{"port -1", p("PORT", "-1"), "between 1 and 65535"},
 		{"port 80-", p("PORT", "80-"), "input port"},
@@ -48,11 +50,21 @@ func TestInvalid(t *testing.T) {
 		{"path the working folder, relative", f("PATH", "."), "absolute path"},
 		{"path dot dot", f("PATH", ".."), "absolute path"},
 		{"path with a dot dot part", f("PATH", "{wd}/../../f"), "without .. parts"},
+		{"connectTimeout 0", p("CONNECTTIMEOUT", "0"), "input connectTimeout"},
+		{"connectTimeout a word", p("CONNECTTIMEOUT", "abc"), "input connectTimeout"},
+		{"connectTimeout 25 digits", p("CONNECTTIMEOUT", strings.Repeat("9", 25)), "input connectTimeout"},
+		{"excludeHosts without drained", p("EXCLUDEHOSTS", "10.0.0.1"), "need port state drained"},
+		{"activeConnectionStates without drained", p("ACTIVECONNECTIONSTATES", "LISTEN"), "need port state drained"},
+		{"excludeHosts with a space", p("PORTSTATE", "drained", "EXCLUDEHOSTS", "my host"), "input excludeHosts"},
+		{"excludeHosts a URL", p("PORTSTATE", "drained", "EXCLUDEHOSTS", "10.0.0.1,http://x"), "input excludeHosts"},
+		{"activeConnectionStates unknown", p("PORTSTATE", "drained", "ACTIVECONNECTIONSTATES", "OPEN"), "input activeConnectionStates"},
+		{"activeConnectionStates injection", p("PORTSTATE", "drained", "ACTIVECONNECTIONSTATES", "LISTEN;echo INJECTED"), "input activeConnectionStates"},
 	}
 	for _, x := range negtest.Injections {
 		cases = append(cases, negtest.Case{"PORT " + x[0], p("PORT", x[1]), "input port"})
 		cases = append(cases, negtest.Case{"HOST " + x[0], p("HOST", x[1]), "input host"})
 		cases = append(cases, negtest.Case{"PATH " + x[0], f("PATH", x[1]), "absolute path"})
+		cases = append(cases, negtest.Case{"EXCLUDEHOSTS " + x[0], p("PORTSTATE", "drained", "EXCLUDEHOSTS", x[1]), "input excludeHosts"})
 	}
 	negtest.Run(t, cases, func(t *testing.T, dir string) (string, negtest.Try) {
 		unit = 10 * time.Millisecond

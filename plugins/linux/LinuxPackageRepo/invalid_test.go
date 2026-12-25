@@ -88,3 +88,13 @@ func TestInvalid(t *testing.T) {
 		})
 	}
 }
+
+// A URL that fails to parse, or has no scheme, is refused without showing a password it holds.
+func TestURLErrorHidesPassword(t *testing.T) {
+	for _, v := range []string{"//user:s3cretpw@host/x", "https://u:s3cretpw@x/%zz"} {
+		err := checkURL("uri", v)
+		if err == nil || strings.Contains(err.Error(), "s3cretpw") {
+			t.Errorf("checkURL(%q) = %v", v, err)
+		}
+	}
+}

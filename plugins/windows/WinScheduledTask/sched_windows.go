@@ -26,13 +26,28 @@ const (
 	missing = "[System.IO.FileNotFoundException], [System.IO.DirectoryNotFoundException]"
 
 	// A missing task writes nothing. No return: that would end the script with the caught error's exit code.
+	// props copies the plain properties of a COM object, empty ones too, so what is read back has the names Save writes.
 	getScript = connect + `$t = $null
 try { $t = $s.GetFolder($env:MZ_ST_FOLDER).GetTask($env:MZ_ST_NAME) } catch ` + missing + ` { }
 if ($t) {
-  $p = $t.Definition.Principal
-  ConvertTo-Json -Compress -InputObject @{ Xml = $t.Xml; User = [string]$p.UserId; LogonType = [int]$p.LogonType; RunLevel = [int]$p.RunLevel }
+  $props = { param($o) $h = @{}
+    foreach ($q in $o.PSObject.Properties) {
+      try { $v = $q.Value } catch { continue }
+      if ($q.Name -ne 'XmlText' -and ($null -eq $v -or $v -is [string] -or $v -is [ValueType])) { $h[$q.Name] = $v }
+    }
+    $h }
+  $d = $t.Definition
+  $p = $d.Principal
+  $g = [string]$p.GroupId
+  if ($g -like 'S-1-*') { try { $g = (New-Object System.Security.Principal.SecurityIdentifier $g).Translate([System.Security.Principal.NTAccount]).Value } catch { } }
+  $acts = @(foreach ($a in $d.Actions) { @{ Type = [int]$a.Type; Command = [string]$a.Path; Arguments = [string]$a.Arguments; WorkingDirectory = [string]$a.WorkingDirectory } })
+  $trigs = @(foreach ($r in $d.Triggers) { $h = & $props $r; $h.Repetition = & $props $r.Repetition; $h })
+  ConvertTo-Json -Compress -Depth 5 -InputObject @{ User = [string]$p.UserId; Group = $g; DisplayName = [string]$p.DisplayName
+    LogonType = [int]$p.LogonType; RunLevel = [int]$p.RunLevel; Actions = $acts; Triggers = $trigs
+    Settings = & $props $d.Settings; Info = & $props $d.RegistrationInfo }
 }`
 
+	// Settings, Info and trigger property names come from the task's own tables, never from an input.
 	saveScript = connect + `$c = $env:MZ_ST_CHANGE | ConvertFrom-Json
 if ($env:MZ_ST_CREATE -eq '1') {
   $f = $s.GetFolder('\')
@@ -40,33 +55,51 @@ if ($env:MZ_ST_CREATE -eq '1') {
     try { $f = $f.GetFolder($n) } catch ` + missing + ` { $f = $f.CreateFolder($n) }
   }
   $d = $s.NewTask(0)
-  # A task made here also runs on a laptop on battery.
+  # A task made here also runs on a laptop on battery, unless the inputs say otherwise below.
   $d.Settings.DisallowStartIfOnBatteries = $false
   $d.Settings.StopIfGoingOnBatteries = $false
 } else {
   $f = $s.GetFolder($env:MZ_ST_FOLDER)
   $d = $f.GetTask($env:MZ_ST_NAME).Definition
 }
-if ($c.Action) {
+if ($c.Actions) {
   $d.Actions.Clear()
-  $a = $d.Actions.Create(0)
-  $a.Path = $c.Action.Command
-  $a.Arguments = $c.Action.Arguments
-  $a.WorkingDirectory = $c.Action.WorkingDirectory
+  foreach ($w in $c.Actions) {
+    $a = $d.Actions.Create(0)
+    $a.Path = $w.Command
+    $a.Arguments = $w.Arguments
+    $a.WorkingDirectory = $w.WorkingDirectory
+  }
 }
-if ($c.Trigger) {
+if ($null -ne $c.Triggers) {
   $d.Triggers.Clear()
-  $t = $d.Triggers.Create([int]$c.Trigger.Type)
-  if ($c.Trigger.Start) { $t.StartBoundary = $c.Trigger.Start }
-  if ($c.Trigger.Type -eq 2) { $t.DaysInterval = 1 }
-  if ($c.Trigger.Type -eq 3) { $t.DaysOfWeek = [int]$c.Trigger.Days; $t.WeeksInterval = 1 }
+  foreach ($w in $c.Triggers) {
+    $t = $d.Triggers.Create([int]$w.Type)
+    foreach ($q in $w.PSObject.Properties) { if ($q.Name -ne 'Type' -and $q.Name -ne 'Repetition') { $t.($q.Name) = $q.Value } }
+    if ($w.Repetition) { foreach ($q in $w.Repetition.PSObject.Properties) { $t.Repetition.($q.Name) = $q.Value } }
+  }
 }
-if ($c.User) { $d.Principal.UserId = $c.User; $d.Principal.LogonType = [int]$c.LogonType }
-if ($null -ne $c.RunLevel) { $d.Principal.RunLevel = [int]$c.RunLevel }
-if ($null -ne $c.Enabled) { $d.Settings.Enabled = [bool]$c.Enabled }
-if ($null -ne $c.Description) { $d.RegistrationInfo.Description = $c.Description }
+if ($c.Settings) { foreach ($q in $c.Settings.PSObject.Properties) { $d.Settings.($q.Name) = $q.Value } }
+if ($c.Info) { foreach ($q in $c.Info.PSObject.Properties) { $d.RegistrationInfo.($q.Name) = $q.Value } }
+# RegisterTaskDefinition takes the account, or for a group logon the group, and the logon type.
 $u = $null
 if ($d.Principal.UserId) { $u = $d.Principal.UserId }
+if ($d.Principal.LogonType -eq 4) { $u = $d.Principal.GroupId }
+# A principal holds an account or a group, not both, so switching clears the other.
+if ($c.User) {
+  $u = $c.User
+  if ($d.Principal.GroupId) { $d.Principal.GroupId = '' }
+  $d.Principal.UserId = $c.User
+  $d.Principal.LogonType = [int]$c.LogonType
+}
+if ($c.Group) {
+  $u = $c.Group
+  if ($d.Principal.UserId) { $d.Principal.UserId = '' }
+  $d.Principal.GroupId = $c.Group
+  $d.Principal.LogonType = 4
+}
+if ($null -ne $c.DisplayName) { $d.Principal.DisplayName = $c.DisplayName }
+if ($null -ne $c.RunLevel) { $d.Principal.RunLevel = [int]$c.RunLevel }
 $pw = $null
 if ($env:MZ_ST_PASSWORD) { $pw = $env:MZ_ST_PASSWORD }
 $f.RegisterTaskDefinition($env:MZ_ST_NAME, $d, 6, $u, $pw, $d.Principal.LogonType) | Out-Null`

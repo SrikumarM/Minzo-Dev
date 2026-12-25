@@ -13,3 +13,7 @@ import (
 func open(string, time.Duration, bool) (service, error) {
 	return nil, errors.New("WinService runs on Windows agents only")
 }
+
+func create(string, config, string, string) error {
+	return errors.New("WinService runs on Windows agents only")
+}

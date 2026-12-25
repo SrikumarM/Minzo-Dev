@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: fc32b167-3d91-4d0e-a580-362a6847b4cc
 name: WinRegistry
-version: 1.0.2
+version: 1.1.0
 friendlyName: Windows registry
 description: Create, set or delete a registry key or value on the agent's machine, changing only what differs.
 category: Deploy
@@ -46,6 +46,15 @@ inputs:
     label: Delete subkeys too
     default: false
     helpMarkDown: Needed to delete a key that has subkeys. Without it such a key is kept and the step fails.
+  - name: deleteKey
+    type: boolean
+    label: Delete the key
+    default: true
+    helpMarkDown: With the state absent and no value name, true deletes the key (and needs deleteKeyRecursive for one with subkeys); false keeps the key and only empties its (Default) value.
+  - name: hive
+    type: string
+    label: Hive file
+    helpMarkDown: Optional. A registry hive file to work in, such as C:\Users\Default\NTUSER.DAT. It is loaded at HKLM\MinzoHive for the step, also in check only, and unloaded at the end, so the path must start with HKLM:\MinzoHive, such as HKLM:\MinzoHive\Software\App. Needs an agent running as administrator; a hive in use, such as a signed-in user's profile, cannot be loaded.
   - name: view
     type: pickList
     label: Registry view

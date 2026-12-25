@@ -31,16 +31,45 @@ func run(r *task.Run, root string, cmd runner) error {
 	if err != nil {
 		return err
 	}
-	gid, err := task.Int("gid", -1)
+	gid, err := idInput("gid")
 	if err != nil {
 		return err
-	}
-	if task.Input("gid") != "" && gid < 0 {
-		return fmt.Errorf("the input gid is %d, not 0 or more", gid)
 	}
 	system, _, err := task.Bool("system")
 	if err != nil {
 		return err
+	}
+	local, _, err := task.Bool("local")
+	if err != nil {
+		return err
+	}
+	nonUnique, _, err := task.Bool("nonUnique")
+	if err != nil {
+		return err
+	}
+	force, _, err := task.Bool("force")
+	if err != nil {
+		return err
+	}
+	gidMin, err := idInput("gidMin")
+	if err != nil {
+		return err
+	}
+	gidMax, err := idInput("gidMax")
+	if err != nil {
+		return err
+	}
+	switch {
+	case gidMin >= 0 && gidMax >= 0 && gidMin > gidMax:
+		return fmt.Errorf("the input gidMin (%d) is more than gidMax (%d)", gidMin, gidMax)
+	case nonUnique && gid < 0:
+		return fmt.Errorf("the input nonUnique needs the input gid")
+	case local && (nonUnique || force || gidMin >= 0 || gidMax >= 0):
+		return fmt.Errorf("the input local uses the libuser tools, which have no nonUnique, force, gidMin or gidMax")
+	}
+	add, mod, del := "groupadd", "groupmod", "groupdel"
+	if local {
+		add, mod, del = "lgroupadd", "lgroupmod", "lgroupdel"
 	}
 
 	// shortcut: reads the local /etc/group only, so LDAP or NIS groups count as missing; use getent if those are needed.
@@ -53,24 +82,53 @@ func run(r *task.Run, root string, cmd runner) error {
 			task.Log("Group %s does not exist", name)
 			return nil
 		}
-		return r.Change("remove group "+name, func() error { return cmd("groupdel", "--", name) })
+		args := []string{}
+		if force {
+			args = append(args, "-f") // also when it is a user's primary group
+		}
+		return r.Change("remove group "+name, func() error { return cmd(del, append(args, "--", name)...) })
+	}
+	unique := []string{}
+	if nonUnique {
+		unique = append(unique, "-o")
 	}
 	if !found {
 		args := []string{}
 		if gid >= 0 {
-			args = append(args, "-g", strconv.Itoa(gid))
+			args = append(append(args, "-g", strconv.Itoa(gid)), unique...)
 		}
 		if system {
 			args = append(args, "-r")
 		}
-		return r.Change("create group "+name, func() error { return cmd("groupadd", append(args, "--", name)...) })
+		// The range overrides login.defs for this run; a system group draws from the SYS_ range.
+		prefix := ""
+		if system {
+			prefix = "SYS_"
+		}
+		if gidMin >= 0 {
+			args = append(args, "-K", prefix+"GID_MIN="+strconv.Itoa(gidMin))
+		}
+		if gidMax >= 0 {
+			args = append(args, "-K", prefix+"GID_MAX="+strconv.Itoa(gidMax))
+		}
+		return r.Change("create group "+name, func() error { return cmd(add, append(args, "--", name)...) })
 	}
 	task.Log("Group %s exists with id %d", name, cur)
 	if gid >= 0 && gid != cur {
+		args := append(append([]string{"-g", strconv.Itoa(gid)}, unique...), "--", name)
 		return r.Change(fmt.Sprintf("change the id of group %s from %d to %d", name, cur, gid),
-			func() error { return cmd("groupmod", "-g", strconv.Itoa(gid), "--", name) })
+			func() error { return cmd(mod, args...) })
 	}
 	return nil
+}
+
+// idInput reads an optional id input: -1 when empty, else 0 or more.
+func idInput(name string) (int, error) {
+	n, err := task.Int(name, -1)
+	if err == nil && task.Input(name) != "" && n < 0 {
+		err = fmt.Errorf("the input %s is %d, not 0 or more", name, n)
+	}
+	return n, err
 }
 
 // lookup finds the group's id in root/etc/group.

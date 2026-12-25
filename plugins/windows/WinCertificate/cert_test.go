@@ -59,13 +59,14 @@ func (f *fakeSys) Open(location, name string, write bool) (store, error) {
 	if f.stores[key] == nil {
 		f.stores[key] = map[string]bool{}
 	}
-	return &fakeStore{f: f, certs: f.stores[key], write: write}, nil
+	return &fakeStore{f: f, certs: f.stores[key], write: write, machine: location != "CurrentUser"}, nil
 }
 
 type fakeStore struct {
-	f     *fakeSys
-	certs map[string]bool
-	write bool
+	f       *fakeSys
+	certs   map[string]bool
+	write   bool
+	machine bool // the store's default key store is the machine's
 }
 
 func (s *fakeStore) Find(thumb []byte) (bool, bool, error) {
@@ -84,9 +85,13 @@ func (s *fakeStore) AddCert(der []byte) error {
 	s.certs[showThumb(thumbOf(der))] = false
 	return s.record("add " + showThumb(thumbOf(der)))
 }
-func (s *fakeStore) ImportPFX(data []byte, password string, thumb []byte, exportable bool) error {
+func (s *fakeStore) ImportPFX(data []byte, password string, thumb []byte, exportable, machineKey bool) error {
 	s.certs[showThumb(thumb)] = true
-	return s.record("import " + showThumb(thumb) + map[bool]string{true: " exportable", false: ""}[exportable])
+	keys := ""
+	if machineKey != s.machine {
+		keys = map[bool]string{true: " machine-key", false: " user-key"}[machineKey]
+	}
+	return s.record("import " + showThumb(thumb) + map[bool]string{true: " exportable", false: ""}[exportable] + keys)
 }
 func (s *fakeStore) Delete(thumb []byte) error {
 	delete(s.certs, showThumb(thumb))
@@ -154,7 +159,8 @@ func write(t testing.TB, dir, name string, data []byte) string {
 
 func setInputs(t *testing.T, in map[string]string) {
 	t.Helper()
-	for _, k := range []string{"path", "password", "thumbprint", "storeLocation", "storeName", "keyExportable", "state"} {
+	for _, k := range []string{"path", "password", "thumbprint", "storeLocation", "storeName", "keyExportable", "state",
+		"storeType", "serviceName", "keyStorage", "fileType"} {
 		t.Setenv("INPUT_"+task.EnvName(k), in[k])
 	}
 }
@@ -197,7 +203,7 @@ func TestFixtureThumbprint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := parseCertFile(p, data)
+		c, err := parseCertFile(p, "auto", data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -423,5 +429,69 @@ func TestNULPassword(t *testing.T) {
 	}
 	if err := checkPassword("p;a$s`s"); err != nil {
 		t.Errorf("a plain password: %v", err)
+	}
+}
+
+func TestKeyStorage(t *testing.T) {
+	ca, caKey := makeCert(t, "Minzo CA", true, time.Now().Add(time.Hour), nil, nil)
+	leaf, _ := makeCert(t, "minzo.test", false, time.Now().Add(time.Hour), ca, caKey)
+	lt := showThumb(thumbOf(leaf.Raw))
+	for _, c := range []struct{ location, keyStorage, want string }{
+		{"LocalMachine", "", "import " + lt},
+		{"LocalMachine", "default", "import " + lt},
+		{"LocalMachine", "user", "import " + lt + " user-key"},
+		{"CurrentUser", "machine", "import " + lt + " machine-key"},
+		{"CurrentUser", "user", "import " + lt},
+	} {
+		f := newFake()
+		p := pfxFixture(t, f, "pw", pfxCert{leaf.Raw, true})
+		if _, changed, err := runTwice(t, f, map[string]string{"path": p, "password": "pw", "storeLocation": c.location, "keyStorage": c.keyStorage}, false); err != nil || !changed {
+			t.Fatalf("%+v: changed %v err %v", c, changed, err)
+		}
+		if got := strings.Join(f.calls, "|"); got != c.want {
+			t.Errorf("%+v: calls %q", c, got)
+		}
+	}
+}
+
+func TestServiceStore(t *testing.T) {
+	f := newFake()
+	_, changed, err := runTwice(t, f, map[string]string{"path": fixtureCer(t), "storeType": "service", "serviceName": "W3SVC", "storeLocation": "LocalMachine"}, false)
+	if err != nil || !changed || strings.Join(f.calls, "|") != "add "+fixtureThumb {
+		t.Fatalf("changed %v err %v calls %q", changed, err, f.calls)
+	}
+	if !f.stores[`Service\W3SVC\My`][fixtureThumb] && f.stores[`Service\W3SVC\My`] == nil {
+		t.Errorf("not in the service store: %v", f.opens)
+	}
+	if _, ok := f.stores[`Service\W3SVC\My`][fixtureThumb]; !ok {
+		t.Errorf("stores %v", f.stores)
+	}
+}
+
+func TestFileType(t *testing.T) {
+	data, _ := os.ReadFile(fixturePEM(t))
+	b, _ := pem.Decode(data)
+	dir := t.TempDir()
+	noExtDER, noExtPEM := write(t, dir, "secure-file-1", b.Bytes), write(t, dir, "secure-file-2", data)
+	for _, c := range []struct{ path, fileType, wantErr string }{
+		{noExtDER, "der", ""}, {noExtPEM, "pem", ""}, {noExtDER, "", "set the input fileType"},
+		{noExtDER, "pem", "not a PEM file"}, {noExtPEM, "der", "not a DER file"},
+	} {
+		f := newFake()
+		_, _, err := runTwice(t, f, map[string]string{"path": c.path, "fileType": c.fileType}, false)
+		if c.wantErr == "" && (err != nil || strings.Join(f.calls, "|") != "add "+fixtureThumb) || c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)) {
+			t.Errorf("%+v: err %v calls %q", c, err, f.calls)
+		}
+	}
+	// pkcs12 reads a pfx under any name.
+	leaf, _ := makeCert(t, "minzo.test", false, time.Now().Add(time.Hour), nil, nil)
+	f := newFake()
+	p := pfxFixture(t, f, "pw", pfxCert{leaf.Raw, true})
+	other := filepath.Join(filepath.Dir(p), "secure-file-3")
+	if err := os.Rename(p, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, changed, err := runTwice(t, f, map[string]string{"path": other, "password": "pw", "fileType": "pkcs12"}, false); err != nil || !changed {
+		t.Errorf("pkcs12 without an extension: changed %v err %v", changed, err)
 	}
 }

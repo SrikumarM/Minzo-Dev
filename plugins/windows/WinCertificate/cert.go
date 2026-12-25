@@ -32,7 +32,8 @@ type pfxCert struct {
 type system interface {
 	// ReadPFX decodes a pfx in memory only, keeping none of its keys on the machine.
 	ReadPFX(data []byte, password string) ([]pfxCert, error)
-	// Open opens a system store such as LocalMachine\My; write asks for the rights to change it.
+	// Open opens a system store such as LocalMachine\My, or with location Service a service's store such as
+	// W3SVC\My; write asks for the rights to change it.
 	Open(location, name string, write bool) (store, error)
 }
 
@@ -41,8 +42,9 @@ type store interface {
 	// Find reports whether the certificate is in the store, and whether a private key is linked to it.
 	Find(thumb []byte) (found, hasKey bool, err error)
 	AddCert(der []byte) error
-	// ImportPFX imports the certificate thumb of the pfx with its private key.
-	ImportPFX(data []byte, password string, thumb []byte, exportable bool) error
+	// ImportPFX imports the certificate thumb of the pfx with its private key, kept in the machine's key store
+	// when machineKey is true, else in the agent user's.
+	ImportPFX(data []byte, password string, thumb []byte, exportable, machineKey bool) error
 	Delete(thumb []byte) error
 	Close()
 }
@@ -54,9 +56,19 @@ var certExt = map[string]bool{".cer": true, ".crt": true, ".pem": true}
 type inputs struct {
 	path, password    string
 	thumb             []byte // nil when the thumbprint input is empty
-	location, name    string
+	location, name    string // location Service: name is <service>\<store>
 	exportable, isPFX bool
 	present           bool
+	machineKey        bool
+	fileType          string // auto, der, pem or pkcs12
+}
+
+// checkService accepts a Windows service's short name, as sc.exe and the Services console list it.
+func checkService(v string) error {
+	if v == "" || len(v) > 256 || strings.ContainsAny(v, `\/`) || strings.HasPrefix(v, "-") || check.Line("serviceName", v) != nil {
+		return fmt.Errorf("the input serviceName is %q; give the short name of a service, such as W3SVC, at most 256 characters, without \\ or /", v)
+	}
+	return nil
 }
 
 // readInputs checks every input; it reads no file and opens no store.
@@ -87,6 +99,33 @@ func readInputs() (inputs, error) {
 	if in.name == "" {
 		in.name = "My"
 	}
+	storeType, err := task.Choice("storeType", "system", "service")
+	if err != nil {
+		return in, err
+	}
+	svc := task.Input("serviceName")
+	switch {
+	case storeType == "service" && in.location != "LocalMachine":
+		return in, fmt.Errorf("the input storeLocation %s does not go with storeType service: a service's store is on the machine", in.location)
+	case storeType == "service":
+		if err := checkService(svc); err != nil {
+			return in, err
+		}
+		in.location, in.name = "Service", svc+`\`+in.name
+	case svc != "":
+		return in, fmt.Errorf("the input serviceName needs storeType service")
+	}
+	keyStorage, err := task.Choice("keyStorage", "default", "machine", "user")
+	if err != nil {
+		return in, err
+	}
+	in.machineKey = keyStorage == "machine" || (keyStorage == "" || keyStorage == "default") && in.location != "CurrentUser"
+	if in.fileType, err = task.Choice("fileType", "auto", "der", "pem", "pkcs12"); err != nil {
+		return in, err
+	}
+	if in.fileType == "" {
+		in.fileType = "auto"
+	}
 	if in.exportable, _, err = task.Bool("keyExportable"); err != nil {
 		return in, err
 	}
@@ -101,10 +140,10 @@ func readInputs() (inputs, error) {
 			return in, err
 		}
 		ext := strings.ToLower(filepath.Ext(in.path))
-		if !pfxExt[ext] && !certExt[ext] {
-			return in, fmt.Errorf("the input path is %q; give a .pfx, .p12, .cer, .crt or .pem file", in.path)
+		if in.fileType == "auto" && !pfxExt[ext] && !certExt[ext] {
+			return in, fmt.Errorf("the input path is %q; give a .pfx, .p12, .cer, .crt or .pem file, or set the input fileType", in.path)
 		}
-		in.isPFX = pfxExt[ext]
+		in.isPFX = pfxExt[ext] && in.fileType == "auto" || in.fileType == "pkcs12"
 	}
 	switch {
 	case in.present && in.path == "":
@@ -115,6 +154,10 @@ func readInputs() (inputs, error) {
 		return in, fmt.Errorf("the input password applies only to a .pfx or .p12 file given in path")
 	case in.exportable && (!in.isPFX || !in.present):
 		return in, fmt.Errorf("the input keyExportable applies only to importing a .pfx or .p12 file with the state present")
+	case keyStorage != "" && keyStorage != "default" && (!in.isPFX || !in.present):
+		return in, fmt.Errorf("the input keyStorage applies only to importing a .pfx or .p12 file with the state present")
+	case in.fileType != "auto" && in.path == "":
+		return in, fmt.Errorf("the input fileType needs the input path")
 	}
 	return in, nil
 }
@@ -176,9 +219,13 @@ func readFile(p string) ([]byte, error) {
 	return data, nil
 }
 
-// parseCertFile reads one certificate from a DER or PEM file.
-func parseCertFile(p string, data []byte) (*x509.Certificate, error) {
-	if !bytes.Contains(data, []byte("-----BEGIN")) {
+// parseCertFile reads one certificate from a DER or PEM file; fileType der or pem allows that one only.
+func parseCertFile(p, fileType string, data []byte) (*x509.Certificate, error) {
+	isPEM := bytes.Contains(data, []byte("-----BEGIN"))
+	if fileType == "der" && isPEM || fileType == "pem" && !isPEM {
+		return nil, fmt.Errorf("the input path %s is not a %s file, as the input fileType says", p, strings.ToUpper(fileType))
+	}
+	if !isPEM {
 		c, err := x509.ParseCertificate(data)
 		if err != nil {
 			return nil, fmt.Errorf("the input path %s is not a DER or PEM certificate: %v", p, err)
@@ -280,7 +327,7 @@ func run(r *task.Run, sys system) error {
 				return fmt.Errorf("the input path: %w", err)
 			}
 			others = len(certs) - 1
-		} else if cert, err = parseCertFile(in.path, data); err != nil {
+		} else if cert, err = parseCertFile(in.path, in.fileType, data); err != nil {
 			return err
 		}
 		ft := thumbOf(cert.Raw)
@@ -346,7 +393,7 @@ func apply(r *task.Run, sys system, in inputs, thumb []byte, label string, cert 
 	}
 	if hasKey {
 		return change("import "+label+" with its private key into "+where, func(w store) error {
-			return w.ImportPFX(data, in.password, thumb, in.exportable)
+			return w.ImportPFX(data, in.password, thumb, in.exportable, in.machineKey)
 		})
 	}
 	return change("import "+label+" into "+where, func(w store) error { return w.AddCert(cert.Raw) })

@@ -158,12 +158,14 @@ func apt(s sys, name string, present, enabled bool) (map[string][]byte, error) {
 func checkURL(in, v string) error {
 	u, err := url.Parse(v)
 	switch {
-	case err != nil || u.Scheme == "":
-		return fmt.Errorf("the input %s %q is not a URL such as https://repo.example.com/path", in, v)
+	case err != nil: // the value is not shown: it may hold a password
+		return fmt.Errorf("the input %s is not a URL such as https://repo.example.com/path", in)
+	case u.Scheme == "":
+		return fmt.Errorf("the input %s %q is not a URL such as https://repo.example.com/path", in, u.Redacted())
 	case u.User != nil:
 		return fmt.Errorf("the input %s must not hold a user name or password", in)
 	case in == "keyUrl" && (u.Scheme != "https" || u.Host == ""):
-		return fmt.Errorf("the input keyUrl must be an https URL with a host, not %q", v)
+		return fmt.Errorf("the input keyUrl must be an https URL with a host, not %q", u.Redacted())
 	}
 	return nil
 }

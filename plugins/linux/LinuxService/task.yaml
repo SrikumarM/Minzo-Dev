@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 4a51a097-4bf6-41d3-aa93-03aeb66c18f4
 name: LinuxService
-version: 1.0.2
+version: 1.1.0
 friendlyName: Linux service (systemd)
 description: Start, stop, restart, reload, enable or disable a systemd unit on the agent's machine, changing only what differs.
 category: Deploy
@@ -30,6 +30,14 @@ inputs:
     type: boolean
     label: Reload systemd's unit files first
     default: false
+  - name: sleep
+    type: int
+    label: Seconds between stop and start
+    helpMarkDown: Used only with state restarted. More than 0 stops the unit, waits this many seconds (at most 86400) and starts it, in place of one restart.
+  - name: pattern
+    type: string
+    label: Process pattern
+    helpMarkDown: Decide whether the service runs by looking for this text in the command lines of the running processes, in place of the unit's active state. For a unit whose state does not show whether its program runs.
   - name: checkOnly
     type: boolean
     label: Check only

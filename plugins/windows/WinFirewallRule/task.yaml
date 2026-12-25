@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: c086547e-c86c-4885-8909-60451a3f5168
 name: WinFirewallRule
-version: 1.0.2
+version: 1.1.0
 friendlyName: Windows firewall rule
 description: Create, update or remove a Windows Defender Firewall rule on the agent's machine, changing only the settings that differ.
 category: Deploy
@@ -47,7 +47,9 @@ inputs:
       tcp: TCP
       udp: UDP
       any: Any
-    helpMarkDown: Leave empty to keep what the rule has, or Any when creating it. Ports need TCP or UDP set here.
+      icmpv4: ICMPv4
+      icmpv6: ICMPv6
+    helpMarkDown: Leave empty to keep what the rule has, or Any when creating it. Ports need TCP or UDP set here; ICMP types need ICMPv4 or ICMPv6.
   - name: localPort
     type: string
     label: Local ports
@@ -56,6 +58,26 @@ inputs:
     type: string
     label: Remote ports
     helpMarkDown: Optional. Written as the local ports. Leave empty to keep what the rule has.
+  - name: localIp
+    type: string
+    label: Local addresses
+    helpMarkDown: Optional. The addresses of this machine the rule applies to, separated by commas. Each is an address, a network such as 10.0.0.0/8 or 10.0.0.0/255.0.0.0, a range such as 10.0.0.1-10.0.0.9, or a keyword such as LocalSubnet; any on its own for every address. Leave empty to keep what the rule has.
+  - name: remoteIp
+    type: string
+    label: Remote addresses
+    helpMarkDown: Optional. The addresses of the other side, written as the local addresses, with the keywords DNS, DHCP, WINS, DefaultGateway, Internet and Intranet too. Leave empty to keep what the rule has.
+  - name: icmpTypeCode
+    type: string
+    label: ICMP types
+    helpMarkDown: Optional, with protocol ICMPv4 or ICMPv6. ICMP types separated by commas, each a type such as 8 (echo request), type:code such as 3:4, or type:* for every code; any for all. Leave empty to keep what the rule has.
+  - name: service
+    type: string
+    label: Service
+    helpMarkDown: Optional. The short name of the Windows service the rule applies to, such as W3SVC, or any. Leave empty to keep what the rule has.
+  - name: group
+    type: string
+    label: Group
+    helpMarkDown: Optional. The group the rule is listed under in the firewall console, such as Minzo apps. Leave empty to keep the rule's group.
   - name: program
     type: string
     label: Program

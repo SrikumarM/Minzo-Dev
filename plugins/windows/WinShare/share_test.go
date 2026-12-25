@@ -38,15 +38,26 @@ func (f *fake) Create(p map[string]any) error {
 	f.calls = append(f.calls, "create "+show(p))
 	return nil
 }
-func (f *fake) Set(n string, p map[string]any) error {
-	f.calls = append(f.calls, "set "+n+" "+show(p))
+func (f *fake) Set(n, scope string, p map[string]any) error {
+	f.calls = append(f.calls, "set "+n+at(scope)+" "+show(p))
 	return nil
 }
-func (f *fake) Access(n, op, sid, right string) error {
-	f.calls = append(f.calls, strings.TrimSpace(fmt.Sprintf("%s %s %s", op, sid, right)))
+func (f *fake) Access(n, scope, op, sid, right string) error {
+	f.calls = append(f.calls, strings.TrimSpace(fmt.Sprintf("%s %s %s", op, sid, right))+at(scope))
 	return nil
 }
-func (f *fake) Remove(n string) error { f.calls = append(f.calls, "remove "+n); return nil }
+func (f *fake) Remove(n, scope string) error {
+	f.calls = append(f.calls, "remove "+n+at(scope))
+	return nil
+}
+
+// at marks a call made with a scope.
+func at(scope string) string {
+	if scope == "" {
+		return ""
+	}
+	return "@" + scope
+}
 
 // show writes params in a stable order.
 func show(p map[string]any) string {
@@ -106,6 +117,29 @@ func TestRun(t *testing.T) {
 		{"absent without path or folder", []share{builds(`C:\gone`)}, map[string]string{"state": "absent", "path": ""}, false, "remove Builds", true},
 		{"absent is kept", nil, map[string]string{"state": "absent"}, false, "", false},
 		{"checkOnly absent changes nothing", []share{builds(dir)}, map[string]string{"state": "absent"}, true, "", true},
+		{"list true allows listing", []share{builds(dir)}, map[string]string{"list": "true"}, false, "set Builds FolderEnumerationMode=Unrestricted", true},
+		{"list false is access based", []share{func() share { b := builds(dir); b.FolderEnumerationMode = "AccessBased"; return b }()},
+			map[string]string{"list": "false"}, false, "", false},
+		{"create with list", nil, map[string]string{"list": "false"}, false, "create FolderEnumerationMode=AccessBased Name=Builds Path=" + dir, true},
+		{"ruleAction add grants and revokes nothing", []share{builds(dir)}, map[string]string{"fullAccess": "bob", "readAccess": "carol", "ruleAction": "add"}, false,
+			"grant S-bob Full|grant S-carol Read", true},
+		{"ruleAction add keeps what is there", []share{builds(dir)}, map[string]string{"fullAccess": "alice", "ruleAction": "add"}, false, "", false},
+		{"ruleAction add denies without unblocking", []share{{Name: "Builds", Path: dir, Access: []ace{{"S-bob", `PC\bob`, "Deny", "Full"}}}},
+			map[string]string{"denyAccess": "carol", "ruleAction": "add"}, false, "block S-carol", true},
+		{"ruleAction add revokes an account it denies", []share{builds(dir)}, map[string]string{"fullAccess": "bob", "denyAccess": "alice", "ruleAction": "add"}, false,
+			"grant S-bob Full|revoke S-alice|block S-alice", true},
+		{"ruleAction set is the default", []share{builds(dir)}, map[string]string{"fullAccess": "bob", "ruleAction": "set"}, false,
+			"grant S-bob Full|revoke S-alice", true},
+		{"scopeName picks the share", []share{func() share { b := builds(other); b.ScopeName = "*"; return b }(), func() share { b := builds(dir); b.ScopeName = "FS01"; return b }()},
+			map[string]string{"scopeName": "fs01", "description": "new"}, false, "set Builds@fs01 Description=new", true},
+		{"scopeName creates in the scope", []share{func() share { b := builds(other); b.ScopeName = "*"; return b }()},
+			map[string]string{"scopeName": "fs01"}, false, "create Name=Builds Path=" + dir + " ScopeName=fs01", true},
+		{"scopeName removes in the scope", []share{func() share { b := builds(dir); b.ScopeName = "FS01"; return b }()},
+			map[string]string{"scopeName": "fs01", "state": "absent"}, false, "remove Builds@fs01", true},
+		{"scopeName grants in the scope", []share{func() share { b := builds(dir); b.ScopeName = "fs01"; return b }()},
+			map[string]string{"scopeName": "fs01", "fullAccess": "alice, bob"}, false, "grant S-bob Full@fs01", true},
+		{"scopeName absent elsewhere is kept", []share{func() share { b := builds(dir); b.ScopeName = "*"; return b }()},
+			map[string]string{"scopeName": "fs01", "state": "absent"}, false, "", false},
 		{"an administrative share in its state is read", []share{{Name: "Builds", Path: dir, CachingMode: "Manual", Special: true}}, nil, false, "", false},
 	}
 	for _, tt := range tests {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -18,24 +19,28 @@ type ace struct{ SID, Name, Type, Right string }
 
 // share is an SMB share as Windows reports it. Special marks the administrative shares such as C$.
 type share struct {
-	Name, Path, Description, CachingMode string
-	EncryptData, Special                 bool
-	Access                               []ace
+	Name, Path, Description, CachingMode, ScopeName, FolderEnumerationMode string
+	EncryptData, Special                                                   bool
+	Access                                                                 []ace
 }
 
 // member is an account by its security id, with its DOMAIN\name for the log.
 type member struct{ SID, Name string }
 
 // shares reads and changes the machine's SMB shares. Params are named as the parameters of New-SmbShare
-// and Set-SmbShare; Access applies one of grant, revoke, block or unblock to the account sid.
+// and Set-SmbShare; Access applies one of grant, revoke, block or unblock to the account sid. Find lists the
+// shares of that name in every scope; a non-empty scope names the share's scope to the changing calls.
 type shares interface {
 	Find(name string) ([]share, error)
 	Resolve(account string) (member, error)
 	Create(params map[string]any) error
-	Set(name string, params map[string]any) error
-	Access(name, op, sid, right string) error
-	Remove(name string) error
+	Set(name, scope string, params map[string]any) error
+	Access(name, scope, op, sid, right string) error
+	Remove(name, scope string) error
 }
+
+// scopeName is a server name a share can be scoped to, as a cluster role or an alias gives it.
+var scopeName = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$`)
 
 // lists are the access inputs with the right each grants; Deny stands for the denied list.
 var lists = []struct{ input, right, param string }{
@@ -75,6 +80,14 @@ func run(r *task.Run, s shares) error {
 	if err != nil {
 		return err
 	}
+	scope := task.Input("scopeName")
+	if scope != "" && !scopeName.MatchString(scope) {
+		return fmt.Errorf("the input scopeName is %q; give a server name such as fs01 or fs01.example.com", scope)
+	}
+	ruleAction, err := task.Choice("ruleAction", "set", "add")
+	if err != nil {
+		return err
+	}
 	accounts := map[string][]string{} // right to the accounts as written
 	for _, l := range lists {
 		for _, a := range task.List(l.input) {
@@ -86,14 +99,14 @@ func run(r *task.Run, s shares) error {
 	}
 
 	if state == "absent" {
-		have, err := find(s, name)
+		have, err := find(s, name, scope)
 		if err != nil || have == nil {
 			return err
 		}
 		if have.Special {
 			return special(name)
 		}
-		return r.Change("remove the share "+name, func() error { return s.Remove(name) })
+		return r.Change("remove the share "+name, func() error { return s.Remove(name, scope) })
 	}
 
 	if path == "" {
@@ -122,7 +135,7 @@ func run(r *task.Run, s shares) error {
 		}
 	}
 
-	have, err := find(s, name)
+	have, err := find(s, name, scope)
 	if err != nil {
 		return err
 	}
@@ -130,17 +143,17 @@ func run(r *task.Run, s shares) error {
 	switch {
 	case have == nil:
 		task.Log("The share %s does not exist", name)
-		steps = createSteps(s, name, path, settings, order, want)
+		steps = createSteps(s, name, scope, path, settings, order, want)
 	case !samePath(have.Path, path):
 		if !force {
 			return fmt.Errorf("the share %s exists for the folder %s, not %s; set the input force to true to remove it and create it again", name, have.Path, path)
 		}
 		task.Log("The share %s exists for the folder %s", name, have.Path)
-		steps = append([]step{{"remove the share " + name + " to create it again for " + path, func() error { return s.Remove(name) }}},
-			createSteps(s, name, path, settings, order, want)...)
+		steps = append([]step{{"remove the share " + name + " to create it again for " + path, func() error { return s.Remove(name, scope) }}},
+			createSteps(s, name, scope, path, settings, order, want)...)
 	default:
 		task.Log("The share %s exists for %s: caching %s, encrypted %v, %d access entries", name, have.Path, have.CachingMode, have.EncryptData, len(have.Access))
-		steps = append(settingSteps(s, name, settings, *have), accessSteps(s, name, *have, order, want, accounts)...)
+		steps = append(settingSteps(s, name, scope, settings, *have), accessSteps(s, name, scope, *have, order, want, accounts, ruleAction == "add")...)
 	}
 	if have != nil && have.Special && len(steps) > 0 {
 		return special(name)
@@ -197,13 +210,30 @@ func wantedSettings() (map[string]any, error) {
 	if set {
 		w["EncryptData"] = enc
 	}
+	list, set, err := task.Bool("list")
+	if err != nil {
+		return nil, err
+	}
+	if set {
+		w["FolderEnumerationMode"] = map[bool]string{true: "Unrestricted", false: "AccessBased"}[list]
+	}
 	return w, nil
 }
 
-func find(s shares, name string) (*share, error) {
+// find is the share name, in the scope given or else in whichever scope holds it.
+func find(s shares, name, scope string) (*share, error) {
 	found, err := s.Find(name)
 	if err != nil {
 		return nil, err
+	}
+	if scope != "" {
+		var in []share
+		for _, f := range found {
+			if strings.EqualFold(f.ScopeName, scope) {
+				in = append(in, f)
+			}
+		}
+		found = in
 	}
 	switch len(found) {
 	case 0:
@@ -211,7 +241,7 @@ func find(s shares, name string) (*share, error) {
 	case 1:
 		return &found[0], nil
 	}
-	return nil, fmt.Errorf("%d shares are named %s, in different scopes; this task manages a share in one scope only", len(found), name)
+	return nil, fmt.Errorf("%d shares are named %s, in different scopes; set the input scopeName to the scope of the one to manage", len(found), name)
 }
 
 func special(name string) error {
@@ -233,8 +263,11 @@ func samePath(a, b string) bool {
 	return strings.EqualFold(norm(a), norm(b))
 }
 
-func createSteps(s shares, name, path string, settings map[string]any, order []member, want map[string]string) []step {
+func createSteps(s shares, name, scope, path string, settings map[string]any, order []member, want map[string]string) []step {
 	p := map[string]any{"Name": name, "Path": path}
+	if scope != "" {
+		p["ScopeName"] = scope
+	}
 	for k, v := range settings {
 		p[k] = v
 	}
@@ -260,14 +293,15 @@ func createSteps(s shares, name, path string, settings map[string]any, order []m
 	return []step{{what, func() error { return s.Create(p) }}}
 }
 
-func settingSteps(s shares, name string, want map[string]any, h share) []step {
+func settingSteps(s shares, name, scope string, want map[string]any, h share) []step {
 	set := map[string]any{}
 	var diffs []string
 	for k, v := range want {
 		same := map[string]bool{
-			"Description": v == any(h.Description),
-			"CachingMode": strings.EqualFold(fmt.Sprint(v), h.CachingMode),
-			"EncryptData": v == any(h.EncryptData),
+			"Description":           v == any(h.Description),
+			"CachingMode":           strings.EqualFold(fmt.Sprint(v), h.CachingMode),
+			"EncryptData":           v == any(h.EncryptData),
+			"FolderEnumerationMode": strings.EqualFold(fmt.Sprint(v), h.FolderEnumerationMode),
 		}[k]
 		if !same {
 			set[k] = v
@@ -278,12 +312,13 @@ func settingSteps(s shares, name string, want map[string]any, h share) []step {
 		return nil
 	}
 	sort.Strings(diffs)
-	return []step{{fmt.Sprintf("set %s on the share %s", strings.Join(diffs, ", "), name), func() error { return s.Set(name, set) }}}
+	return []step{{fmt.Sprintf("set %s on the share %s", strings.Join(diffs, ", "), name), func() error { return s.Set(name, scope, set) }}}
 }
 
 // accessSteps brings each access list that was given to exactly its accounts, compared by SID:
 // grant what differs, revoke the right from others holding it, and block or unblock for the denied list.
-func accessSteps(s shares, name string, h share, order []member, want map[string]string, accounts map[string][]string) []step {
+// With add (the input ruleAction add) the given accounts are granted or denied and nobody loses access.
+func accessSteps(s shares, name, scope string, h share, order []member, want map[string]string, accounts map[string][]string, add bool) []step {
 	allow := map[string]string{}
 	denied := map[string]bool{}
 	for _, a := range h.Access {
@@ -298,7 +333,7 @@ func accessSteps(s shares, name string, h share, order []member, want map[string
 	}
 	var steps []step
 	op := func(what, op, sid, right string) {
-		steps = append(steps, step{what, func() error { return s.Access(name, op, sid, right) }})
+		steps = append(steps, step{what, func() error { return s.Access(name, scope, op, sid, right) }})
 	}
 	for _, m := range order {
 		if right := want[m.SID]; right != "Deny" && !strings.EqualFold(allow[m.SID], right) {
@@ -307,7 +342,7 @@ func accessSteps(s shares, name string, h share, order []member, want map[string
 	}
 	done := map[string]bool{}
 	for _, a := range h.Access {
-		if strings.EqualFold(a.Type, "Allow") && len(accounts[a.Right]) > 0 && !done[a.SID] && (want[a.SID] == "" || want[a.SID] == "Deny") {
+		if strings.EqualFold(a.Type, "Allow") && len(accounts[a.Right]) > 0 && !done[a.SID] && (want[a.SID] == "Deny" || !add && want[a.SID] == "") {
 			done[a.SID] = true
 			op(fmt.Sprintf("revoke the %s access of %s to the share %s", strings.ToLower(a.Right), a.Name, name), "revoke", a.SID, "")
 		}
@@ -321,7 +356,7 @@ func accessSteps(s shares, name string, h share, order []member, want map[string
 		}
 	}
 	for _, a := range h.Access {
-		if strings.EqualFold(a.Type, "Deny") && want[a.SID] != "Deny" && !done[a.SID+"/deny"] {
+		if !add && strings.EqualFold(a.Type, "Deny") && want[a.SID] != "Deny" && !done[a.SID+"/deny"] {
 			done[a.SID+"/deny"] = true
 			op(fmt.Sprintf("stop denying %s access to the share %s", a.Name, name), "unblock", a.SID, "")
 		}

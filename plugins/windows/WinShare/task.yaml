@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 1c1bb4d6-3ac5-4e59-ad22-d08147f14bc2
 name: WinShare
-version: 1.0.1
+version: 1.1.0
 friendlyName: Windows file share
 description: Create, change or remove an SMB file share on the agent's machine, changing only the settings and access entries that differ.
 category: Deploy
@@ -63,6 +63,22 @@ inputs:
     type: boolean
     label: Encrypt data
     helpMarkDown: Optional. Whether SMB traffic to the share is encrypted. Leave empty to keep the share's setting.
+  - name: list
+    type: boolean
+    label: List folders without access
+    helpMarkDown: Optional. True shows users every file and folder in the share; false shows each user only what they may open (access-based enumeration). Leave empty to keep the share's setting.
+  - name: ruleAction
+    type: pickList
+    label: Access lists
+    options:
+      set: Exactly these accounts
+      add: Add these accounts
+    default: set
+    helpMarkDown: With set, each access list that is given holds exactly its accounts and others lose that right. With add, the accounts are granted or denied and nobody else loses access.
+  - name: scopeName
+    type: string
+    label: Scope
+    helpMarkDown: Optional. The server name the share belongs to, such as the name of a cluster file server role. Needed when shares of this name exist in several scopes. Leave empty for the share in the only scope that has it, or the default scope when creating.
   - name: checkOnly
     type: boolean
     label: Check only

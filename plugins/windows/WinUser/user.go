@@ -11,10 +11,13 @@ import (
 	"minzo.dev/plugins/windows/internal/check"
 )
 
-// account is what this task sets on a local user.
+// account is what this task sets on a local user. Locked can only be cleared (an unlock); PasswordExpired is
+// read here and set with SetPasswordExpired, after any new password.
 type account struct {
 	FullName, Description                string
 	NeverExpires, CannotChange, Disabled bool
+	HomeDir, Script, Profile             string
+	Locked, PasswordExpired              bool
 }
 
 // users is the machine's local accounts. Get reports found=false for a user that does not exist;
@@ -24,6 +27,7 @@ type users interface {
 	Create(name, password string, a account) error
 	Update(name string, a account) error
 	SetPassword(name, password string) error
+	SetPasswordExpired(name string, expired bool) error
 	PasswordMatches(name, password string) (bool, error)
 	Delete(name string) error
 	Groups(name string) ([]string, error)
@@ -57,6 +61,13 @@ func run(r *task.Run, open func() (users, error)) error {
 		return err
 	}
 	fullName, description := task.Input("fullName"), task.Input("description")
+	texts := map[string]string{}
+	for _, in := range []string{"homeDirectory", "loginScript", "profile"} {
+		texts[in] = task.Input(in)
+		if err := check.Line(in, texts[in]); err != nil {
+			return err
+		}
+	}
 	type flag struct {
 		input string
 		field *bool
@@ -70,6 +81,20 @@ func run(r *task.Run, open func() (users, error)) error {
 			return err
 		}
 		*f.field, set[f.input] = v, ok
+	}
+	expired, expiredSet, err := task.Bool("passwordExpired")
+	if err != nil {
+		return err
+	}
+	locked, lockedSet, err := task.Bool("accountLocked")
+	if err != nil {
+		return err
+	}
+	switch {
+	case lockedSet && locked:
+		return fmt.Errorf("the input accountLocked can only be false, which unlocks the account; Windows locks an account itself after failed logons")
+	case expiredSet && expired && set["passwordNeverExpires"] && want.NeverExpires:
+		return fmt.Errorf("the inputs passwordExpired and passwordNeverExpires are both true; a password that never expires cannot be expired")
 	}
 	groups := task.List("groups")
 	for _, g := range groups {
@@ -86,6 +111,10 @@ func run(r *task.Run, open func() (users, error)) error {
 	if err != nil {
 		return err
 	}
+	// The account's own flag counts when the input leaves it, so a never-expiring password is never expired.
+	if never := want.NeverExpires || !set["passwordNeverExpires"] && found && cur.NeverExpires; state != "absent" && expiredSet && expired && never {
+		return fmt.Errorf("the input passwordExpired is true, but the password of %s never expires; set passwordNeverExpires to false as well", name)
+	}
 	if state == "absent" {
 		if !found {
 			task.Log("The user %s does not exist", name)
@@ -100,8 +129,14 @@ func run(r *task.Run, open func() (users, error)) error {
 			return fmt.Errorf("the user %s does not exist and creating it needs a password", name)
 		}
 		want.FullName, want.Description = fullName, description
+		want.HomeDir, want.Script, want.Profile = texts["homeDirectory"], texts["loginScript"], texts["profile"]
 		if err := r.Change("create the user "+name, func() error { return u.Create(name, password, want) }); err != nil {
 			return err
+		}
+		if expiredSet && expired {
+			if err := r.Change("make "+name+" change the password at the next logon", func() error { return u.SetPasswordExpired(name, true) }); err != nil {
+				return err
+			}
 		}
 		// Windows puts a new account in Users itself, so the groups are read back before comparing.
 		if !r.CheckOnly && len(groups) > 0 {
@@ -119,6 +154,17 @@ func run(r *task.Run, open func() (users, error)) error {
 		}
 		if description != "" && description != cur.Description {
 			next.Description, what = description, append(what, fmt.Sprintf("description %q", description))
+		}
+		for _, t := range []struct {
+			input string
+			field *string
+		}{{"homeDirectory", &next.HomeDir}, {"loginScript", &next.Script}, {"profile", &next.Profile}} {
+			if v := texts[t.input]; v != "" && v != *t.field {
+				*t.field, what = v, append(what, fmt.Sprintf("%s %q", t.input, v))
+			}
+		}
+		if lockedSet && cur.Locked {
+			next.Locked, what = false, append(what, "unlock")
 		}
 		curFlags := []bool{cur.NeverExpires, cur.CannotChange, cur.Disabled}
 		nextFlags := []*bool{&next.NeverExpires, &next.CannotChange, &next.Disabled}
@@ -144,6 +190,13 @@ func run(r *task.Run, open func() (users, error)) error {
 				if err := r.Change("set the password of "+name, func() error { return u.SetPassword(name, password) }); err != nil {
 					return err
 				}
+			}
+		}
+		// After the password, so setting a new one cannot undo it.
+		if expiredSet && expired != cur.PasswordExpired {
+			what := map[bool]string{true: "make " + name + " change the password at the next logon", false: "clear the password change at the next logon of " + name}[expired]
+			if err := r.Change(what, func() error { return u.SetPasswordExpired(name, expired) }); err != nil {
+				return err
 			}
 		}
 		if len(groups) > 0 {

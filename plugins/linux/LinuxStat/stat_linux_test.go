@@ -9,6 +9,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -81,4 +82,30 @@ func TestUnknownOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(t, got, "owner", "54321", "uid", "54321", "group", "54322", "gid", "54322")
+}
+
+// Attributes and the SELinux label come from the real file system: whatever it keeps, the run works and the
+// letters match the names. A fifo is neither opened for its content type nor for its attributes.
+func TestAttributesAndSelinux(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "f"), "x")
+	got, log, err := try(t, dir, "PATH", "f", "GETATTRIBUTES", "true", "GETSELINUXCONTEXT", "true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("attrFlags %q attributes %q selinuxContext %q", got["attrFlags"], got["attributes"], got["selinuxContext"])
+	if got["attrFlags"] == "" && !strings.Contains(log, "No attributes") {
+		t.Errorf("no attributes and no reason in %q", log)
+	}
+	if n := strings.Count(got["attributes"], ",") + 1; got["attrFlags"] != "" && n != len(got["attrFlags"]) {
+		t.Errorf("%d names for %q", n, got["attrFlags"])
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, "p"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err = try(t, dir, "PATH", "p", "GETMIME", "true", "GETATTRIBUTES", "true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, got, "mimeType", "inode/fifo", "attrFlags", "")
 }

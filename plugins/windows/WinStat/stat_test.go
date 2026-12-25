@@ -30,6 +30,7 @@ type fake struct {
 	verErr   error
 	openErr  error
 	readErr  error
+	dirSize  map[string]int64
 	calls    []string
 }
 
@@ -96,6 +97,31 @@ func (f *fake) Version(p string) (string, string, error) {
 	return f.version[0], f.version[1], f.verErr
 }
 
+// Resolve follows the links map until a path is no link; a link to a path not in lstat is a link to nothing.
+func (f *fake) Resolve(p string) (string, error) {
+	f.rec("resolve", p)
+	for i := 0; i < 40; i++ {
+		t, ok := f.links[p]
+		if !ok {
+			if _, ok := f.lstat[p]; !ok {
+				return "", &fs.PathError{Op: "resolve", Path: p, Err: fs.ErrNotExist}
+			}
+			return p, nil
+		}
+		p = t
+	}
+	return "", errors.New("too many links")
+}
+
+func (f *fake) DirSize(p string) (int64, error) {
+	f.rec("dirsize", p)
+	n, ok := f.dirSize[p]
+	if !ok {
+		return 0, errors.New("access denied")
+	}
+	return n, nil
+}
+
 func (f *fake) called(op string) bool {
 	for _, c := range f.calls {
 		if strings.HasPrefix(c, op+" ") {
@@ -137,7 +163,7 @@ func newFake() *fake {
 // runWith runs the task on f with the inputs set, and returns the error, the outputs set and the log.
 func runWith(t *testing.T, f *fake, inputs map[string]string) (error, map[string]string, string) {
 	t.Helper()
-	for _, k := range []string{"path", "checksum", "maxSize", "failIfMissing", "checkOnly"} {
+	for _, k := range []string{"path", "checksum", "maxSize", "failIfMissing", "checkOnly", "follow", "getSize"} {
 		t.Setenv("INPUT_"+task.EnvName(k), inputs[k])
 	}
 	var buf bytes.Buffer
@@ -382,5 +408,82 @@ func TestZeroCreationTime(t *testing.T) {
 	f := newFake()
 	if _, out, _ := runWith(t, f, map[string]string{"path": at("cloud.txt")}); out["creationTime"] != "" {
 		t.Errorf("a zero time: %q", out["creationTime"])
+	}
+}
+
+func TestFollow(t *testing.T) {
+	f := newFake()
+	err, out, log := runWith(t, f, map[string]string{"path": at("link"), "follow": "true", "checksum": "md5"})
+	if err != nil || out["type"] != "file" || out["linkTarget"] != "" || out["size"] != "5" || out["checksum"] != "5d41402abc4b2a76b9719d911017c592" ||
+		!strings.Contains(log, "Following") || f.called("readlink") {
+		t.Errorf("a followed link: %v %q calls %q", err, out, f.calls)
+	}
+	f = newFake()
+	if err, out, _ := runWith(t, f, map[string]string{"path": at("junction"), "follow": "true"}); err != nil || out["type"] != "directory" || out["attributes"] != "Directory" {
+		t.Errorf("a followed junction: %v %q", err, out)
+	}
+	f = newFake()
+	if err, out, _ := runWith(t, f, map[string]string{"path": at("dangling"), "follow": "true"}); err != nil || out["exists"] != "false" {
+		t.Errorf("a followed link to nothing: %v %q", err, out)
+	}
+	f = newFake()
+	if err, _, _ := runWith(t, f, map[string]string{"path": at("dangling"), "follow": "true", "failIfMissing": "true"}); err == nil {
+		t.Error("a followed link to nothing with failIfMissing gave no error")
+	}
+	f = newFake()
+	if err, out, _ := runWith(t, f, map[string]string{"path": at("link"), "follow": "false"}); err != nil || out["type"] != "link" || f.called("resolve") {
+		t.Errorf("follow false: %v %q calls %q", err, out, f.calls)
+	}
+}
+
+func TestGetSize(t *testing.T) {
+	for _, c := range []struct{ path, getSize, size string }{
+		{"dir", "", ""}, {"dir", "true", "1234"}, {"dir", "false", ""},
+		{"hello.txt", "", "5"}, {"hello.txt", "true", "5"}, {"hello.txt", "false", ""},
+	} {
+		f := newFake()
+		f.dirSize = map[string]int64{at("dir"): 1234}
+		err, out, _ := runWith(t, f, map[string]string{"path": at(c.path), "getSize": c.getSize})
+		if err != nil || out["size"] != c.size || f.called("dirsize") != (c.size == "1234") {
+			t.Errorf("%s getSize %q: %v size %q calls %q", c.path, c.getSize, err, out["size"], f.calls)
+		}
+	}
+	f := newFake()
+	if err, _, _ := runWith(t, f, map[string]string{"path": at("dir"), "getSize": "true"}); err == nil || !strings.Contains(err.Error(), "size of") {
+		t.Errorf("an unreadable folder: %v", err)
+	}
+}
+
+// TestDirSize walks a real folder: files count, links do not, so nothing is counted twice.
+func TestDirSize(t *testing.T) {
+	task.Out = io.Discard
+	dir := t.TempDir()
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(filepath.Join(dir, "a", "b"), 0o755))
+	must(os.WriteFile(filepath.Join(dir, "one"), []byte("12345"), 0o644))
+	must(os.WriteFile(filepath.Join(dir, "a", "b", "two"), []byte("123"), 0o644))
+	_ = os.Symlink(filepath.Join(dir, "one"), filepath.Join(dir, "a", "link"))
+	_ = os.Symlink(dir, filepath.Join(dir, "a", "loop"))
+	if n, err := dirSize(dir); err != nil || n != 8 {
+		t.Errorf("dirSize = %d, %v; want 8", n, err)
+	}
+	if _, err := dirSize(filepath.Join(dir, "nope")); err == nil {
+		t.Error("a missing folder gave no error")
+	}
+}
+
+func TestMoreAlgorithms(t *testing.T) {
+	for algo, sum := range map[string]string{
+		"sha384": "59e1748777448c69de6b800d7a33bbfb9ff1b463e44354c3553bcdb9c666fa90125a3c79f90397bdf5f6a13de828684f",
+		"sha512": "9b71d224bd62f3785d96d46ad3ea3d73319bfbc2890caadae2dff72519673ca72323c3d99ba5c11d7c7acc6e14b8c5da0c4663475c2e5c3adef46f73bcdec043",
+	} {
+		f := newFake()
+		if err, out, _ := runWith(t, f, map[string]string{"path": at("hello.txt"), "checksum": algo}); err != nil || out["checksum"] != sum {
+			t.Errorf("%s: %v %q", algo, err, out["checksum"])
+		}
 	}
 }

@@ -3,13 +3,8 @@
 package main
 
 import (
-	"crypto/md5"
-	"crypto/sha1"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
 	"path/filepath"
@@ -17,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"minzo.dev/plugins/internal/checksum"
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
 )
@@ -38,6 +34,8 @@ type system interface {
 	Open(path string) (io.ReadCloser, error)
 	Owner(path string) (string, error)                     // DOMAIN\name of the path itself
 	Version(path string) (file, product string, err error) // empty when the file has no version resource
+	Resolve(path string) (string, error)                   // the real path, every link and junction followed
+	DirSize(path string) (int64, error)                    // the bytes of every file under the folder
 }
 
 const (
@@ -78,6 +76,8 @@ type inputs struct {
 	path, checksum string
 	maxSize        int
 	failIfMissing  bool
+	follow         bool
+	getSize        string // "" keeps the default: the size of a file only; "true" adds a folder's; "false" sets none
 }
 
 // readInputs checks every input before anything is read.
@@ -90,7 +90,7 @@ func readInputs() (inputs, error) {
 	if err := check.Path("path", in.path); err != nil {
 		return in, err
 	}
-	if in.checksum, err = task.Choice("checksum", "none", "sha256", "sha1", "md5"); err != nil {
+	if in.checksum, err = task.Choice("checksum", "none", "sha256", "sha1", "md5", "sha384", "sha512"); err != nil {
 		return in, err
 	}
 	if in.checksum == "" {
@@ -104,6 +104,16 @@ func readInputs() (inputs, error) {
 	}
 	if in.failIfMissing, _, err = task.Bool("failIfMissing"); err != nil {
 		return in, err
+	}
+	if in.follow, _, err = task.Bool("follow"); err != nil {
+		return in, err
+	}
+	getSize, set, err := task.Bool("getSize")
+	if err != nil {
+		return in, err
+	}
+	if set {
+		in.getSize = fmt.Sprint(getSize)
 	}
 	return in, nil
 }
@@ -138,7 +148,24 @@ func run(_ *task.Run, sys system) error {
 }
 
 func stat(sys system, in inputs) (facts, error) {
-	e, err := sys.Lstat(in.path)
+	var err error
+	if in.follow {
+		real, rerr := sys.Resolve(in.path)
+		switch {
+		case rerr == nil:
+			if real != in.path {
+				task.Log("Following %s to %s", in.path, real)
+			}
+			in.path = real
+		case !errors.Is(rerr, fs.ErrNotExist):
+			return facts{}, fmt.Errorf("follow %s: %w", in.path, rerr)
+		}
+		err = rerr
+	}
+	var e entry
+	if err == nil {
+		e, err = sys.Lstat(in.path)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		if in.failIfMissing {
 			return facts{}, fmt.Errorf("the path %s does not exist, and the input failIfMissing is true", in.path)
@@ -167,8 +194,16 @@ func stat(sys system, in inputs) (facts, error) {
 			f.typ = "directory"
 		}
 	}
-	if f.typ == "file" {
+	switch {
+	case in.getSize == "false":
+	case f.typ == "file":
 		f.size = strconv.FormatInt(e.Size, 10)
+	case f.typ == "directory" && in.getSize == "true":
+		n, err := sys.DirSize(in.path)
+		if err != nil {
+			return facts{}, fmt.Errorf("add up the size of %s: %w", in.path, err)
+		}
+		f.size = strconv.FormatInt(n, 10)
 	}
 	if f.owner, err = sys.Owner(in.path); err != nil {
 		f.owner = ""
@@ -224,14 +259,9 @@ func sum(sys system, in inputs, size int64) (string, error) {
 	if size > max {
 		return "", tooBig(size)
 	}
-	var h hash.Hash
-	switch in.checksum {
-	case "sha256":
-		h = sha256.New()
-	case "sha1":
-		h = sha1.New()
-	default:
-		h = md5.New()
+	h, err := checksum.New(in.checksum)
+	if err != nil {
+		return "", err
 	}
 	rc, err := sys.Open(in.path)
 	if err != nil {
@@ -245,5 +275,37 @@ func sum(sys system, in inputs, size int64) (string, error) {
 	if n > max {
 		return "", tooBig(n)
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
+}
+
+// dirSize adds up the sizes of the regular files under root. Links and junctions are not followed, so a file
+// is counted once and a loop cannot make the walk endless. What cannot be read below root is left out with a
+// warning, as a profile or system folder often holds such folders; root itself failing fails.
+func dirSize(root string) (int64, error) {
+	var n int64
+	skipped := 0
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil && p == root {
+			return err
+		}
+		if err != nil {
+			skipped++
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() {
+			fi, err := d.Info()
+			if err != nil {
+				return err
+			}
+			n += fi.Size()
+		}
+		return nil
+	})
+	if skipped > 0 && err == nil {
+		task.Warning(fmt.Sprintf("the size of %s leaves out %d files or folders that could not be read", root, skipped))
+	}
+	return n, err
 }

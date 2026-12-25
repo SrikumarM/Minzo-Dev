@@ -292,3 +292,55 @@ func TestRightMasks(t *testing.T) {
 		t.Errorf("a hex mask is taken as written, got 0x%x", got)
 	}
 }
+
+// TestFollow: with follow a link is changed through to its folder; the second run changes nothing.
+func TestFollow(t *testing.T) {
+	task.Out = io.Discard
+	dir, _, f := paths(t)
+	link := filepath.Join(filepath.Dir(dir), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.sec[real] = f.sec[dir]
+	setInputs(t, map[string]string{"path": link, "owner": "other", "follow": "true"})
+	for i, want := range []bool{true, false} {
+		r := &task.Run{}
+		if err := run(r, f); err != nil || r.Changed != want || f.sec[real].Owner != sidOther {
+			t.Fatalf("run %d: changed %v owner %s err %v", i+1, r.Changed, f.sec[real].Owner, err)
+		}
+	}
+	if _, ok := f.sec[link]; ok {
+		t.Error("the link itself was changed")
+	}
+}
+
+// TestDisableCopyRawEntry: a raw entry copied by disableCopy loses the inherited flag in its bytes too,
+// as buildACL writes those bytes; the entry read before is left as it was.
+func TestDisableCopyRawEntry(t *testing.T) {
+	task.Out = io.Discard
+	dir, _, f := paths(t)
+	raw := []byte{9, flagInherited | flagObject, 8, 0, 1, 2, 3, 4}
+	s := f.sec[dir]
+	s.Entries = append(s.Entries, ace{Type: 9, Flags: flagInherited | flagObject, Raw: raw})
+	f.sec[dir] = s
+	setInputs(t, map[string]string{"path": dir, "inheritance": "disableCopy"})
+	if err := run(&task.Run{}, f); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, e := range f.sec[dir].Entries {
+		if e.Raw != nil {
+			found = true
+			if e.Flags != flagObject || e.Raw[1] != flagObject {
+				t.Errorf("raw entry flags %#x, header byte %#x; want %#x in both", e.Flags, e.Raw[1], flagObject)
+			}
+		}
+	}
+	if !found || raw[1] != flagInherited|flagObject {
+		t.Errorf("raw entry kept %v, original bytes %v", found, raw)
+	}
+}

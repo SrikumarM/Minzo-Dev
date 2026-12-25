@@ -3,7 +3,10 @@
 package main
 
 import (
+	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -117,6 +120,10 @@ func TestRun(t *testing.T) {
 		{"absent key", map[string]string{"PATH": `HKCU\Software\Nope`, "STATE": "absent"}, false, "", false},
 		{"checkOnly in a new key", map[string]string{"PATH": `HKCU\Software\X`, "NAME": "N", "DATA": "1", "TYPE": "dword"}, true, "", true},
 		{"checkOnly delete", map[string]string{"PATH": `HKCU\Software\App`, "STATE": "absent", "DELETEKEYRECURSIVE": "true"}, true, "", true},
+		{"deleteKey false empties the default value", map[string]string{"PATH": `HKCU\Software\App`, "STATE": "absent", "DELETEKEY": "false"}, false, "delete value ", true},
+		{"deleteKey false without a default value", map[string]string{"PATH": `HKCU\Software\App\Sub`, "STATE": "absent", "DELETEKEY": "false"}, false, "", false},
+		{"deleteKey false on an absent key", map[string]string{"PATH": `HKCU\Software\Nope`, "STATE": "absent", "DELETEKEY": "false"}, false, "", false},
+		{"deleteKey true deletes the key", map[string]string{"PATH": `HKCU\Software\App\Sub`, "STATE": "absent", "DELETEKEY": "true"}, false, `delete key Software\App\Sub`, true},
 		{"checkOnly nothing to do", map[string]string{"PATH": `HKCU\Software\App`, "NAME": "Port", "TYPE": "dword", "DATA": "8080"}, true, "", false},
 	}
 	for _, tt := range tests {
@@ -155,6 +162,67 @@ func TestRunErrors(t *testing.T) {
 			err := run(&task.Run{}, func(string, string, bool) (store, error) { return newFake(), nil })
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("err %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+// closeStore records Close, to show the hive is unloaded only after every handle is closed.
+type closeStore struct {
+	*fakeStore
+	log *[]string
+}
+
+func (c closeStore) Close() { *c.log = append(*c.log, "close") }
+
+func TestHive(t *testing.T) {
+	task.Out = io.Discard
+	file := filepath.Join(t.TempDir(), "NTUSER.DAT")
+	if err := os.WriteFile(file, []byte("regf"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { loadHive = loadHiveFile }()
+	for _, tt := range []struct {
+		name            string
+		checkOnly       bool
+		loadErr, unload error
+		want            string
+		wantErr         string
+	}{
+		{"set a value in the hive", false, nil, nil, `load ` + file + ` MinzoHive|open HKLM|create MinzoHive\Software\App|set Port=dword:1|close|unload`, ""},
+		{"checkOnly loads to read", true, nil, nil, `load ` + file + ` MinzoHive|open HKLM|close|unload`, ""},
+		{"a failed load opens nothing", false, errors.New("in use"), nil, `load ` + file + ` MinzoHive`, "in use"},
+		{"a failed unload fails the step", false, nil, errors.New("busy"), `load ` + file + ` MinzoHive|open HKLM|create MinzoHive\Software\App|set Port=dword:1|close|unload`, "unload the hive file"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var log []string
+			f := newFake()
+			f.keys["MinzoHive"] = true
+			loadHive = func(file, mount string) (func() error, error) {
+				log = append(log, "load "+file+" "+mount)
+				if tt.loadErr != nil {
+					return nil, tt.loadErr
+				}
+				return func() error { log = append(log, "unload"); return tt.unload }, nil
+			}
+			for k, v := range map[string]string{"PATH": `HKLM:\MinzoHive\Software\App`, "NAME": "Port", "TYPE": "dword", "DATA": "1", "HIVE": file} {
+				t.Setenv("INPUT_"+k, v)
+			}
+			r := &task.Run{CheckOnly: tt.checkOnly}
+			err := run(r, func(hive, view string, readOnly bool) (store, error) {
+				log = append(log, "open "+hive)
+				return closeStore{f, &log}, nil
+			})
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Errorf("err %v, want %q", err, tt.wantErr)
+			}
+			// The fake store's calls go to f.calls; merge them in order for the check.
+			got := strings.Join(log, "|")
+			if len(f.calls) > 0 {
+				got = strings.Replace(got, "open HKLM|", "open HKLM|"+strings.Join(f.calls, "|")+"|", 1)
+			}
+			if got != tt.want {
+				t.Errorf("calls %q\nwant  %q", got, tt.want)
 			}
 		})
 	}

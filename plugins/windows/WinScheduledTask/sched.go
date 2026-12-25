@@ -3,11 +3,12 @@
 package main
 
 import (
-	"encoding/xml"
+	"errors"
 	"fmt"
-	"io"
 	"os"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -16,36 +17,59 @@ import (
 	"minzo.dev/plugins/windows/internal/check"
 )
 
-// action is the program a task runs.
-type action struct{ Command, Arguments, WorkingDirectory string }
+// action is a program a task runs. Type is 0 for that; Task Scheduler numbers its other actions 5 to 7.
+type action struct {
+	Type                                 int `json:",omitempty"`
+	Command, Arguments, WorkingDirectory string
+}
 
-// trigger is when a task runs. Kind is once, daily, weekly, startup or logon, or for a trigger this task
-// does not write, what the task has, such as CalendarTrigger. Type is the Task Scheduler trigger type,
-// Start the local start as yyyy-MM-ddTHH:mm:ss, Days the weekly days with Sunday 1 up to Saturday 64.
+// trigger is when a task runs, with Task Scheduler's own property names: they are read back and
+// written as they are. Type is Task Scheduler's trigger type; DaysOfWeek has Sunday 1 up to Saturday 64,
+// DaysOfMonth day n as bit n-1, WeeksOfMonth week n as bit n-1, MonthsOfYear January 1 up to December 2048.
 type trigger struct {
-	Kind  string `json:"-"`
-	Type  int
-	Start string
-	Days  int
+	timeOnly bool // from the trigger input: compare the time of day, not the day a daily or weekly trigger began
+
+	Type                                                                             int
+	Enabled                                                                          bool
+	StartBoundary, EndBoundary, ExecutionTimeLimit, Delay, RandomDelay, Subscription string      `json:",omitempty"`
+	DaysInterval, WeeksInterval, DaysOfWeek, WeeksOfMonth, DaysOfMonth, MonthsOfYear int         `json:",omitempty"`
+	RunOnLastWeekOfMonth, RunOnLastDayOfMonth                                        bool        `json:",omitempty"`
+	UserId                                                                           string      `json:",omitempty"`
+	StateChange                                                                      int         `json:",omitempty"`
+	Repetition                                                                       *repetition `json:",omitempty"`
 }
 
-// current is a task as the scheduler reports it: its XML definition, and its principal's account,
-// logon type and run level as Task Scheduler numbers them.
+type repetition struct {
+	Interval, Duration string `json:",omitempty"`
+	StopAtDurationEnd  bool
+}
+
+// current is a task as the scheduler reports it: its principal's account or group, logon type and run
+// level as Task Scheduler numbers them, its actions and triggers, and its Settings and RegistrationInfo
+// properties by name.
 type current struct {
-	Xml                 string
-	User                string
-	LogonType, RunLevel int
+	User, Group, DisplayName string
+	LogonType, RunLevel      int
+	Actions                  []action
+	Triggers                 []trigger
+	Settings, Info           map[string]any
 }
 
-// change holds the parts of a task to write; a nil or empty part keeps what the task has.
+// change holds the parts of a task to write; a nil or empty part keeps what the task has. Settings and
+// Info hold Settings and RegistrationInfo properties by name; the names come from the tables below only.
 type change struct {
-	Action      *action  `json:",omitempty"`
-	Trigger     *trigger `json:",omitempty"`
-	User        string   `json:",omitempty"`
-	LogonType   int      `json:",omitempty"`
-	RunLevel    *int     `json:",omitempty"`
-	Enabled     *bool    `json:",omitempty"`
-	Description *string  `json:",omitempty"`
+	Actions     []action       `json:",omitempty"`
+	Triggers    *[]trigger     `json:",omitempty"`
+	User        string         `json:",omitempty"`
+	LogonType   int            `json:",omitempty"`
+	Group       string         `json:",omitempty"`
+	DisplayName *string        `json:",omitempty"`
+	RunLevel    *int           `json:",omitempty"`
+	Settings    map[string]any `json:",omitempty"`
+	Info        map[string]any `json:",omitempty"`
+
+	merge          bool // the action is from the command input: its empty arguments and folder keep the task's own
+	updatePassword bool
 }
 
 // scheduler is the machine's Task Scheduler. Folders are written as it does, \ or \Minzo, without a
@@ -59,11 +83,49 @@ type scheduler interface {
 
 const (
 	logonPassword       = 1
+	logonGroup          = 4
 	logonServiceAccount = 5
 	layout              = "2006-01-02T15:04:05"
 )
 
-var triggerTypes = map[string]int{"once": 1, "daily": 2, "weekly": 3, "startup": 8, "logon": 9}
+// logonTypes are Task Scheduler's logon types by input name, in its order.
+var logonTypes = []string{"none", "password", "s4u", "interactive_token", "group", "service_account", "interactive_token_or_password"}
+
+// option is a Settings or RegistrationInfo property set from one input. kind is b for a boolean,
+// i for a whole number from lo to hi, d for a duration, t for a date and time, s for one line of text.
+type option struct {
+	input, key string
+	kind       byte
+	lo, hi     int
+}
+
+var settingOptions = []option{
+	{"allowDemandStart", "AllowDemandStart", 'b', 0, 0},
+	{"allowHardTerminate", "AllowHardTerminate", 'b', 0, 0},
+	{"compatibility", "Compatibility", 'i', 0, 6},
+	{"deleteExpiredTaskAfter", "DeleteExpiredTaskAfter", 'd', 0, 0},
+	{"disallowStartIfOnBatteries", "DisallowStartIfOnBatteries", 'b', 0, 0},
+	{"enabled", "Enabled", 'b', 0, 0},
+	{"executionTimeLimit", "ExecutionTimeLimit", 'd', 0, 0},
+	{"hidden", "Hidden", 'b', 0, 0},
+	{"multipleInstances", "MultipleInstances", 'i', 0, 3},
+	{"priority", "Priority", 'i', 0, 10},
+	{"restartCount", "RestartCount", 'i', 0, 999},
+	{"restartInterval", "RestartInterval", 'd', 0, 0},
+	{"runOnlyIfIdle", "RunOnlyIfIdle", 'b', 0, 0},
+	{"runOnlyIfNetworkAvailable", "RunOnlyIfNetworkAvailable", 'b', 0, 0},
+	{"startWhenAvailable", "StartWhenAvailable", 'b', 0, 0},
+	{"stopIfGoingOnBatteries", "StopIfGoingOnBatteries", 'b', 0, 0},
+	{"wakeToRun", "WakeToRun", 'b', 0, 0},
+}
+
+var infoOptions = []option{
+	{"author", "Author", 's', 0, 0},
+	{"date", "Date", 't', 0, 0},
+	{"description", "Description", 's', 0, 0},
+	{"source", "Source", 's', 0, 0},
+	{"version", "Version", 's', 0, 0},
+}
 
 // builtins maps the ways of writing the service accounts to the name this task registers them with.
 var builtins = map[string]string{
@@ -102,32 +164,35 @@ func run(r *task.Run, s scheduler) error {
 		}
 		return r.Change("delete the task "+path, func() error { return s.Remove(at, name) })
 	}
+	if err := refused(want, cur); err != nil {
+		return err
+	}
 	if cur == nil {
-		if want.Action == nil {
-			return fmt.Errorf("the task %s does not exist and creating it needs the input command", path)
+		if want.Actions == nil {
+			return fmt.Errorf("the task %s does not exist and creating it needs the input command or actions", path)
 		}
 		task.Log("The task %s does not exist", path)
-		if want.User == "" {
+		if want.User == "" && want.Group == "" {
 			want.User, want.LogonType = "SYSTEM", logonServiceAccount
 		}
 		if want.RunLevel == nil {
 			want.RunLevel = new(0)
 		}
-		if want.Enabled == nil {
-			want.Enabled = new(true)
+		if want.Settings == nil {
+			want.Settings = map[string]any{}
 		}
-		what := fmt.Sprintf("create the task %s running %s as %s", path, want.Action.Command, want.User)
-		if want.Trigger != nil {
-			what += ", " + want.Trigger.String()
+		if _, set := want.Settings["Enabled"]; !set {
+			want.Settings["Enabled"] = true
+		}
+		what := fmt.Sprintf("create the task %s running %s as %s", path, commands(want.Actions), orNone(want.User+want.Group))
+		if want.Triggers != nil && len(*want.Triggers) > 0 {
+			what += ", " + triggersText(*want.Triggers)
 		}
 		return r.Change(what, func() error { return s.Save(at, name, true, want, password) })
 	}
-	have, err := parse(cur)
-	if err != nil {
-		return fmt.Errorf("read the task %s: %w", path, err)
-	}
-	task.Log("The task %s: %s", path, have)
-	c, what := diff(want, have)
+	tidy(cur)
+	task.Log("The task %s: %s", path, cur)
+	c, what := diff(want, cur)
 	if len(what) == 0 {
 		return nil
 	}
@@ -155,13 +220,13 @@ func read(password string) (name, folder, state string, want change, err error) 
 	if state == "" {
 		state = "present"
 	}
-	if want.Action, err = readAction(); err != nil {
+	if err = readActionInputs(&want); err != nil {
 		return
 	}
-	if want.Trigger, err = readTrigger(); err != nil {
+	if err = readTriggerInputs(&want); err != nil {
 		return
 	}
-	if want.User, want.LogonType, err = readUser(password); err != nil {
+	if err = readPrincipal(password, &want); err != nil {
 		return
 	}
 	level, err := task.Choice("runLevel", "limited", "highest")
@@ -171,20 +236,121 @@ func read(password string) (name, folder, state string, want change, err error) 
 	if level != "" {
 		want.RunLevel = new(map[string]int{"limited": 0, "highest": 1}[level])
 	}
-	enabled, set, err := task.Bool("enabled")
-	if err != nil {
+	if want.Settings, err = readOptions(settingOptions); err != nil {
 		return
 	}
-	if set {
-		want.Enabled = &enabled
-	}
-	if d := task.Input("description"); d != "" {
-		if err = check.Line("description", d); err != nil {
-			return
-		}
-		want.Description = &d
-	}
+	want.Info, err = readOptions(infoOptions)
 	return
+}
+
+func readActionInputs(want *change) error {
+	a, err := readAction()
+	if err != nil {
+		return err
+	}
+	if want.Actions, err = readActions(); err != nil {
+		return err
+	}
+	if a != nil {
+		if want.Actions != nil {
+			return errors.New("the inputs command and actions cannot both be set; put the program in actions")
+		}
+		want.Actions, want.merge = []action{*a}, true
+	}
+	return nil
+}
+
+func readTriggerInputs(want *change) error {
+	t, err := readSimpleTrigger()
+	if err != nil {
+		return err
+	}
+	if want.Triggers, err = readTriggers(); err != nil {
+		return err
+	}
+	if t != nil {
+		if want.Triggers != nil {
+			return errors.New("the inputs trigger and triggers cannot both be set; put the trigger in triggers")
+		}
+		want.Triggers = &[]trigger{*t}
+	}
+	return nil
+}
+
+// readOptions reads the inputs of a table into properties by name; an empty input is left out.
+func readOptions(opts []option) (map[string]any, error) {
+	m := map[string]any{}
+	for _, o := range opts {
+		v := task.Input(o.input)
+		if v == "" {
+			continue
+		}
+		switch o.kind {
+		case 'b':
+			b, _, err := task.Bool(o.input)
+			if err != nil {
+				return nil, err
+			}
+			m[o.key] = b
+		case 'i':
+			n, err := strconv.Atoi(v)
+			if err != nil || n < o.lo || n > o.hi {
+				return nil, fmt.Errorf("the input %s is %q, not a whole number from %d to %d", o.input, v, o.lo, o.hi)
+			}
+			m[o.key] = n
+		case 'd':
+			d, ok := parseDuration(v)
+			if !ok {
+				return nil, fmt.Errorf("the input %s is %q, not a duration such as PT5M, PT1H30M or P1D", o.input, v)
+			}
+			if o.key == "RestartInterval" && (d.approx() < 60 || d.approx() > 31*86400) {
+				return nil, fmt.Errorf("the input restartInterval is %q; it must be from 1 minute (PT1M) to 31 days (P31D)", v)
+			}
+			m[o.key] = strings.ToUpper(v)
+		case 't':
+			if err := check.Line(o.input, v); err != nil {
+				return nil, err
+			}
+			if !isDateTime(v) {
+				return nil, fmt.Errorf("the input %s is %q, not a date and time such as 2027-01-31T03:30:00", o.input, v)
+			}
+			m[o.key] = v
+		default:
+			if err := check.Line(o.input, v); err != nil {
+				return nil, err
+			}
+			m[o.key] = v
+		}
+	}
+	return m, nil
+}
+
+// refused fails on settings Task Scheduler would refuse to register, before anything changes.
+func refused(want change, cur *current) error {
+	var have map[string]any
+	var trigs []trigger
+	if cur != nil {
+		have, trigs = cur.Settings, cur.Triggers
+	}
+	if want.Triggers != nil {
+		trigs = *want.Triggers
+	}
+	if d, _ := want.Settings["DeleteExpiredTaskAfter"].(string); d != "" && !slices.ContainsFunc(trigs, func(t trigger) bool { return t.EndBoundary != "" }) {
+		return errors.New("the input deleteExpiredTaskAfter needs a trigger with an endBoundary; without one the task never expires")
+	}
+	_, count := want.Settings["RestartCount"]
+	_, interval := want.Settings["RestartInterval"]
+	get := func(k string) any {
+		if v, ok := want.Settings[k]; ok {
+			return v
+		}
+		return have[k]
+	}
+	n, _ := strconv.Atoi(fmt.Sprint(get("RestartCount")))
+	if iv, _ := get("RestartInterval").(string); (count || interval) && n > 0 && iv == "" {
+		return errors.New("the input restartCount needs the input restartInterval, the time to wait between restarts")
+	}
+	return nil
 }
 
 // checkName fails when seg, a task name or a folder name of input, is a name Task Scheduler would refuse
@@ -241,7 +407,7 @@ func checkPath(input, p string, file bool) error {
 }
 
 func readAction() (*action, error) {
-	a := &action{task.Input("command"), task.Input("arguments"), task.Input("workingDirectory")}
+	a := &action{Command: task.Input("command"), Arguments: task.Input("arguments"), WorkingDirectory: task.Input("workingDirectory")}
 	if a.Command == "" {
 		for _, in := range []string{"arguments", "workingDirectory"} {
 			if task.Input(in) != "" {
@@ -264,7 +430,8 @@ func readAction() (*action, error) {
 	return a, nil
 }
 
-func readTrigger() (*trigger, error) {
+// readSimpleTrigger reads the one trigger the trigger input describes, or nil when it is empty.
+func readSimpleTrigger() (*trigger, error) {
 	kind, err := task.Choice("trigger", "once", "daily", "weekly", "startup", "logon")
 	if err != nil {
 		return nil, err
@@ -284,7 +451,7 @@ func readTrigger() (*trigger, error) {
 	if kind == "" {
 		return nil, nil
 	}
-	t := &trigger{Kind: kind, Type: triggerTypes[kind]}
+	t := &trigger{Type: map[string]int{"once": 1, "daily": 2, "weekly": 3, "startup": 8, "logon": 9}[kind], Enabled: true}
 	if len(needs) == 0 {
 		return t, nil
 	}
@@ -298,78 +465,155 @@ func readTrigger() (*trigger, error) {
 		if _, err := time.Parse("2006-01-02", day); err != nil || len(day) != 10 {
 			return nil, fmt.Errorf("the input startDate is %q, not a date as yyyy-MM-dd such as 2027-01-31", day)
 		}
+	} else {
+		t.timeOnly = true
 	}
-	t.Start = day + "T" + clock + ":00"
+	t.StartBoundary = day + "T" + clock + ":00"
+	switch kind {
+	case "daily":
+		t.DaysInterval = 1
+	case "weekly":
+		t.WeeksInterval = 1
+	}
 	for _, d := range task.List("daysOfWeek") {
 		bit := dayBit(d)
 		if bit == 0 {
 			return nil, fmt.Errorf("the input daysOfWeek holds %q, not a day from Monday to Sunday", d)
 		}
-		t.Days |= bit
+		t.DaysOfWeek |= bit
 	}
 	return t, nil
 }
 
-func dayBit(name string) int {
-	for d := time.Sunday; d <= time.Saturday; d++ {
-		if strings.EqualFold(d.String(), name) {
-			return 1 << d
-		}
-	}
-	return 0
-}
-
-// readUser returns the account to run as and its logon type, or "" to keep the task's own.
-func readUser(password string) (string, int, error) {
-	user := task.Input("user")
-	if user == "" || builtin(user) != "" {
-		if password != "" {
-			return "", 0, fmt.Errorf("the input password is only for an account in the input user, not for %q", user)
-		}
-		if user == "" {
-			return "", 0, nil
-		}
-		return builtin(user), logonServiceAccount, nil
-	}
-	domain, account, found := strings.Cut(user, `\`)
+// validAccount reports an account written as name or DOMAIN\name, of letters, digits, spaces and . _ - $.
+func validAccount(u string) bool {
+	domain, account, found := strings.Cut(u, `\`)
 	if !found {
-		domain, account = ".", user
+		domain, account = ".", u
 	}
 	valid := func(p string) bool {
 		return !strings.HasPrefix(p, "-") && strings.Trim(p, ". ") != "" && len(p) <= 64 && !strings.ContainsFunc(p, func(r rune) bool {
 			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(" ._-$", r)
 		})
 	}
-	if domain != "." && !valid(domain) || !valid(account) {
-		return "", 0, fmt.Errorf(`the input user is %q; give SYSTEM, LOCAL SERVICE, NETWORK SERVICE, or an account as name, .\name or DOMAIN\name of letters, digits, spaces and . _ - $`, user)
+	return (domain == "." || valid(domain)) && valid(account)
+}
+
+// readPrincipal reads who the task runs as: an account and its logon type, or a group, or "" to keep the task's own.
+func readPrincipal(password string, want *change) error {
+	user, group := task.Input("user"), task.Input("group")
+	lt, err := task.Choice("logonType", logonTypes...)
+	if err != nil {
+		return err
 	}
+	up, _, err := task.Bool("updatePassword")
+	if err != nil {
+		return err
+	}
+	if up && password == "" {
+		return errors.New("the input updatePassword needs the input password")
+	}
+	want.updatePassword = up
+	if d := task.Input("displayName"); d != "" {
+		if err := check.Line("displayName", d); err != nil {
+			return err
+		}
+		want.DisplayName = &d
+	}
+	notFor := func(who string) error {
+		return fmt.Errorf("the input password is only for an account in the input user, not for %q", who)
+	}
+	if group != "" {
+		// Run as defaults to SYSTEM, so SYSTEM there gives way to the group.
+		switch {
+		case user != "" && builtin(user) != "SYSTEM":
+			return fmt.Errorf("the input group cannot be set with the input user %q; leave user empty or at SYSTEM", user)
+		case lt != "" && lt != "group":
+			return fmt.Errorf("the input logonType is %q; with the input group it can only be group", lt)
+		case password != "":
+			return notFor(group)
+		case builtin(group) != "" || !validAccount(group):
+			return fmt.Errorf(`the input group is %q; give a group as name or DOMAIN\name of letters, digits, spaces and . _ - $`, group)
+		}
+		want.Group = group
+		return nil
+	}
+	switch {
+	case lt == "group":
+		return errors.New("the input logonType group needs the input group")
+	case user == "" && lt != "":
+		return fmt.Errorf("the input logonType needs the input user")
+	case user == "" || builtin(user) != "":
+		if password != "" {
+			return notFor(user)
+		}
+		if user == "" {
+			return nil
+		}
+		if lt != "" && lt != "service_account" {
+			return fmt.Errorf("the input logonType is %q; SYSTEM, LOCAL SERVICE and NETWORK SERVICE run as service_account", lt)
+		}
+		want.User, want.LogonType = builtin(user), logonServiceAccount
+		return nil
+	case !validAccount(user):
+		return fmt.Errorf(`the input user is %q; give SYSTEM, LOCAL SERVICE, NETWORK SERVICE, or an account as name, .\name or DOMAIN\name of letters, digits, spaces and . _ - $`, user)
+	case lt == "service_account":
+		return fmt.Errorf("the input logonType service_account is only for SYSTEM, LOCAL SERVICE and NETWORK SERVICE, not %q", user)
+	}
+	if lt == "" {
+		lt = "password"
+	}
+	n := slices.Index(logonTypes, lt)
 	// shortcut: a group managed service account (name$) also needs a password here; add a gMSA logon when one is used.
-	if strings.TrimSpace(password) == "" {
-		return "", 0, fmt.Errorf("the input password is required to run as the account %s", user)
+	switch {
+	case n == logonPassword && strings.TrimSpace(password) == "":
+		return fmt.Errorf("the input password is required to run as the account %s", user)
+	case n != logonPassword && n != 6 && password != "":
+		return fmt.Errorf("the input password is only for the logon types password and interactive_token_or_password, not %s", lt)
 	}
-	return user, logonPassword, nil
+	want.User, want.LogonType = user, n
+	return nil
 }
 
-// job is the part of a task's definition this task compares.
-type job struct {
-	Actions             []action
-	Triggers            []trigger
-	User                string
-	LogonType, RunLevel int
-	Enabled             bool
-	Description         string
+// tidy brings what the scheduler reports into the form this task compares.
+func tidy(c *current) {
+	for i, a := range c.Actions {
+		if a.Type != 0 {
+			a.Command = "(" + map[int]string{5: "ComHandler", 6: "SendEmail", 7: "ShowMessage"}[a.Type] + " action)"
+		}
+		a.Command = strings.Trim(a.Command, `"`)
+		c.Actions[i] = a
+	}
+	for i, t := range c.Triggers {
+		if r := t.Repetition; r != nil && r.Interval == "" && r.Duration == "" && !r.StopAtDurationEnd {
+			c.Triggers[i].Repetition = nil
+		}
+	}
 }
 
-func (j job) String() string {
-	var acts, trigs []string
-	for _, a := range j.Actions {
-		acts = append(acts, strings.TrimSpace(a.Command+" "+a.Arguments))
+func (c *current) String() string {
+	as := c.User
+	if c.LogonType == logonGroup {
+		as = "the group " + c.Group
 	}
-	for _, t := range j.Triggers {
-		trigs = append(trigs, t.String())
+	return fmt.Sprintf("runs %s; triggers %s; as %s; run level %s; enabled %v", orNone(commands(c.Actions)), orNone(triggersText(c.Triggers)),
+		orNone(as), map[int]string{0: "limited", 1: "highest"}[c.RunLevel], c.Settings["Enabled"] != false)
+}
+
+func commands(as []action) string {
+	var s []string
+	for _, a := range as {
+		s = append(s, strings.TrimSpace(a.Command+" "+a.Arguments))
 	}
-	return fmt.Sprintf("runs %s; triggers %s; as %s; run level %s; enabled %v",
-		orNone(strings.Join(acts, " and ")), orNone(strings.Join(trigs, " and ")), j.User, map[int]string{0: "limited", 1: "highest"}[j.RunLevel], j.Enabled)
+	return strings.Join(s, " and ")
+}
+
+func triggersText(ts []trigger) string {
+	var s []string
+	for _, t := range ts {
+		s = append(s, t.String())
+	}
+	return strings.Join(s, " and ")
 }
 
 func orNone(s string) string {
@@ -380,106 +624,73 @@ func orNone(s string) string {
 }
 
 func (t trigger) String() string {
-	clock := t.Start
-	if len(clock) >= 16 {
-		clock = clock[11:16]
+	start := localTime(t.StartBoundary)
+	clock := start
+	if len(start) >= 16 {
+		clock = start[11:16]
 	}
-	switch t.Kind {
-	case "once":
-		return "once at " + strings.Replace(t.Start[:min(16, len(t.Start))], "T", " ", 1)
-	case "daily":
-		return "daily at " + clock
-	case "weekly":
-		var days []string
-		for d := time.Sunday; d <= time.Saturday; d++ {
-			if t.Days&(1<<d) != 0 {
-				days = append(days, d.String())
+	days := func(mask int) string {
+		var d []string
+		for i := time.Sunday; i <= time.Saturday; i++ {
+			if mask&(1<<i) != 0 {
+				d = append(d, i.String())
 			}
 		}
-		return fmt.Sprintf("weekly on %s at %s", strings.Join(days, ", "), clock)
-	case "startup":
-		return "at startup"
-	case "logon":
-		return "at logon of any user"
+		return strings.Join(d, ", ")
 	}
-	return t.Kind
-}
-
-type xmlTrigger struct {
-	XMLName                        xml.Name
-	StartBoundary, Enabled, UserId string
-	ByDay                          *struct{ DaysInterval string } `xml:"ScheduleByDay"`
-	ByWeek                         *struct {
-		WeeksInterval string
-		Days          struct {
-			List []struct{ XMLName xml.Name } `xml:",any"`
-		} `xml:"DaysOfWeek"`
-	} `xml:"ScheduleByWeek"`
-}
-
-// parse reads the parts of cur's definition that this task compares.
-func parse(cur *current) (job, error) {
-	var x struct {
-		Description string `xml:"RegistrationInfo>Description"`
-		Enabled     string `xml:"Settings>Enabled"`
-		Triggers    struct {
-			List []xmlTrigger `xml:",any"`
-		} `xml:"Triggers"`
-		Actions struct {
-			List []struct {
-				XMLName                              xml.Name
-				Command, Arguments, WorkingDirectory string
-			} `xml:",any"`
-		} `xml:"Actions"`
-	}
-	d := xml.NewDecoder(strings.NewReader(cur.Xml))
-	// The XML says UTF-16, but it reaches the task as UTF-8.
-	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
-	if err := d.Decode(&x); err != nil {
-		return job{}, err
-	}
-	j := job{User: cur.User, LogonType: cur.LogonType, RunLevel: cur.RunLevel, Enabled: x.Enabled != "false", Description: x.Description}
-	for _, a := range x.Actions.List {
-		if a.XMLName.Local != "Exec" {
-			a.Command = "(" + a.XMLName.Local + " action)"
-		}
-		j.Actions = append(j.Actions, action{strings.Trim(a.Command, `"`), a.Arguments, a.WorkingDirectory})
-	}
-	for _, t := range x.Triggers.List {
-		tr := trigger{Kind: t.XMLName.Local, Start: localTime(t.StartBoundary)}
-		one := func(n string) bool { return n == "" || n == "1" }
-		switch {
-		case tr.Kind == "TimeTrigger":
-			tr.Kind = "once"
-		case tr.Kind == "BootTrigger":
-			tr.Kind = "startup"
-		case tr.Kind == "LogonTrigger" && t.UserId == "":
-			tr.Kind = "logon"
-		case tr.Kind == "LogonTrigger":
-			tr.Kind = "at logon of " + t.UserId
-		case t.ByDay != nil && one(t.ByDay.DaysInterval):
-			tr.Kind = "daily"
-		case t.ByWeek != nil && one(t.ByWeek.WeeksInterval):
-			tr.Kind = "weekly"
-			for _, d := range t.ByWeek.Days.List {
-				tr.Days |= dayBit(d.XMLName.Local)
+	numbers := func(mask int, last bool) string {
+		var n []string
+		for i := range 31 {
+			if mask&(1<<i) != 0 {
+				n = append(n, strconv.Itoa(i+1))
 			}
 		}
-		if t.Enabled == "false" {
-			tr.Kind += " (disabled)"
+		if last {
+			n = append(n, "last")
 		}
-		j.Triggers = append(j.Triggers, tr)
+		return strings.Join(n, ", ")
 	}
-	return j, nil
-}
-
-// localTime writes a start boundary in local time; tasks made by other tools may hold UTC or an offset.
-func localTime(s string) string {
-	if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-		return t.Format(layout)
+	var s string
+	switch t.Type {
+	case 0:
+		s = "on an event"
+	case 1:
+		s = "once at " + strings.Replace(start[:min(16, len(start))], "T", " ", 1)
+	case 2:
+		s = "daily at " + clock
+		if t.DaysInterval > 1 {
+			s = fmt.Sprintf("every %d days at %s", t.DaysInterval, clock)
+		}
+	case 3:
+		s = fmt.Sprintf("weekly on %s at %s", days(t.DaysOfWeek), clock)
+		if t.WeeksInterval > 1 {
+			s = fmt.Sprintf("every %d weeks on %s at %s", t.WeeksInterval, days(t.DaysOfWeek), clock)
+		}
+	case 4:
+		s = fmt.Sprintf("monthly on day %s at %s", numbers(t.DaysOfMonth, t.RunOnLastDayOfMonth), clock)
+	case 5:
+		s = fmt.Sprintf("monthly on %s of week %s at %s", days(t.DaysOfWeek), numbers(t.WeeksOfMonth, t.RunOnLastWeekOfMonth), clock)
+	case 6:
+		s = "when idle"
+	case 7:
+		s = "when registered"
+	case 8:
+		s = "at startup"
+	case 9:
+		s = "at logon of " + orNone(t.UserId)
+		if t.UserId == "" {
+			s = "at logon of any user"
+		}
+	case 11:
+		s = "on a session change"
+		if t.StateChange > 0 && t.StateChange < len(stateChanges) {
+			s = "on " + stateChanges[t.StateChange]
+		}
+	default:
+		s = fmt.Sprintf("trigger type %d", t.Type)
 	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t.Local().Format(layout)
+	if !t.Enabled {
+		s += " (disabled)"
 	}
 	return s
 }
@@ -502,62 +713,135 @@ func sameAccount(want, have string) bool {
 }
 
 // diff returns the parts of want that h does not have, and a description of each.
-func diff(want change, h job) (c change, what []string) {
-	if a := want.Action; a != nil {
-		var cur action
-		if len(h.Actions) > 0 {
-			cur = h.Actions[0]
+func diff(want change, h *current) (c change, what []string) {
+	if want.Actions != nil {
+		next := want.Actions
+		if want.merge {
+			var cur action
+			if len(h.Actions) > 0 {
+				cur = h.Actions[0]
+			}
+			a := next[0]
+			if a.Arguments == "" {
+				a.Arguments = cur.Arguments
+			}
+			if a.WorkingDirectory == "" {
+				a.WorkingDirectory = cur.WorkingDirectory
+			}
+			next = []action{a}
 		}
-		next := *a
-		if next.Arguments == "" {
-			next.Arguments = cur.Arguments
-		}
-		if next.WorkingDirectory == "" {
-			next.WorkingDirectory = cur.WorkingDirectory
-		}
-		if len(h.Actions) != 1 || !strings.EqualFold(next.Command, cur.Command) || next.Arguments != cur.Arguments ||
-			!strings.EqualFold(next.WorkingDirectory, cur.WorkingDirectory) {
-			c.Action = &next
-			what = append(what, "the action to "+strings.TrimSpace(next.Command+" "+next.Arguments))
+		if !slices.EqualFunc(next, h.Actions, func(a, b action) bool {
+			return b.Type == 0 && strings.EqualFold(a.Command, b.Command) && a.Arguments == b.Arguments && strings.EqualFold(a.WorkingDirectory, b.WorkingDirectory)
+		}) {
+			c.Actions = next
+			what = append(what, plural(len(next), "the action", "the actions")+" to "+commands(next))
 		}
 	}
-	if t := want.Trigger; t != nil && !(len(h.Triggers) == 1 && sameTrigger(*t, h.Triggers[0])) {
-		c.Trigger = t
-		what = append(what, "the trigger to "+t.String())
+	if t := want.Triggers; t != nil && !slices.EqualFunc(*t, h.Triggers, sameTrigger) {
+		c.Triggers = t
+		what = append(what, plural(len(*t), "the trigger", "the triggers")+" to "+orNone(triggersText(*t)))
 	}
-	if want.User != "" && !(sameAccount(want.User, h.User) && (want.LogonType != logonPassword || h.LogonType == logonPassword)) {
-		c.User, c.LogonType = want.User, want.LogonType
-		what = append(what, "the user to "+want.User)
+	if want.Group != "" && !(h.LogonType == logonGroup && sameAccount(want.Group, h.Group)) {
+		c.Group = want.Group
+		what = append(what, "the group to "+want.Group)
+	}
+	if want.User != "" {
+		// The service accounts are compared by name only: Windows may report another logon type for them.
+		same := sameAccount(want.User, h.User) && h.LogonType != logonGroup && (want.LogonType == logonServiceAccount || want.LogonType == h.LogonType)
+		switch {
+		case !same:
+			c.User, c.LogonType = want.User, want.LogonType
+			what = append(what, "the user to "+want.User+" with logon type "+logonTypes[want.LogonType])
+		case want.updatePassword:
+			c.User, c.LogonType = want.User, want.LogonType
+			what = append(what, "the password of "+want.User)
+		}
+	}
+	if want.DisplayName != nil && *want.DisplayName != h.DisplayName {
+		c.DisplayName = want.DisplayName
+		what = append(what, fmt.Sprintf("the display name to %q", *want.DisplayName))
 	}
 	if want.RunLevel != nil && *want.RunLevel != h.RunLevel {
 		c.RunLevel = want.RunLevel
 		what = append(what, "the run level to "+map[int]string{0: "limited", 1: "highest"}[*want.RunLevel])
 	}
-	if want.Enabled != nil && *want.Enabled != h.Enabled {
-		c.Enabled = want.Enabled
-		what = append(what, fmt.Sprintf("enabled to %v", *want.Enabled))
-	}
-	if want.Description != nil && *want.Description != h.Description {
-		c.Description = want.Description
-		what = append(what, fmt.Sprintf("the description to %q", *want.Description))
-	}
-	return c, what
+	var w []string
+	c.Settings, w = diffOptions(settingOptions, want.Settings, h.Settings)
+	what = append(what, w...)
+	c.Info, w = diffOptions(infoOptions, want.Info, h.Info)
+	return c, append(what, w...)
 }
 
-// sameTrigger compares the time of day, and the date for once, but not the date a daily or weekly trigger began.
-func sameTrigger(w, h trigger) bool {
-	if w.Kind != h.Kind {
-		return false
+func plural(n int, one, more string) string {
+	if n == 1 {
+		return one
 	}
-	n := 16
-	if w.Kind != "once" {
-		n = 5
-	}
-	cut := func(s string) string {
-		if w.Kind != "once" && len(s) >= 16 {
-			s = s[11:]
+	return more
+}
+
+// diffOptions returns the properties of want that have holds with another value.
+func diffOptions(opts []option, want, have map[string]any) (map[string]any, []string) {
+	var out map[string]any
+	var what []string
+	for _, o := range opts {
+		w, ok := want[o.key]
+		if !ok {
+			continue
 		}
-		return s[:min(n, len(s))]
+		h := have[o.key]
+		hs, _ := h.(string)
+		same := fmt.Sprint(w) == fmt.Sprint(h)
+		switch o.kind {
+		case 'd':
+			same = sameDuration(w.(string), hs)
+		case 't':
+			same = localTime(w.(string)) == localTime(hs)
+		}
+		if same {
+			continue
+		}
+		if out == nil {
+			out = map[string]any{}
+		}
+		out[o.key] = w
+		if s, ok := w.(string); ok {
+			what = append(what, fmt.Sprintf("%s to %q", o.input, s))
+		} else {
+			what = append(what, fmt.Sprintf("%s to %v", o.input, w))
+		}
 	}
-	return cut(w.Start) == cut(h.Start) && w.Days == h.Days
+	return out, what
+}
+
+// sameTrigger compares every property. A trigger from the trigger input is compared by its time of day,
+// as the day a daily or weekly trigger began does not matter.
+func sameTrigger(w, h trigger) bool {
+	canon := func(t trigger) trigger {
+		t.StartBoundary, t.EndBoundary = localTime(t.StartBoundary), localTime(t.EndBoundary)
+		t.Subscription = strings.TrimSpace(t.Subscription)
+		for _, p := range []*string{&t.ExecutionTimeLimit, &t.Delay, &t.RandomDelay} {
+			*p = canonDuration(*p)
+		}
+		if r := t.Repetition; r != nil {
+			t.Repetition = &repetition{canonDuration(r.Interval), canonDuration(r.Duration), r.StopAtDurationEnd}
+		}
+		return t
+	}
+	w, h = canon(w), canon(h)
+	if w.UserId != "" && h.UserId != "" && sameAccount(w.UserId, h.UserId) {
+		h.UserId = w.UserId
+	}
+	if w.timeOnly {
+		h.timeOnly = true
+		cut := func(s string) string { return s[min(11, len(s)):min(16, len(s))] }
+		w.StartBoundary, h.StartBoundary = cut(w.StartBoundary), cut(h.StartBoundary)
+	}
+	return reflect.DeepEqual(w, h)
+}
+
+func canonDuration(s string) string {
+	if d, ok := parseDuration(s); ok {
+		return fmt.Sprint(d)
+	}
+	return strings.ToUpper(s)
 }

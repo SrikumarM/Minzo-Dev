@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 9bb5537b-439b-4e02-97ba-53339d072fb7
 name: WinScheduledTask
-version: 1.0.1
+version: 1.1.0
 friendlyName: Windows scheduled task
 description: Create, change or remove a Task Scheduler task on the agent's machine, changing only the parts that differ.
 category: Deploy
@@ -29,7 +29,7 @@ inputs:
   - name: command
     type: string
     label: Program
-    helpMarkDown: The full path of the program the task runs, such as C:\Tools\backup.exe. Needed to create the task; leave empty to keep the task's action.
+    helpMarkDown: The full path of the program the task runs, such as C:\Tools\backup.exe. Needed to create the task, unless Actions is set; leave empty to keep the task's action. For more than one program use Actions instead.
   - name: arguments
     type: string
     label: Arguments
@@ -47,7 +47,7 @@ inputs:
       weekly: Weekly
       startup: At startup
       logon: At logon of any user
-    helpMarkDown: When the task runs. It replaces the task's triggers when they differ. Leave empty to keep them, or, when creating, to have a task that runs only on demand.
+    helpMarkDown: When the task runs. It replaces the task's triggers when they differ. Leave empty to keep them, or, when creating, to have a task that runs only on demand. For more than one trigger, or other kinds, use Triggers instead.
   - name: startTime
     type: string
     label: Start time
@@ -64,11 +64,11 @@ inputs:
     type: string
     label: Run as
     default: SYSTEM
-    helpMarkDown: SYSTEM, LOCAL SERVICE, NETWORK SERVICE, or an account such as DOMAIN\name or .\name for a local one. An account needs its password below.
+    helpMarkDown: SYSTEM, LOCAL SERVICE, NETWORK SERVICE, or an account such as DOMAIN\name or .\name for a local one. An account needs its password below, unless Logon type says otherwise. Leave at SYSTEM when Group is set.
   - name: password
     type: string
     label: Password
-    helpMarkDown: Only for an account in Run as, and then required. Pass it from a secret variable; it is masked in the log and reaches Windows in an environment variable, never on a command line. The task cannot tell whether a stored password is still the same, so a changed password alone is not set.
+    helpMarkDown: Only for an account in Run as, and then required. Pass it from a secret variable; it is masked in the log and reaches Windows in an environment variable, never on a command line. The task cannot tell whether a stored password is still the same, so a changed password alone is set only with Update password.
   - name: runLevel
     type: pickList
     label: Run level
@@ -85,6 +85,118 @@ inputs:
     type: string
     label: Description
     helpMarkDown: Optional. Leave empty to keep the task's description.
+  - name: actions
+    type: multiLine
+    label: Actions
+    helpMarkDown: "The programs the task runs, in order, as a YAML or JSON list. Each item has path (a full path, required), and optionally arguments and workingDirectory (or working_directory). Write Windows paths plain or in single quotes: in double quotes a backslash starts an escape. Example: `- path: C:\\Tools\\backup.exe` then `  arguments: /full` on the next line. The list replaces all the task's actions when they differ; an item's empty arguments means none. Not with Program."
+  - name: triggers
+    type: multiLine
+    label: Triggers
+    helpMarkDown: "When the task runs, as a YAML or JSON list; [] means only on demand. Each item has type: boot, daily, event, idle, logon, monthly, monthlydow, registration, session_state_change, time or weekly. Every type takes enabled (default true), startBoundary and endBoundary (such as 2027-01-31T03:30:00), executionTimeLimit, and repetition with interval, duration and stopAtDurationEnd. time, daily, weekly, monthly and monthlydow need startBoundary and take randomDelay; daily takes daysInterval; weekly takes daysOfWeek (required) and weeksInterval; monthly takes daysOfMonth (1 to 31), runOnLastDayOfMonth and monthsOfYear; monthlydow takes daysOfWeek, weeksOfMonth (1 to 4), runOnLastWeekOfMonth and monthsOfYear (default every month). boot, event, logon, registration and session_state_change take delay; event needs subscription, an event query as XML; logon and session_state_change take userId; session_state_change needs stateChange: console_connect, console_disconnect, remote_connect, remote_disconnect, session_lock or session_unlock. Durations are ISO 8601, such as PT5M or P1D. Keys may also be written as start_boundary and so on. The list replaces all the task's triggers when any differs. Not with Trigger."
+  - name: group
+    type: string
+    label: Group
+    helpMarkDown: Run the task for every member of a group, such as Users or DOMAIN\group, in place of one account. Leave Run as at SYSTEM or empty; no password.
+  - name: logonType
+    type: pickList
+    label: Logon type
+    options:
+      none: None
+      password: Password
+      s4u: Without a stored password (S4U)
+      interactive_token: Only when the user is logged on
+      group: Group
+      service_account: Service account
+      interactive_token_or_password: Logged on, or with the password
+    helpMarkDown: How the task logs on. Leave empty for service_account with SYSTEM, LOCAL SERVICE or NETWORK SERVICE, password with another account, group with Group. Password needs the password input; s4u, interactive_token and none take none; interactive_token_or_password may have one.
+  - name: displayName
+    type: string
+    label: Principal display name
+    helpMarkDown: Optional. The name Task Scheduler shows for the account the task runs as. Leave empty to keep it.
+  - name: updatePassword
+    type: boolean
+    label: Update password
+    helpMarkDown: Set the password again even when the account is the same. The task cannot read a stored password, so each run with this on reports a change. Needs Password.
+  - name: allowDemandStart
+    type: boolean
+    label: Allow start on demand
+    helpMarkDown: Whether the task can be started by hand. Leave empty to keep the task's own, or true when creating it.
+  - name: allowHardTerminate
+    type: boolean
+    label: Allow forced stop
+    helpMarkDown: Whether the task can be ended forcibly when it does not stop when asked. Leave empty to keep the task's own, or true when creating it.
+  - name: compatibility
+    type: int
+    label: Compatibility
+    helpMarkDown: The Task Scheduler version the task is written for, 0 to 6. 0 is the old AT command, 1 Windows XP and Server 2003, 2 Vista and Server 2008, 3 Windows 7 and Server 2008 R2, 4 Windows 8 and Server 2012, 5 and 6 later versions such as Windows 10. Leave empty to keep it.
+  - name: deleteExpiredTaskAfter
+    type: string
+    label: Delete the task after it expires
+    helpMarkDown: How long after the last trigger's end boundary the task is deleted, as an ISO 8601 duration such as P30D; PT0S deletes it at once. Needs a trigger with an endBoundary. Leave empty to keep it.
+  - name: disallowStartIfOnBatteries
+    type: boolean
+    label: Do not start on battery
+    helpMarkDown: Whether the task does not start while the machine runs on battery. Leave empty to keep the task's own, or false when creating it.
+  - name: executionTimeLimit
+    type: string
+    label: Time limit
+    helpMarkDown: How long the task may run before it is stopped, as an ISO 8601 duration such as PT2H; PT0S means no limit. Leave empty to keep it, or Windows' 72 hours when creating.
+  - name: hidden
+    type: boolean
+    label: Hidden
+    helpMarkDown: Whether the task is hidden in the Task Scheduler window. Leave empty to keep it.
+  - name: multipleInstances
+    type: int
+    label: When already running
+    helpMarkDown: What happens when the task is started while it runs. 0 starts another copy, 1 queues the new start, 2 ignores it (Windows' default), 3 stops the running copy. Leave empty to keep it.
+  - name: priority
+    type: int
+    label: Priority
+    helpMarkDown: The task's priority, from 0 (highest) to 10 (lowest); Windows' default is 7. Leave empty to keep it.
+  - name: restartCount
+    type: int
+    label: Restart attempts
+    helpMarkDown: How often Task Scheduler restarts the task when it fails, 0 to 999. Needs a Restart interval. Leave empty to keep it.
+  - name: restartInterval
+    type: string
+    label: Restart interval
+    helpMarkDown: The time between restart attempts, as an ISO 8601 duration from PT1M to P31D, such as PT5M. Leave empty to keep it.
+  - name: runOnlyIfIdle
+    type: boolean
+    label: Run only when idle
+    helpMarkDown: Whether the task starts only while the machine is idle. Leave empty to keep it.
+  - name: runOnlyIfNetworkAvailable
+    type: boolean
+    label: Run only with a network
+    helpMarkDown: Whether the task starts only when a network connection is available. Leave empty to keep it.
+  - name: startWhenAvailable
+    type: boolean
+    label: Start a missed run
+    helpMarkDown: Whether the task runs as soon as it can after a scheduled start was missed. Leave empty to keep it.
+  - name: stopIfGoingOnBatteries
+    type: boolean
+    label: Stop on battery
+    helpMarkDown: Whether the task is stopped when the machine switches to battery. Leave empty to keep the task's own, or false when creating it.
+  - name: wakeToRun
+    type: boolean
+    label: Wake the machine
+    helpMarkDown: Whether the machine wakes from sleep to run the task. Leave empty to keep it.
+  - name: author
+    type: string
+    label: Author
+    helpMarkDown: Optional. Who made the task, as shown in Task Scheduler. Leave empty to keep it.
+  - name: date
+    type: string
+    label: Date
+    helpMarkDown: Optional. The date the task was made, such as 2027-01-31T03:30:00. Leave empty to keep it.
+  - name: source
+    type: string
+    label: Source
+    helpMarkDown: Optional. Where the task comes from, such as a product or team name. Leave empty to keep it.
+  - name: version
+    type: string
+    label: Version
+    helpMarkDown: Optional. The task's own version text, such as 1.2. Leave empty to keep it.
   - name: checkOnly
     type: boolean
     label: Check only

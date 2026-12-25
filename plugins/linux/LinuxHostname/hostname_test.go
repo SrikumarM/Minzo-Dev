@@ -220,3 +220,64 @@ func TestValidName(t *testing.T) {
 		}
 	}
 }
+
+func TestUse(t *testing.T) {
+	task.Out = io.Discard
+	tests := []struct {
+		use, file, old, want, calls string // file is under etc/; old "-" means missing
+		tools                       []string
+	}{
+		{"systemd", "hostname", "web1\n", "web2\n", "hostnamectl set-hostname -- web2", []string{"hostnamectl", "hostname"}},
+		{"debian", "hostname", "web1\n", "web2\n", "hostname -- web2", []string{"hostnamectl", "hostname", "systemd"}},
+		{"alpine", "hostname", "-", "web2\n", "hostname -- web2", []string{"hostname"}},
+		{"openrc", "conf.d/hostname", "# the name\nhostname=\"web1\"\n", "# the name\nhostname=\"web2\"\n", "hostname -- web2", []string{"hostname"}},
+		{"openrc", "conf.d/hostname", "-", "hostname=\"web2\"\n", "hostname -- web2", []string{"hostname"}},
+		{"redhat", "sysconfig/network", "NETWORKING=yes\r\nHOSTNAME=web1\r\n", "NETWORKING=yes\r\nHOSTNAME=web2\r\n", "hostname -- web2", []string{"hostname"}},
+		{"redhat", "sysconfig/network", "NETWORKING=yes\n", "NETWORKING=yes\nHOSTNAME=web2\n", "hostname -- web2", []string{"hostname"}},
+		{"sles", "HOSTNAME", "web1\n", "web2\n", "hostname -- web2", []string{"hostname"}},
+		{"generic", "hostname", "web1\n", "web1\n", "hostname -- web2", []string{"hostname"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.use+" "+tt.file, func(t *testing.T) {
+			t.Setenv("INPUT_NAME", "web2")
+			t.Setenv("INPUT_USE", tt.use)
+			f := newFake(t, t.TempDir(), "web1\n", "", "web1", tt.tools...)
+			path := filepath.Join(f.dir, "etc", tt.file)
+			if tt.old != "-" {
+				os.MkdirAll(filepath.Dir(path), 0o755)
+				if err := os.WriteFile(path, []byte(tt.old), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := &task.Run{CheckOnly: true}
+			if err := run(r, f.sys()); err != nil || !r.Changed || len(f.calls) != 0 {
+				t.Fatalf("checkOnly: err %v changed %v calls %q", err, r.Changed, f.calls)
+			}
+			r = &task.Run{}
+			if err := run(r, f.sys()); err != nil || !r.Changed {
+				t.Fatalf("err %v changed %v", err, r.Changed)
+			}
+			if got := strings.Join(f.calls, "|"); got != tt.calls {
+				t.Errorf("calls %q, want %q", got, tt.calls)
+			}
+			if data, _ := os.ReadFile(path); string(data) != tt.want {
+				t.Errorf("%s %q, want %q", tt.file, data, tt.want)
+			}
+			f.calls = nil
+			r = &task.Run{}
+			if err := run(r, f.sys()); err != nil || r.Changed || len(f.calls) != 0 {
+				t.Errorf("second run: err %v changed %v calls %q", err, r.Changed, f.calls)
+			}
+		})
+	}
+}
+
+func TestUseSystemdWithoutHostnamectl(t *testing.T) {
+	task.Out = io.Discard
+	t.Setenv("INPUT_NAME", "web2")
+	t.Setenv("INPUT_USE", "systemd")
+	f := newFake(t, t.TempDir(), "web1\n", "", "web1", "hostname", "systemd")
+	if err := run(&task.Run{}, f.sys()); err == nil || !strings.Contains(err.Error(), "hostnamectl") || len(f.calls) != 0 {
+		t.Errorf("err %v calls %q", err, f.calls)
+	}
+}

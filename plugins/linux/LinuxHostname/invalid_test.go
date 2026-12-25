@@ -38,6 +38,8 @@ var invalidCases = func() []negtest.Case {
 		{"a backslash", w("NAME", `web\2`), "input name"},
 		{"non-ASCII", w("NAME", "wéb"), "input name"},
 		{"a colon", w("NAME", "web:2"), "input name"},
+		{"use unknown", w("USE", "freebsd"), "input use"},
+		{"use injection", w("USE", "debian;echo INJECTED"), "input use"},
 		{"an at sign", w("NAME", "root@web"), "input name"},
 		{"a tab inside", w("NAME", "web\t2"), "input name"},
 		{"an IPv6 address", w("NAME", "::1"), "input name"},
@@ -48,6 +50,7 @@ var invalidCases = func() []negtest.Case {
 	}
 	cases = append(cases, negtest.Inject("NAME", base, "input name")...)
 	cases = append(cases, negtest.Inject("UPDATEHOSTS", base, "input updateHosts")...)
+	cases = append(cases, negtest.Inject("USE", base, "input use")...)
 	return cases
 }()
 

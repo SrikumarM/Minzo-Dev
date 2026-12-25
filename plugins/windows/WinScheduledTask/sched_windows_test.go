@@ -27,12 +27,15 @@ func TestGetReal(t *testing.T) {
 	if cur == nil {
 		t.Skip("this machine has no ScheduledDefrag task")
 	}
-	j, err := parse(cur)
-	if err != nil {
-		t.Fatal(err)
+	tidy(cur)
+	// Every property this task compares must come back by the name it writes.
+	for _, o := range settingOptions {
+		if _, ok := cur.Settings[o.key]; !ok {
+			t.Errorf("the setting %s was not read: %v", o.key, cur.Settings)
+		}
 	}
-	if !sameAccount("SYSTEM", j.User) || len(j.Actions) == 0 || !strings.Contains(strings.ToLower(j.Actions[0].Command), "defrag.exe") {
-		t.Errorf("parsed %+v from %+v", j, cur)
+	if !sameAccount("SYSTEM", cur.User) || len(cur.Actions) == 0 || !strings.Contains(strings.ToLower(cur.Actions[0].Command), "defrag.exe") {
+		t.Errorf("read %+v", cur)
 	}
 }
 

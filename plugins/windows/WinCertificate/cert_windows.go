@@ -92,8 +92,8 @@ func canAcquireKey(c *windows.CertContext) bool {
 
 func (winSystem) Open(location, name string, write bool) (store, error) {
 	flags := uint32(windows.CERT_SYSTEM_STORE_CURRENT_USER)
-	if location == "LocalMachine" {
-		flags = windows.CERT_SYSTEM_STORE_LOCAL_MACHINE
+	if location == "LocalMachine" || location == "Service" {
+		flags = map[bool]uint32{true: windows.CERT_SYSTEM_STORE_LOCAL_MACHINE, false: windows.CERT_SYSTEM_STORE_SERVICES}[location == "LocalMachine"]
 		if write && !windows.GetCurrentProcessToken().IsElevated() {
 			return nil, fmt.Errorf("changing the store %s\\%s needs an agent running as administrator", location, name)
 		}
@@ -108,7 +108,7 @@ func (winSystem) Open(location, name string, write bool) (store, error) {
 	h, err := windows.CertOpenStore(windows.CERT_STORE_PROV_SYSTEM, 0, 0, flags, uintptr(unsafe.Pointer(n)))
 	switch {
 	case err == nil:
-		return &winStore{h: h, machine: location == "LocalMachine", where: location + `\` + name}, nil
+		return &winStore{h: h, where: location + `\` + name}, nil
 	case !write && errors.Is(err, windows.ERROR_FILE_NOT_FOUND):
 		// A store such as WebHosting exists only once something made it; read, it holds nothing.
 		return emptyStore{}, nil
@@ -122,16 +122,15 @@ type emptyStore struct{}
 
 func (emptyStore) Find([]byte) (bool, bool, error) { return false, false, nil }
 func (emptyStore) AddCert([]byte) error            { return errors.New("the store is open read-only") }
-func (emptyStore) ImportPFX([]byte, string, []byte, bool) error {
+func (emptyStore) ImportPFX([]byte, string, []byte, bool, bool) error {
 	return errors.New("the store is open read-only")
 }
 func (emptyStore) Delete([]byte) error { return errors.New("the store is open read-only") }
 func (emptyStore) Close()              {}
 
 type winStore struct {
-	h       windows.Handle
-	machine bool
-	where   string
+	h     windows.Handle
+	where string
 }
 
 // find returns the context of the certificate thumb in h, nil when it is not there; the caller frees it.
@@ -177,9 +176,9 @@ func (s *winStore) AddCert(der []byte) error {
 	return s.add(c)
 }
 
-func (s *winStore) ImportPFX(data []byte, password string, thumb []byte, exportable bool) error {
+func (s *winStore) ImportPFX(data []byte, password string, thumb []byte, exportable, machineKey bool) error {
 	flags := uint32(windows.CRYPT_USER_KEYSET)
-	if s.machine {
+	if machineKey {
 		flags = windows.CRYPT_MACHINE_KEYSET
 	}
 	if exportable {

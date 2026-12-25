@@ -3,6 +3,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +15,10 @@ import (
 // TestInvalidInputs: opening the hive, KeyExists, HasSubkeys and Get are the reads allowed.
 func TestInvalidInputs(t *testing.T) {
 	app := `HKCU\Software\App`
+	hiveFile := filepath.Join(t.TempDir(), "NTUSER.DAT")
+	if err := os.WriteFile(hiveFile, []byte("regf"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	val := func(typ, data string) map[string]string {
 		return map[string]string{"path": app, "name": "N", "type": typ, "data": data}
 	}
@@ -57,10 +63,26 @@ func TestInvalidInputs(t *testing.T) {
 		{"deleteKeyRecursive yes", map[string]string{"path": app, "state": "absent", "deleteKeyRecursive": "yes"}, "deleteKeyRecursive"},
 		{"data without a name", map[string]string{"path": app, "data": "x"}, "no value name"},
 		{"data with absent", map[string]string{"path": app, "name": "Port", "data": "8080", "state": "absent"}, "the input data"},
+		{"deleteKey yes", map[string]string{"path": app, "state": "absent", "deleteKey": "yes"}, "the input deleteKey"},
+		{"deleteKey false with a value name", map[string]string{"path": app, "name": "Port", "state": "absent", "deleteKey": "false"}, "the input deleteKey"},
+		{"deleteKey false with present", map[string]string{"path": app, "deleteKey": "false"}, "the input deleteKey"},
+		{"hive relative", map[string]string{"path": `HKLM\MinzoHive\App`, "hive": "NTUSER.DAT"}, "the input hive"},
+		{"hive dot dot", map[string]string{"path": `HKLM\MinzoHive\App`, "hive": hiveFile + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "x"}, "the input hive"},
+		{"hive with a new line", map[string]string{"path": `HKLM\MinzoHive\App`, "hive": hiveFile + "\nx"}, "the input hive"},
+		{"hive file missing", map[string]string{"path": `HKLM\MinzoHive\App`, "hive": hiveFile + ".nope"}, "the input hive"},
+		{"hive is a folder", map[string]string{"path": `HKLM\MinzoHive\App`, "hive": filepath.Dir(hiveFile)}, "the input hive"},
+		{"hive with a path outside it", map[string]string{"path": `HKLM\SOFTWARE\App`, "hive": hiveFile}, "the input hive"},
+		{"hive with HKCU", map[string]string{"path": `HKCU\MinzoHive\App`, "hive": hiveFile}, "the input hive"},
+		{"hive mount deleted", map[string]string{"path": `HKLM\MinzoHive`, "hive": hiveFile, "state": "absent", "deleteKeyRecursive": "true"}, "is refused"},
 		{"key with subkeys not recursive", map[string]string{"path": app, "state": "absent"}, "deleteKeyRecursive"},
 	}
 	checktest.Run(t, cases, func(r *task.Run) ([]string, error) {
 		f := newFake()
+		loadHive = func(file, _ string) (func() error, error) {
+			f.calls = append(f.calls, "load "+file)
+			return func() error { return nil }, nil
+		}
+		defer func() { loadHive = loadHiveFile }()
 		err := run(r, func(string, string, bool) (store, error) { return f, nil })
 		return f.calls, err
 	})

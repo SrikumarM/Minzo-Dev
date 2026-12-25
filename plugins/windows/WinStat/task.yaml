@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: ed29b9bd-e471-4e28-9e4a-6d86ab0b8821
 name: WinStat
-version: 1.0.1
+version: 1.1.0
 friendlyName: Windows path facts
 description: Read facts about a file, folder or link on a Windows machine, such as its size, times, owner and version, and set them as output variables, changing nothing.
 category: Utility
@@ -12,7 +12,7 @@ inputs:
     type: string
     label: Path
     required: true
-    helpMarkDown: The file, folder or link on the agent's machine, such as C:\app\app.exe. A link is described itself, not the path it points to.
+    helpMarkDown: The file, folder or link on the agent's machine, such as C:\app\app.exe. A link is described itself, not the path it points to, unless follow is true.
   - name: checksum
     type: pickList
     label: Checksum
@@ -22,6 +22,8 @@ inputs:
       sha256: SHA-256
       sha1: SHA-1
       md5: MD5
+      sha384: SHA-384
+      sha512: SHA-512
     helpMarkDown: Read the whole file and set the checksum output, in lower-case hex. A link to a file is read through the link. A folder has no checksum.
   - name: maxSize
     type: int
@@ -33,6 +35,15 @@ inputs:
     label: Fail if the path is missing
     default: false
     helpMarkDown: Without it a missing path only sets exists to false.
+  - name: follow
+    type: boolean
+    label: Follow links
+    default: false
+    helpMarkDown: Describe what a link or junction leads to, following every link on the way, instead of the link itself. A link to nothing then reads as a missing path.
+  - name: getSize
+    type: boolean
+    label: Folder size
+    helpMarkDown: True also sets size for a folder, the bytes of every file under it (links are not followed; a large folder takes a while). False sets no size at all. Leave empty for the size of a file only.
 outputs:
   - name: changed
   - name: exists

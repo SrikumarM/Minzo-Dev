@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 id: f4d1c519-a644-420e-a1c7-898a740516b8
 name: LinuxStat
-version: 1.0.1
+version: 1.1.1
 friendlyName: Linux path facts
-description: Read the type, size, owner, mode, time and optional checksum of a path on the agent's machine into output variables, changing nothing.
+description: Read the type, size, owner, mode, time and optional checksum, content type, attributes and SELinux label of a path on the agent's machine into output variables, changing nothing.
 category: Utility
 minimumAgentVersion: 1.0.0
 demands: []
@@ -23,9 +23,12 @@ inputs:
     label: Checksum
     options:
       none: None
-      sha256: SHA-256
-      sha1: SHA-1
       md5: MD5
+      sha1: SHA-1
+      sha224: SHA-224
+      sha256: SHA-256
+      sha384: SHA-384
+      sha512: SHA-512
     default: none
     helpMarkDown: A checksum of a regular file's content, in hex. Not computed for folders, links read with follow false, or other types.
   - name: maxSize
@@ -38,6 +41,21 @@ inputs:
     label: Fail if the path is missing
     default: false
     helpMarkDown: false sets exists to false and leaves the other outputs empty; true fails the step.
+  - name: getMime
+    type: boolean
+    label: Read the content type
+    default: false
+    helpMarkDown: Sets mimeType (such as text/plain, or inode/directory for a folder) and charset (such as utf-8, or binary) from the first 512 bytes.
+  - name: getAttributes
+    type: boolean
+    label: Read the file attributes
+    default: false
+    helpMarkDown: Sets attrFlags to the letters lsattr shows (such as ie) and attributes to their names (such as immutable,extents), for a file or folder on a file system that keeps them.
+  - name: getSelinuxContext
+    type: boolean
+    label: Read the SELinux context
+    default: false
+    helpMarkDown: Sets selinuxContext to the path's SELinux label, such as system_u:object_r:etc_t:s0; empty on a machine without SELinux.
 outputs:
   - name: changed
   - name: exists
@@ -51,6 +69,11 @@ outputs:
   - name: mtime
   - name: linkTarget
   - name: checksum
+  - name: mimeType
+  - name: charset
+  - name: attrFlags
+  - name: attributes
+  - name: selinuxContext
 execution:
   process:
     target: bin/task

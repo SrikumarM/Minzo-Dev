@@ -62,8 +62,8 @@ func invalidCases() []negtest.Case {
 		{"state unknown", w("STATE", "installed"), "input state"},
 		{"state injection", w("STATE", "present;echo INJECTED"), "input state"},
 		{"state number", w("STATE", "1"), "input state"},
-		{"version with absent", w("STATE", "absent", "NAMES", "six==1.0"), "only the state present"},
-		{"version with latest", w("STATE", "latest", "NAMES", "six>=1.0"), "only the state present"},
+		{"version with absent", w("STATE", "absent", "NAMES", "six==1.0"), "only the states present and forcereinstall"},
+		{"version with latest", w("STATE", "latest", "NAMES", "six>=1.0"), "only the states present and forcereinstall"},
 		{"virtualenv relative", w("VIRTUALENV", "venv"), "input virtualenv"},
 		{"virtualenv dot", w("VIRTUALENV", "."), "input virtualenv"},
 		{"virtualenv parent", w("VIRTUALENV", "{dir}/a/../venv"), "input virtualenv"},
@@ -101,9 +101,78 @@ func invalidCases() []negtest.Case {
 		{"requirements injection", req("six;echo INJECTED"), "line 1"},
 		{"requirements backtick", req("`echo INJECTED`"), "line 1"},
 		{"requirements twice", req("six\nSIX==1.0"), "listed twice"},
-		{"requirements pin with absent", req("six==1.0", "STATE", "absent"), "only the state present"},
+		{"requirements pin with absent", req("six==1.0", "STATE", "absent"), "only the states present and forcereinstall"},
+		{"version with two names", w("VERSION", "1.0"), "input version"},
+		{"version with requirements", req("six", "VERSION", "1.0"), "input version"},
+		{"version with a pinned name", w("NAMES", "six==1.0", "VERSION", "1.0"), "input version"},
+		{"version text", w("NAMES", "six", "VERSION", "latest"), "input version"},
+		{"version negative", w("NAMES", "six", "VERSION", "-1"), "input version"},
+		{"version name part", w("NAMES", "six", "VERSION", ".x"), "input version"},
+		{"version compatible one part", w("NAMES", "six", "VERSION", "~=1"), "input version"},
+		{"version range", w("NAMES", "six", "VERSION", ">=1,<2"), "input version"},
+		{"version input with absent", w("NAMES", "six", "VERSION", "1.0", "STATE", "absent"), "only the states present and forcereinstall"},
+		{"version input with latest", w("NAMES", "six", "VERSION", "1.0", "STATE", "latest"), "only the states present and forcereinstall"},
+		{"state force reinstall misspelt", w("STATE", "force-reinstall"), "input state"},
+		{"virtualenvCommand without virtualenv", w("VIRTUALENV", "", "VIRTUALENVCOMMAND", "virtualenv"), "need the input virtualenv"},
+		{"virtualenvPython without virtualenv", w("VIRTUALENV", "", "VIRTUALENVPYTHON", "python3"), "need the input virtualenv"},
+		{"virtualenvSitePackages without virtualenv", w("VIRTUALENV", "", "VIRTUALENVSITEPACKAGES", "true"), "need the input virtualenv"},
+		{"virtualenvCommand starts with an option", w("VIRTUALENVCOMMAND", "-m venv"), "input virtualenvCommand"},
+		{"virtualenvCommand relative program", w("VIRTUALENVCOMMAND", "bin/virtualenv"), "input virtualenvCommand"},
+		{"virtualenvCommand double dash", w("VIRTUALENVCOMMAND", "virtualenv --"), "input virtualenvCommand"},
+		{"virtualenvCommand shell word", w("VIRTUALENVCOMMAND", "virtualenv x;y"), "input virtualenvCommand"},
+		{"virtualenvCommand a quote", w("VIRTUALENVCOMMAND", "virtualenv 'a b'"), "input virtualenvCommand"},
+		{"virtualenvCommand two lines", w("VIRTUALENVCOMMAND", "virtualenv\nrm"), "input virtualenvCommand"},
+		{"virtualenvPython with a venv command", w("VIRTUALENVCOMMAND", "python3 -m venv", "VIRTUALENVPYTHON", "python3.12"), "input virtualenvPython"},
+		{"virtualenvPython with pyvenv", w("VIRTUALENVCOMMAND", "/usr/bin/pyvenv-3.4", "VIRTUALENVPYTHON", "python3.12"), "input virtualenvPython"},
+		{"virtualenvPython option", w("VIRTUALENVPYTHON", "-c"), "input virtualenvPython"},
+		{"virtualenvPython relative", w("VIRTUALENVPYTHON", "bin/python3"), "input virtualenvPython"},
+		{"virtualenvPython with a space", w("VIRTUALENVPYTHON", "python 3"), "input virtualenvPython"},
+		{"virtualenvSitePackages yes", w("VIRTUALENVSITEPACKAGES", "yes"), "input virtualenvSitePackages"},
+		{"executable with virtualenv", w("EXECUTABLE", "pip3"), "executable and virtualenv"},
+		{"executable option", w("VIRTUALENV", "", "EXECUTABLE", "-V"), "input executable"},
+		{"executable with a space", w("VIRTUALENV", "", "EXECUTABLE", "pip 3"), "input executable"},
+		{"executable relative", w("VIRTUALENV", "", "EXECUTABLE", "bin/pip"), "input executable"},
+		{"executable not clean", w("VIRTUALENV", "", "EXECUTABLE", "{dir}/a/../pip"), "input executable"},
+		{"extraArgs not an option", w("EXTRAARGS", "six"), "input extraArgs"},
+		{"extraArgs double dash", w("EXTRAARGS", "--no-deps -- six"), "input extraArgs"},
+		{"extraArgs quote", w("EXTRAARGS", "--index-url 'http://x'"), "input extraArgs"},
+		{"extraArgs backslash", w("EXTRAARGS", "--index-url a\\b"), "input extraArgs"},
+		{"extraArgs two lines", w("EXTRAARGS", "--no-deps\n--user"), "input extraArgs"},
+		{"extraArgs too long", w("EXTRAARGS", "--a "+strings.Repeat("b", 4100)), "input extraArgs"},
+		{"editable yes", w("EDITABLE", "yes"), "input editable"},
+		{"editable with requirements", req("six", "EDITABLE", "true"), "input editable"},
+		{"editable with a name", w("EDITABLE", "true", "NAMES", "six"), "project folder"},
+		{"editable relative", w("EDITABLE", "true", "NAMES", "proj"), "project folder"},
+		{"editable parent path", w("EDITABLE", "true", "NAMES", "{dir}/a/../proj"), "project folder"},
+		{"editable missing folder", w("EDITABLE", "true", "NAMES", "{dir}/nope"), "not a folder"},
+		{"editable a file", w("EDITABLE", "true", "NAMES", "{dir}/file"), "not a folder"},
+		{"editable not a project", w("EDITABLE", "true", "NAMES", "{dir}/a"), "no pyproject.toml"},
+		{"editable listed twice", w("EDITABLE", "true", "NAMES", "{dir}/proj\n{dir}/proj"), "listed twice"},
+		{"editable with latest", w("EDITABLE", "true", "NAMES", "{dir}/proj", "STATE", "latest"), "latest"},
+		{"editable with version", w("EDITABLE", "true", "NAMES", "{dir}/proj", "VERSION", "1.0"), "input version"},
+		{"editable URL", w("EDITABLE", "true", "NAMES", "git+https://example.com/x.git"), "project folder"},
+		{"chdir relative", w("CHDIR", "a"), "input chdir"},
+		{"chdir parent", w("CHDIR", "{dir}/a/.."), "input chdir"},
+		{"chdir missing", w("CHDIR", "{dir}/nope"), "input chdir"},
+		{"chdir a file", w("CHDIR", "{dir}/file"), "input chdir"},
+		{"umask 999", w("UMASK", "999"), "input umask"},
+		{"umask too big", w("UMASK", "01000"), "input umask"},
+		{"umask negative", w("UMASK", "-1"), "input umask"},
+		{"umask hex", w("UMASK", "0x12"), "input umask"},
+		{"umask word", w("UMASK", "u=rwx"), "input umask"},
+		{"breakSystemPackages yes", w("BREAKSYSTEMPACKAGES", "yes"), "input breakSystemPackages"},
 	}
 	cases = append(cases, negtest.Inject("NAMES", base, "input names")...)
+	cases = append(cases, negtest.Inject("VERSION", negtest.With(base, "NAMES", "six"), "input version")...)
+	cases = append(cases, negtest.Inject("UMASK", base, "input umask")...)
+	cases = append(cases, negtest.Inject("CHDIR", base, "input chdir")...)
+	cases = append(cases, negtest.Inject("VIRTUALENVCOMMAND", base, "input virtualenvCommand")...)
+	cases = append(cases, negtest.Inject("EXECUTABLE", negtest.With(base, "VIRTUALENV", ""), "input executable")...)
+	for _, c := range negtest.Inject("EXTRAARGS", base, "input extraArgs") {
+		if !strings.HasPrefix(c.In["EXTRAARGS"], "-") { // -x and --x are options, which extraArgs is for
+			cases = append(cases, c)
+		}
+	}
 	for _, c := range negtest.Inject("PYTHON", base, "input python") {
 		if strings.Contains(c.Name, "newline") { // a new line is a control character, said as such
 			c.Want = "python must be one line"
@@ -132,10 +201,16 @@ func TestInvalid(t *testing.T) {
 	})
 }
 
-// prepareSandbox lays out {dir}: a, a non-empty folder; file, a file; req.txt from REQCONTENT.
+// prepareSandbox lays out {dir}: a, a non-empty folder; file, a file; proj, a project folder; req.txt from REQCONTENT.
 func prepareSandbox(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "file"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "proj"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "proj", "setup.py"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if c, ok := os.LookupEnv("INPUT_" + reqContent); ok {
@@ -149,20 +224,23 @@ func prepareSandbox(t *testing.T, dir string) {
 // FuzzInputs: any inputs either succeed or fail, never panic, and never change anything after an error.
 // A pip call that does run gets only checked names after --.
 func FuzzInputs(f *testing.F) {
-	f.Add("six\nidna==3.7", "", "present", "{dir}/venv", "python3")
-	f.Add("", "six>=1.0\n# c\nidna", "latest", "", "")
+	f.Add("six\nidna==3.7", "", "present", "{dir}/venv", "python3", "", "", "", "")
+	f.Add("", "six>=1.0\n# c\nidna", "latest", "", "", "", "--index-url https://x.example/simple", "", "")
+	f.Add("six", "", "forcereinstall", "{dir}/venv", "", "1.0", "--no-deps", "virtualenv --always-copy", "")
+	f.Add("six", "", "present", "", "", "", "", "", "pip3")
 	for _, c := range invalidCases() {
-		f.Add(c.In["NAMES"], c.In[reqContent], c.In["STATE"], c.In["VIRTUALENV"], c.In["PYTHON"])
+		f.Add(c.In["NAMES"], c.In[reqContent], c.In["STATE"], c.In["VIRTUALENV"], c.In["PYTHON"], c.In["VERSION"], c.In["EXTRAARGS"], c.In["VIRTUALENVCOMMAND"], c.In["EXECUTABLE"])
 	}
 	task.Out = discard{}
-	f.Fuzz(func(t *testing.T, names, req, state, venv, python string) {
+	f.Fuzz(func(t *testing.T, names, req, state, venv, python, version, extra, vcmd, exe string) {
 		dir := t.TempDir()
-		for _, v := range []string{names, state, venv, python} {
+		for _, v := range []string{names, state, venv, python, version, extra, vcmd, exe} {
 			if strings.ContainsRune(v, 0) {
 				return // the environment cannot hold a NUL byte
 			}
 		}
-		for k, v := range map[string]string{"NAMES": names, "STATE": state, "VIRTUALENV": strings.ReplaceAll(venv, "{dir}", dir), "PYTHON": python} {
+		for k, v := range map[string]string{"NAMES": names, "STATE": state, "VIRTUALENV": strings.ReplaceAll(venv, "{dir}", dir), "PYTHON": python,
+			"VERSION": version, "EXTRAARGS": extra, "VIRTUALENVCOMMAND": vcmd, "EXECUTABLE": exe} {
 			t.Setenv("INPUT_"+k, v)
 		}
 		t.Setenv("INPUT_REQUIREMENTS", "")
@@ -179,14 +257,12 @@ func FuzzInputs(f *testing.F) {
 		if err != nil && (len(fk.calls) > 0 || r.Changed) {
 			t.Fatalf("error %v after the changes %q", err, fk.calls)
 		}
-		for _, c := range fk.calls {
-			_, after, ok := strings.Cut(c, " -- ")
-			if !ok {
+		for _, c := range fk.calls[fk.venvCalls:] {
+			i := strings.LastIndex(c, " -- ") // a fuzzed virtualenv path may hold " -- " too
+			if i < 0 {
 				t.Fatalf("a call without --: %q", c)
 			}
-			if strings.Contains(c, " venv -- ") {
-				continue
-			}
+			after := c[i+4:]
 			for _, a := range strings.Fields(after) {
 				if !specRe.MatchString(a) || strings.HasPrefix(a, "-") {
 					t.Fatalf("pip got %q in %q", a, c)

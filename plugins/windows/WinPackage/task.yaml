@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 1fee2c63-3407-4cc0-ba16-bbb7c7bba24a
 name: WinPackage
-version: 1.0.2
+version: 1.1.1
 friendlyName: Windows package
-description: Install or remove an MSI or EXE package on the agent's machine, only when it is not already in the wanted state.
+description: Install or remove an MSI, MSP, EXE or MSIX package on the agent's machine, only when it is not already in the wanted state.
 category: Deploy
 minimumAgentVersion: 1.0.0
 demands: []
@@ -11,12 +11,11 @@ inputs:
   - name: path
     type: string
     label: Installer
-    helpMarkDown: The path of a local .msi or .exe file, or an https URL to download it from into the agent's temp folder. Needed when state is present. The download happens only when the package is missing.
+    helpMarkDown: The path of a local .msi, .msp, .exe, .msix, .msixbundle, .appx or .appxbundle file, or an https URL to download it from into the agent's temp folder. Needed when state is present. The download happens only when the package is missing, and a redirect that ends on http is refused. When removing without productId, the local .msi file or the uninstaller .exe to run.
   - name: productId
     type: string
     label: Product ID
-    required: true
-    helpMarkDown: How the task finds the installed package. For an MSI, its product code, such as {12345678-1234-1234-1234-123456789012}. For an EXE, the name of its key under HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall.
+    helpMarkDown: How the task finds the installed package. For an MSI, its product code, such as {12345678-1234-1234-1234-123456789012}. For an EXE (provider registry), the name of its key under HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall. For an MSP, the patch code. For an MSIX, the package name, such as Contoso.App. Needed unless createsPath or createsService is given.
   - name: state
     type: pickList
     label: State
@@ -24,24 +23,133 @@ inputs:
       present: Present
       absent: Absent
     default: present
-    helpMarkDown: Present installs the package when the product ID is not found. Absent removes it when it is.
+    helpMarkDown: Present installs the package when it is not found. Absent removes it when it is.
+  - name: provider
+    type: pickList
+    label: Package kind
+    options:
+      auto: From the file's extension
+      msi: MSI
+      msp: MSP patch
+      msix: MSIX or APPX app package
+      registry: EXE with an Uninstall key
+    default: auto
+    helpMarkDown: How the package is found, installed and removed. Auto takes it from the path's extension; without a path, the Uninstall key tells MSI from EXE. A given kind must match the path's extension. MSIX packages are added and removed for the agent's own user.
   - name: arguments
-    type: string
+    type: multiLine
     label: Arguments
-    helpMarkDown: Extra arguments for the installer, such as /S for many EXE installers or INSTALLDIR="D:\App" for an MSI. MSI installs always run with /qn /norestart. Not used when removing.
+    helpMarkDown: Extra arguments for the installer. One line is used as written, such as /S or INSTALLDIR="D:\App". Several lines are one argument each, quoted for you when they hold a space or a quote. MSI and MSP installs always run with /qn /norestart. Used when removing only with a path to an uninstaller .exe. Not used for MSIX.
+  - name: chdir
+    type: string
+    label: Working folder
+    helpMarkDown: The absolute path of the folder the installer or uninstaller runs in. Empty runs it in the agent's working folder. Not used for MSIX.
+  - name: createsPath
+    type: string
+    label: Installed when this path exists
+    helpMarkDown: An absolute path that exists when the package is installed. Every check given (productId, createsPath with createsVersion, createsService) must hold for the package to count as installed.
+  - name: createsVersion
+    type: string
+    label: File version of createsPath
+    helpMarkDown: The file version, such as 1.2.3.4, that createsPath must have for the package to count as installed; a different version is installed over. Needs createsPath.
+  - name: createsService
+    type: string
+    label: Installed when this service exists
+    helpMarkDown: The name of a Windows service that exists when the package is installed.
   - name: expectedReturnCodes
     type: string
     label: Expected return codes
     default: 0,3010
-    helpMarkDown: Exit codes that count as success, separated by commas. 3010 means the change needs a restart, which the task reports in restartNeeded and never does itself.
+    helpMarkDown: Exit codes that count as success, separated by commas. 3010 means the change needs a restart, which the task reports in rebootRequired and restartNeeded and never does itself.
+  - name: logPath
+    type: string
+    label: MSI log file
+    helpMarkDown: The absolute path of a verbose Windows Installer log to write while an MSI or MSP is installed or removed. Only for MSI and MSP.
+  - name: waitForChildren
+    type: boolean
+    label: Wait for started processes
+    default: false
+    helpMarkDown: Also wait until every process the installer started has ended, for installers that start another program and quit at once.
+  - name: urlMethod
+    type: string
+    label: Method
+    default: GET
+    helpMarkDown: The HTTP method of the installer download, such as GET or POST. A checkOnly run downloads nothing.
+  - name: urlTimeout
+    type: int
+    label: Timeout (seconds)
+    default: 30
+    helpMarkDown: How long to wait to connect and for the server to start its answer. 0 means no limit.
+  - name: urlUsername
+    type: string
+    label: User name
+    helpMarkDown: The user name to answer the server's basic or digest sign-in request.
+  - name: urlPassword
+    type: string
+    label: Password
+    helpMarkDown: The password of urlUsername; masked in the log. Use a secret variable.
+  - name: forceBasicAuth
+    type: boolean
+    label: Send basic auth at once
+    default: false
+    helpMarkDown: Send the user name and password as basic auth with the first request, for servers that do not ask for them with a 401.
+  - name: headers
+    type: multiLine
+    label: Headers
+    helpMarkDown: 'Extra request headers, one per line as "Name: value", such as "Accept: application/octet-stream".'
+  - name: httpAgent
+    type: string
+    label: User agent
+    helpMarkDown: The User-Agent header to send. Empty sends the Go default.
+  - name: followRedirects
+    type: pickList
+    label: Follow redirects
+    default: safe
+    options:
+      all: All
+      none: None
+      safe: Only for GET and HEAD
+    helpMarkDown: Which redirects to follow. A redirect that is not followed fails the step, as its status is not 200.
+  - name: maximumRedirection
+    type: int
+    label: Most redirects
+    default: 50
+    helpMarkDown: How many redirects to follow at most, from 0 to 1000. 0 follows none.
+  - name: useProxy
+    type: boolean
+    label: Use a proxy
+    default: true
+    helpMarkDown: When false, connect to the server directly, whatever proxyUrl and the HTTP_PROXY, HTTPS_PROXY and NO_PROXY variables say. When true and proxyUrl is empty, those variables are used; the proxy set in Windows Internet Options is not read.
+  - name: proxyUrl
+    type: string
+    label: Proxy URL
+    helpMarkDown: The proxy to use, such as http://proxy.example.com:3128 (http, https or socks5).
+  - name: proxyUsername
+    type: string
+    label: Proxy user name
+    helpMarkDown: The user name for proxyUrl.
+  - name: proxyPassword
+    type: string
+    label: Proxy password
+    helpMarkDown: The password of proxyUsername; masked in the log. Use a secret variable.
+  - name: validateCerts
+    type: boolean
+    label: Check the server certificate
+    default: true
+    helpMarkDown: When false, an HTTPS server's certificate is not checked. Use only for test servers.
+  - name: clientCert
+    type: string
+    label: Client certificate file
+    helpMarkDown: The absolute path of a PEM file holding a client certificate and its unencrypted private key, for servers that ask for one. A PFX file or a certificate store path is not read.
   - name: checkOnly
     type: boolean
     label: Check only
     default: false
-    helpMarkDown: Report what would change and change nothing.
+    helpMarkDown: Report what would change and change nothing; nothing is downloaded.
 outputs:
   - name: changed
   - name: restartNeeded
+  - name: rebootRequired
+  - name: rc
 execution:
   process:
     target: bin/task.exe

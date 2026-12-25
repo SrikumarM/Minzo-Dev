@@ -3,6 +3,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -117,23 +119,156 @@ func TestAttributes(t *testing.T) {
 	}
 }
 
-func TestUTF16Untouched(t *testing.T) {
+// u16 writes s as UTF-16 in the byte order given, with a byte order mark when bom is true.
+func u16(s string, big, bom bool) string {
+	var b []byte
+	put := func(c uint16) {
+		if big {
+			b = append(b, byte(c>>8), byte(c))
+		} else {
+			b = append(b, byte(c), byte(c>>8))
+		}
+	}
+	if bom {
+		put(0xFEFF)
+	}
+	for _, r := range s {
+		put(uint16(r)) // the tests use the Basic Multilingual Plane only
+	}
+	return string(b)
+}
+
+func TestUTF16(t *testing.T) {
 	task.Out = io.Discard
-	for name, data := range map[string]string{"le": "\xFF\xFEa\x00\r\x00\n\x00", "be": "\xFE\xFF\x00a", "no bom": "a\x00\r\x00\n\x00"} {
-		t.Run(name, func(t *testing.T) {
+	for _, tt := range []struct {
+		name, before, enc, after string
+	}{
+		{"le by its mark", u16("a\r\n", false, true), "", u16("a\r\nb\r\n", false, true)},
+		{"be by its mark", u16("a\n", true, true), "auto", u16("a\nb\n", true, true)},
+		{"le without a mark when told", u16("a\r\n", false, false), "utf-16le", u16("a\r\nb\r\n", false, false)},
+		{"be without a mark when told", u16("名\r\n", true, false), "utf-16be", u16("名\r\nb\r\n", true, false)},
+		{"a new utf-16 file gets a mark", "", "utf-16le", u16("b\r\n", false, true)},
+		{"utf-8 kept as utf-8", "a\r\n", "utf-8", "a\r\nb\r\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			p := filepath.Join(t.TempDir(), "u.txt")
-			os.WriteFile(p, []byte(data), 0o644)
+			if tt.before != "" {
+				os.WriteFile(p, []byte(tt.before), 0o644)
+			}
 			t.Setenv("INPUT_PATH", p)
 			t.Setenv("INPUT_LINE", "b")
-			if err := run(&task.Run{}, newFake()); err == nil || !strings.Contains(err.Error(), "UTF-16") {
-				t.Errorf("err %v", err)
+			t.Setenv("INPUT_ENCODING", tt.enc)
+			t.Setenv("INPUT_CREATE", "true")
+			for i, want := range []bool{true, false} {
+				r := &task.Run{}
+				if err := run(r, newFake()); err != nil || r.Changed != want {
+					t.Fatalf("run %d: changed %v err %v", i+1, r.Changed, err)
+				}
 			}
-			if b, _ := os.ReadFile(p); string(b) != data {
+			if b, _ := os.ReadFile(p); string(b) != tt.after {
+				t.Errorf("file %q, want %q", b, tt.after)
+			}
+		})
+	}
+	// Files the encoding cannot read back byte for byte are left as they are.
+	for name, c := range map[string]struct{ data, enc, want string }{
+		"no mark, auto":       {"a\x00\r\x00\n\x00", "", "NUL bytes"},
+		"odd length":          {"\xFF\xFEa\x00b", "", "odd number"},
+		"unpaired surrogate":  {"\xFF\xFE\x00\xD8a\x00", "", "unpaired surrogate"},
+		"le mark, told be":    {"\xFF\xFEa\x00", "utf-16be", "byte order mark"},
+		"le mark, told utf8":  {"\xFF\xFEa\x00", "utf-8", "UTF-16 LE"},
+		"utf-8 mark, told le": {"\xEF\xBB\xBFa", "utf-16le", "UTF-8 byte order mark"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "u.txt")
+			os.WriteFile(p, []byte(c.data), 0o644)
+			t.Setenv("INPUT_PATH", p)
+			t.Setenv("INPUT_LINE", "b")
+			t.Setenv("INPUT_ENCODING", c.enc)
+			if err := run(&task.Run{}, newFake()); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("err %v, want %q", err, c.want)
+			}
+			if b, _ := os.ReadFile(p); string(b) != c.data {
 				t.Errorf("file changed to %q", b)
 			}
 		})
 	}
 }
+
+func TestBackrefs(t *testing.T) {
+	task.Out = io.Discard
+	for _, tt := range []struct{ name, before, after string }{
+		{"groups fill the line", "a\r\nPort 22 # ssh\r\n", "a\r\nListen 22 # ssh\r\n"},
+		{"no match adds nothing", "a\r\n", "a\r\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "c.txt")
+			os.WriteFile(p, []byte(tt.before), 0o644)
+			for k, v := range map[string]string{"PATH": p, "REGEXP": `^(Port|Listen) (\d+)(.*)$`, "LINE": "Listen ${2}${3}", "BACKREFS": "true"} {
+				t.Setenv("INPUT_"+k, v)
+			}
+			for i, want := range []bool{tt.before != tt.after, false} {
+				r := &task.Run{}
+				if err := run(r, newFake()); err != nil || r.Changed != want {
+					t.Fatalf("run %d: changed %v err %v", i+1, r.Changed, err)
+				}
+			}
+			if b, _ := os.ReadFile(p); string(b) != tt.after {
+				t.Errorf("file %q, want %q", b, tt.after)
+			}
+		})
+	}
+}
+
+func TestValidate(t *testing.T) {
+	task.Out = io.Discard
+	defer func() { runValidate = realValidate }()
+	p := filepath.Join(t.TempDir(), "app.config")
+	os.WriteFile(p, []byte("a\r\n"), 0o644)
+	t.Setenv("INPUT_PATH", p)
+	t.Setenv("INPUT_LINE", "b")
+	t.Setenv("INPUT_VALIDATE", "checker --file %s --strict")
+	var seen []string
+	reject := false
+	runValidate = func(argv []string) error {
+		data, err := os.ReadFile(argv[2])
+		seen = append(seen, fmt.Sprintf("%s %s %s %q %v", argv[0], argv[1], argv[3], data, err))
+		if filepath.Ext(argv[2]) != ".config" {
+			t.Errorf("the temporary file %s lacks the extension", argv[2])
+		}
+		if reject {
+			return errors.New("rejected")
+		}
+		return nil
+	}
+	if r := (&task.Run{CheckOnly: true}); run(r, newFake()) != nil || !r.Changed || len(seen) > 0 {
+		t.Errorf("checkOnly ran %q", seen)
+	}
+	reject = true
+	if err := run(&task.Run{}, newFake()); err == nil || !strings.Contains(err.Error(), "rejected") {
+		t.Errorf("err %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "a\r\n" {
+		t.Errorf("a rejected change was written: %q", b)
+	}
+	reject = false
+	if err := run(&task.Run{}, newFake()); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "a\r\nb\r\n" || len(seen) != 2 || seen[1] != `checker --file --strict "a\r\nb\r\n" <nil>` {
+		t.Errorf("file %q, validate calls %q", b, seen)
+	}
+	seen = nil
+	if r := (&task.Run{}); run(r, newFake()) != nil || r.Changed || len(seen) > 0 {
+		t.Errorf("no change still ran %q", seen)
+	}
+	// The real runner names a program that is not there.
+	if err := realValidate([]string{"mz-no-such-checker", "x"}); err == nil || !strings.Contains(err.Error(), "not on this machine") {
+		t.Errorf("a missing program: %v", err)
+	}
+}
+
+var realValidate = runValidate
 
 func TestBackup(t *testing.T) {
 	task.Out = io.Discard

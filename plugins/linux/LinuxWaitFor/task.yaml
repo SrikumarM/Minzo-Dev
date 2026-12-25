@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 900763e0-fdd0-49f3-bf0c-7495fd3119ce
 name: LinuxWaitFor
-version: 1.0.3
+version: 1.1.0
 friendlyName: Wait for a port or file
-description: Wait until a TCP port opens or closes, or a file appears, disappears or holds a pattern, and fail when the timeout passes.
+description: Wait until a TCP port opens, closes or has no active connections left, or a file appears, disappears or holds a pattern, and fail when the timeout passes.
 category: Utility
 minimumAgentVersion: 1.0.0
 demands: []
@@ -12,7 +12,7 @@ inputs:
     type: string
     label: Host
     default: 127.0.0.1
-    helpMarkDown: The host to connect to when waiting for a port.
+    helpMarkDown: The host to connect to when waiting for a port. With port state drained, only connections to one of this host's addresses count; use 0.0.0.0 to count every address.
   - name: port
     type: int
     label: Port
@@ -24,6 +24,7 @@ inputs:
     options:
       started: Accepts connections
       stopped: Refuses connections
+      drained: Has no active connections
   - name: path
     type: string
     label: Path
@@ -53,6 +54,23 @@ inputs:
     type: int
     label: Seconds between checks
     default: 1
+  - name: connectTimeout
+    type: int
+    label: Seconds per connection try
+    default: 5
+    helpMarkDown: How long one try to connect to the port may take before it counts as refused and is tried again.
+  - name: excludeHosts
+    type: multiLine
+    label: Hosts to ignore when draining
+    helpMarkDown: Host names or IP addresses, one per line or separated by commas, whose connections do not count with port state drained, such as a load balancer's health checks.
+  - name: activeConnectionStates
+    type: multiLine
+    label: Connection states that count when draining
+    helpMarkDown: TCP states, one per line or separated by commas, that count as active with port state drained. Leave empty for ESTABLISHED, FIN_WAIT1, FIN_WAIT2, SYN_RECV, SYN_SENT and TIME_WAIT.
+  - name: msg
+    type: string
+    label: Message on timeout
+    helpMarkDown: The error the step fails with when the timeout passes, in place of the default one.
   - name: checkOnly
     type: boolean
     label: Check only

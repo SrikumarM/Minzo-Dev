@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -18,14 +19,27 @@ import (
 // fake answers pip list from its packages and records every call that changes something.
 type fake struct {
 	installed, outdated map[string]string
-	calls               []string
+	editables           map[string]string // project folder -> name, for pip list --editable
+	calls, lists        []string
+	masks               []int // the umask at each changing call
+	venvCalls           int
 	fail                error // returned by every changing call
 	dry                 bool  // record the venv call but make no folder, for fuzzed paths
 }
 
-func (f *fake) run(name string, args ...string) (string, error) {
+// isVenvCall tells a call that creates a virtualenv: it ends in -- and the virtualenv input.
+func isVenvCall(args []string) bool {
+	v := strings.TrimSpace(os.Getenv("INPUT_VIRTUALENV"))
+	return v != "" && len(args) >= 2 && args[len(args)-2] == "--" && args[len(args)-1] == v
+}
+
+func (f *fake) run(dir, name string, args ...string) (string, error) {
 	cmd := strings.Join(append([]string{name}, args...), " ")
+	if dir != "/" {
+		cmd = "cd " + dir + ": " + cmd
+	}
 	if slices.Contains(args, "list") {
+		f.lists = append(f.lists, cmd)
 		src := f.installed
 		if strings.Contains(cmd, "--outdated") {
 			src = f.outdated
@@ -34,14 +48,26 @@ func (f *fake) run(name string, args ...string) (string, error) {
 		for n, v := range src {
 			pkgs = append(pkgs, map[string]string{"name": n, "version": v})
 		}
+		if slices.Contains(args, "--editable") {
+			pkgs = nil
+			for p, n := range f.editables {
+				pkgs = append(pkgs, map[string]string{"name": n, "version": "0.1", "editable_project_location": p})
+			}
+		}
 		b, _ := json.Marshal(pkgs)
 		return string(b), nil
 	}
 	f.calls = append(f.calls, cmd)
+	m := setUmask(0)
+	setUmask(m)
+	f.masks = append(f.masks, m)
 	if f.fail != nil {
 		return "", f.fail
 	}
-	if strings.Contains(cmd, " venv -- ") && !f.dry { // make the venv as python would
+	if isVenvCall(args) {
+		f.venvCalls++
+	}
+	if isVenvCall(args) && !f.dry { // make the venv as python would
 		v := args[len(args)-1]
 		if err := os.MkdirAll(v, 0o755); err != nil {
 			return "", err
@@ -99,6 +125,19 @@ func TestRun(t *testing.T) {
 		{"venv created then installed", map[string]string{"NAMES": "six", "VIRTUALENV": "{venv}"}, nil, nil, true, false, "python3 -I -m venv -- V|V/bin/pip install F -- six", true},
 		{"venv missing, checkOnly", map[string]string{"NAMES": "six", "VIRTUALENV": "{venv}"}, nil, nil, true, true, "", true},
 		{"venv missing, absent", map[string]string{"NAMES": "six", "VIRTUALENV": "{venv}", "STATE": "absent"}, nil, nil, true, false, "", false},
+		{"version pins the one name", map[string]string{"NAMES": "six", "VERSION": "1.16.0"}, map[string]string{"six": "1.17.0"}, nil, false, false, "pip install F -- six==1.16.0", true},
+		{"version minimum met", map[string]string{"NAMES": "six", "VERSION": ">=1.0"}, map[string]string{"six": "1.17.0"}, nil, false, false, "", false},
+		{"forcereinstall reinstalls what is there", map[string]string{"NAMES": "six\nidna==3.7", "STATE": "forcereinstall"}, map[string]string{"six": "1.17.0", "idna": "3.7"}, nil, false, false, "pip install --upgrade --force-reinstall F -- six idna==3.7", true},
+		{"forcereinstall checkOnly", map[string]string{"NAMES": "six", "STATE": "forcereinstall"}, map[string]string{"six": "1.17.0"}, nil, false, true, "", true},
+		{"extraArgs go before the flags", map[string]string{"NAMES": "six", "EXTRAARGS": "--index-url https://pypi.example.com/simple  --no-deps"}, nil, nil, false, false, "pip install --index-url https://pypi.example.com/simple --no-deps F -- six", true},
+		{"extraArgs on uninstall", map[string]string{"NAMES": "six", "STATE": "absent", "EXTRAARGS": "-v"}, map[string]string{"six": "1"}, nil, false, false, "pip uninstall -y -v F -- six", true},
+		{"breakSystemPackages", map[string]string{"NAMES": "six", "BREAKSYSTEMPACKAGES": "true"}, nil, nil, false, false, "pip install F --break-system-packages -- six", true},
+		{"executable", map[string]string{"NAMES": "six", "EXECUTABLE": "pip3.12"}, nil, nil, false, false, "pip3.12 install F -- six", true},
+		{"chdir", map[string]string{"NAMES": "six", "CHDIR": "{venv}"}, nil, nil, false, false, "cd V: pip install F -- six", true},
+		{"virtualenvPython runs venv", map[string]string{"NAMES": "six", "VIRTUALENV": "{venv}", "VIRTUALENVPYTHON": "python3.12"}, nil, nil, true, false, "python3.12 -I -m venv -- V|V/bin/pip install F -- six", true},
+		{"virtualenvCommand with python and site packages", map[string]string{"NAMES": "six", "VIRTUALENV": "{venv}", "VIRTUALENVCOMMAND": "virtualenv  --always-copy", "VIRTUALENVPYTHON": "/usr/bin/python3.11", "VIRTUALENVSITEPACKAGES": "true"}, nil, nil, true, false, "virtualenv --always-copy -p /usr/bin/python3.11 --system-site-packages -- V|V/bin/pip install F -- six", true},
+		{"virtualenvCommand runs venv", map[string]string{"NAMES": "six", "VIRTUALENV": "{venv}", "VIRTUALENVCOMMAND": "python3.13 -m venv"}, nil, nil, true, false, "python3.13 -m venv -- V|V/bin/pip install F -- six", true},
+		{"virtualenv inputs leave an existing venv", map[string]string{"NAMES": "six", "VIRTUALENV": "{venv}", "VIRTUALENVCOMMAND": "virtualenv", "VIRTUALENVSITEPACKAGES": "true"}, map[string]string{"six": "1"}, nil, false, false, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -210,7 +249,7 @@ func TestRunErrors(t *testing.T) {
 	})
 	t.Run("pip list not JSON", func(t *testing.T) {
 		t.Setenv("INPUT_NAMES", "six")
-		bad := func(string, ...string) (string, error) { return "Package Version", nil }
+		bad := func(string, string, ...string) (string, error) { return "Package Version", nil }
 		if err := run(&task.Run{}, bad, yes); err == nil || !strings.Contains(err.Error(), "not JSON") {
 			t.Errorf("error %v", err)
 		}
@@ -230,5 +269,78 @@ func TestSatisfies(t *testing.T) {
 		if got := satisfies(c.have, c.op, c.want); got != c.ok {
 			t.Errorf("satisfies(%q %s %q) = %v", c.have, c.op, c.want, got)
 		}
+	}
+}
+
+func TestLatestIndexArgs(t *testing.T) {
+	task.Out = io.Discard
+	t.Setenv("INPUT_NAMES", "six")
+	t.Setenv("INPUT_STATE", "latest")
+	t.Setenv("INPUT_EXTRAARGS", "--no-deps -i https://a.example/simple --extra-index-url=https://b.example/simple --pre --user")
+	f := &fake{installed: map[string]string{"six": "1.0"}, outdated: map[string]string{"six": "2.0"}}
+	if err := run(&task.Run{}, f.run, yes); err != nil {
+		t.Fatal(err)
+	}
+	if got := tidy(f.lists, ""); got != "pip list --format=json F|pip list --outdated --format=json -i https://a.example/simple --extra-index-url=https://b.example/simple --pre F" {
+		t.Errorf("lists %q", got)
+	}
+	if got := tidy(f.calls, ""); got != "pip install --upgrade --no-deps -i https://a.example/simple --extra-index-url=https://b.example/simple --pre --user F -- six" {
+		t.Errorf("calls %q", got)
+	}
+}
+
+func TestEditable(t *testing.T) {
+	task.Out = io.Discard
+	proj := filepath.Join(t.TempDir(), "proj")
+	os.MkdirAll(proj, 0o755)
+	os.WriteFile(filepath.Join(proj, "pyproject.toml"), nil, 0o644)
+	for _, c := range []struct {
+		name, state string
+		installed   bool
+		calls       string
+	}{
+		{"install", "present", false, "pip install F --editable=P"},
+		{"installed is kept", "present", true, ""},
+		{"remove", "absent", true, "pip uninstall -y F -- proj-pkg"},
+		{"absent is kept", "absent", false, ""},
+		{"reinstall", "forcereinstall", true, "pip install --upgrade --force-reinstall F --editable=P"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("INPUT_NAMES", proj)
+			t.Setenv("INPUT_EDITABLE", "true")
+			t.Setenv("INPUT_STATE", c.state)
+			f := &fake{editables: map[string]string{}}
+			if c.installed {
+				f.editables[proj+"/"] = "proj-pkg" // pip may write the folder with a slash at the end
+			}
+			r := &task.Run{}
+			if err := run(r, f.run, yes); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.ReplaceAll(tidy(f.calls, ""), proj, "P"); got != c.calls || r.Changed != (c.calls != "") {
+				t.Errorf("calls %q changed %v, want %q", got, r.Changed, c.calls)
+			}
+		})
+	}
+}
+
+func TestUmask(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("umask is Linux only here")
+	}
+	task.Out = io.Discard
+	t.Setenv("INPUT_NAMES", "six")
+	t.Setenv("INPUT_UMASK", "0027")
+	old := setUmask(0o022)
+	defer setUmask(old)
+	f := &fake{}
+	if err := run(&task.Run{}, f.run, yes); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.masks) != 1 || f.masks[0] != 0o027 {
+		t.Errorf("umask at the call %o", f.masks)
+	}
+	if m := setUmask(0o022); m != 0o022 {
+		t.Errorf("umask left at %o", m)
 	}
 }

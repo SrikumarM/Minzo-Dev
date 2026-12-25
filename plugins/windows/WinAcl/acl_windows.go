@@ -109,7 +109,9 @@ func buildACL(entries []ace) ([]byte, error) {
 	b := make([]byte, 8, 1024)
 	for _, e := range entries {
 		if e.Raw != nil {
+			at := len(b)
 			b = append(b, e.Raw...)
+			b[at+1] = e.Flags // the header's flags follow Flags, as uninherit keeps them
 			continue
 		}
 		sid, err := windows.StringToSid(e.SID)
