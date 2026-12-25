@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 5debd34f-ad12-453c-bf63-bcd8d8967021
+name: LinuxSlurp
+version: 1.0.0
+friendlyName: Linux read a small file
+description: Read a small file on the agent's machine into an output variable as base64, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: src
+    type: string
+    label: File
+    required: true
+    helpMarkDown: >-
+      The absolute path of the file to read, such as /etc/hostname. A link is followed. The file may hold at most
+      24534 bytes: its base64 text has to fit in one 32 KiB logging command line, and the agent drops a longer one.
+      All output variables of one job together may hold at most 64 KiB, and over that the agent drops every output
+      of the job, so a job should read at most one file this size. Use LinuxFetch for a larger file.
+outputs:
+  - name: changed
+  - name: source
+  - name: encoding
+  - name: content
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

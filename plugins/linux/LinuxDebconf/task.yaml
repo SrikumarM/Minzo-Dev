@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+id: afde28cd-6057-43a6-a45e-8aaf90c84a62
+name: LinuxDebconf
+version: 1.0.0
+friendlyName: Linux debconf answer
+description: Read a package's debconf answers, or preseed one answer, changing it only when it differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Package
+    required: true
+    helpMarkDown: The package that owns the questions, such as tzdata or locales. Lower-case letters, digits and + . -, starting with a letter or digit.
+  - name: question
+    type: string
+    label: Question
+    helpMarkDown: The debconf question, such as tzdata/Areas. With vtype and value the task sets its answer; without them it only reads it into the value output. Leave empty to read all of the package's answers.
+  - name: vtype
+    type: pickList
+    label: Answer type
+    helpMarkDown: The type of the answer. seen sets only the question's seen flag, with value true or false; the question must exist already. A password is compared and set without ever being logged or put on a command line.
+    options:
+      boolean: boolean
+      error: error
+      multiselect: multiselect
+      note: note
+      password: password
+      seen: seen
+      select: select
+      string: string
+      text: text
+      title: title
+  - name: value
+    type: string
+    label: Answer
+    helpMarkDown: The answer to set, on one line. Needs question and vtype. Empty sets an empty answer, except for boolean and seen (true or false) and password (required). A multiselect takes its choices separated by commas, compared in any order. Pass a password from a secret variable; it is masked in the log and its spaces are kept.
+  - name: unseen
+    type: boolean
+    label: Leave the question unseen
+    default: false
+    helpMarkDown: When an answer is set, do not mark the question as seen, so the package can still ask it when it is configured.
+  - name: diff
+    type: boolean
+    label: Show the change
+    default: false
+    helpMarkDown: Log the old and new answer as a diff. A password is shown only as a placeholder.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Comparing a password needs an agent running as root; without root it counts as a change.
+outputs:
+  - name: changed
+  - name: value
+  - name: json
+  - name: resultFile
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

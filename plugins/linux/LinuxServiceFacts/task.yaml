@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 1f198218-76a4-4615-b2bf-5e85b6a8efb5
+name: LinuxServiceFacts
+version: 1.0.0
+friendlyName: Linux service facts
+description: List every service on the agent's machine with its state, start setting and service manager (systemd, OpenRC, Upstart or SysV init), changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs: []
+outputs:
+  - name: changed
+  - name: count
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

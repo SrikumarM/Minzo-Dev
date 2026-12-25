@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 85e898e4-2cf0-4805-bc2b-c2fe9b72dae9
+name: LinuxSysvinit
+version: 1.0.1
+friendlyName: Linux SysV init service
+description: Start, stop, restart or reload a service with an /etc/init.d script, and turn its start at boot on or off per runlevel, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Service name
+    required: true
+    helpMarkDown: 'The name of the script in /etc/init.d, such as apache2. Letters, digits and _ . @ + : -, not starting with - or a dot.'
+  - name: state
+    type: pickList
+    label: State
+    options:
+      started: Started
+      stopped: Stopped
+      restarted: Restarted
+      reloaded: Reloaded
+    helpMarkDown: Leave empty to keep the service as it runs now. Restarted stops, waits, then starts, and always counts as a change. Reloaded reloads a running service and starts a stopped one, and also always counts as a change.
+  - name: enabled
+    type: boolean
+    label: Start at boot
+    helpMarkDown: true makes the service start at boot, false stops that; leave it out to keep the current setting. Changed with update-rc.d or chkconfig, whichever the machine has.
+  - name: runlevels
+    type: string
+    label: Runlevels
+    helpMarkDown: The runlevels enabled is about, such as 2,3,4,5 or 35; leave empty for the script's own defaults (any of S, 2, 3, 4 and 5 counts). Each is 0 to 6 or S. update-rc.d can only switch S and 2 to 5, and only those the script's LSB header names. Needs enabled.
+  - name: sleep
+    type: int
+    label: Seconds between stop and start
+    default: 1
+    helpMarkDown: For restarted, how long to wait after the stop before the start, 0 to 3600. Some services need a moment to let go of their port.
+  - name: pattern
+    type: string
+    label: Process pattern
+    helpMarkDown: Text to look for in the command lines of running processes, to tell whether the service runs, for a script whose status action does not work. Leave empty to ask the script's status action. It is never passed to a command.
+  - name: arguments
+    type: string
+    label: Script arguments
+    helpMarkDown: Extra words given to the script after start, stop or reload, separated by spaces, with no shell (quotes are not removed). Not given to status.
+  - name: daemonize
+    type: boolean
+    label: Detach the script
+    default: false
+    helpMarkDown: Run the script's start, stop and reload in a session of its own with its output to a file, for a badly written script whose daemon keeps the step waiting. The step waits for the script at most 60 seconds, then leaves it running.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Needs no root; the status action still runs.
+outputs:
+  - name: changed
+  - name: running
+  - name: enabled
+  - name: runlevels
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

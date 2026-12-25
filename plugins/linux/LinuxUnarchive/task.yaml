@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 016efc43-58a8-462b-aed0-89f377a480fb
+name: LinuxUnarchive
+version: 1.0.1
+friendlyName: Linux unarchive
+description: Extract a zip, tar, .tar.gz, .tar.bz2, .tar.xz or .tar.zst archive into a folder on the agent's machine, writing only the entries that differ and never outside that folder.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: src
+    type: string
+    label: Archive
+    required: true
+    helpMarkDown: The archive to extract. A relative path starts at the working folder, which is the checked-out repository. With remoteSrc true it is an absolute path on the agent's machine, or an http or https URL that is downloaded first. The kind of archive is read from its first bytes, not its name. .tar.xz needs the xz program and .tar.zst the zstd program on the machine.
+  - name: dest
+    type: string
+    label: Destination folder
+    required: true
+    helpMarkDown: The absolute path of an existing folder to extract into. Entries whose path, or link target, would leave this folder are refused, and the task then fails before it writes anything.
+  - name: remoteSrc
+    type: boolean
+    label: Archive is on this machine or a URL
+    default: false
+    helpMarkDown: When true, src must be an absolute path on the agent's machine or an http or https URL. When false, a relative src is taken from the working folder. The agent's machine is the only machine either way.
+  - name: creates
+    type: string
+    label: Skip when this path exists
+    helpMarkDown: An absolute path. When it exists, nothing is extracted and the task reports no change; the archive is not even read or downloaded.
+  - name: listFiles
+    type: boolean
+    label: List the archive's entries
+    default: false
+    helpMarkDown: Set the output files to a JSON list of the entries extracted or kept, after include and exclude, with / at the end of folders. A list too long for an output goes to the file named by the output resultFile instead.
+  - name: include
+    type: multiLine
+    label: Extract only
+    helpMarkDown: One pattern per line, such as conf/* or *.txt, matched against each entry's path inside the archive. A matching folder brings all it holds. A pattern without a / also matches one name at any depth. Not with exclude.
+  - name: exclude
+    type: multiLine
+    label: Leave out
+    helpMarkDown: One pattern per line, written as for include; matching entries, and all a matching folder holds, are not extracted. Not with include.
+  - name: keepNewer
+    type: boolean
+    label: Keep newer files
+    default: false
+    helpMarkDown: Leave a file that exists in dest with a later modification time than the archive's copy, whatever it holds.
+  - name: ioBufferSize
+    type: int
+    label: Buffer size
+    default: 65536
+    helpMarkDown: Bytes read at a time when files are written, compared and downloaded, from 1 to 67108864.
+  - name: validateCerts
+    type: boolean
+    label: Check the server certificate
+    default: true
+    helpMarkDown: For a URL src, refuse a server whose certificate the machine does not trust. Turn off only for a test server.
+  - name: mode
+    type: string
+    label: Mode
+    helpMarkDown: Permissions for every extracted file and folder, also those already in place, octal such as 0644, symbolic such as u=rwX,g=rX,o=, or preserve to keep the archive's own, setuid bits included. Use the symbolic X form when the archive holds folders, as 0644 would make them unusable. Empty gives new files the archive's permissions less the umask, and leaves existing ones.
+  - name: owner
+    type: string
+    label: Owner
+    helpMarkDown: A user name or id for every extracted file and folder. Empty keeps the agent's user for new files, not the archive's. Needs root.
+  - name: group
+    type: string
+    label: Group
+    helpMarkDown: A group name or id for every extracted file and folder. Empty keeps the agent's group.
+  - name: attributes
+    type: string
+    label: File attributes
+    helpMarkDown: chattr letters for the extracted files and folders, such as +i, -a or =A; letters without + or - set exactly those. Where the file system has none, a warning says so and they are left out.
+  - name: seuser
+    type: string
+    label: SELinux user
+    helpMarkDown: The user part of the SELinux context of the extracted files, such as system_u. Left out with a warning when SELinux is not enabled.
+  - name: serole
+    type: string
+    label: SELinux role
+    helpMarkDown: The role part of the SELinux context, such as object_r.
+  - name: setype
+    type: string
+    label: SELinux type
+    helpMarkDown: The type part of the SELinux context, such as httpd_sys_content_t.
+  - name: selevel
+    type: string
+    label: SELinux level
+    helpMarkDown: The level part of the SELinux context, such as s0.
+  - name: unsafeWrites
+    type: boolean
+    label: Allow writing in place
+    default: false
+    helpMarkDown: When the safe write of a file (a temporary file renamed over the old one) fails, as it does for a file bind-mounted into a container, write the file in place instead.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would be extracted and change nothing. A URL src is still downloaded, to a temporary file, to compare it.
+outputs:
+  - name: changed
+  - name: dest
+  - name: extractedCount
+  - name: files
+  - name: resultFile
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

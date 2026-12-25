@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+id: a7229d3e-5ff8-4aa8-9d5c-43af17cc105d
+name: LinuxGetent
+version: 1.0.1
+friendlyName: Linux getent lookup
+description: Look up entries of a name service database (users, groups, hosts and others) on the agent's machine with getent, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: database
+    type: string
+    label: Database
+    required: true
+    helpMarkDown: The database to read, such as passwd, group, shadow, hosts, ahosts, services or protocols. Lower-case letters, digits and _. For shadow and gshadow the password hash is replaced with ********; a leading ! (locked) and a * or empty field are kept.
+  - name: key
+    type: string
+    label: Key
+    helpMarkDown: One entry to look up, such as a user name or ID for passwd. Empty lists the whole database (some databases, such as netgroup, cannot be listed whole).
+  - name: split
+    type: string
+    label: Field separator
+    helpMarkDown: The text that separates the fields of an entry. Empty uses ':' for passwd, group, shadow and gshadow, and runs of spaces and tabs for the others.
+  - name: failKey
+    type: boolean
+    label: Fail when the key is missing
+    default: true
+    helpMarkDown: true fails the step when the key is not in the database; false sets exists to false and succeeds. Only used with a key.
+  - name: service
+    type: string
+    label: Service
+    helpMarkDown: Read only from this name service (as in nsswitch.conf), such as files or sss, instead of every configured one. getent of musl (Alpine) does not support this.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: This task only reads, so true and false do the same; changed is always false.
+outputs:
+  - name: changed
+  - name: exists
+  - name: count
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

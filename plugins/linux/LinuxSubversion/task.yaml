@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 1c7d4814-574b-40f6-99e6-c83acfec79d4
+name: LinuxSubversion
+version: 1.0.1
+friendlyName: Linux Subversion checkout
+description: Check out, update, switch or export a Subversion repo on the agent's machine, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: repo
+    type: string
+    label: Repo URL
+    required: true
+    helpMarkDown: The svn, svn+ssh, http, https or file URL of the repo or of a folder in it, such as https://svn.example/repo/trunk.
+  - name: dest
+    type: string
+    label: Folder
+    helpMarkDown: The absolute path of the working copy or export. Needed unless checkout, update and export are all false, when the task only reports the repo's revision.
+  - name: revision
+    type: string
+    label: Revision
+    default: HEAD
+    helpMarkDown: A revision number, HEAD, or a date in braces such as {2026-01-31}.
+  - name: force
+    type: boolean
+    label: Discard local changes
+    default: false
+    helpMarkDown: Without it the task fails when the working copy has changes that are not committed; with it they are reverted. With export it writes over a folder that is already there, which is then a change on every run.
+  - name: inPlace
+    type: boolean
+    label: Check out over existing files
+    default: false
+    helpMarkDown: Check out into a folder that already holds files but is not a working copy; those files become part of it.
+  - name: username
+    type: string
+    label: User name
+    helpMarkDown: The user to sign in to the server as.
+  - name: password
+    type: string
+    label: Password
+    helpMarkDown: The user's password. Pass it from a secret variable. It is masked in the log and given to svn on its standard input (--password-from-stdin, svn 1.10 or later), never on the command line, and never saved in svn's password cache.
+  - name: executable
+    type: string
+    label: svn program
+    helpMarkDown: The absolute path of svn, or a program name looked up on PATH. Leave empty for svn.
+  - name: checkout
+    type: boolean
+    label: Check out when missing
+    default: true
+    helpMarkDown: false leaves a missing folder missing.
+  - name: update
+    type: boolean
+    label: Update an existing working copy
+    default: true
+    helpMarkDown: false leaves an existing working copy at the revision it is at.
+  - name: export
+    type: boolean
+    label: Export
+    default: false
+    helpMarkDown: Write the files without the .svn folder of a working copy, into a missing or empty folder.
+  - name: switch
+    type: boolean
+    label: Switch to the URL
+    default: true
+    helpMarkDown: When the working copy is of another URL of the same repo, such as another branch, switch it to repo. false updates it on the URL it has.
+  - name: validateCerts
+    type: boolean
+    label: Check the server certificate
+    default: true
+    helpMarkDown: false accepts an https certificate that is self-signed, expired or for another name. Anyone in the network path can then pose as the server.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Compare the working copy with the repo and report what would change, changing nothing.
+outputs:
+  - name: changed
+  - name: before
+  - name: after
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

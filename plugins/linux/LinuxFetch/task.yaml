@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+id: b9ad9052-c7b5-4291-bd3e-37470dd30ae0
+name: LinuxFetch
+version: 1.0.1
+friendlyName: Linux fetch a file into the staging folder
+description: Copy a file from the agent's machine into the job's artifact staging folder, checked by its SHA-1, for a later step to publish.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: src
+    type: string
+    label: File to fetch
+    required: true
+    helpMarkDown: The absolute path of the file to copy, such as /var/log/app/app.log. A link is followed; a folder is refused.
+  - name: dest
+    type: string
+    label: Destination in the staging folder
+    required: true
+    helpMarkDown: >-
+      Where to put the copy, relative to $(Build.ArtifactStagingDirectory), or an absolute path inside it. The task
+      does not upload anything itself: the agent does not take the artifact.upload logging command yet, so publish
+      the staging folder, or a folder in it, with a later ArtifactPublish@1 step. The staging folder is emptied for
+      every job, so a second run finds the copy only within the same job.
+  - name: flat
+    type: boolean
+    label: Flat
+    default: false
+    helpMarkDown: >-
+      false puts the copy at dest/<host name>/<src path>, so files from several machines do not collide. true makes
+      dest the copy's own path, or, when dest ends with /, puts the copy in that folder under the file's own name.
+  - name: failOnMissing
+    type: boolean
+    label: Fail when the file is missing
+    default: true
+    helpMarkDown: false succeeds with changed false and empty outputs when src does not exist or cannot be read.
+  - name: validateChecksum
+    type: boolean
+    label: Check the copy
+    default: true
+    helpMarkDown: true fails the step when the copy's SHA-1 differs from the source's, as when the file changed during the copy; false only warns.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: true logs whether the file would be copied, copies nothing, and still sets the outputs.
+outputs:
+  - name: changed
+  - name: dest
+  - name: checksum
+  - name: remoteChecksum
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: Apache-2.0
+id: ae47948d-a373-485d-b690-7beb906ba0d0
+name: LinuxGetUrl
+version: 1.0.1
+friendlyName: Linux download from a URL
+description: Download a file over HTTP or HTTPS to the agent's machine when it is missing or differs, checked against a checksum if one is given.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: url
+    type: string
+    label: URL
+    required: true
+    helpMarkDown: The http or https address of the file. A user and password in it are used when urlUsername is empty; prefer urlUsername and urlPassword.
+  - name: dest
+    type: string
+    label: Save as
+    required: true
+    helpMarkDown: An absolute path of the file to write, or of a folder, where the file is named after the server's Content-Disposition header or the end of the URL. A folder is downloaded into every run, and the file replaced only when it differs.
+  - name: force
+    type: boolean
+    label: Download even when the file exists
+    default: false
+    helpMarkDown: When false, an existing file is kept without any request, unless it does not have the checksum. When true, the file is downloaded every run and replaced when it differs.
+  - name: checksum
+    type: string
+    label: Checksum
+    helpMarkDown: The wanted checksum as algorithm:value, such as sha256:9f86d0..., or algorithm:URL of a checksum list (such as a SHA256SUMS file) that names the file at the end of url. md5, sha1, sha224, sha256, sha384 and sha512 are known. An existing file with this checksum is kept; a download without it fails and leaves the old file.
+  - name: backup
+    type: boolean
+    label: Keep a backup
+    default: false
+    helpMarkDown: Before a file is replaced, keep the old one next to it with a timestamp and ~ added to its name. Only when dest is a file path.
+  - name: headers
+    type: multiLine
+    label: Headers
+    helpMarkDown: Request headers, one per line as Name, a colon, then the value. Values of headers whose names hold auth, cookie, token, key, secret or password are masked in the log; pass them from secret variables.
+  - name: urlUsername
+    type: string
+    label: User name
+    helpMarkDown: The user for basic or digest authentication. It is sent only when the server asks, unless forceBasicAuth is true, and never to another host.
+  - name: urlPassword
+    type: string
+    label: Password
+    helpMarkDown: The password for urlUsername. Pass it from a secret variable; it is masked in the log.
+  - name: forceBasicAuth
+    type: boolean
+    label: Send basic authentication at once
+    default: false
+    helpMarkDown: Send the user and password with the first request, for servers that never ask with a 401.
+  - name: useNetrc
+    type: boolean
+    label: Use .netrc
+    default: true
+    helpMarkDown: When no user is given, take the login and password for the host from the agent user's ~/.netrc, or the file the NETRC variable names.
+  - name: clientCert
+    type: string
+    label: Client certificate
+    helpMarkDown: A PEM file with the client certificate, and its key unless clientKey is set.
+  - name: clientKey
+    type: string
+    label: Client key
+    helpMarkDown: A PEM file with the private key of clientCert, not encrypted.
+  - name: caPath
+    type: string
+    label: CA certificates
+    helpMarkDown: A PEM file of CA certificates trusted on top of the system ones.
+  - name: validateCerts
+    type: boolean
+    label: Check the server certificate
+    default: true
+    helpMarkDown: Set to false only for a test server with a self-signed certificate.
+  - name: useProxy
+    type: boolean
+    label: Use the proxy
+    default: true
+    helpMarkDown: Use the proxy of the HTTP_PROXY, HTTPS_PROXY and NO_PROXY variables. Set to false to connect directly.
+  - name: timeout
+    type: int
+    label: Timeout in seconds
+    default: 10
+    helpMarkDown: How long to wait to connect and for the response headers, from 1 to 86400. The download itself may take longer.
+  - name: httpAgent
+    type: string
+    label: User agent
+    helpMarkDown: The User-Agent header, unless the headers give one. Leave empty for Go's own.
+  - name: unredirectedHeaders
+    type: string
+    label: Headers left off redirects
+    helpMarkDown: Header names, separated by commas, that are sent with the first request only, never after a redirect.
+  - name: decompress
+    type: boolean
+    label: Decompress
+    default: true
+    helpMarkDown: Ask for gzip and unpack it. Set to false to save the body as the server sends it.
+  - name: mode
+    type: string
+    label: Mode
+    helpMarkDown: Octal permissions such as 0644. Leave empty to keep the mode of a replaced file, or 0644 for a new one.
+  - name: owner
+    type: string
+    label: Owner
+    helpMarkDown: A user name or id. Leave empty to keep the owner of a replaced file. Needs an agent running as root.
+  - name: group
+    type: string
+    label: Group
+    helpMarkDown: A group name or id. Leave empty to keep the group of a replaced file.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Download to a temporary file to compare, but change nothing, and report what would change.
+outputs:
+  - name: changed
+  - name: dest
+  - name: checksumDest
+  - name: checksumSrc
+  - name: statusCode
+  - name: size
+  - name: url
+  - name: backupFile
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

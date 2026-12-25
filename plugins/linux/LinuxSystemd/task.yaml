@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 36b5c0e5-a99f-4665-ac4a-2cb8cdd8391d
+name: LinuxSystemd
+version: 1.0.1
+friendlyName: Linux systemd unit
+description: Start, stop, restart, reload, enable, disable, mask or unmask a systemd unit of the system or user manager, changing only what differs, and report the unit's state.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Unit name
+    helpMarkDown: 'The unit, such as nginx, nginx.service or backup.timer. Needed for every setting except the two daemon inputs, which can run alone. Letters, digits and : _ . @ \ -, not starting with -.'
+  - name: state
+    type: pickList
+    label: State
+    options:
+      started: Started
+      stopped: Stopped
+      restarted: Restarted
+      reloaded: Reloaded
+    helpMarkDown: Leave empty to keep the unit as it runs now. Restarted always restarts and counts as a change. Reloaded reloads a running unit and starts a stopped one, and also always counts as a change.
+  - name: enabled
+    type: boolean
+    label: Start at boot
+    helpMarkDown: true enables the unit, false disables it; leave it out to keep the current setting. Static, generated and transient units cannot be switched either way.
+  - name: masked
+    type: boolean
+    label: Masked
+    helpMarkDown: true masks the unit so nothing can start it, false unmasks it; leave it out to keep it as it is. A unit that does not exist yet can be masked.
+  - name: force
+    type: boolean
+    label: Replace links in the way
+    default: false
+    helpMarkDown: When enabling or masking, replace links that already exist and point elsewhere (systemctl --force).
+  - name: daemonReload
+    type: boolean
+    label: Reload the manager's unit files first
+    default: false
+    helpMarkDown: Run daemon-reload before anything else, so edited unit files are read again. It is not counted as a change.
+  - name: daemonReexec
+    type: boolean
+    label: Re-execute the manager first
+    default: false
+    helpMarkDown: Run daemon-reexec before anything else (after daemonReload), which restarts the manager itself in place. It is not counted as a change.
+  - name: scope
+    type: pickList
+    label: Manager
+    default: system
+    options:
+      system: System
+      user: User (the agent's own user)
+      global: Global (every user's defaults)
+    helpMarkDown: Which manager to talk to. User needs a running user manager for the agent's user. Global only changes unit files for all users, so it takes enabled and masked but not state or daemonReexec.
+  - name: noBlock
+    type: boolean
+    label: Do not wait for the start or stop
+    default: false
+    helpMarkDown: Queue the start, stop, restart or reload and go on without waiting for it to finish (systemctl --no-block). The state outputs may then still show the old state.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Needs no root.
+outputs:
+  - name: changed
+  - name: activeState
+  - name: subState
+  - name: loadState
+  - name: unitFileState
+  - name: mainPID
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

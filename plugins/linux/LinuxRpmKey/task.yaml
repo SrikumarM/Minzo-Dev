@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 5925273d-3010-415e-bb1f-a546ae03f259
+name: LinuxRpmKey
+version: 1.0.1
+friendlyName: Linux rpm signing key
+description: Import an OpenPGP key into the rpm database, or remove one, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: key
+    type: string
+    label: Key
+    required: true
+    helpMarkDown: An https URL of the key (a redirect must stay on https), an absolute path to a key file on the agent's machine, or the id (8 or 16 hex digits, or the full fingerprint) of a key already in the rpm database. Reading a URL or a file needs gpg on the machine.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present imports the key when the rpm database does not have it yet. Absent removes it.
+  - name: validateCerts
+    type: boolean
+    label: Check the server's certificate
+    default: true
+    helpMarkDown: false downloads from an https URL without checking its certificate. Only for test servers.
+  - name: fingerprint
+    type: multiLine
+    label: Expected fingerprints
+    helpMarkDown: One or more full fingerprints, one per line or separated by commas (spaces inside are ignored). The key from the URL or file must have every one of them, on its main key or a subkey, else the step fails before importing anything. Cannot be used with a key id.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. A URL is still read.
+outputs:
+  - name: changed
+  - name: fingerprint
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: Apache-2.0
+id: e726da5c-5bf3-44b0-9e56-0002b000db68
+name: LinuxGit
+version: 1.0.1
+friendlyName: Linux git clone
+description: Clone a git repo on the agent's machine, or bring an existing clone to a branch, tag or commit, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: repo
+    type: string
+    label: Repo
+    required: true
+    helpMarkDown: The repo to clone, as an https, http, ssh, git or file URL, user@host:path, or an absolute path. A password in an https URL (https://user:password@host/repo.git) is masked in the log and given to git through an askpass helper, so it is not on git's command line or in the clone's .git/config; pass it from a secret variable.
+  - name: dest
+    type: string
+    label: Folder
+    required: true
+    helpMarkDown: The absolute path of the clone. It must be missing, empty, or already a clone.
+  - name: version
+    type: string
+    label: Version
+    default: HEAD
+    helpMarkDown: The branch, tag or commit id to check out. HEAD is the repo's default branch.
+  - name: remote
+    type: string
+    label: Remote name
+    default: origin
+    helpMarkDown: The name the clone gives the repo.
+  - name: refspec
+    type: string
+    label: Extra refspec
+    helpMarkDown: One more refspec to fetch, such as +refs/pull/*:refs/remotes/origin/pull/*, for a commit that no branch or tag holds.
+  - name: depth
+    type: int
+    label: History depth
+    helpMarkDown: Fetch only this many commits of history (a shallow clone). Leave empty for the whole history.
+  - name: singleBranch
+    type: boolean
+    label: Single branch
+    helpMarkDown: true clones only the history of the version's branch; false clones every branch, also with a depth. Leave empty for git's own choice.
+  - name: clone
+    type: boolean
+    label: Clone when missing
+    default: true
+    helpMarkDown: false leaves a missing folder missing.
+  - name: update
+    type: boolean
+    label: Update an existing clone
+    default: true
+    helpMarkDown: false leaves an existing clone at the commit it is at.
+  - name: force
+    type: boolean
+    label: Discard local changes
+    default: false
+    helpMarkDown: Without it the task fails when tracked files in the clone have changes that are not committed. With it they are thrown away.
+  - name: bare
+    type: boolean
+    label: Bare repo
+    default: false
+    helpMarkDown: Make a bare repo, with no files checked out.
+  - name: recursive
+    type: boolean
+    label: Submodules
+    default: true
+    helpMarkDown: Check out the submodules too, and theirs.
+  - name: trackSubmodules
+    type: boolean
+    label: Submodules follow their branch
+    default: false
+    helpMarkDown: Move each submodule to the latest commit of its branch, instead of the commit the repo records. checkOnly cannot see new commits in the submodules' repos.
+  - name: reference
+    type: string
+    label: Reference repo
+    helpMarkDown: The absolute path of a local repo to borrow objects from while cloning, to save download time and disk.
+  - name: separateGitDir
+    type: string
+    label: Git folder elsewhere
+    helpMarkDown: An absolute path to keep the git data in, instead of the .git folder in the clone. An existing clone has its git data moved there.
+  - name: umask
+    type: string
+    label: Umask
+    helpMarkDown: An octal umask, such as 0022, for the files git writes. Leave empty to keep the agent's.
+  - name: acceptHostkey
+    type: boolean
+    label: Accept any SSH host key
+    default: false
+    helpMarkDown: Turns off the SSH host key check. Anyone in the network path can then pose as the server; prefer acceptNewhostkey or a known_hosts entry.
+  - name: acceptNewhostkey
+    type: boolean
+    label: Accept a new SSH host key
+    default: false
+    helpMarkDown: Accept and keep the key of a host not seen before, but still refuse a changed key.
+  - name: keyFile
+    type: filePath
+    label: SSH private key
+    helpMarkDown: The absolute path of an SSH private key to use, and no other. It must have no passphrase, as nobody can type one.
+  - name: sshOpts
+    type: string
+    label: SSH options
+    helpMarkDown: More ssh options, such as -o ConnectTimeout=10 -p 2222, split at spaces (no quotes). They go straight to ssh, not through a shell.
+  - name: executable
+    type: string
+    label: git program
+    helpMarkDown: The absolute path of git, or a program name looked up on PATH. Leave empty for git.
+  - name: verifyCommit
+    type: boolean
+    label: Check the signature
+    default: false
+    helpMarkDown: Fail unless the version's tag, or for a branch or commit id its commit, has a good GPG signature. The key must be in the agent user's GPG keyring.
+  - name: gpgAllowlist
+    type: multiLine
+    label: Allowed signing keys
+    helpMarkDown: GPG key fingerprints, one per line or separated by commas. With verifyCommit, the signing key or its primary key must be one of them.
+  - name: archive
+    type: string
+    label: Archive file
+    helpMarkDown: An absolute path ending in .zip, .tar, .tar.gz or .tgz. The version's files are written there too, and the file is written again only when its content would differ.
+  - name: archivePrefix
+    type: string
+    label: Archive folder
+    helpMarkDown: A folder name to put in front of every path in the archive, such as app/.
+  - name: diff
+    type: boolean
+    label: Log the changes
+    default: false
+    helpMarkDown: Log which files changed between the old and the new commit. Not in checkOnly, which does not fetch.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Compare the clone with the repo and report what would change, changing nothing.
+outputs:
+  - name: changed
+  - name: before
+  - name: after
+  - name: remoteUrlChanged
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

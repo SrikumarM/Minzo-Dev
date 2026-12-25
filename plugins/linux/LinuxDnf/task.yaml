@@ -1,0 +1,184 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 6096e9b7-6e63-4de1-b499-496968a24763
+name: LinuxDnf
+version: 1.0.1
+friendlyName: Linux dnf packages
+description: Install, upgrade or remove packages, groups, module streams and .rpm files with dnf, changing only what differs.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: multiLine
+    label: Packages
+    helpMarkDown: "One package spec per line, or several separated by commas. A spec is a name (curl), a name with a version (curl-8.6.0), a name with an architecture (curl.x86_64), a glob (python3-*), a comparison with spaces around the operator (httpd >= 2.4), an absolute path of a file a package provides (/usr/bin/cowsay), an .rpm file on the agent's machine, an http or https URL of an .rpm file, a group (@Development Tools, @^environment-id), or with dnf 4 a module stream (@nodejs:20/common; write the stream, as a plain @name is a group). With state latest, * alone upgrades every installed package. Leave it empty with list, or with autoremove or updateCache alone."
+  - name: list
+    type: string
+    label: List instead
+    helpMarkDown: "Reads instead of changing: installed, updates, available, repos, or a package name or glob. The result goes to the outputs resultFile, json and count. Cannot be used with Packages."
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      installed: Installed
+      latest: Latest
+      absent: Absent
+      removed: Removed
+    helpMarkDown: "Present (or Installed) installs what is missing. Latest also upgrades what has an update. Absent (or Removed) removes. Empty means Present, or Absent when autoremove is on."
+  - name: enablerepo
+    type: multiLine
+    label: Enable repositories
+    helpMarkDown: "Repository ids (globs allowed) turned on for this run only, one per line or separated by commas. Applied after disablerepo."
+  - name: disablerepo
+    type: multiLine
+    label: Disable repositories
+    helpMarkDown: "Repository ids (globs allowed, such as *) turned off for this run only. Applied before enablerepo."
+  - name: confFile
+    type: filePath
+    label: dnf configuration file
+    helpMarkDown: "Absolute path of a dnf configuration file to use instead of the default one."
+  - name: disableGpgCheck
+    type: boolean
+    label: Skip signature checks
+    default: false
+    helpMarkDown: "Installs packages without checking their signatures. Only for state Present or Latest; use with care."
+  - name: installroot
+    type: string
+    label: Install root
+    default: "/"
+    helpMarkDown: "Absolute path of another root folder to install into, for example a container image being built. Empty means /."
+  - name: releasever
+    type: string
+    label: Release version
+    helpMarkDown: "Another release version to take packages from, such as 41, often used with installroot."
+  - name: autoremove
+    type: boolean
+    label: Remove unneeded dependencies
+    default: false
+    helpMarkDown: "Removes packages that were installed as dependencies and that nothing needs any more. Use alone or with state Absent; with state Absent it also removes the dependencies only the removed packages needed."
+  - name: exclude
+    type: multiLine
+    label: Exclude packages
+    helpMarkDown: "Package names or globs dnf leaves out of this run, with any state."
+  - name: skipBroken
+    type: boolean
+    label: Skip broken packages
+    default: false
+    helpMarkDown: "Skips packages that cannot be installed because of missing or broken dependencies, instead of failing."
+  - name: updateCache
+    type: boolean
+    label: Refresh the metadata first
+    default: false
+    helpMarkDown: "Refreshes the repository metadata before anything else, when it is out of date. This alone is not a change. Needs root."
+  - name: updateOnly
+    type: boolean
+    label: Only update installed packages
+    default: false
+    helpMarkDown: "With state Latest, upgrades packages that are installed and installs nothing new."
+  - name: security
+    type: boolean
+    label: Only security updates
+    default: false
+    helpMarkDown: "With state Latest, takes only updates that a security advisory marks."
+  - name: bugfix
+    type: boolean
+    label: Only bug fix updates
+    default: false
+    helpMarkDown: "With state Latest, takes only updates that a bug fix advisory marks."
+  - name: enablePlugin
+    type: multiLine
+    label: Enable plugins
+    helpMarkDown: "dnf plugin names turned on for this run only."
+  - name: disablePlugin
+    type: multiLine
+    label: Disable plugins
+    helpMarkDown: "dnf plugin names turned off for this run only. A plugin in both lists stays off."
+  - name: disableExcludes
+    type: string
+    label: Ignore excludes
+    helpMarkDown: "Ignores the excludes of the dnf configuration: all, main (the main section only) or a repository id."
+  - name: validateCerts
+    type: boolean
+    label: Verify URL certificates
+    default: true
+    helpMarkDown: "Checks the TLS certificate of the server when a spec is an https URL, which the task downloads itself. Turn off only for a server with a self-signed certificate."
+  - name: sslverify
+    type: boolean
+    label: Verify repository certificates
+    default: true
+    helpMarkDown: "Turn off to accept repository servers whose TLS certificate cannot be verified, such as a self-signed one."
+  - name: allowDowngrade
+    type: boolean
+    label: Allow downgrades
+    default: false
+    helpMarkDown: "Lets a spec with an older version than the installed one (curl-8.2.0 when 8.6.0 is installed) downgrade it. Off, a newer installed version counts as present."
+  - name: downloadOnly
+    type: boolean
+    label: Download only
+    default: false
+    helpMarkDown: "Downloads the packages a run would install or upgrade, and installs nothing. Each run downloads again, so it always reports a change."
+  - name: lockTimeout
+    type: int
+    label: Lock wait (seconds)
+    default: 30
+    helpMarkDown: "How long to wait, before changing anything, while another dnf holds its lock. 0 checks once. At most 86400."
+  - name: installWeakDeps
+    type: boolean
+    label: Install weak dependencies
+    default: true
+    helpMarkDown: "Also installs packages that a package only recommends. Turn off for a smaller install."
+  - name: downloadDir
+    type: string
+    label: Download folder
+    helpMarkDown: "Absolute path of the folder downloadOnly puts the packages in. Empty means the dnf cache."
+  - name: allowerasing
+    type: boolean
+    label: Allow removing packages
+    default: false
+    helpMarkDown: "Lets dnf remove installed packages that conflict with what is being installed or upgraded."
+  - name: nobest
+    type: boolean
+    label: Do not insist on the newest
+    helpMarkDown: "On, dnf may take an older version when the newest cannot be installed. Empty keeps the machine's setting. The opposite of best: set one of them."
+  - name: cacheonly
+    type: boolean
+    label: Cache only
+    default: false
+    helpMarkDown: "Works from the metadata already in the cache and downloads none. Cannot be used with updateCache."
+  - name: best
+    type: boolean
+    label: Insist on the newest
+    helpMarkDown: "On, dnf takes the newest version or fails; off, it may fall back to an older one. Empty keeps the machine's setting."
+  - name: useBackend
+    type: pickList
+    label: dnf version
+    options:
+      auto: Auto
+      dnf: dnf
+      dnf4: dnf4
+      dnf5: dnf5
+      yum: yum
+      yum4: yum4
+    default: auto
+    helpMarkDown: "Auto runs whatever dnf is on the machine (dnf is dnf5 on Fedora 41 and later). dnf, dnf4, yum and yum4 run dnf 4, and fail where only dnf5 is installed. dnf5 runs dnf5."
+  - name: diff
+    type: boolean
+    label: Show the changes
+    default: false
+    helpMarkDown: "Logs each package change as a before and after list."
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: "Report what would change and change nothing. Works without root."
+outputs:
+  - name: changed
+  - name: results
+  - name: resultFile
+  - name: json
+  - name: count
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]

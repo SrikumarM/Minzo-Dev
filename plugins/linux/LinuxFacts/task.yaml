@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+id: dfbf71a4-f3e1-4f3b-bcba-5de66b024b32
+name: LinuxFacts
+version: 1.0.1
+friendlyName: Linux machine facts
+description: Gather facts about the agent's machine (distribution, kernel, hardware, mounts, network, virtualization, users and local fact files) into a JSON result and output variables, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: gatherSubset
+    type: string
+    label: Fact groups
+    default: all
+    helpMarkDown: "Comma-separated groups or single collectors to gather: all, min, hardware, network, virtual, or a collector name (apparmor, cmdline, date_time, distribution, dns, env, fips, local, pkg_mgr, platform, selinux, service_mgr, ssh_pub_keys, user, hardware, mounts, network, virtual). Put ! before one to leave it out, such as all,!hardware; only exclusions start from all. The min group is always gathered unless !min is given. ohai, facter and python are accepted and gather nothing."
+  - name: gatherTimeout
+    type: int
+    label: Timeout in seconds
+    default: 10
+    helpMarkDown: The longest wait, from 1 to 3600 seconds, for each slow part of the gathering, such as the size of one mounted file system, the name lookup for fqdn or one executable fact file. A part that takes longer is left out with a warning.
+  - name: filter
+    type: string
+    label: Fact name filter
+    helpMarkDown: Comma-separated name patterns with * ? and [ ], such as distribution*,all_ipv4_addresses. Only facts whose top-level name matches one are kept in the result. Empty keeps them all. The small outputs are set either way.
+  - name: factPath
+    type: string
+    label: Local facts folder
+    default: /etc/minzo/facts.d
+    helpMarkDown: The absolute folder of local fact files, read by the local collector into the local fact. Each *.fact file holds JSON or INI; an executable one is run as the agent's user with no arguments and its output read the same way. A missing folder gives no local facts.
+outputs:
+  - name: changed
+  - name: distribution
+  - name: distributionVersion
+  - name: kernel
+  - name: architecture
+  - name: hostname
+  - name: fqdn
+  - name: defaultIpv4
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64]
