@@ -4,10 +4,13 @@ package agent
 
 import (
 	"context"
+	"crypto/ecdh"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -37,6 +40,14 @@ type Loop struct {
 
 	// Sleep waits d or until ctx ends; nil is a real wait. Tests replace it.
 	Sleep func(ctx context.Context, d time.Duration)
+	// Restart restarts the machine for a job's task.restart; nil never restarts it. Marker is the
+	// file that tells the agent, when it starts again, how long to wait before it takes a job.
+	Restart func(msg string) error
+	Marker  string
+	// SealKey opens a job message's sealed secrets, which the server binds to AgentID; nil: the
+	// agent has none, and a sealed job fails.
+	SealKey *ecdh.PrivateKey
+	AgentID int64
 
 	current  atomic.Int64 // the dispatch being run, or 0
 	drained  atomic.Bool
@@ -152,6 +163,7 @@ func (l *Loop) Run(ctx context.Context) error {
 			}
 		}
 	})
+	l.afterRestart(pctx) // heartbeats go on meanwhile, so the agent shows online and idle
 	l.poll(ctx, pctx, cancel)
 	cancel(nil)
 	wg.Wait()
@@ -286,6 +298,7 @@ func (l *Loop) run(ctx, pctx context.Context, cancel context.CancelCauseFunc, ms
 		return
 	}
 	log := l.Log.With("dispatch", job.DispatchID)
+	msg, openErr := openSealed(msg, job, l.SealKey, l.AgentID)
 	ctl := executor.NewControl(time.Duration(job.TimeoutInMinutes)*time.Minute,
 		time.Duration(job.CancelTimeoutInMinutes)*time.Minute)
 	l.current.Store(job.DispatchID)
@@ -309,6 +322,11 @@ func (l *Loop) run(ctx, pctx context.Context, cancel context.CancelCauseFunc, ms
 	case slices.Contains(cancelled, job.DispatchID):
 		log.Warn("the server no longer gives this job to the agent; dropping it")
 		return
+	case openErr != nil: // no step runs, and no secret of the job is used
+		log.Error("the job's sealed secrets could not be opened", "err", openErr)
+		result = protocol.CompleteRequest{Result: protocol.Failed, Issues: []protocol.Issue{{Type: protocol.IssueError,
+			Message: "the job's secrets could not be opened with this agent's seal key, so no step ran: " + openErr.Error() +
+				". Run configure again on the agent if its " + SealKeyFile + " was lost or replaced"}}}
 	default:
 		log.Info("job started")
 		var send bool
@@ -317,13 +335,28 @@ func (l *Loop) run(ctx, pctx context.Context, cancel context.CancelCauseFunc, ms
 			return
 		}
 	}
-	l.complete(ctx, ctl, cancel, job, result, log)
+	sent := l.complete(ctx, ctl, cancel, job, result, log)
+	if r, ok := ctl.Restart(); ok {
+		switch {
+		case !sent:
+			log.Warn("the machine is not restarted: the job's result was not sent")
+		case result.Result == protocol.Canceled:
+			log.Warn("the machine is not restarted: the job was canceled")
+		case result.Result == protocol.Failed:
+			log.Warn("the machine is not restarted: the job failed")
+		default:
+			l.setControl(nil) // the job is over: heartbeats say idle, and an update may come
+			l.current.Store(0)
+			l.restart(pctx, r, log)
+		}
+	}
 }
 
 // complete sends the job's result within ctl's report bounds (KTD4): again and again until it
-// lands, the job token is refused or the bound passes; once only after a kill.
+// lands, the job token is refused or the bound passes; once only after a kill. It reports
+// whether the server took the result.
 func (l *Loop) complete(ctx context.Context, ctl *executor.Control, cancel context.CancelCauseFunc,
-	job protocol.JobMessage, result protocol.CompleteRequest, log *slog.Logger) {
+	job protocol.JobMessage, result protocol.CompleteRequest, log *slog.Logger) bool {
 	defer context.AfterFunc(ctx, ctl.Kill)()
 	cctx, done := ctl.CompleteContext(ctx)
 	defer done()
@@ -333,18 +366,92 @@ func (l *Loop) complete(ctx context.Context, ctl *executor.Control, cancel conte
 		switch {
 		case err == nil:
 			log.Info("job finished", "result", result.Result)
-			return
+			return true
 		case JobTokenInvalid(err):
 			log.Warn("the server no longer accepts this job; dropping its result", "err", err)
-			return
+			return false
 		case Refused(err):
 			cancel(ErrRefused)
-			return
+			return false
 		case cctx.Err() != nil || ctl.IsKilled() || !Retryable(err):
 			log.Error("could not report the job's result", "err", err)
-			return
+			return false
 		}
 		l.sleep(cctx, b.Next())
+	}
+}
+
+// restartWait is how long the agent takes no job after a restart call succeeded, waiting for the
+// machine to stop it; then it takes jobs again.
+var restartWait = 10 * time.Minute
+
+// restartMarker is the marker file: how long to wait after the restart, and when it began.
+type restartMarker struct {
+	PostDelay int       `json:"postDelay"` // seconds
+	Time      time.Time `json:"time"`
+}
+
+// restart restarts the machine for a task.restart of the job just reported. The loop runs one
+// job at a time, so no job runs now, and none is claimed until this returns. A stop signal, or
+// an update staged during the delay, drops the restart.
+func (l *Loop) restart(pctx context.Context, r executor.Restart, log *slog.Logger) {
+	log.Info("the job asked to restart the machine", "delay", r.Delay, "postDelay", r.PostDelay)
+	l.sleep(pctx, r.Delay)
+	if pctx.Err() != nil {
+		log.Warn("the machine is not restarted: the agent is stopping")
+		return
+	}
+	log.Info("restarting the machine: " + r.Message)
+	if l.Marker != "" {
+		b, _ := json.Marshal(restartMarker{PostDelay: int(r.PostDelay / time.Second), Time: time.Now().UTC()})
+		if err := os.WriteFile(l.Marker, b, 0o600); err != nil {
+			log.Warn("the restart marker could not be written, so the agent will not wait after the restart", "err", err)
+		}
+	}
+	err := errors.New("this agent cannot restart the machine")
+	if l.Restart != nil {
+		err = l.Restart(r.Message)
+	}
+	if err == nil {
+		// The call returns before the machine stops the agent: claim nothing until it does.
+		if l.sleep(pctx, restartWait); pctx.Err() != nil {
+			return
+		}
+		err = fmt.Errorf("the machine did not restart within %s", restartWait)
+	}
+	log.Error("the machine could not be restarted; taking jobs again", "err", err)
+	l.removeMarker()
+}
+
+// afterRestart waits the postDelay of the marker a restart left, then removes it.
+func (l *Loop) afterRestart(pctx context.Context) {
+	if l.Marker == "" {
+		return
+	}
+	b, err := os.ReadFile(l.Marker)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	var m restartMarker
+	if err == nil {
+		err = json.Unmarshal(b, &m)
+	}
+	if err != nil {
+		l.Log.Warn("the restart marker could not be read, so the agent does not wait", "err", err)
+	} else {
+		d := time.Duration(min(max(m.PostDelay, 0), 3600)) * time.Second
+		l.Log.Info("back after a restart", "restartedAt", m.Time, "postDelay", d)
+		l.sleep(pctx, d)
+	}
+	l.removeMarker()
+}
+
+func (l *Loop) removeMarker() {
+	if l.Marker == "" {
+		return
+	}
+	if err := os.Remove(l.Marker); err != nil && !errors.Is(err, os.ErrNotExist) {
+		l.Log.Warn("the restart marker could not be removed", "err", err)
 	}
 }
 

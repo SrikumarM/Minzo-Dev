@@ -27,9 +27,10 @@ SMB with `robocopy`.
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
 | `SourcePath` | — | filePath | — | — | Yes | Local file or folder to copy, relative to `System.DefaultWorkingDirectory` unless absolute. |
-| `MachineNames` | — | multiLine | — | — | Yes | Target machines, comma-separated or one per line, as host names or IP addresses. A variable that holds the list also works. |
-| `AdminUserName` | — | string | — | — | Yes | Admin account on the targets, as `domain\user` or `.\user`. |
-| `AdminPassword` | — | string | — | — | Yes | Password of that account. Pass it as a secret variable. |
+| `winrmEndpoint` | — | connection:winrm | — | — | No | *Extension.* A `winrm` connection ([../api/rest.md](../api/rest.md#apiconnections)) that gives the one target machine and the admin account. Not with `MachineNames`, `AdminUserName` or `AdminPassword`, which it replaces. |
+| `MachineNames` | — | multiLine | — | — | When `winrmEndpoint` is empty | Target machines, comma-separated or one per line, as host names or IP addresses. A variable that holds the list also works. |
+| `AdminUserName` | — | string | — | — | When `winrmEndpoint` is empty | Admin account on the targets, as `domain\user` or `.\user`. |
+| `AdminPassword` | — | string | — | — | When `winrmEndpoint` is empty | Password of that account. Pass it as a secret variable, or better, use a `winrm` connection in `winrmEndpoint`, whose password stays sealed in the server. |
 | `TargetPath` | — | string | — | — | Yes | Folder on each target, as a drive path such as `D:\sites\app` or a share path such as `\\host\d$\sites\app`. |
 | `CleanTargetBeforeCopy` | — | boolean | `false` | — | No | Delete everything in `TargetPath` before the copy. |
 | `CopyFilesInParallel` | — | boolean | `true` | — | No | Copy to all targets at once. Otherwise one target at a time. |
@@ -37,7 +38,9 @@ SMB with `robocopy`.
 
 ## Outputs
 
-None.
+| Output | Description |
+|---|---|
+| `changed` | *Extension.* `true` when a machine's job deleted or copied anything: a clean that found items, a `robocopy` exit code with bit 1 (files copied), or bit 2 (extra files) with `/MIR` or `/PURGE` in `AdditionalArguments`. Otherwise `false`. Read it as `$(<stepName>.changed)`. |
 
 ## Behaviour
 
@@ -62,9 +65,28 @@ None.
    `CopyFilesInParallel: true`, all machines copy at the same time; otherwise one after another,
    and the first machine that fails stops the task before the next one starts. Each line of
    `robocopy`'s output is prefixed with `[<machine>]` in the log.
+   - `robocopy` already skips a file whose size and modification time match. Without a clean,
+     and without `/MIR` or `/PURGE` in `AdditionalArguments` (which could delete a target file
+     left out that way), before `robocopy` runs, each source file whose target has the same size but another
+     modification time is compared by SHA-256 (`Get-FileHash`, which reads the target over the
+     share). A file of the same content is passed to `robocopy /XF` by its full path, so it is
+     left as it is, and the log says how many were skipped. A file that cannot be hashed is
+     copied. Past 20,000 characters of such paths the files are copied again, as `robocopy`'s
+     command line is limited to 32K characters.
+   - `robocopy`'s summary counts the files copied and skipped.
 6. A `robocopy` exit code of 8 or more fails that machine. The task fails when any machine fails,
    and the log ends with the failed machines' names. The connection to each share is removed
    afterwards, also after a failure.
+7. With `winrmEndpoint`, the connection replaces `MachineNames`, `AdminUserName` and
+   `AdminPassword`; a step that sets one of them as well fails before anything runs. The target
+   is the connection's host, and its username and password reach PowerShell only as
+   `REMOTE_TASK_USER` and `REMOTE_TASK_PASSWORD`. The copy goes over SMB, which uses none of the
+   connection's WinRM settings: its authentication and HTTPS choice do not apply. When the
+   connection pins a certificate, the agent first connects over TLS to the host's WinRM port (the
+   URL's port, or 5986) and copies only when the certificate there has the pinned thumbprint, so
+   a host name that leads to another machine fails the step before the password is sent. SMB
+   itself checks no certificate, so this is a check of the name, made just before the copy, not
+   a check of the SMB connection.
 
 ## Examples
 

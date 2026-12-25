@@ -27,9 +27,10 @@ Runs a PowerShell script on a list of remote Windows machines through PowerShell
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `Machines` | — | multiLine | — | — | Yes | Target machines, comma-separated or one per line, as `host` or `host:port`. A variable that holds the list also works. |
+| `winrmEndpoint` | — | connection:winrm | — | — | No | *Extension.* A `winrm` connection ([../api/rest.md](../api/rest.md#apiconnections)) that gives the one target machine, the account, the authentication, HTTPS or HTTP, and an optional pinned certificate. Not with `Machines`, `UserName`, `UserPassword`, `CommunicationProtocol` or `AuthenticationMechanism`, which it replaces. |
+| `Machines` | — | multiLine | — | — | When `winrmEndpoint` is empty | Target machines, comma-separated or one per line, as `host` or `host:port`. A variable that holds the list also works. |
 | `UserName` | — | string | — | — | No | Account used for the remote session, as `domain\user` or `user@domain`. Empty means the agent's own account. |
-| `UserPassword` | — | string | — | — | No | Password of that account. Pass it as a secret variable. |
+| `UserPassword` | — | string | — | — | No | Password of that account. Pass it as a secret variable, or better, use a `winrm` connection in `winrmEndpoint`, whose password stays sealed in the server. |
 | `ScriptType` | — | pickList | `Inline` | `FilePath`, `Inline` | No | Run a script `FilePath` that already exists on the target, or `Inline` text. |
 | `ScriptPath` | — | filePath | — | — | When `ScriptType` = `FilePath` | Path of the `.ps1` file on the target machine. |
 | `InlineScript` | — | multiLine | `# Write your powershell commands here.\n\nWrite-Output "Hello World"` | — | When `ScriptType` = `Inline` | PowerShell code to run on each target. |
@@ -78,6 +79,20 @@ None.
    `ignoreLASTEXITCODE: true`). With `failOnStderr: true`, any error-stream output fails the task.
    The task fails when any target fails, and the log ends with the failed machines' names. The
    sessions are closed at the end.
+7. With `winrmEndpoint`, the connection replaces `Machines`, `UserName`, `UserPassword`,
+   `CommunicationProtocol` and `AuthenticationMechanism`; a step that sets one of them as well
+   fails before anything runs. The target is the connection's host, on the port of its URL, or
+   5986 over HTTPS and 5985 over HTTP. The connection's username and password reach PowerShell
+   only as `REMOTE_TASK_USER` and `REMOTE_TASK_PASSWORD`, and the session uses its authentication
+   (`Negotiate`, `Kerberos` or `Basic`). Without a thumbprint, the session checks the target's
+   HTTPS certificate against the CAs the agent trusts. With one, the agent first connects to the
+   target over TLS itself and goes on only when the certificate's SHA-1 or SHA-256 thumbprint is
+   the pinned one; then, for this step's session only, it turns the session's CA, name and
+   revocation checks off, so a self-signed certificate works. A different certificate fails the
+   step before any password is sent. The check runs on a connection of its own just before the
+   session, because the WinRM client cannot check the session's own connection; that is why a
+   pinned connection takes `Negotiate` or `Kerberos` and never `Basic`
+   ([../security.md](../security.md#remote-login-tasks)).
 
 ## Examples
 
@@ -93,6 +108,18 @@ steps:
         Restart-Service -Name OrdersWorker
         Get-Service -Name OrdersWorker
       CommunicationProtocol: Https
+```
+
+A machine outside a domain, through a `winrm` connection named `app03` whose URL is
+`winrm://app03.example.internal`, with a local account `.\deploy`, `Negotiate` and the thumbprint
+of the machine's self-signed certificate:
+
+```yaml
+steps:
+  - task: RemotePowerShell@1
+    inputs:
+      winrmEndpoint: app03
+      InlineScript: Restart-Service -Name OrdersWorker
 ```
 
 ## Migrating

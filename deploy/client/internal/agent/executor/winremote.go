@@ -5,8 +5,15 @@ package executor
 import (
 	"cmp"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/subtle"
+	"crypto/tls"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The WinRM tasks of batch Gated (docs/tasks/RemotePowerShell.md, RemoteWindowsFileCopy.md,
@@ -288,6 +296,127 @@ try {
 if ($failed) { [Console]::Error.WriteLine('the task failed on: ' + (@($failed) -join ', ')); exit 1 }
 `
 
+// winrmTarget is what a winrmEndpoint connection gives a WinRM task: its one machine, the account
+// and how the session opens.
+type winrmTarget struct {
+	name                 string // the connection's
+	machine              winMachine
+	user, password, auth string
+	https                bool
+	pin                  string // the certificate thumbprint, hex; "" checks the certificate against trusted CAs
+}
+
+// winrmConnect reads the winrmEndpoint connection of a WinRM task, nil when the input is empty.
+// The connection gives the machine and the account, so a step that also sets one of the inputs
+// conflicts names fails rather than have one of the two win.
+func winrmConnect(s *stepRun, conflicts ...string) (*winrmTarget, error) {
+	c, err := s.connection("winrmEndpoint", "winrm")
+	if err != nil || c == nil {
+		return nil, err
+	}
+	name := s.inputs["winrmEndpoint"]
+	for _, in := range conflicts {
+		if s.inputs[in] != "" {
+			return nil, fmt.Errorf("the inputs winrmEndpoint and %s are both set: connection '%s' gives the machine and the account, so leave %s out", in, name, in)
+		}
+	}
+	u, err := url.Parse(strings.TrimSpace(c.URL))
+	if err != nil || u.Scheme != "winrm" || u.Hostname() == "" {
+		return nil, fmt.Errorf("connection '%s': '%s' is not a winrm://host[:port] URL", name, c.URL)
+	}
+	a := c.Auth
+	t := &winrmTarget{name: name, user: a.Username, password: a.Password, auth: cmp.Or(a.Authentication, "Negotiate"),
+		https: a.UseHTTPS == nil || *a.UseHTTPS, pin: a.Thumbprint}
+	t.machine = winMachine{name: u.Host, host: u.Hostname(), port: 5985}
+	if t.https {
+		t.machine.port = 5986
+	}
+	if p := u.Port(); p != "" {
+		if t.machine.port, err = strconv.Atoi(p); err != nil || t.machine.port < 1 || t.machine.port > 65535 {
+			return nil, fmt.Errorf("connection '%s': '%s' is not a winrm://host[:port] URL", name, c.URL)
+		}
+	}
+	// The server refuses all of these when the connection is saved; the agent checks again.
+	switch {
+	case t.user == "" || t.password == "":
+		return nil, fmt.Errorf("connection '%s' has no username and password", name)
+	case !slices.Contains([]string{"Negotiate", "Kerberos", "Basic"}, t.auth):
+		return nil, fmt.Errorf("connection '%s': authentication %q is not Negotiate, Kerberos or Basic", name, t.auth)
+	case !t.https && (t.auth == "Basic" || t.pin != ""):
+		return nil, fmt.Errorf("connection '%s' takes Basic authentication and a thumbprint only with HTTPS", name)
+	case t.pin != "" && t.auth == "Basic":
+		return nil, fmt.Errorf("connection '%s' has a thumbprint, which takes Negotiate or Kerberos, not Basic", name)
+	}
+	return t, nil
+}
+
+// checkPin makes sure the machine shows the pinned certificate, when the connection pins one.
+//
+// It checks on a TLS connection of its own, just before PowerShell opens the session with the CA,
+// name and revocation checks off: the native WSMan client offers no way to check the certificate
+// of the session's own connection, and .NET's certificate callback does not reach it. So a machine
+// in the middle that lets this check through and then takes the session's connection gets the
+// session. That is accepted because it needs an active attacker on the path who tells the two
+// connections apart; a pinned connection refuses Basic, so such an attacker gets a Negotiate
+// exchange (which Kerberos would make fail, and NTLM leaves to relay or crack) and never the
+// password itself; and without a pin the only way to reach a machine with a self-signed
+// certificate was to skip every check, on every connection.
+func (t *winrmTarget) checkPin(ctx context.Context) error {
+	if t.pin == "" {
+		return nil
+	}
+	addr := net.JoinHostPort(t.machine.host, strconv.Itoa(t.machine.port))
+	if err := checkPin(ctx, addr, t.pin); err != nil {
+		return fmt.Errorf("connection '%s': %s did not show the pinned certificate, so no password was sent: %w", t.name, addr, err)
+	}
+	return nil
+}
+
+// checkPin connects to addr over TLS and accepts only a leaf certificate whose SHA-1 or SHA-256
+// thumbprint, by the length of pin, is pin; it compares in constant time.
+func checkPin(ctx context.Context, addr, pin string) error {
+	want, err := hex.DecodeString(pin)
+	if err != nil || len(want) != sha1.Size && len(want) != sha256.Size {
+		return fmt.Errorf("the thumbprint %q is neither 40 nor 64 hex digits", pin)
+	}
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 20 * time.Second}, Config: &tls.Config{
+		// The pin below is the whole check: it accepts exactly one certificate, self-signed or not.
+		InsecureSkipVerify: true, //nolint:gosec
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errors.New("it sent no certificate")
+			}
+			der := cs.PeerCertificates[0].Raw
+			got := sha256.Sum256(der)
+			sum := got[:]
+			if len(want) == sha1.Size {
+				s1 := sha1.Sum(der)
+				sum = s1[:]
+			}
+			if subtle.ConstantTimeCompare(sum, want) != 1 {
+				return fmt.Errorf("its certificate's thumbprint is %X", sum)
+			}
+			return nil
+		}}}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
+
+// account sets $cred, or with copy $user, from the connection's account: both values reach the
+// script through the environment only.
+func (w *winScript) account(t *winrmTarget, copy bool) {
+	w.password(t.password)
+	w.env = append(w.env, "REMOTE_TASK_USER="+t.user)
+	if !copy {
+		w.b.WriteString("$cred = New-TaskCredential $env:REMOTE_TASK_USER\n")
+	}
+}
+
 // winTestCertificate is the New-PSSessionOption arguments that skip the checks of the target's
 // HTTPS certificate when skip is set. The callers default skip to false, so an HTTPS WinRM session
 // validates the target certificate unless the pipeline opts out (F29).
@@ -298,29 +427,48 @@ func winTestCertificate(skip bool) string {
 	return ""
 }
 
-func runRemotePowerShell(_ context.Context, s *stepRun) (string, error) {
+func runRemotePowerShell(ctx context.Context, s *stepRun) (string, error) {
 	w, err := newWinScript(s, "RemotePowerShell")
 	if err != nil {
 		return "", err
 	}
 	in := s.inputs
-	ms, err := winMachines("Machines", in["Machines"])
+	t, err := winrmConnect(s, "Machines", "UserName", "UserPassword", "CommunicationProtocol", "AuthenticationMechanism")
 	if err != nil {
 		return "", err
+	}
+	var ms []winMachine
+	if t == nil {
+		if ms, err = winMachines("Machines", in["Machines"]); err != nil {
+			return "", err
+		}
 	}
 	body, err := remotePowerShellBody(s)
 	if err != nil {
 		return "", err
 	}
-	auth := pick(cmp.Or(in["AuthenticationMechanism"], "Default"), "Default", "Credssp")
-	if auth != "Default" && auth != "Credssp" {
-		return "", fmt.Errorf("the input AuthenticationMechanism is %q: use Default or Credssp", in["AuthenticationMechanism"])
+	options := cmp.Or(in["NewPsSessionOptionArguments"], "-IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block")
+	if t != nil {
+		if err := t.checkPin(ctx); err != nil {
+			return "", err
+		}
+		ms = []winMachine{t.machine}
+		w.account(t, false)
+		w.sessions(t.https, t.auth, options)
+		if t.pin != "" {
+			// Only this script's sessions, to the one machine whose certificate checkPin just matched.
+			w.b.WriteString("$opt.SkipCACheck = $true; $opt.SkipCNCheck = $true; $opt.SkipRevocationCheck = $true\n")
+		}
+	} else {
+		auth := pick(cmp.Or(in["AuthenticationMechanism"], "Default"), "Default", "Credssp")
+		if auth != "Default" && auth != "Credssp" {
+			return "", fmt.Errorf("the input AuthenticationMechanism is %q: use Default or Credssp", in["AuthenticationMechanism"])
+		}
+		w.credential(in["UserName"], in["UserPassword"])
+		// The default validates the target certificate over HTTPS WinRM; an operator who must talk to a
+		// self-signed target pins it in a winrm connection, or adds -SkipCACheck themselves (F7, F16).
+		w.sessions(strings.EqualFold(cmp.Or(in["CommunicationProtocol"], "Https"), "Https"), strings.TrimPrefix(auth, "Default"), options)
 	}
-	w.credential(in["UserName"], in["UserPassword"])
-	// The default validates the target certificate over HTTPS WinRM; an operator who must talk to a
-	// self-signed target adds -SkipCACheck themselves (F7, F16).
-	w.sessions(strings.EqualFold(cmp.Or(in["CommunicationProtocol"], "Https"), "Https"), strings.TrimPrefix(auth, "Default"),
-		cmp.Or(in["NewPsSessionOptionArguments"], "-IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block"))
 	w.machines(ms)
 	w.block(body)
 	return w.run(boolInput(s, "RunPowershellInParallel", true), psWinRMDriver)
@@ -360,7 +508,7 @@ func remotePowerShellBody(s *stepRun) (string, error) {
 	return b.String(), nil
 }
 
-func runRemoteWindowsFileCopy(_ context.Context, s *stepRun) (string, error) {
+func runRemoteWindowsFileCopy(ctx context.Context, s *stepRun) (string, error) {
 	w, err := newWinScript(s, "RemoteWindowsFileCopy")
 	if err != nil {
 		return "", err
@@ -382,9 +530,22 @@ func runRemoteWindowsFileCopy(_ context.Context, s *stepRun) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ms, err := winMachines("MachineNames", in["MachineNames"])
+	t, err := winrmConnect(s, "MachineNames", "AdminUserName", "AdminPassword")
 	if err != nil {
 		return "", err
+	}
+	var ms []winMachine
+	if t == nil {
+		if ms, err = winMachines("MachineNames", in["MachineNames"]); err != nil {
+			return "", err
+		}
+	} else {
+		// The copy goes over SMB, which has no certificate: a pin is checked on the machine's WinRM
+		// port, so a host name that leads to another machine gets no password.
+		if err := t.checkPin(ctx); err != nil {
+			return "", err
+		}
+		ms = []winMachine{t.machine}
 	}
 	w.b.WriteString("$machines = @(\n")
 	for _, m := range ms {
@@ -395,10 +556,27 @@ func runRemoteWindowsFileCopy(_ context.Context, s *stepRun) (string, error) {
 		fmt.Fprintf(&w.b, "  @{ Name = %s; Root = %s; Dest = %s }\n", psQuote(m.name), psQuote(root), psQuote(dest))
 	}
 	w.b.WriteString(")\n")
-	w.password(in["AdminPassword"])
-	fmt.Fprintf(&w.b, "$user = %s\n$src = %s\n$file = %s\n$clean = $%t\n$extra = %s\n", psQuote(in["AdminUserName"]), psQuote(dir),
+	user := psQuote(in["AdminUserName"])
+	if t != nil {
+		w.account(t, true)
+		user = "$env:REMOTE_TASK_USER"
+	} else {
+		w.password(in["AdminPassword"])
+	}
+	fmt.Fprintf(&w.b, "$user = %s\n$src = %s\n$file = %s\n$clean = $%t\n$extra = %s\n", user, psQuote(dir),
 		psQuote(file), boolInput(s, "CleanTargetBeforeCopy", false), psArray(extra))
-	return w.run(boolInput(s, "CopyFilesInParallel", true), psCopyDriver)
+	// Each machine's job that changed its target leaves a file in marks: jobs run in processes of
+	// their own, and in parallel.
+	marks, err := os.MkdirTemp(s.temp, "copy-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(marks)
+	w.env = append(w.env, "REMOTE_TASK_CHANGED="+marks)
+	res, err := w.run(boolInput(s, "CopyFilesInParallel", true), psCopyDriver)
+	done, _ := os.ReadDir(marks)
+	s.setOutput("changed", strconv.FormatBool(len(done) > 0))
+	return res, err
 }
 
 var drivePath = regexp.MustCompile(`^([A-Za-z]):(\\.*)?$`)
@@ -423,19 +601,52 @@ func shareTarget(host, target string) (root, dest string, err error) {
 // psCopyDriver copies to each machine in a job of its own: it connects to the share with the
 // credential built from $env:REMOTE_TASK_PASSWORD, which the job process inherits, empties the
 // folder with $clean, runs robocopy and disconnects. robocopy fails at exit code 8 and above.
+// robocopy already skips a file of the same size and time; a file of the same size, another time
+// and the same SHA-256 (read over the share) goes to robocopy's /XF by full path, so it is left
+// as it is. Not with /MIR or /PURGE, which might take such a target file for an extra and delete
+// it. A job that deleted or copied anything leaves a file in $env:REMOTE_TASK_CHANGED.
+// shortcut: past 20000 characters of such paths the files are copied again, as robocopy's command
+// line is capped at 32K; pass them in a robocopy job file when deployments hold that many.
 const psCopyDriver = `$copy = {
   param($m, $user, $src, $file, $clean, $extra)
   $ErrorActionPreference = 'Stop'
-` + psNewTaskCredential + psRemoveTree + `  $d = @{ Name = 'ci' + [guid]::NewGuid().ToString('N').Substring(0, 8); PSProvider = 'FileSystem'; Root = $m.Root }
+` + psNewTaskCredential + psRemoveTree + `  function Test-Same($a, $b) {
+    try { (Get-FileHash -LiteralPath $a -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $b -Algorithm SHA256).Hash } catch { $false }
+  }
+  $d = @{ Name = 'ci' + [guid]::NewGuid().ToString('N').Substring(0, 8); PSProvider = 'FileSystem'; Root = $m.Root }
   $cred = New-TaskCredential $user
   if ($cred) { $d.Credential = $cred }
   $drive = New-PSDrive @d
   try {
-    if ($clean -and (Test-Path -LiteralPath $m.Dest)) { Get-ChildItem -LiteralPath $m.Dest -Force | ForEach-Object { Remove-Tree $_ } }
+    $changed = $false
+    $same = @()
+    if (Test-Path -LiteralPath $m.Dest) {
+      if ($clean) {
+        $old = @(Get-ChildItem -LiteralPath $m.Dest -Force)
+        if ($old.Count) { $changed = $true }
+        $old | ForEach-Object { Remove-Tree $_ }
+      } elseif (-not ($extra -match '^/(MIR|PURGE)$')) {
+        $base = (Get-Item -LiteralPath $src).FullName.TrimEnd('\')
+        if ($file) { $items = @(Get-Item -LiteralPath (Join-Path $base $file) -Force) } else { $items = @(Get-ChildItem -LiteralPath $base -Recurse -File -Force -ErrorAction SilentlyContinue) }
+        foreach ($i in $items) {
+          $t = Get-Item -LiteralPath (Join-Path $m.Dest $i.FullName.Substring($base.Length + 1)) -Force -ErrorAction SilentlyContinue
+          if ($t -and -not $t.PSIsContainer -and $t.Length -eq $i.Length -and $t.LastWriteTimeUtc -ne $i.LastWriteTimeUtc -and (Test-Same $i.FullName $t.FullName)) { $same += $i.FullName }
+        }
+      }
+    }
     $a = @($src, $m.Dest)
     if ($file) { $a += $file } else { $a += '/E' }
+    if ($same.Count -and ($same -join ' ').Length -lt 20000) {
+      "Skipping $($same.Count) files with the same content in $($m.Dest)"
+      $a += '/XF'
+      $a += $same
+    } elseif ($same.Count) {
+      "Copying $($same.Count) files with the same content again: too many to pass to robocopy"
+    }
     & robocopy.exe @a /NP /R:3 /W:5 @extra
     if ($LASTEXITCODE -ge 8) { throw "robocopy exited with code $LASTEXITCODE" }
+    if (($LASTEXITCODE -band 1) -or (($LASTEXITCODE -band 2) -and ($extra -match '^/(MIR|PURGE)$'))) { $changed = $true }
+    if ($changed) { New-Item -ItemType File -Path (Join-Path $env:REMOTE_TASK_CHANGED ([guid]::NewGuid().ToString('N'))) | Out-Null }
   } finally {
     Remove-PSDrive -Name $drive.Name -Force -ErrorAction SilentlyContinue
   }

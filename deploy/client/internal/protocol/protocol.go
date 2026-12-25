@@ -103,6 +103,9 @@ type RegisterRequest struct {
 	Version      string               `json:"version"`
 	Capabilities map[string]string    `json:"capabilities"`
 	PublicKey    string               `json:"publicKey,omitempty"`
+	// SealKey is the agent's X25519 public key, base64 (raw standard), to which the server seals
+	// the secrets of its claims (ParseSealKey); an older agent sends none.
+	SealKey string `json:"sealKey,omitempty"`
 	// Tags are the agent's own, besides those of Environments: the server keeps both as the
 	// agent's tags, by which a deployment to a pool resource selects it.
 	Tags []string `json:"tags,omitempty"`
@@ -183,6 +186,9 @@ type JobMessage struct {
 	JobToken               string `json:"jobToken"`
 	TimeoutInMinutes       int    `json:"timeoutInMinutes"`
 	CancelTimeoutInMinutes int    `json:"cancelTimeoutInMinutes"`
+	// Sealed holds the job's secrets and connection auth sealed to the agent's seal key (Sealed,
+	// SealSecrets); empty for an agent without one, and for a job with neither.
+	Sealed string `json:"sealed,omitempty"`
 }
 
 // StepTask is the task of a job message's task step. A built-in task has handler native and only
@@ -263,6 +269,12 @@ type ConnectionAuth struct {
 	PrivateKey string `json:"privateKey,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
 	KnownHosts string `json:"knownHosts,omitempty"`
+	// A winrm connection's, with Username and Password: Negotiate (""), Kerberos or Basic; whether
+	// the session uses HTTPS (nil is true); and an optional SHA-1 or SHA-256 hex thumbprint that pins
+	// the target's HTTPS certificate. None is a secret.
+	Authentication string `json:"authentication,omitempty"`
+	UseHTTPS       *bool  `json:"useHttps,omitempty"`
+	Thumbprint     string `json:"thumbprint,omitempty"`
 	// A generic connection's extra request headers, one "Name: value" per line (ParseHeaders).
 	// Every value is a secret.
 	Headers string `json:"headers,omitempty"`

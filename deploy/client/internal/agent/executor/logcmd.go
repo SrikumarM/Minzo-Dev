@@ -4,6 +4,7 @@ package executor
 
 import (
 	"cmp"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
@@ -40,6 +41,8 @@ type logCmd struct {
 	Issue logIssue
 	// task.complete
 	Result string
+	// task.restart, in seconds
+	Delay, PostDelay int
 
 	escaped string // the message as printed, before decoding
 }
@@ -60,6 +63,9 @@ var logCmdsUnsupported = map[string]bool{
 	"artifact.upload": true, "build.updatebuildnumber": true, "build.addbuildtag": true,
 	"build.uploadlog": true,
 }
+
+// maxRestartDelay is the longest delay and postDelay of task.restart, in seconds.
+const maxRestartDelay = 3600
 
 var logFormatNames = map[string]bool{
 	"group": true, "endgroup": true, "section": true, "warning": true, "error": true,
@@ -162,6 +168,20 @@ func parseCICmd(s string) logCmd {
 	case "task.prependpath":
 		if strings.TrimSpace(c.Message) == "" {
 			return c.malformed("task.prependpath needs a folder")
+		}
+	case "task.restart":
+		for _, p := range []struct {
+			key string
+			dst *int
+		}{{"delay", &c.Delay}, {"postDelay", &c.PostDelay}} {
+			key, dst := p.key, p.dst
+			if v, ok := c.Props[strings.ToLower(key)]; ok {
+				n, err := strconv.Atoi(strings.TrimSpace(v))
+				if err != nil || n < 0 || n > maxRestartDelay {
+					return c.malformed(fmt.Sprintf("task.restart %s must be a number of seconds from 0 to %d", key, maxRestartDelay))
+				}
+				*dst = n
+			}
 		}
 	default:
 		if logCmdsUnsupported[c.Name] {

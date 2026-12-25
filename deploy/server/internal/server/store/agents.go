@@ -3,6 +3,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -180,14 +181,15 @@ type AgentKey struct {
 	Enabled            bool
 	SystemCapabilities map[string]string
 	UserCapabilities   map[string]string
+	SealKey            []byte // the X25519 public key its claims' secrets are sealed to; nil: none
 }
 
 // AgentBySecret returns the agent whose secret has hash, or ErrNotFound.
 func AgentBySecret(ctx context.Context, db DB, hash []byte) (AgentKey, error) {
 	var k AgentKey
 	err := db.QueryRow(ctx, `SELECT id, pool_id, os, arch, enabled AND update_requested_version IS NULL,
-		system_capabilities, user_capabilities FROM agents WHERE secret_hash = $1`, hash).
-		Scan(&k.ID, &k.PoolID, &k.OS, &k.Arch, &k.Enabled, &k.SystemCapabilities, &k.UserCapabilities)
+		system_capabilities, user_capabilities, seal_key FROM agents WHERE secret_hash = $1`, hash).
+		Scan(&k.ID, &k.PoolID, &k.OS, &k.Arch, &k.Enabled, &k.SystemCapabilities, &k.UserCapabilities, &k.SealKey)
 	return k, one(err)
 }
 
@@ -195,10 +197,28 @@ func AgentBySecret(ctx context.Context, db DB, hash []byte) (AgentKey, error) {
 func AgentByAccess(ctx context.Context, db DB, hash []byte) (AgentKey, error) {
 	var k AgentKey
 	err := db.QueryRow(ctx, `SELECT id, pool_id, os, arch, enabled AND update_requested_version IS NULL,
-		system_capabilities, user_capabilities FROM agents
+		system_capabilities, user_capabilities, seal_key FROM agents
 		WHERE access_hash = $1 AND access_expires_at > now()`, hash).
-		Scan(&k.ID, &k.PoolID, &k.OS, &k.Arch, &k.Enabled, &k.SystemCapabilities, &k.UserCapabilities)
+		Scan(&k.ID, &k.PoolID, &k.OS, &k.Arch, &k.Enabled, &k.SystemCapabilities, &k.UserCapabilities, &k.SealKey)
 	return k, one(err)
+}
+
+// SetSealKey stores the seal key of agent id when it has none, and reports whether it did. The
+// same key again changes nothing; another key is ErrConflict, so whoever holds the agent's bearer
+// cannot swap in a key of their own: only a registration replaces it.
+func SetSealKey(ctx context.Context, tx pgx.Tx, id int64, key []byte) (bool, error) {
+	var old []byte
+	if err := one(tx.QueryRow(ctx, `SELECT seal_key FROM agents WHERE id = $1 FOR UPDATE`, id).Scan(&old)); err != nil {
+		return false, err
+	}
+	switch {
+	case old == nil:
+		_, err := tx.Exec(ctx, `UPDATE agents SET seal_key = $2 WHERE id = $1`, id, key)
+		return err == nil, err
+	case bytes.Equal(old, key):
+		return false, nil
+	}
+	return false, ErrConflict
 }
 
 // IssueAgentAccess verifies a non-replayed assertion and stores the new access token hash.
@@ -274,6 +294,7 @@ type Registration struct {
 	Capabilities map[string]string
 	SecretHash   []byte
 	PublicKey    []byte
+	SealKey      []byte   // nil: none; a re-registration replaces or clears the earlier one
 	Tags         []string // the agent's own; they replace those of an earlier registration
 }
 
@@ -374,10 +395,11 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 	// so a concurrent first registration of the name cannot slip past it. A refused takeover
 	// updates nothing and returns no row.
 	err = tx.QueryRow(ctx, `INSERT INTO agents (pool_id, name, hostname, os, arch, version, secret_hash, public_key, enabled, system_capabilities,
-			registration_token_id, tags)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOT $9::boolean, $10, $11, $13)
+			registration_token_id, tags, seal_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOT $9::boolean, $10, $11, $13, $14)
 		ON CONFLICT (pool_id, lower(name)) DO UPDATE SET hostname = EXCLUDED.hostname, os = EXCLUDED.os,
 			arch = EXCLUDED.arch, version = EXCLUDED.version, secret_hash = EXCLUDED.secret_hash, public_key = EXCLUDED.public_key,
+			seal_key = EXCLUDED.seal_key,
 			access_hash = NULL, access_expires_at = NULL, last_assertion_at = NULL,
 			enabled = agents.enabled AND NOT $9::boolean, online = false, offline_at = now(), reported_state = 'idle',
 			system_capabilities = EXCLUDED.system_capabilities, registration_token_id = EXCLUDED.registration_token_id,
@@ -385,7 +407,7 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 		WHERE NOT $12::boolean OR agents.registration_token_id = $11
 		RETURNING id, name, xmax = 0`,
 		out.PoolID, r.Name, r.Hostname, r.OS, r.Arch, r.Version, nullBytes(r.SecretHash), nullBytes(r.PublicKey), hold, caps, out.TokenID,
-		out.OwnAgentsOnly, nonNil(r.Tags)).
+		out.OwnAgentsOnly, nonNil(r.Tags), nullBytes(r.SealKey)).
 		Scan(&out.AgentID, &out.Name, &inserted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, refuse(ErrTakeover, unknownToken)

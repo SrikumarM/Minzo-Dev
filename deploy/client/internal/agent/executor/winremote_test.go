@@ -3,6 +3,12 @@
 package executor
 
 import (
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -186,7 +192,7 @@ func TestRemoteWindowsFileCopy(t *testing.T) {
 		`@{ Name = 'web02.example'; Root = '\\web02.example\D$'; Dest = '\\web02.example\D$\sites\orders' }`,
 		`$user = 'EXAMPLE\deploy'`, "$src = '"+src+"/drop/site'", "$file = ''", "$clean = $true", "$extra = @('/XF', '*.pdb')",
 		"New-PSDrive @d", psNewTaskCredential, "$cred = New-TaskCredential $user", psRemoveTree,
-		"Get-ChildItem -LiteralPath $m.Dest -Force | ForEach-Object { Remove-Tree $_ }", "& robocopy.exe @a /NP /R:3 /W:5 @extra",
+		"$old = @(Get-ChildItem -LiteralPath $m.Dest -Force)", "$old | ForEach-Object { Remove-Tree $_ }", "& robocopy.exe @a /NP /R:3 /W:5 @extra",
 		"if ($LASTEXITCODE -ge 8)", "Remove-PSDrive", "Start-Job -ScriptBlock $copy", "$parallel = $true")
 	noSecret(t, "folder", s1, "fc-Secret1")
 	wantEnv(t, "folder", calls[0], "REMOTE_TASK_PASSWORD=fc-Secret1")
@@ -287,5 +293,144 @@ func TestSqlRemoteDacpacDeploy(t *testing.T) {
 	}
 	if issueWith(f, 1, "HTTPS certificates") || issueWith(f, 2, "HTTPS certificates") {
 		t.Errorf("certificate warning without skipped checks: %q", issueTexts(f.record(2).Issues))
+	}
+}
+
+// TestRemoteWindowsFileCopyChanged: the copy job skips files of the same content through
+// robocopy's /XF and marks a change in the folder $env:REMOTE_TASK_CHANGED names, which the
+// agent turns into the changed output. The fake powershell marks a change for one machine only.
+func TestRemoteWindowsFileCopyChanged(t *testing.T) {
+	newFakeTask(t)
+	old := winRemoteOS
+	winRemoteOS = "windows"
+	t.Cleanup(func() { winRemoteOS = old })
+	rec := recTool(t, "powershell.exe", `for a; do f=$a; done; cat "$f"`,
+		`for a; do f=$a; done; if grep -q changed.example "$f"; then touch "$REMOTE_TASK_CHANGED/m"; fi`)
+	f := &fakeReports{}
+	req := runInWork(t, f, t.TempDir(), fakeMessage(
+		workStep("mkdir -p drop/site && echo x > drop/site/a.txt"),
+		installStep("RemoteWindowsFileCopy", map[string]string{"SourcePath": "drop/site", "MachineNames": "changed.example",
+			"AdminUserName": "deploy", "AdminPassword": "p", "TargetPath": `D:\x`}, "name", "cp"),
+		installStep("RemoteWindowsFileCopy", map[string]string{"SourcePath": "drop/site", "MachineNames": "web01.example",
+			"AdminUserName": "deploy", "AdminPassword": "p", "TargetPath": `D:\x`}, "name", "same"),
+	))
+	wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded)
+	calls := feedCalls(t, rec)
+	if len(calls) != 2 {
+		t.Fatalf("powershell calls %d, want 2", len(calls))
+	}
+	wantScript(t, "copy", strings.Join(calls[0], "\n"), "function Test-Same($a, $b)", "-Algorithm SHA256",
+		"$t.LastWriteTimeUtc -ne $i.LastWriteTimeUtc -and (Test-Same $i.FullName $t.FullName)", "$a += '/XF'",
+		"} elseif (-not ($extra -match '^/(MIR|PURGE)$')) {",
+		"($LASTEXITCODE -band 1)", "Join-Path $env:REMOTE_TASK_CHANGED")
+	out := outputsOf(t, req)
+	if out["cp.changed"] != "true" || out["same.changed"] != "false" {
+		t.Errorf("outputs %v", out)
+	}
+}
+
+// TestWinRMConnection: winrmEndpoint gives RemotePowerShell and RemoteWindowsFileCopy the machine,
+// the account, the authentication, HTTPS or HTTP and the pin of a winrm connection. The account
+// reaches the script through the environment only; a pinned certificate is checked before
+// PowerShell starts and only then are the session's CA and name checks turned off; a certificate
+// other than the pinned one, and an input the connection already gives, fail the step before
+// PowerShell runs.
+func TestWinRMConnection(t *testing.T) {
+	ts := httptest.NewTLSServer(http.NotFoundHandler())
+	defer ts.Close()
+	addr := ts.Listener.Addr().String()
+	_, port, _ := net.SplitHostPort(addr)
+	pin := sha1.Sum(ts.Certificate().Raw)
+	off := false
+	newFakeTask(t)
+	rec := fakeWinPowerShell(t)
+	m := fakeMessage(
+		workStep("mkdir -p drop && echo x > drop/a.txt"),
+		installStep("RemotePowerShell", map[string]string{"winrmEndpoint": "app01", "InlineScript": "Get-Date"}),
+		installStep("RemotePowerShell", map[string]string{"winrmEndpoint": "app02", "InlineScript": "Get-Date"}),
+		installStep("RemotePowerShell", map[string]string{"winrmEndpoint": "plain", "InlineScript": "Get-Date"}),
+		installStep("RemotePowerShell", map[string]string{"winrmEndpoint": "wrong"}, "condition", "always()"),
+		installStep("RemotePowerShell", map[string]string{"winrmEndpoint": "app02", "UserName": "x"}, "condition", "always()"),
+		installStep("RemotePowerShell", map[string]string{"winrmEndpoint": "app02", "Machines": "app09"}, "condition", "always()"),
+		installStep("RemoteWindowsFileCopy", map[string]string{"winrmEndpoint": "app01", "SourcePath": "drop", "TargetPath": `D:\site`},
+			"condition", "always()"),
+		installStep("RemoteWindowsFileCopy", map[string]string{"winrmEndpoint": "app02", "SourcePath": "drop", "TargetPath": `D:\site`,
+			"AdminPassword": "x"}, "condition", "always()"),
+		installStep("RemotePowerShell", map[string]string{"winrmEndpoint": "reg"}, "condition", "always()"),
+	)
+	m["connections"] = map[string]protocol.Connection{
+		"app01": {Kind: "winrm", URL: "winrm://" + addr, Auth: protocol.ConnectionAuth{Username: `.\deploy`, Password: "wr-Secret1",
+			Thumbprint: hex.EncodeToString(pin[:])}},
+		"app02": {Kind: "winrm", URL: "winrm://app02.example", Auth: protocol.ConnectionAuth{Username: `APP02\ops`, Password: "wr-Secret2"}},
+		"plain": {Kind: "winrm", URL: "winrm://app03.example", Auth: protocol.ConnectionAuth{Username: "ops", Password: "wr-Secret3",
+			Authentication: "Kerberos", UseHTTPS: &off}},
+		"wrong": {Kind: "winrm", URL: "winrm://" + addr, Auth: protocol.ConnectionAuth{Username: "ops", Password: "wr-Secret4",
+			Thumbprint: strings.Repeat("AB", 32)}},
+		"reg": {Kind: "registry", URL: "https://reg.example", Auth: protocol.ConnectionAuth{Username: "r", Password: "reg-pass"}},
+	}
+	f := &fakeReports{}
+	runInWork(t, f, t.TempDir(), m)
+	wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded, protocol.Failed, protocol.Failed,
+		protocol.Failed, protocol.Succeeded, protocol.Failed, protocol.Failed)
+	calls := winCalls(t, rec)
+	if len(calls) != 4 {
+		t.Fatalf("powershell calls %d, want 4", len(calls))
+	}
+	s1 := calls[0].script
+	wantScript(t, "pinned", s1, "$cred = New-TaskCredential $env:REMOTE_TASK_USER", "$useSSL = $true", "$auth = 'Negotiate'",
+		"@{ Name = '"+addr+"'; Host = '127.0.0.1'; Port = "+port+" }",
+		"$opt.SkipCACheck = $true; $opt.SkipCNCheck = $true; $opt.SkipRevocationCheck = $true")
+	noSecret(t, "pinned", s1, "wr-Secret1", `.\deploy`)
+	wantEnv(t, "pinned", calls[0], "REMOTE_TASK_PASSWORD=wr-Secret1", `REMOTE_TASK_USER=.\deploy`)
+	if hasLine(t, f, 2, "wr-Secret1") || !hasLine(t, f, 2, "leak ***") {
+		t.Errorf("the password is not masked: %q", f.stepOutput(t, 2))
+	}
+	if issueWith(f, 2, "HTTPS certificates") {
+		t.Errorf("a pinned certificate gets the skip warning: %q", issueTexts(f.record(2).Issues))
+	}
+	s2 := calls[1].script
+	wantScript(t, "default", s2, "@{ Name = 'app02.example'; Host = 'app02.example'; Port = 5986 }", "$useSSL = $true", "$auth = 'Negotiate'")
+	if strings.Contains(s2, "SkipCACheck") {
+		t.Errorf("a connection without a thumbprint skips the CA check:\n%s", s2)
+	}
+	wantScript(t, "http", calls[2].script, "@{ Name = 'app03.example'; Host = 'app03.example'; Port = 5985 }", "$useSSL = $false",
+		"$auth = 'Kerberos'")
+	if !issueWith(f, 5, "did not show the pinned certificate, so no password was sent") || !issueWith(f, 5, "thumbprint is "+strings.ToUpper(hex.EncodeToString(sum256(ts)))) {
+		t.Errorf("mismatch issues %q", issueTexts(f.record(5).Issues))
+	}
+	if !issueWith(f, 6, "winrmEndpoint and UserName are both set") || !issueWith(f, 7, "winrmEndpoint and Machines are both set") ||
+		!issueWith(f, 9, "winrmEndpoint and AdminPassword are both set") || !issueWith(f, 10, "did not receive winrm connection 'reg'") {
+		t.Errorf("issues %q / %q / %q / %q", issueTexts(f.record(6).Issues), issueTexts(f.record(7).Issues), issueTexts(f.record(9).Issues),
+			issueTexts(f.record(10).Issues))
+	}
+	s4 := calls[3].script
+	wantScript(t, "copy", s4, "$user = $env:REMOTE_TASK_USER", `Root = '\\127.0.0.1\D$'`)
+	noSecret(t, "copy", s4, "wr-Secret1", `.\deploy`)
+	wantEnv(t, "copy", calls[3], "REMOTE_TASK_PASSWORD=wr-Secret1", `REMOTE_TASK_USER=.\deploy`)
+}
+
+func sum256(ts *httptest.Server) []byte {
+	s := sha256.Sum256(ts.Certificate().Raw)
+	return s[:]
+}
+
+// TestCheckPin: the pin takes the SHA-1 or the SHA-256 thumbprint of the leaf certificate, in any
+// letter case, and refuses any other certificate and a pin that is not 40 or 64 hex digits.
+func TestCheckPin(t *testing.T) {
+	ts := httptest.NewTLSServer(http.NotFoundHandler())
+	defer ts.Close()
+	addr := ts.Listener.Addr().String()
+	s1 := sha1.Sum(ts.Certificate().Raw)
+	for _, pin := range []string{hex.EncodeToString(s1[:]), strings.ToUpper(hex.EncodeToString(sum256(ts)))} {
+		if err := checkPin(t.Context(), addr, pin); err != nil {
+			t.Errorf("pin %s: %v", pin, err)
+		}
+	}
+	other := s1
+	other[0] ^= 1
+	for _, pin := range []string{hex.EncodeToString(other[:]), strings.Repeat("0", 64), "abc", strings.Repeat("Z", 40), ""} {
+		if err := checkPin(t.Context(), addr, pin); err == nil {
+			t.Errorf("pin %q accepted", pin)
+		}
 	}
 }

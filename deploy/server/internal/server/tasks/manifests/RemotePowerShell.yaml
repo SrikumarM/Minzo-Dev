@@ -9,9 +9,11 @@ category: Deploy
 pools: [agent]
 demands: [Agent.OS -equals Windows]
 inputs:
+  - name: winrmEndpoint
+    type: connection:winrm
   - name: Machines
     type: multiLine
-    required: true
+    requiredWhen: winrmEndpoint is empty
   - name: UserName
     type: string
   - name: UserPassword

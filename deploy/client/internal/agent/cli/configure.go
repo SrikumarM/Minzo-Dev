@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -179,6 +180,10 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	if err != nil {
 		return fail("create agent key: %v", err)
 	}
+	seal, err := agent.NewSealKey()
+	if err != nil {
+		return fail("create seal key: %v", err)
+	}
 	// Repeats go, ignoring case, as the server drops them: Agent.Tags lists what a deployment selects by.
 	var ts []string
 	for _, t := range strings.Split(*tags, ",") {
@@ -188,7 +193,8 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		}
 	}
 	req := protocol.RegisterRequest{Token: tok, Name: *name, Pool: *pool, OS: agent.OSName(), Arch: agent.Arch(),
-		Version: version.Version, Capabilities: agent.Capabilities(*name, ts, caps), PublicKey: base64.RawStdEncoding.EncodeToString(public)}
+		Version: version.Version, Capabilities: agent.Capabilities(*name, ts, caps), PublicKey: base64.RawStdEncoding.EncodeToString(public),
+		SealKey: base64.RawStdEncoding.EncodeToString(seal.PublicKey().Bytes())}
 	// The server takes an environment's tags as the agent's too. Tags goes alone only without one,
 	// so a server older than it still accepts every request it knew.
 	if *environment != "" {
@@ -203,6 +209,14 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		ctx, cancel := context.WithTimeout(context.Background(), registerTimeout)
 		reg, err = c.Register(ctx, req)
 		cancel()
+		var e *agent.APIError
+		if errors.As(err, &e) && e.Status == http.StatusBadRequest && strings.Contains(e.Message, `"sealKey"`) && req.SealKey != "" {
+			// A server older than seal keys refuses the field before it spends a token use: register
+			// without it, and that server sends the agent's secrets unsealed, as it always did.
+			req.SealKey, seal = "", nil
+			attempt--
+			continue
+		}
 		if err == nil || !agent.Retryable(err) || notFromServer(err) || attempt == registerAttempts {
 			break
 		}
@@ -223,6 +237,14 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	cfg := agent.Config{URL: strings.TrimSuffix(*server, "/"), AgentID: reg.AgentID, PoolID: reg.PoolID, Name: *name, Pool: *pool, Work: *work,
 		Capabilities: caps, Tags: ts, HeartbeatSeconds: reg.HeartbeatSeconds, PollWaitSeconds: reg.PollWaitSeconds,
 		InstallID: agent.KeptInstallID(dir), Brand: reg.Brand}
+	// Before agent.key, so a failure leaves no seal key of the earlier registration next to the new one.
+	if seal != nil {
+		if err := agent.SaveSealKey(dir, seal); err != nil {
+			return fail("registered as agent %d, but writing %s failed: %v. Running configure again re-registers and spends another token use", reg.AgentID, filepath.Join(dir, agent.SealKeyFile), err)
+		}
+	} else if err := os.Remove(filepath.Join(dir, agent.SealKeyFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fail("registered as agent %d, but removing %s failed: %v", reg.AgentID, filepath.Join(dir, agent.SealKeyFile), err)
+	}
 	if err := agent.SaveKey(dir, cfg, private); err != nil {
 		return fail("registered as agent %d, but writing %s failed: %v. Running configure again re-registers and spends another token use", reg.AgentID, dir, err)
 	}

@@ -12,15 +12,17 @@ inputs:
   - name: SourcePath
     type: filePath
     required: true
+  - name: winrmEndpoint
+    type: connection:winrm
   - name: MachineNames
     type: multiLine
-    required: true
+    requiredWhen: winrmEndpoint is empty
   - name: AdminUserName
     type: string
-    required: true
+    requiredWhen: winrmEndpoint is empty
   - name: AdminPassword
     type: string
-    required: true
+    requiredWhen: winrmEndpoint is empty
   - name: TargetPath
     type: string
     required: true
@@ -32,3 +34,5 @@ inputs:
     default: 'true'
   - name: AdditionalArguments
     type: string
+outputs:
+  - name: changed

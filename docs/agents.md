@@ -22,6 +22,7 @@ Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-p
 - [Heartbeat, long-poll and the watchdog](#heartbeat-long-poll-and-the-watchdog)
 - [Workspace layout](#workspace-layout)
 - [Running jobs](#running-jobs)
+- [Restarting the machine](#restarting-the-machine)
 - [Container jobs](#container-jobs)
 - [Externals](#externals)
 - [Re-registration and secret rotation](#re-registration-and-secret-rotation)
@@ -297,7 +298,7 @@ What `configure` does:
 1. Resolves the token: `--token` if set, else `--token-file`, else `MINZO_TOKEN`. An empty `--token-file` is an error; it does not fall back to `MINZO_TOKEN`. Checks the flags. It refuses an `http://` URL without `--insecure-dev`, and a host name that breaks the name rule when `--name` is not given. It also refuses: a token with quotes, spaces or line breaks in it; an empty `--work`; a URL with spaces around it, a user name or password, a `?` or `#` part, or a port outside 1–65535. A token (`mz_…`) that shows up in any message it prints is masked as `mz_***`.
 2. Creates the config folder and the work folder, and checks that it can write the config folder. A failure here stops it before it spends a token use. On Windows it also protects both folders ([Credentials storage](#credentials-storage)).
 3. Calls `POST /api/agent/v1/register`. A network error or a `5xx` answer is retried, up to 5 attempts, waiting 1 s and doubling. Any other error stops it with the server's message. An answer that is not from the agent API (not JSON, or a web page's error such as a proxy's 404) is not retried: it stops with a hint to check `--url`. Each attempt times out after 30 s.
-4. Writes `agent.json`, `agent.key` and `env.json`, and creates an empty `.env` unless one exists. If this fails after registration, configure again.
+4. Writes `agent.json`, `agent.key`, `seal.key` and `env.json`, and creates an empty `.env` unless one exists. If this fails after registration, configure again.
 
 Exit codes of `minzo-client`:
 
@@ -589,12 +590,15 @@ command line, because neither inherits the install-time environment; the macOS p
 |---|---|---|
 | `agent.json` | Server URL, agent id, name, pool and pool id, work folder (made absolute), `--capability` values, heartbeat and poll intervals, the install id that names the containers of [container jobs](#container-jobs), and the server's application name (`brand`) | Linux: mode `0644`, owner root |
 | `agent.key` | Ed25519 private key in PKCS#8 PEM; the server stores only its public key | Linux: mode `0600` from creation, owner `minzo`. macOS: mode `0600`, owner the build user. Windows: SYSTEM and Administrators only |
+| `seal.key` | X25519 private key in PKCS#8 PEM. The server seals each claim's secrets and connection auth to its public key, so only this agent opens them ([api/agent-protocol.md](api/agent-protocol.md#sealed-secrets)) | As `agent.key` |
 | `env.json` | Configure-time PATH and variables explicitly selected with repeatable `--env`; `--no-env` removes it | Mode `0600`; service account only (SYSTEM and Administrators on Windows) |
 | `.env` | Variables the operator adds for every job, one `NAME=value` per line. `configure` creates it empty when it is missing and never writes into it or overwrites it | Mode `0600`; service account only (SYSTEM and Administrators on Windows). The agent makes an older `0644` file private at its next start |
 
 **`.env`.** Edit the file beside `agent.json` to give every job an environment variable, such as a `PATH` with custom tool folders or a `LANG`. Blank lines and lines that start with `#` are skipped; one pair of single or double quotes around a value is removed; nothing is expanded, so `$HOME` stays the text `$HOME`. At start the agent sets each variable in its own environment, over the service's, so every job inherits it; a `PATH` here replaces the whole `PATH`. The log names the variables it loaded and never their values. A line with no `=`, a name that is not letters, digits and `_` (not starting with a digit), or a name that starts with `MZ_` (the agent's own settings, such as its server and its credentials) is ignored with a warning. The file is read once at start, so restart the agent after a change. `.env` is the file to edit; `env.json` is only the snapshot `configure` took, and it is applied first, so a variable in `.env` wins.
 
-On Linux, `configure` run as root gives `agent.key`, `env.json` and `.env` to `minzo` when that user exists; otherwise `service install` does it.
+On Linux, `configure` run as root gives `agent.key`, `seal.key`, `env.json` and `.env` to `minzo` when that user exists; otherwise `service install` does it.
+
+**`seal.key`.** `configure` makes it and sends its public half at registration (`sealKey`). An agent configured before seal keys makes one at its next start, keeps it beside `agent.key` and sends it with `POST /api/agent/v1/seal-key`; it sends it again at every start, and the server keeps only the first. Where the agent cannot write its config folder, as in the hardened default Linux unit, it logs a warning and runs on without one, and the server sends it secrets in plain until `configure` runs again as root, or refuses to with `MZ_REQUIRE_SEALED_SECRETS` ([configuration.md](configuration.md)). A lost or replaced `seal.key` fails every job with secrets with `the job's secrets could not be opened with this agent's seal key`: run `configure` again. A server older than seal keys refuses `sealKey` at registration; `configure` then registers without it and keeps no `seal.key`.
 
 Example `agent.json`:
 
@@ -850,6 +854,16 @@ The executor is implemented in milestone M8 (ADR 0016). It runs `checkout` and t
 - **Stop.** The first stop signal (SIGINT or SIGTERM, or a Windows service Stop) ends the job poll. The current step may run on for up to 4 minutes; then it is killed. No further step runs. The job completes `Failed` with `the agent stopped before the job finished` when a step was killed or left unrun, else with its own result. The reports and `complete` must be done 290 s after the first stop, inside systemd's `TimeoutStopSec=300`. Then the agent exits.
 - **Kill.** A second stop signal, a Windows Shutdown, or any `401` on a job report kills the job's process trees at once and skips the rest of the log drain. After a `401` the agent sends nothing more for the job, `complete` included; otherwise it sends one `complete` attempt.
 - **Drain.** When a heartbeat response has `drain: true`, the agent finishes its current job and stops claiming new ones (implemented in M5).
+
+## Restarting the machine
+
+Since agent 1.0.11 a step can have the agent restart its machine: the `LinuxReboot` and `WinReboot` plugin tasks, `WinUpdates` with `reboot: true`, or a script that prints `##mz[task.restart delay=<seconds>;postDelay=<seconds>]<message>` ([logging-commands.md](logging-commands.md#taskrestart)).
+
+- **After the job, never during it.** The rest of the job runs as usual. Once its result and logs are sent, the agent claims no job, waits `delay` seconds, logs the message and restarts the machine: on Linux with `systemctl reboot`, or `shutdown -r now` when that fails, each run by its full path; on Windows through the Windows API, at once, closing programs, with a planned maintenance reason. The agent claims nothing until the machine stops it. A canceled or failed job, or one whose result the server did not take, restarts nothing, and a stop signal or an agent update during the delay drops the restart. The agent runs one job at a time, so no other job is cut short.
+- **Who may.** The agent checks when the step asks. On Linux it must run under systemd, as root; on Windows as a service whose account holds the right to shut down the system, such as LocalSystem, which `service install` sets. Otherwise the step fails with `task.restart: restarting the machine needs the agent installed as …`. A step in a container never restarts the machine. On Linux neither install runs as root: the default one runs as `minzo` and a self-contained one as the installing user. An agent that must restart its machine needs its unit run as root through a drop-in (`sudo systemctl edit <service>`, then `User=root` under `[Service]`); every step of its jobs then runs as root.
+- **Back again.** Before the restart the agent writes `restart.json` beside `agent.json`, holding `postDelay` and the time. When it starts and finds the file, it logs `back after a restart`, sends its heartbeats, waits `postDelay` seconds before its first claim, and deletes the file. Where the agent cannot write its config folder, as in the hardened default Linux unit, whose `ProtectSystem=full` keeps `/etc` read-only even to root, only that wait is lost; add `ReadWritePaths=/etc/minzo` to the drop-in to keep it.
+- **When it fails.** A restart call that fails, or a machine still up 10 minutes after the call, is logged in the agent's own log; the agent deletes the file and takes jobs again. The step that asked has already passed, so the later job is what finds out.
+- **Checks after the restart.** Put them in a later job, with `dependsOn`, that runs on the same agent: a deployment job to the same virtual machine resource, or a job whose `pool.demands` hold `Agent.Name -equals <name>`. The agent is offline while the machine restarts. A queued dispatch pinned to an agent that has been offline for 5 minutes fails with `AgentLost` ([Heartbeat, long-poll and the watchdog](#heartbeat-long-poll-and-the-watchdog)), so for a deployment job keep `delay` and the boot together under that.
 
 ## Container jobs
 

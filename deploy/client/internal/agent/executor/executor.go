@@ -37,7 +37,16 @@ type Config struct {
 	// InstallID is the agent install's id, which labels and names the containers of its container
 	// jobs; "" runs none.
 	InstallID string
+	// CanRestart says why the agent cannot restart its machine, for task.restart: nil when it
+	// can. A nil CanRestart refuses every restart.
+	CanRestart func() error
 }
+
+// errNoRestart is task.restart's error on an agent that has no CanRestart.
+var errNoRestart = errors.New("restarting the machine needs the agent installed as a service running as root or administrator")
+
+// restartMessage is task.restart's message when the step gives none.
+const restartMessage = "Restart requested by the pipeline"
 
 // agentStopped is the error of a job the agent stopped before it finished (R37).
 const agentStopped = "the agent stopped before the job finished"
@@ -518,6 +527,9 @@ func (j *job) attempt(s *stepRun, run taskRunner) (string, error) {
 			if s.fx.result != "" {
 				a.result = s.fx.result
 			}
+			if s.fx.failed {
+				a.result = protocol.Failed
+			}
 			return a.result, nil
 		case <-timeout:
 			end(errStepTimeout)
@@ -581,6 +593,9 @@ func (j *job) apply(s *stepRun) {
 	}
 	maps.Copy(j.env, s.fx.env)
 	s.issues = append(s.issues, s.fx.issues...)
+	if s.fx.restart != nil {
+		j.ctl.setRestart(*s.fx.restart)
+	}
 }
 
 // stepRun is one running step, as its handler sees it; see taskRunner.
@@ -665,6 +680,9 @@ type effects struct {
 	env    map[string]string // setJobEnv's
 	issues []protocol.Issue
 	result string // a task.complete result
+	// failed fails the attempt whatever task.complete said: a task.restart was refused.
+	failed  bool
+	restart *Restart // the last task.restart
 }
 
 type setVar struct {
@@ -743,6 +761,10 @@ func (s *stepRun) onLine(line string, cut bool) {
 			Message: fmt.Sprintf("the logging command %s was longer than %d KiB and was not applied", c.Name, mask.LineMax>>10)})
 		return
 	}
+	if c.Name == "task.restart" && !c.Format {
+		s.restartLocked(c)
+		return
+	}
 	switch c.Kind {
 	case logCmdUnsupported:
 		s.warnOnceLocked("unsupported "+c.Name, fmt.Sprintf("the logging command %s is not supported yet, so it was ignored", c.Name))
@@ -762,6 +784,35 @@ func (s *stepRun) onLine(line string, cut bool) {
 			s.fx.paths = append(s.fx.paths, strings.TrimSpace(c.Message))
 		}
 	}
+}
+
+// restartLocked records a task.restart for after the job, or fails the step when the line is
+// malformed or the agent cannot restart its machine; a bad restart never passes as a warning.
+func (s *stepRun) restartLocked(c logCmd) {
+	err := errNoRestart
+	switch {
+	case c.Kind == logCmdMalformed:
+		err = errors.New(c.Reason)
+	case s.ctr != nil:
+		err = errors.New("a step that runs in a container cannot restart the machine")
+	case s.j.cfg.CanRestart != nil:
+		err = s.j.cfg.CanRestart()
+	}
+	if err != nil {
+		msg := err.Error()
+		if !strings.HasPrefix(msg, "task.restart") {
+			msg = "task.restart: " + msg
+		}
+		s.fx.issues = append(s.fx.issues, protocol.Issue{Type: protocol.IssueError, Message: msg})
+		s.fx.failed = true
+		return
+	}
+	msg := s.m.Mask(strings.TrimSpace(c.Message))
+	if msg == "" {
+		msg = restartMessage
+	}
+	s.fx.restart = &Restart{Delay: time.Duration(c.Delay) * time.Second, PostDelay: time.Duration(c.PostDelay) * time.Second, Message: msg}
+	s.j.rep.line(s.step.Seq, s.m.MaskLine(fmt.Sprintf("The agent restarts the machine %d s after this job ends, then waits %d s before it takes a job", c.Delay, c.PostDelay), false))
 }
 
 // log writes a line of the agent's own to the step's log, masked and not parsed.

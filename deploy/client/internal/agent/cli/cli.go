@@ -142,13 +142,16 @@ func runAgent(dir string, sig <-chan service.Signal, log *slog.Logger) int {
 		client = agent.NewClient(c.URL, "")
 	}
 	client.UseKey(c.AgentID, cr.PrivateKey)
+	cr.SealKey = agent.EnsureSealKey(context.Background(), dir, cr.SealKey, client, log)
 	caps := agent.Capabilities(c.Name, c.Tags, c.Capabilities)
 	cfg := executor.Config{Client: client, Work: c.Work, Secret: cr.Secret, Agent: agentVariables(c), Capabilities: len(caps),
-		InstallID: installID}
+		InstallID: installID, CanRestart: service.CanRestart}
 	l := &agent.Loop{Client: client, Log: log.With("agent", c.Name),
 		Caps: caps, Heartbeat: seconds(c.HeartbeatSeconds, 10),
 		PollWait: seconds(c.PollWaitSeconds, 30),
 		Version:  version.Version,
+		Restart:  service.RestartMachine, Marker: filepath.Join(dir, "restart.json"),
+		SealKey: cr.SealKey, AgentID: c.AgentID,
 		Update: func(ctx context.Context, u protocol.AgentUpdate) error {
 			return agent.StageUpdate(ctx, client, u)
 		},

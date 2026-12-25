@@ -38,10 +38,11 @@ Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-red
 - Error bodies use the REST format: `{"error": {"code": "…", "message": "…"}}`. See [rest.md](rest.md#errors).
 
 ```
-POST /register        {token, name, pool, environments:[{name,tags[]}], tags[], os, arch, version, publicKey, capabilities}
+POST /register        {token, name, pool, environments:[{name,tags[]}], tags[], os, arch, version, publicKey, sealKey?, capabilities}
                    →  {agentId, poolId, heartbeatSeconds:10, pollWaitSeconds:30, brand?}
 POST /token           {agentId, iat, exp, signature}        →  {token, expiresAt}
 POST /key             {publicKey}                           →  204   (legacy agents, once)
+POST /seal-key        {sealKey}                             →  204 | 409   (agents registered without a seal key)
 POST /heartbeat       {status, dispatchId?, capabilities?, version?, updateVersion?, updateStatus?, updateError?}
                    →  {cancel:[dispatchId], drain:bool, update?}
 GET  /jobs/next?wait=30                                     →  204 | JobMessage
@@ -79,6 +80,7 @@ Every heartbeat includes the running agent version. Its reply may include
 | `POST /register` | none; the registration token is in the body | no |
 | `POST /token` | none; body contains the signed assertion | no |
 | `POST /key` | legacy `Bearer mzs_…`; one-time migration only | no |
+| `POST /seal-key` | `Bearer <agentAccess>` (or a legacy secret) | no |
 | `POST /heartbeat`, `GET /jobs/next` | `Bearer <agentAccess>` | no |
 | `POST /dispatches/{id}/*` | `Bearer <agentAccess>` | yes |
 | `POST /artifacts/presign`, `POST /artifacts/commit`, `POST /artifacts/resolve` | `Bearer <agentAccess>` | yes |
@@ -122,6 +124,7 @@ Called once by `minzo-client configure`, and again on each re-registration. See 
   "arch": "X64",
   "version": "1.0.0",
   "publicKey": "base64-raw-Ed25519-public-key",
+  "sealKey": "base64-raw-X25519-public-key",
   "capabilities": {"Agent.Name": "web-01", "Agent.OS": "Windows", "Agent.OSArchitecture": "X64",
                    "Agent.Version": "1.0.0", "Agent.ComputerName": "WEB-01", "Agent.Tags": "iis,web",
                    "powershell": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"}
@@ -133,6 +136,7 @@ Called once by `minzo-client configure`, and again on each re-registration. See 
 - `environments[].name`: a bare environment name, or `project/environment`. Tags are trimmed; empty tags and repeats (ignoring case) are dropped. Here and in `tags`, a tag that is `none`, starts with `!` or contains `,` or `$(` is `400 bad_request`.
 - `tags`: optional tags of the agent itself. The server adds the tags of every requested environment to them, and `resourceType: pool` deployments select the agent by the result. `configure` sends `tags` only when it names no environment, so a server older than this field refuses (`400`) only `--tags` without `--environment`.
 - The server shows `capabilities["Agent.ComputerName"]` as the agent's host name.
+- `sealKey`: optional. The agent's X25519 public key, 32 bytes in base64 without padding, to which the server seals the secrets of its claims ([Sealed secrets](#sealed-secrets)). A key of another length, or a low-order point, is `400 bad_request`. A registration without it clears the key an earlier registration of the name left. `configure` sends it; a server older than this field refuses it with `400` (unknown field) before it spends a token use, and `configure` then registers again without it.
 
 Response `200 OK`:
 
@@ -149,7 +153,7 @@ The response contains no persistent bearer secret: it also has a `secret` field,
 3. Each environment resolves among `allowedEnvironments`. A qualified name must be listed as written. A bare name must match exactly one entry. The environment must exist; registration never creates one.
 4. The agent is created, or taken over by name (below). It is created offline, and enabled unless the token has `startDisabled`.
 5. Its resources become the requested environments, named after the agent, with their tags. An environment that has the agent's pool as a resource gets none: the agent is there through its pool. A resource name is unique in its environment, ignoring case. The agent's own tags are replaced, so a registration without tags clears them.
-6. `uses` goes up by one, and the audit log gets `agent.register` or `agent.reregister` (and `pool.create` when the pool was created). The rows hold the agent's tags, the token's id and name and the client address, never the token.
+6. `uses` goes up by one, and the audit log gets `agent.register` or `agent.reregister` (and `pool.create` when the pool was created). The rows hold the agent's tags, the token's id and name and the client address, never the token, and `sealKeyFingerprint` (16 hex digits of the seal key's SHA-256) when a `sealKey` was sent.
 
 | Error | When |
 |---|---|
@@ -162,6 +166,22 @@ The response contains no persistent bearer secret: it also has a `secret` field,
 A refused registration is logged as a warning with the name, pool and client address, never the token.
 
 **Re-registration.** Registering a name that already exists in the pool takes over that agent. A valid token that allows the pool is enough. The agent keeps its id and gets a new public key; assertions from the old key and its access token stop working at once. Its environment memberships become the requested ones, its reported capabilities are replaced and its user capabilities kept. A dispatch it was running fails with `AgentLost`. It is offline until its next heartbeat. It is never enabled this way: an agent an admin disabled stays disabled, and a `startDisabled` token disables it. Each re-registration spends one token use.
+
+## POST /seal-key
+
+Called by an agent registered without a seal key, at every start once it has one in `seal.key`:
+
+```json
+{"sealKey": "base64-raw-X25519-public-key"}
+```
+
+| Answer | When |
+|---|---|
+| `204 No Content` | The agent had no seal key and this one is stored, or it already has this one. Only the first is audited, as `agent.sealkey.set` with `sealKeyFingerprint` and the client address |
+| `400 bad_request` | The key is not 32 bytes of base64 without padding, or is a low-order point |
+| `409 conflict` | The agent already has another seal key. Only a registration replaces it, so whoever holds the agent's bearer cannot point the sealed secrets at a key of their own. Run `configure` again |
+
+A server older than seal keys answers `404`; the agent then runs on, and that server sends its secrets in plain.
 
 ## POST /heartbeat
 
@@ -235,7 +255,8 @@ Rules:
 - **Wake-up.** A held poll keeps no database connection. A database trigger sends `NOTIFY mz_dispatch` with the pool id whenever a dispatch is queued. Each server replica listens on one connection and wakes every poll held on that pool, which then tries again. After that connection reconnects, the replica wakes every held poll.
 - **On claim** the server records `agent_id`, `claimed_at`, the job token hash and `timeout_at` (`now()` plus `timeoutInMinutes`).
 - **Secrets at claim.** The stored job message holds no secret. The dispatch keeps only the names of its secrets' sources (`secret_refs`): a variable of a variable group, or a secret output of a job of the same run. In the claim transaction the server opens them and sets `secrets` in the answer only. A source that is gone or does not open fails the dispatch with a `SecretMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `secrets: {}`.
-- **Connections at claim.** The dispatch keeps only the names and kinds of the registry, package-feed, kubernetes, ssh, cloud, generic and git connections its steps name (`connection_refs`, where a `connection:git` input's kind is `git`; an input that lists names separated by commas adds each), after their inputs are expanded with the variables known at dispatch. In the claim transaction the server reads each by name, opens its auth and sets `connections` in the answer only ([Connections](#connections)). A connection that is gone, is now of a kind the ref does not take (a git connection for any ref but `git`), is a git connection that now polls or reports status, or does not open fails the dispatch with a `ConnectionMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `connections: {}`.
+- **Sealed at claim.** For an agent with a seal key, the answer carries the secrets and every connection's auth only inside `sealed`, and `MZ_REQUIRE_SEALED_SECRETS` keeps them from an agent without one ([Sealed secrets](#sealed-secrets)).
+- **Connections at claim.** The dispatch keeps only the names and kinds of the registry, package-feed, kubernetes, ssh, winrm, cloud, generic and git connections its steps name (`connection_refs`, where a `connection:git` input's kind is `git`; an input that lists names separated by commas adds each), after their inputs are expanded with the variables known at dispatch. In the claim transaction the server reads each by name, opens its auth and sets `connections` in the answer only ([Connections](#connections)). A connection that is gone, is now of a kind the ref does not take (a git connection for any ref but `git`), is a git connection that now polls or reports status, or does not open fails the dispatch with a `ConnectionMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `connections: {}`.
 - **Client timeout.** Set the HTTP client timeout above `wait`. The agent uses `wait + 10 s`.
 
 The claim:
@@ -314,6 +335,7 @@ A lifecycle dispatch of a VM deployment target:
 | `protocol` | string | Always `v1` for this version |
 | `dispatchId` | int | Id used in every job-scoped call |
 | `jobToken` | string | `mzj_…`. Send as `X-Job-Token`; use for the git proxy |
+| `sealed` | string | For an agent with a seal key, when the job has secrets or connections: the job's `secrets` and every connection's `auth`, sealed to that key ([Sealed secrets](#sealed-secrets)). Left out otherwise |
 | `timeoutInMinutes` | int | Job timeout, 1 to 360: the job's `timeoutInMinutes` (default 60), with `0` giving 360. The server sets `timeout_at` from it at claim |
 | `cancelTimeoutInMinutes` | int | Grace after a cancel request before the server fails the dispatch, 1 to 60: the job's `cancelTimeoutInMinutes` (default 5), with `0` giving 60 |
 | `run.id` | int | Run id (`Build.BuildId`) |
@@ -337,12 +359,12 @@ A lifecycle dispatch of a VM deployment target:
 | `container` | object or null | The job container of a container job, else `null` (since 2026-10-29). See [Containers](#containers) |
 | `services` | map | The service containers by service name, each an object like `container`. Empty without services |
 | `targets` | map | The other containers the job's enabled steps name in `target`, by alias, each an object like `container`. Left out when there are none |
-| `connections` | map | The registry, package-feed, kubernetes, ssh, cloud, generic and git connections the job's steps name, by name, with their kind, URL and auth ([Connections](#connections)). Set at claim, in the answer only. Always empty for a run from a fork |
+| `connections` | map | The registry, package-feed, kubernetes, ssh, winrm, cloud, generic and git connections the job's steps name, by name, with their kind, URL and auth ([Connections](#connections)). Set at claim, in the answer only. Always empty for a run from a fork |
 | `steps[]` | array | Steps in order, see below |
 
 ### Connections
 
-`connections` maps each registry, package-feed, kubernetes, ssh, cloud or generic connection name that a task input of the job names, as written after the `$(var)` macros known at dispatch are expanded, to its details:
+`connections` maps each registry, package-feed, kubernetes, ssh, winrm, cloud or generic connection name that a task input of the job names, as written after the `$(var)` macros known at dispatch are expanded, to its details:
 
 ```json
 "connections": {
@@ -355,8 +377,8 @@ A lifecycle dispatch of a VM deployment target:
 
 | Field | Meaning |
 |---|---|
-| `kind` | `registry`, `package-feed`, `kubernetes`, `ssh`, `cloud`, `generic`, or a git kind (`github`, `gitlab`, `ms-git-repos`, `generic-git`). The claim delivers a connection only when its kind is the one the input expects. A git connection is delivered only for a `connection:git` input, which takes `github`, `gitlab` and `ms-git-repos` but not `generic-git` (no host API), and only while it neither polls nor reports status ([../git-hosts.md](../git-hosts.md#71-tokens)). Checkout never receives a token |
-| `url` | The connection's URL. A registry URL may omit the scheme. An `ssh` URL is `ssh://<host>` or `ssh://<host>:<port>`. Empty on a `cloud` connection |
+| `kind` | `registry`, `package-feed`, `kubernetes`, `ssh`, `winrm`, `cloud`, `generic`, or a git kind (`github`, `gitlab`, `ms-git-repos`, `generic-git`). The claim delivers a connection only when its kind is the one the input expects. A git connection is delivered only for a `connection:git` input, which takes `github`, `gitlab` and `ms-git-repos` but not `generic-git` (no host API), and only while it neither polls nor reports status ([../git-hosts.md](../git-hosts.md#71-tokens)). Checkout never receives a token |
+| `url` | The connection's URL. A registry URL may omit the scheme. An `ssh` URL is `ssh://<host>` or `ssh://<host>:<port>`, a `winrm` URL `winrm://<host>` or `winrm://<host>:<port>`. Empty on a `cloud` connection |
 | `provider`, `region` | On a `cloud` connection: the provider (`aws`, `azure`, `oci`) and the connection's default region (a task's `region` input overrides it). The CloudCommand and CloudCli tasks read them with `auth.cloud` to build the CLI environment |
 | `auth.cloud` | On a `cloud` connection: the provider's credentials. The secret fields (`secretAccessKey`, `sessionToken`, `clientSecret`, the OCI `privateKey`) are masked; `accessKeyId`, `roleArn`, `tenantId`, `clientId`, `userOcid`, `tenancyOcid`, `fingerprint`, `subscriptionId`, `externalId` and `ambient` are not. The agent exposes them as `MZ_CONNECTION_<name>_` variables (`SCHEME=cloud`, `DATA_PROVIDER`, `DATA_REGION`, `AUTH_*` for secrets, `DATA_*` for the rest) |
 | `auth.token` | A token, when the connection has one. `HttpRequest@1` sends it as a Bearer token |
@@ -366,8 +388,20 @@ A lifecycle dispatch of a VM deployment target:
 | `auth.caCert`, `auth.insecure` | With `auth.token` on a `kubernetes` connection: the API server's PEM CA certificate, or `true` to skip the server certificate check. The tasks build a kubeconfig of `url`, the token and one of them |
 | `auth.privateKey`, `auth.passphrase` | On an `ssh` connection, with `auth.username`: the private key in PEM or OpenSSH text and its optional passphrase. An `ssh` connection has this pair or `auth.password`, never both. The SSH tasks write the key to a 0600 file in `Agent.TempDirectory` and delete it when the step ends |
 | `auth.knownHosts` | On an `ssh` connection, optional: `known_hosts` lines that pin the host key. Not a secret |
+| `auth.authentication`, `auth.useHttps`, `auth.thumbprint` | On a `winrm` connection, with `auth.username` and `auth.password`: `Negotiate` (when absent), `Kerberos` or `Basic`; `false` for HTTP (absent means HTTPS); and the optional upper-case hex SHA-1 or SHA-256 thumbprint that pins the machine's HTTPS certificate. The WinRM tasks hand the username and password to PowerShell through the environment only. None of the three is a secret |
 
 The stored job message keeps `connections: {}`; the dispatch keeps only the names and kinds. The agent adds each token, each password, each `username:password`, each ssh private key and passphrase (a multi-line key line by line too), each value of a generic connection's `headers`, the credential values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`, `refresh-token`, `client-secret`) and a cloud connection's secret fields to its masker before the first step runs, with their base64 forms, so a Basic auth header is masked too. The server's masking pass hides the same values in every text the agent sends ([../security.md](../security.md#5-masking-pass-2-server)). A step whose input names a connection the job did not receive fails, naming the input and the connection. A name that only a step sets at run time is not delivered (TD-75).
+
+### Sealed secrets
+
+TLS alone leaves the claim's answer readable wherever TLS ends: a reverse proxy, a load balancer, an inspecting firewall, or a log of responses. So for an agent with a seal key (`sealKey` at registration, or `POST /seal-key`) the server seals the secret values of the answer to that key, and only that agent opens them.
+
+- When the job has secrets or connections, the answer carries `secrets: {}`, every connection with `auth: {}`, and `sealed`. A connection's `kind`, `url`, `provider` and `region` stay plain. The plaintext of `sealed` is `{"secrets": {…}, "auth": {"<connection name>": {…}}}`: the `secrets` map and each connection's `auth` object as an unsealed answer carries them.
+- `sealed` is base64 without padding of an HPKE (RFC 9180) base-mode message, single shot: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM, the encapsulated key first. Its `info` is `minzo claim seal v1\ndispatch <dispatchId>\nagent <agentId>`, so a blob opens for that dispatch and that agent only. The code is `internal/protocol/seal.go`.
+- The agent opens it right after the claim and puts the values back where an unsealed answer has them, so its steps and its masker see the same values. A blob it cannot open, sealed to another key, for another dispatch or agent, or changed on the way, completes the job `Failed` with `the job's secrets could not be opened with this agent's seal key, so no step ran: …`, and no secret is used.
+- An agent without a seal key gets the answer in plain, as before. With `MZ_REQUIRE_SEALED_SECRETS=true` the server instead fails such a claim of a job with secrets or connections with a `SecretMissing` issue that names the setting, sends no secret and answers `204`. A job without them still goes to that agent.
+- `jobToken` stays plain: the agent sends it in a header on every job call and to the git proxy, so sealing it here would hide nothing. Secure files (`POST /dispatches/{id}/secure-file`) and the secret variables an agent posts (`POST /dispatches/{id}/variables`) are not sealed; they rely on TLS alone.
+- Sealing hides the values from what only reads the traffic. Whoever can change the traffic and holds the agent's access token can claim the job itself, so it is no defence against that.
 
 ### Containers
 

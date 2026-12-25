@@ -80,6 +80,9 @@ type Options struct {
 	// LostClaim is how old an unreported claim must be before a heartbeat requeues or fails it
 	// (default 30 s).
 	LostClaim time.Duration
+	// RequireSealedSecrets is MZ_REQUIRE_SEALED_SECRETS: a claim with secrets for an agent without
+	// a seal key fails instead of sending them in plain.
+	RequireSealedSecrets bool
 
 	// Sealer seals and opens the connections' auth and webhook secrets, run variables, and the
 	// library's secrets and files; the connection, pipeline, webhook, library and job routes and

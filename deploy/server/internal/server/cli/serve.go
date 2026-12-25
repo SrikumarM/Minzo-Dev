@@ -239,8 +239,8 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	srvAPI := api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, RunViews: runViews, PollStop: pollStop, Sealer: sealer, OIDC: &auth.OIDC{Client: oidcClient}, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
-		LogRetentionDays: cfg.LogRetentionDays,
-		Backups:          backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) },
+		LogRetentionDays: cfg.LogRetentionDays, RequireSealedSecrets: cfg.RequireSealedSecrets,
+		Backups: backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) },
 		SetupTokenFile: filepath.Join(cfg.StateDir, setupTokenName)})
 	mux.Handle("/api/", srvAPI)
 	// Mounted here and not in the API's route table: it is served without sign-in, so a new

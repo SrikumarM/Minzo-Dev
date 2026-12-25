@@ -5,6 +5,7 @@
 package agent
 
 import (
+	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -51,6 +52,9 @@ type Config struct {
 type Credentials struct {
 	Secret     string             `json:"secret"`
 	PrivateKey ed25519.PrivateKey `json:"-"`
+	// SealKey opens the secrets the server seals to the agent (seal.key); nil: an agent configured
+	// before it, until run makes one.
+	SealKey *ecdh.PrivateKey `json:"-"`
 }
 
 // The file names in the config directory.
@@ -59,6 +63,7 @@ const (
 	CredentialsFile = "credentials.json"
 	EnvFile         = "env.json"
 	KeyFile         = "agent.key"
+	SealKeyFile     = "seal.key"
 )
 
 // ServiceUser is the account the Linux service runs as: the product name.
@@ -166,6 +171,10 @@ func Load(dir string) (Config, Credentials, error) {
 		cr.PrivateKey = key
 	} else if err := readJSON(filepath.Join(dir, CredentialsFile), &cr); err != nil {
 		return c, cr, err
+	}
+	var err error
+	if cr.SealKey, err = ReadSealKey(filepath.Join(dir, SealKeyFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return c, cr, fmt.Errorf("%s: %w; run %s configure again", filepath.Join(dir, SealKeyFile), err, product.Exe())
 	}
 	if c.URL == "" || c.AgentID == 0 || cr.Secret == "" && len(cr.PrivateKey) == 0 {
 		return c, cr, fmt.Errorf("%s is incomplete; run %s configure again", dir, product.Exe())
@@ -303,6 +312,42 @@ func ReadKey(path string) (ed25519.PrivateKey, error) {
 	key, ok := v.(ed25519.PrivateKey)
 	if !ok {
 		return nil, errors.New("private key is not Ed25519")
+	}
+	return key, nil
+}
+
+// NewSealKey creates the X25519 key the server seals a claim's secrets to.
+func NewSealKey() (*ecdh.PrivateKey, error) { return ecdh.X25519().GenerateKey(rand.Reader) }
+
+// SaveSealKey writes key to seal.key as PKCS#8 PEM, protected as agent.key is.
+func SaveSealKey(dir string, key *ecdh.PrivateKey) error {
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return err
+	}
+	if err := writeFile(dir, SealKeyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), true); err != nil {
+		return err
+	}
+	return giveToServiceUser(filepath.Join(dir, SealKeyFile))
+}
+
+// ReadSealKey reads a PKCS#8 PEM X25519 private key.
+func ReadSealKey(path string) (*ecdh.PrivateKey, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(b)
+	if block == nil {
+		return nil, errors.New("seal key is not PEM")
+	}
+	v, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := v.(*ecdh.PrivateKey)
+	if !ok || key.Curve() != ecdh.X25519() {
+		return nil, errors.New("seal key is not X25519")
 	}
 	return key, nil
 }

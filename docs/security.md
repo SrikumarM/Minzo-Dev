@@ -46,7 +46,7 @@ Related: [rbac.md](rbac.md), [agents.md](agents.md), [artifacts-and-redeploy.md]
 | Webhook endpoint flooded | Kinds verified by a header are refused before their body is read. Bodies are capped at 25 MiB. The receiver records and returns; it never fetches or compiles inside the host's request |
 | YAML bomb | Limits: 100 files, depth 100, 20 MB, alias expansion cap, expression length cap |
 | Gate bypassed through YAML | Checks live on the environment. Required-template check |
-| Secret leaks into logs or storage | The agent masks every log line, step record (task inputs included, and a script that declares a secret is not printed in its step's log) and job issue before it sends them, and the server masks every text an agent sends again before it stores it ([§5](#5-masking-pass-2-server)). A secret value is never in the Plan, a stored job message, the timeline or the audit log: it is plain only in the claim's answer. Secrets are never mapped to the environment automatically. Encrypted at rest. A substring or another encoding of a secret is not masked (TD-03) |
+| Secret leaks into logs or storage | The agent masks every log line, step record (task inputs included, and a script that declares a secret is not printed in its step's log) and job issue before it sends them, and the server masks every text an agent sends again before it stores it ([§5](#5-masking-pass-2-server)). A secret value is never in the Plan, a stored job message, the timeline or the audit log: it is only in the claim's answer, sealed to the claiming agent's seal key when it has one ([api/agent-protocol.md](api/agent-protocol.md#sealed-secrets)). Secrets are never mapped to the environment automatically. Encrypted at rest. A substring or another encoding of a secret is not masked (TD-03) |
 | Library secret used from an untrusted branch | Any pipeline of a project, on any branch, may use the project's variable groups, and environment checks do not gate them (TD-64). A secure file can be limited to some pipelines, to some branches with a branch control check, and to approved stages with an approval check ([environments-and-approvals.md](environments-and-approvals.md#checks-on-secure-files)); a new file has none of these. Keep deployment credentials in a project whose repositories only trusted people can push to. A run from a fork gets no secret value and no secure file |
 | Pipeline code acts as the agent | Steps run as the agent's service account and can read its private key and work folder, so they can act as the agent in every later job it runs, in any project. Pools and hosts are the trust boundary between projects ([Pipeline code on the agent](#pipeline-code-on-the-agent)) |
 | Privilege escalation | RBAC on every route, declared in one route table and tested for every role. Self-approval blocked. A user can grant, through a role edit or an assignment, only permissions they hold at the same or wider scope (`403 escalation`), a user who is not a global Admin cannot change their own assignments (`403 self_assignment`), and no one can give a role that an approval check names, or reset or disable one of its holders, without holding that role (`403 approver_role`), so no one can make themselves an approver or take over one. The API refuses to disable or demote the last enabled global Admin (`409 last_admin`). Audit log for every privileged action and every refused mutation ([rbac.md](rbac.md#guards)) |
@@ -59,9 +59,10 @@ Related: [rbac.md](rbac.md), [agents.md](agents.md), [artifacts-and-redeploy.md]
 | Web UI framed by another site | `frame-ancestors 'none'` in the CSP: no other page can frame the UI to trick a click on Approve |
 | Revoked session reads a live log | A log stream checks the session when it opens, not while it runs. The server ends every stream after 5 minutes, and the reconnect passes the gates again, so a signed-out, disabled or reset user can read a live log for up to 5 minutes. The run page's event stream follows the same rule, and carries no data: it only says that the run changed |
 | Secret left in browser storage | The web UI keeps only view settings in browser storage: the last project's name, the sidebar's open menus, the user's preferences, the application name and look, the editor's text size, and list and folder views. The New pipeline wizard also keeps the YAML you edit there until the tab closes, so do not type a secret into it. The web UI never stores a token, a password or a secret value there itself; the session lives in the `HttpOnly` cookie, which scripts cannot read. A new API token, registration token value or one-time password shows once and is gone when its dialog closes |
-| Remote-login credentials | The Gated tasks (SSH, WinRM, remote PowerShell) run only while `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`: otherwise the compiler refuses their steps and the scheduler fails a job that holds one when it starts. An `ssh` connection's key, passphrase and password are sealed like any connection auth, never returned by the API, reach only a job whose step names the connection, and are masked. There is no `winrm` connection kind: WinRM credentials are step inputs, normally secret variables ([Remote-login tasks](#remote-login-tasks)) |
+| Remote-login credentials | The Gated tasks (SSH, WinRM, remote PowerShell) run only while `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`: otherwise the compiler refuses their steps and the scheduler fails a job that holds one when it starts. An `ssh` connection's key, passphrase and password, and a `winrm` connection's password, are sealed like any connection auth, never returned by the API, reach only a job whose step names the connection, and are masked. The WinRM tasks also still take a user name and password as step inputs, normally secret variables ([Remote-login tasks](#remote-login-tasks)) |
 | Job token sent to third parties | v1 sets no `System.AccessToken` variable, so `HttpRequest@1` cannot send the job token. `FunctionInvoke@1` and callback mode are post-v1 |
 | Transport interception | TLS must be provided (`MZ_TLS_CERT` / `MZ_TLS_KEY`, or a reverse proxy); without both settings the server serves plain HTTP. The agent refuses `http://` unless `--insecure-dev` |
+| Claim's answer read where TLS ends (a reverse proxy, a load balancer, an inspecting firewall, a log of responses) | Each agent holds an X25519 seal key (`seal.key`) and the server stores its public half. The claim's secrets, secret outputs and every connection's auth, cloud credentials and git tokens included, travel only sealed to it with HPKE, bound to the dispatch and the agent, so a blob opens for no other job or agent and a changed one opens nowhere ([api/agent-protocol.md](api/agent-protocol.md#sealed-secrets)). An agent older than seal keys, or one that could not write `seal.key`, still gets them in plain unless `MZ_REQUIRE_SEALED_SECRETS=true`, which fails its jobs with secrets instead. The job token, secure files and the secret variables an agent posts rely on TLS alone. An attacker who can change the traffic and holds the agent's access token can claim the job itself; sealing defends against reading, not against that |
 | Agent pushes to git through the proxy | The proxy serves `upload-pack` only. `receive-pack` is refused with `403`, and `git http-backend` runs with `http.receivepack=false` |
 | Agent fetches code it should not see | The proxy serves only the commit pinned for each alias of the run and its history. It requires protocol v2, answers `ls-refs` with an empty list, and checks every line of a fetch against a fixed list: a `want` of another SHA is `403`, and `filter`, `want-ref`, `deepen-relative`, `deepen-since`, `deepen-not`, a `deepen` above 99,999,999 and every other command are `400`. `git http-backend` runs with `http.getanyfile=false`, so no raw repository file is served (ADR 0014) |
 | A pipeline file reads another team's repository | A repository resource can name any repository that a connection of the pipeline's project can read, and a pull request author can edit the file. Limit each connection token to the repositories its pipelines need, and keep repositories that only some pipelines may read on a connection in a project of their own ([git-hosts.md](git-hosts.md#71-tokens)) |
@@ -216,16 +217,32 @@ live in this server. They are off by default ([configuration.md](configuration.m
 - **Host keys.** Give the connection `knownHosts` to pin the target's host key: the agent then
   refuses any other key. Without it the agent accepts the key it first sees in the job and
   writes a warning, so a machine in the middle can take the login once.
-- **WinRM credentials.** The WinRM tasks take a user name and password as step inputs. Keep the
-  password in a secret variable: the agent passes it to PowerShell through the environment, never
-  the command line, and masks it.
-- **WinRM certificate.** Over HTTPS the session validates the target's certificate by default.
-  `RemotePowerShell@1` skips the CA, name and revocation checks only when
-  `NewPsSessionOptionArguments` is set to include `-SkipCACheck`; `IISRemoteDeploy@1` and
+- **WinRM credentials.** A `winrm` connection holds a Windows machine's username and password,
+  sealed with `MZ_MASTER_KEY` and never returned by the API, like an `ssh` connection.
+  `RemotePowerShell@1` and `RemoteWindowsFileCopy@1` read it through their `winrmEndpoint` input;
+  the claim delivers it only to a job whose step names it, and the agent masks the password and
+  passes the username and password to PowerShell through the environment, never the script file
+  or the command line. A step that names a connection and also sets the user name, password or
+  machine inputs fails. The WinRM tasks still take a user name and password as step inputs too:
+  keep such a password in a secret variable, which the agent handles the same way.
+- **WinRM certificate.** Over HTTPS the session validates the target's certificate against the CAs
+  the agent trusts by default. A `winrm` connection may pin the certificate instead with its
+  SHA-1 or SHA-256 `thumbprint`, for a machine outside a domain with a self-signed certificate:
+  the agent connects to the machine over TLS first and goes on only when the certificate there has
+  that thumbprint, compared in constant time; then it turns off the CA, name and revocation checks
+  for that step's session only. A different certificate fails the step before any password is
+  sent. The WinRM client offers no way to check the certificate of the session's own connection,
+  so the check runs on a connection of its own just before it: a machine in the middle that lets
+  the check through and takes the session's connection would get the session. For that reason a
+  pinned connection takes `Negotiate` or `Kerberos`, which never send the password itself, and
+  never `Basic`; `Basic` needs HTTPS in any case. `RemoteWindowsFileCopy@1` copies over SMB, which
+  checks no certificate; with a pinned connection it makes the same check on the machine's WinRM
+  port first. Without a connection, `RemotePowerShell@1` skips the CA, name and revocation checks
+  only when `NewPsSessionOptionArguments` is set to include `-SkipCACheck`; `IISRemoteDeploy@1` and
   `SqlRemoteDacpacDeploy@1` only when `TestCertificate` is `true`. Skipping gets the step a warning,
-  since the channel then proves nothing about the target.
-- **Who can use them.** Anyone who can change a pipeline's YAML in a project with an `ssh`
-  connection can run commands on that machine as the connection's user. Give that user only what
+  since the channel then proves nothing about the target. Prefer a pin to skipping.
+- **Who can use them.** Anyone who can change a pipeline's YAML in a project with an `ssh` or
+  `winrm` connection can run commands on that machine as the connection's user. Give that user only what
   the deployment needs, and keep such connections in projects whose pipelines you trust.
 
 ## Transport and TLS

@@ -213,6 +213,7 @@ const VERB = {
 const SAY = {
   'access.denied': 'Was refused:',
   'agent.reregister': 'Registered again agent',
+  'agent.sealkey.set': 'Set the secret encryption key of agent',
   'agent.update.pool.request': 'Asked for an update of the agents in pool',
   'agent.update.request': 'Asked for an update of agent',
   'agent.version.default': 'Set the default agent version to',
@@ -298,7 +299,7 @@ export function sentence(e, userName = () => '') {
   return { text, target: String(d.name || (e.action === 'environment.checks.update' && d.environment) || d.path || d.project || e.targetId) };
 }
 
-const NO_ONE = { 'auth.login_failed': 'Not signed in', 'auth.rate_limited': 'Not signed in', 'agent.register': 'Build agent', 'agent.reregister': 'Build agent' };
+const NO_ONE = { 'auth.login_failed': 'Not signed in', 'auth.rate_limited': 'Not signed in', 'agent.register': 'Build agent', 'agent.reregister': 'Build agent', 'agent.sealkey.set': 'Build agent' };
 // actorLabel is the name an event's Who column shows; one nobody signed in did is the server's own,
 // an agent's, or that of someone who never got in.
 export const actorLabel = (e) => e.actorName || (e.actor ?? NO_ONE[e.action] ?? 'Minzo server');

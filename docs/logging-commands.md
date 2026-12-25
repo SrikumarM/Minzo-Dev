@@ -5,7 +5,8 @@
 > and the formatting commands. The upload, artifact and build commands are not in v1: the agent
 > ignores them with a warning, and their sections below are the design. Since milestone M14e the
 > log viewer folds `##[group]` lines, and the agent writes a standard frame of its own around every
-> step ([Groups](#groups), [Standard step output](#standard-step-output)).
+> step ([Groups](#groups), [Standard step output](#standard-step-output)). `task.restart` came with
+> agent 1.0.11.
 
 Logging commands are lines a script or task prints to talk to the agent: set variables, mask
 secrets, report issues, set the result, upload files and style the log. This page defines the
@@ -22,6 +23,7 @@ syntax, the escapes and every command.
 - [task.complete](#taskcomplete)
 - [task.prependpath](#taskprependpath)
 - [task.setprogress](#tasksetprogress)
+- [task.restart](#taskrestart)
 - [task.uploadfile](#taskuploadfile)
 - [task.addattachment](#taskaddattachment)
 - [task.uploadsummary](#taskuploadsummary)
@@ -124,6 +126,7 @@ print `%25`.
 | `task.complete` | `result` | Optional text. |
 | `task.prependpath` | — | Folder to prepend to `PATH`. |
 | `task.setprogress` | `value` | Progress text. |
+| `task.restart` | `delay`, `postDelay` | Message for the agent's log. |
 | `task.uploadfile` | — | File path. |
 | `task.addattachment` | `type`, `name` | File path. |
 | `task.uploadsummary` | — | File path. |
@@ -135,9 +138,10 @@ print `%25`.
 Boolean properties take `true` or `false`, in any case, and default to `false`. Any other value
 makes the command malformed ([Rules](#rules)).
 
-The effects of `task.setvariable`, `task.logissue`, `task.complete` and `task.prependpath` are
-collected while the step runs and applied when it ends, from its last attempt only. A step that
-is retried therefore keeps no variable, issue or `PATH` folder of a failed attempt.
+The effects of `task.setvariable`, `task.logissue`, `task.complete`, `task.prependpath` and
+`task.restart` are collected while the step runs and applied when it ends, from its last attempt
+only. A step that is retried therefore keeps no variable, issue, `PATH` folder or restart of a
+failed attempt.
 
 ## task.setvariable
 
@@ -280,6 +284,37 @@ echo "##mz[task.setprogress value=40]Uploaded 4 of 10 files"
 ```powershell
 Write-Host "##mz[task.setprogress value=40]Uploaded 4 of 10 files"
 ```
+
+## task.restart
+
+Asks the agent to restart its machine once the job has ended. The message is written to the
+agent's own log before the restart, masked; on Windows it is also the restart's comment in the
+system event log. An empty message reads `Restart requested by the pipeline`. Since agent 1.0.11.
+
+| Property | Type | Default | Notes |
+|---|---|---|---|
+| `delay` | number | `0` | Seconds, `0` to `3600`, that the agent waits after the job's result is sent before it restarts the machine. |
+| `postDelay` | number | `0` | Seconds, `0` to `3600`, that the agent waits after it starts again before it takes a job. |
+
+```bash
+echo "##mz[task.restart delay=30;postDelay=60]Kernel update"
+```
+
+```powershell
+Write-Host "##mz[task.restart delay=30;postDelay=60]Kernel update"
+```
+
+The restart never happens during the job. The rest of the job runs as usual; when it has ended and
+its result and logs are sent, the agent takes no new job, waits `delay`, and restarts the machine.
+So put the checks that need the restarted machine in a later job that runs on the same agent
+([agents.md](agents.md#restarting-the-machine)). The last `task.restart` of the job wins.
+
+The agent checks, when it reads the command, that it can restart its machine: on Linux it must run
+as a systemd service, as root; on Windows as a service whose account holds the right to shut down
+the system, such as LocalSystem. A step in a container cannot restart the machine. When the check
+fails, or a property is not a whole number from `0` to `3600`, the step fails with an error that
+starts `task.restart`, whatever `task.complete` or the exit code say, and nothing is restarted.
+The agent does not restart the machine when the job failed, was canceled or its result could not be sent.
 
 ## task.uploadfile
 
@@ -578,7 +613,8 @@ The viewer also offers the task's resolved inputs for each step (`inputs` on the
 - **Unknown or malformed commands.** A line that starts with `##mz[` or `##[` but names an unknown
   command, has no closing `]`, has a property without `=`, or breaks a property rule is not
   applied and stays in the log as text. The step gets one warning `a logging command could not be
-  read and stays in the log as text: <reason>` for the first such line. The step does not fail.
+  read and stays in the log as text: <reason>` for the first such line. The step does not fail,
+  except for a malformed `task.restart`, which fails it ([task.restart](#taskrestart)).
   A malformed `task.setvariable` line with an `isSecret` other than `false` still masks its
   value, and so does a line too broken to name its command that mentions `task.setvariable` and
   `isSecret`.

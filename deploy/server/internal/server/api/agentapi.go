@@ -4,7 +4,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -46,6 +48,7 @@ func (s *Server) agentTable() []agentRoute {
 		{"POST", p + "/register", true, s.register},
 		{"POST", p + "/token", true, s.agentToken},
 		{"POST", p + "/key", false, s.agentKey},
+		{"POST", p + "/seal-key", false, s.agentSealKey},
 		{"POST", p + "/heartbeat", false, s.heartbeat},
 		{"GET", p + "/jobs/next", false, s.nextJob},
 		{"POST", p + "/dispatches/{id}/timeline", false, s.timelineRecords},
@@ -155,6 +158,14 @@ func (s *Server) register(c *agentCall) error {
 	} else {
 		secret, hash = auth.NewAgentSecret()
 	}
+	var seal []byte
+	if b.SealKey != "" {
+		k, err := protocol.ParseSealKey(b.SealKey)
+		if err != nil {
+			return badRequest("%s", err)
+		}
+		seal = k.Bytes()
+	}
 	addr := auth.ClientAddr(c.r, s.proxies)
 	var reg store.Registered
 	err = store.InTx(c.r.Context(), s.pool, func(tx pgx.Tx) error {
@@ -162,7 +173,7 @@ func (s *Server) register(c *agentCall) error {
 		reg, err = store.Register(c.r.Context(), tx, store.Registration{TokenHash: auth.Hash(b.Token), Name: b.Name, Pool: b.Pool,
 			Environments: b.Environments, Hostname: b.Capabilities[protocol.CapabilityComputerName], OS: b.OS, Arch: b.Arch,
 			Version: b.Version, Capabilities: b.Capabilities, SecretHash: hash, PublicKey: public,
-			Tags: tags})
+			SealKey: seal, Tags: tags})
 		if err != nil {
 			return err
 		}
@@ -181,6 +192,9 @@ func (s *Server) register(c *agentCall) error {
 		// log is a hash chain and is never rewritten.
 		data := map[string]any{"name": reg.Name, "pool": reg.Pool, "environments": reg.Environments, "tags": tags, "clientAddress": addr,
 			"registrationTokenId": reg.TokenID, "registrationTokenName": reg.TokenName}
+		if seal != nil {
+			data["sealKeyFingerprint"] = sealFingerprint(seal)
+		}
 		return store.Audit(c.r.Context(), tx, store.Event{Action: action, TargetType: "agent", TargetID: itoa(reg.AgentID), Data: data})
 	})
 	var refused *store.Refusal
@@ -256,6 +270,44 @@ func (s *Server) agentKey(c *agentCall) error {
 	}
 	c.w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// agentSealKey stores the seal key of an agent registered without one. The agent sends it at every
+// start; only the first one is stored and audited, and another key is a 409, so a stolen bearer
+// cannot redirect the sealed secrets to a key of its own (store.SetSealKey).
+func (s *Server) agentSealKey(c *agentCall) error {
+	var b protocol.SealKeyRequest
+	if err := readJSON(c.w, c.r, &b); err != nil {
+		return err
+	}
+	k, err := protocol.ParseSealKey(b.SealKey)
+	if err != nil {
+		return badRequest("%s", err)
+	}
+	err = store.InTx(c.r.Context(), s.pool, func(tx pgx.Tx) error {
+		changed, err := store.SetSealKey(c.r.Context(), tx, c.key.ID, k.Bytes())
+		if err != nil || !changed {
+			return err
+		}
+		return store.Audit(c.r.Context(), tx, store.Event{Action: "agent.sealkey.set", TargetType: "agent", TargetID: itoa(c.key.ID),
+			Data: map[string]any{"sealKeyFingerprint": sealFingerprint(k.Bytes()), "clientAddress": auth.ClientAddr(c.r, s.proxies)}})
+	})
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return errAgentUnauthorized
+	case errors.Is(err, store.ErrConflict):
+		return conflictErr("this agent already has another seal key; run configure again to give it a new one")
+	case err != nil:
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// sealFingerprint names a seal key in the audit log: 16 hex digits of its SHA-256.
+func sealFingerprint(key []byte) string {
+	sum := sha256.Sum256(key)
+	return hex.EncodeToString(sum[:8])
 }
 
 func refusalError(r *store.Refusal) error {
@@ -355,6 +407,11 @@ func (s *Server) nextJob(c *agentCall) error {
 	if err != nil && c.r.Context().Err() == nil {
 		return err
 	}
+	if msg != nil {
+		if msg, err = s.sealClaim(c, msg); err != nil {
+			return err
+		}
+	}
 	if msg == nil {
 		c.w.WriteHeader(http.StatusNoContent)
 		return nil
@@ -363,6 +420,66 @@ func (s *Server) nextJob(c *agentCall) error {
 	c.w.Header().Set("Cache-Control", "no-store")
 	c.w.Write(msg) //nolint:errcheck // the agent went away; its heartbeat requeues the claim
 	return nil
+}
+
+// sealClaim seals the secrets and every connection's auth of a claimed job message to the agent's
+// seal key, bound to the dispatch and the agent, so a proxy or a log that sees the answer in clear
+// sees no secret (protocol.Sealed). A message with neither goes as it is. For an agent without a
+// seal key the message goes in plain, unless MZ_REQUIRE_SEALED_SECRETS is on: then the dispatch
+// fails with an issue that names the reason, and the answer is nil.
+func (s *Server) sealClaim(c *agentCall, msg json.RawMessage) (json.RawMessage, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(msg, &m); err != nil {
+		return nil, err
+	}
+	var secrets map[string]json.RawMessage
+	var conns map[string]map[string]json.RawMessage
+	json.Unmarshal(m["secrets"], &secrets)   //nolint:errcheck // absent or null: none
+	json.Unmarshal(m["connections"], &conns) //nolint:errcheck // absent or null: none
+	if len(secrets) == 0 && len(conns) == 0 {
+		return msg, nil
+	}
+	var job protocol.JobMessage
+	if err := json.Unmarshal(msg, &job); err != nil {
+		return nil, err
+	}
+	if c.key.SealKey == nil {
+		if !s.opts.RequireSealedSecrets {
+			return msg, nil
+		}
+		return nil, store.InTx(c.r.Context(), s.pool, func(tx pgx.Tx) error {
+			return store.FailClaimed(c.r.Context(), tx, job.DispatchID, protocol.IssueSecretMissing,
+				"the job's secrets were not sent: this agent has no seal key, and the server requires sealed secrets (MZ_REQUIRE_SEALED_SECRETS); update the agent and restart it, or run configure again")
+		})
+	}
+	p := protocol.Sealed{Secrets: m["secrets"], Auth: map[string]json.RawMessage{}}
+	if p.Secrets == nil {
+		p.Secrets = json.RawMessage("{}")
+	}
+	for name, conn := range conns {
+		if a, ok := conn["auth"]; ok {
+			p.Auth[name] = a
+			conn["auth"] = json.RawMessage("{}")
+		}
+	}
+	plain, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	blob, err := protocol.SealSecrets(c.key.SealKey, job.DispatchID, c.key.ID, plain)
+	if err != nil {
+		return nil, err
+	}
+	m["secrets"] = json.RawMessage("{}")
+	if conns != nil {
+		if m["connections"], err = json.Marshal(conns); err != nil {
+			return nil, err
+		}
+	}
+	if m["sealed"], err = json.Marshal(blob); err != nil {
+		return nil, err
+	}
+	return json.Marshal(m)
 }
 
 func (s *Server) complete(c *agentCall) error {

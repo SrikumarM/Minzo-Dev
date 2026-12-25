@@ -201,7 +201,7 @@ func (s Systemd) Install() error {
 		return err
 	}
 	// Lchown: a link planted in the work folder is changed itself, never its target.
-	for _, p := range []string{s.Work, filepath.Join(s.Config, "credentials.json"), filepath.Join(s.Config, "agent.key"), filepath.Join(s.Config, "env.json"), filepath.Join(s.Config, ".env")} {
+	for _, p := range []string{s.Work, filepath.Join(s.Config, "credentials.json"), filepath.Join(s.Config, "agent.key"), filepath.Join(s.Config, "seal.key"), filepath.Join(s.Config, "env.json"), filepath.Join(s.Config, ".env")} {
 		if err := os.Lchown(p, uid, gid); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -224,7 +224,7 @@ func (s Systemd) installSelfContained() error {
 	if err := os.MkdirAll(s.Work, 0o750); err != nil {
 		return err
 	}
-	for _, p := range []string{s.Work, s.Config, filepath.Join(s.Config, "agent.json"), filepath.Join(s.Config, "credentials.json"), filepath.Join(s.Config, "agent.key"), filepath.Join(s.Config, "env.json"), filepath.Join(s.Config, ".env")} {
+	for _, p := range []string{s.Work, s.Config, filepath.Join(s.Config, "agent.json"), filepath.Join(s.Config, "credentials.json"), filepath.Join(s.Config, "agent.key"), filepath.Join(s.Config, "seal.key"), filepath.Join(s.Config, "env.json"), filepath.Join(s.Config, ".env")} {
 		if err := os.Lchown(p, uid, gid); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

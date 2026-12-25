@@ -38,6 +38,31 @@ type Control struct {
 	mu         sync.Mutex
 	canceledAt time.Time
 	stoppedAt  time.Time
+	restart    *Restart
+}
+
+// Restart is a machine restart a step asked for with task.restart. The agent restarts the
+// machine Delay after the job's result is sent, and waits PostDelay after it is back before it
+// takes a job.
+type Restart struct {
+	Delay, PostDelay time.Duration
+	Message          string // masked
+}
+
+// Restart returns the restart the job asked for, the last one when several steps asked.
+func (c *Control) Restart() (Restart, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.restart == nil {
+		return Restart{}, false
+	}
+	return *c.restart, true
+}
+
+func (c *Control) setRestart(r Restart) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.restart = &r
 }
 
 // NewControl returns the control of a job just received, whose envelope gives timeout and
