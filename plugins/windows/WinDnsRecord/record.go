@@ -15,6 +15,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // record is one record as the read script reports it. Key is the script's own text for it, which the
@@ -49,6 +50,8 @@ type rrset struct{ Zone, Scope, Name, Type string }
 // server is the DNS Server of this machine.
 type server interface {
 	Role() error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 	Records(s rrset) ([]record, error)
 	Add(s rrset, recs []spec, opt addOptions) error
 	Remove(s rrset, keys []string) error
@@ -146,7 +149,7 @@ func run(r *task.Run, s server) error {
 		return err
 	}
 	if len(add) > 0 {
-		if err := r.Change(fmt.Sprintf("add to %s, ttl %d: %s", where, ttl, shows(in.set.Type, add)), func() error {
+		if err := ready.Change(r, fmt.Sprintf("add to %s, ttl %d: %s", where, ttl, shows(in.set.Type, add)), s.Ready, func() error {
 			return s.Add(in.set, add, addOptions{ttl, in.aging, in.anyCanUpdate})
 		}); err != nil {
 			return err
@@ -156,7 +159,7 @@ func run(r *task.Run, s server) error {
 		return err
 	}
 	if len(ttlKeys) > 0 {
-		return r.Change(fmt.Sprintf("set the time to live of %d records of %s to %d", len(ttlKeys), where, in.ttl), func() error {
+		return ready.Change(r, fmt.Sprintf("set the time to live of %d records of %s to %d", len(ttlKeys), where, in.ttl), s.Ready, func() error {
 			return s.SetTTL(in.set, ttlKeys, in.ttl)
 		})
 	}
@@ -178,7 +181,7 @@ func (d drops) step(r *task.Run, s server, set rrset, where string) error {
 	if len(d.keys) == 0 {
 		return nil
 	}
-	return r.Change(fmt.Sprintf("remove from %s: %s", where, shows(set.Type, d.recs)), func() error { return s.Remove(set, d.keys) })
+	return ready.Change(r, fmt.Sprintf("remove from %s: %s", where, shows(set.Type, d.recs)), s.Ready, func() error { return s.Remove(set, d.keys) })
 }
 
 // readInputs reads and checks every input, before anything is read from the server.

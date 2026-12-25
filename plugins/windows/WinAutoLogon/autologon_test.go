@@ -21,6 +21,7 @@ type fake struct {
 	noRights  bool
 	readErr   error
 	writeErr  error
+	readyErr  error
 	calls     []string
 }
 
@@ -78,6 +79,7 @@ func (f *fake) DeleteSecret() error {
 }
 func (f *fake) ComputerName() (string, error) { return "MZ-LAPTOP", nil }
 func (f *fake) open() (winlogon, error)       { return f, nil }
+func (f *fake) Ready() error                  { return f.readyErr }
 
 const pw = "S3cret!pa55"
 
@@ -220,5 +222,18 @@ func TestErrors(t *testing.T) {
 	}
 	if err := run(&task.Run{}, func() (winlogon, error) { return nil, boom }); !errors.Is(err, boom) {
 		t.Errorf("open error: %v", err)
+	}
+	// An agent that is not an administrator fails before the first change, so the step reports none; checkOnly
+	// still reports it.
+	notAdmin := errors.New("changing automatic logon needs an agent running as administrator")
+	f = onFake()
+	f.readyErr = notAdmin
+	r = &task.Run{}
+	if err := run(r, f.open); !errors.Is(err, notAdmin) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("not admin: %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f.open); err != nil || !r.Changed {
+		t.Errorf("not admin, checkOnly: %v, changed %v", err, r.Changed)
 	}
 }

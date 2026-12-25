@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,8 +25,10 @@ type fake struct {
 	onExec    func() // runs on every exec or package add
 	calls     []string
 	cmds      []command
+	readyErr  error
 }
 
+func (f *fake) Ready() error                      { return f.readyErr }
 func (f *fake) Find(_, id string) (*entry, error) { return f.installed[id], nil }
 func (f *fake) Exec(c command) (int, error) {
 	f.calls = append(f.calls, c.Line)
@@ -312,5 +315,41 @@ func TestDownload(t *testing.T) {
 		if left, _ := os.ReadDir(dir); len(left) > 0 {
 			t.Errorf("%s: left %v behind", path, left)
 		}
+	}
+}
+
+// TestNotReady: an agent that is not an administrator fails before an installer or uninstaller would run, so
+// the step reports no change; checkOnly still reports it. An msix package needs no administrator.
+func TestNotReady(t *testing.T) {
+	dir := t.TempDir()
+	msi, msix := filepath.Join(dir, "app.msi"), filepath.Join(dir, "app.msix")
+	os.WriteFile(msi, nil, 0o644)
+	os.WriteFile(msix, nil, 0o644)
+	notAdmin := errors.New("installing or removing a package needs an agent running as administrator")
+	for _, in := range []map[string]string{
+		{"path": msi, "productId": code, "state": "present"},
+		{"path": "", "productId": code, "state": "absent"},
+	} {
+		task.Out = &bytes.Buffer{}
+		setInputs(t, in)
+		installed := map[string]*entry{}
+		if in["state"] == "absent" {
+			installed[code] = &entry{Name: "App", MSI: true}
+		}
+		f := &fake{installed: installed, installs: code, readyErr: notAdmin}
+		r := &task.Run{}
+		if err := run(r, f, nil); !errors.Is(err, notAdmin) || r.Changed || len(f.calls) > 0 {
+			t.Errorf("%v: err %v, changed %v, calls %q", in, err, r.Changed, f.calls)
+		}
+		r = &task.Run{CheckOnly: true}
+		if err := run(r, f, nil); err != nil || !r.Changed {
+			t.Errorf("%v checkOnly: err %v, changed %v", in, err, r.Changed)
+		}
+	}
+	task.Out = &bytes.Buffer{}
+	setInputs(t, map[string]string{"path": msix, "productId": "Contoso.App", "state": "present", "provider": "msix"})
+	f := &fake{installed: map[string]*entry{}, installs: "Contoso.App", readyErr: notAdmin}
+	if err := run(&task.Run{}, f, nil); err != nil || len(f.calls) != 1 {
+		t.Errorf("msix: err %v, calls %q", err, f.calls)
 	}
 }

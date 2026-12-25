@@ -17,3 +17,4 @@ func (otherMachine) Exec(command) (int, error)           { return 0, errWindowsO
 func (otherMachine) Appx(string, string) error           { return errWindowsOnly }
 func (otherMachine) Service(string) (bool, error)        { return false, errWindowsOnly }
 func (otherMachine) FileVersion(string) (string, error)  { return "", errWindowsOnly }
+func (otherMachine) Ready() error                        { return errWindowsOnly }

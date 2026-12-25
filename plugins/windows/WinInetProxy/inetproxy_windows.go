@@ -123,10 +123,9 @@ func (winInet) Get(conn string) (setting, error) {
 	return s, nil
 }
 
+func (winInet) Ready() error { return setOption.Find() }
+
 func (winInet) Set(conn string, s setting) error {
-	if err := setOption.Find(); err != nil {
-		return err
-	}
 	flags := uintptr(proxyTypeDirect)
 	if s.proxy != "" {
 		flags |= proxyTypeProxy

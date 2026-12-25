@@ -19,6 +19,7 @@ import (
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/internal/textfile"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // The Windows attribute bits this task reads.
@@ -176,13 +177,15 @@ func save(r *task.Run, a attrs, path string, d *textfile.Doc, f file, backup boo
 	if !d.Exists {
 		verb = "create "
 	}
-	// textfile.Save would write the UTF-8 text, so its steps are taken here around the encoded bytes.
-	err := r.Change(verb+path+": "+what, func() error {
-		if argv != nil {
-			if err := validate(argv, path, out); err != nil {
-				return err
-			}
+	// The validate command runs before the change counts, so a missing or refusing one reports no change.
+	checkNew := func() error {
+		if argv == nil {
+			return nil
 		}
+		return validate(argv, path, out)
+	}
+	// textfile.Save would write the UTF-8 text, so its steps are taken here around the encoded bytes.
+	err := ready.Change(r, verb+path+": "+what, checkNew, func() error {
 		if backup && d.Exists {
 			name, err := textfile.Backup(path)
 			if err != nil {

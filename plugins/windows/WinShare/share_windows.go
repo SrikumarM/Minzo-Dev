@@ -115,25 +115,16 @@ func (winShares) Access(name, scope, op, sid, right string) error {
 	if !ok {
 		return fmt.Errorf("unknown access change %s", op)
 	}
-	if err := admin(); err != nil {
-		return err
-	}
 	_, err := powershell(script, "MZ_SHARE_NAME="+name, "MZ_SHARE_SCOPE="+scope, "MZ_SHARE_SID="+sid, "MZ_SHARE_RIGHT="+right)
 	return err
 }
 
 func (winShares) Remove(name, scope string) error {
-	if err := admin(); err != nil {
-		return err
-	}
 	_, err := powershell(removeScript, "MZ_SHARE_NAME="+name, "MZ_SHARE_SCOPE="+scope)
 	return err
 }
 
 func change(script string, p map[string]any, name string, env ...string) error {
-	if err := admin(); err != nil {
-		return err
-	}
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err
@@ -142,7 +133,7 @@ func change(script string, p map[string]any, name string, env ...string) error {
 	return err
 }
 
-func admin() error {
+func (winShares) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("changing shares needs an agent running as administrator")
 	}

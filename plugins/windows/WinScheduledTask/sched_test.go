@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -16,12 +17,14 @@ import (
 
 // fake is a scheduler holding at most one task; calls lists the changes asked of it.
 type fake struct {
-	cur   *current
-	err   error
-	gets  []string
-	calls []string
+	cur      *current
+	err      error
+	gets     []string
+	calls    []string
+	readyErr error
 }
 
+func (f *fake) Ready() error { return f.readyErr }
 func (f *fake) Get(folder, name string) (*current, error) {
 	f.gets = append(f.gets, folder+"|"+name)
 	return f.cur, f.err
@@ -330,5 +333,24 @@ func TestSameAccount(t *testing.T) {
 		if got := sameAccount(c.want, c.have); got != c.same {
 			t.Errorf("sameAccount(%q, %q) = %v", c.want, c.have, got)
 		}
+	}
+}
+
+// TestNotReady: an agent that cannot make the change, such as one that is not an administrator, fails before
+// it, so the step reports no change; checkOnly still reports it.
+func TestNotReady(t *testing.T) {
+	task.Out = io.Discard
+	t.Setenv("INPUT_NAME", "Backup")
+	t.Setenv("INPUT_COMMAND", `C:\Tools\backup.exe`)
+	notReady := errors.New("this change needs an agent running as administrator")
+	f := &fake{}
+	f.readyErr = notReady
+	r := &task.Run{}
+	if err := run(r, f); !errors.Is(err, notReady) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

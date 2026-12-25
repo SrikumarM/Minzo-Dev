@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // zone is a DNS Server zone as the read script reports it, with the server's own words, such as Primary,
@@ -34,6 +35,8 @@ type zone struct {
 // file, with args named as its parameters.
 type server interface {
 	Role() error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 	Zone(name string) (*zone, error)
 	Apply(cmdlet string, args map[string]any) error
 }
@@ -84,7 +87,7 @@ func run(r *task.Run, s server) error {
 		return err
 	}
 	for _, st := range steps {
-		if err := r.Change(st.what, func() error { return s.Apply(st.cmdlet, st.args) }); err != nil {
+		if err := ready.Change(r, st.what, s.Ready, func() error { return s.Apply(st.cmdlet, st.args) }); err != nil {
 			return err
 		}
 	}

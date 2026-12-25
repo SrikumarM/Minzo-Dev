@@ -17,3 +17,4 @@ func (otherServer) Records(rrset) ([]record, error)     { return nil, errWindows
 func (otherServer) Add(rrset, []spec, addOptions) error { return errWindowsOnly }
 func (otherServer) Remove(rrset, []string) error        { return errWindowsOnly }
 func (otherServer) SetTTL(rrset, []string, int) error   { return errWindowsOnly }
+func (otherServer) Ready() error                        { return errWindowsOnly }

@@ -10,6 +10,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // host is the machine's name. Active is the name in use now; Pending is the name it will have after
@@ -19,6 +20,8 @@ type host interface {
 	Pending() (string, error)
 	DomainJoined() (joined bool, domain string, err error)
 	SetName(name string) error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 type opener func() (host, error)
@@ -94,7 +97,7 @@ func rename(r *task.Run, name string, open opener) error {
 		if joined {
 			return fmt.Errorf("this machine is joined to the domain %s: renaming it needs domain credentials, which this task does not take; rename it with the domain tools instead", domain)
 		}
-		if err := r.Change(fmt.Sprintf("rename the computer to %s at the next restart", name), func() error { return h.SetName(name) }); err != nil {
+		if err := ready.Change(r, fmt.Sprintf("rename the computer to %s at the next restart", name), h.Ready, func() error { return h.SetName(name) }); err != nil {
 			return err
 		}
 	}

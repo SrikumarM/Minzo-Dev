@@ -15,3 +15,4 @@ func open() scheduler                                                  { return 
 func (otherScheduler) Get(string, string) (*current, error)            { return nil, errWindowsOnly }
 func (otherScheduler) Save(string, string, bool, change, string) error { return errWindowsOnly }
 func (otherScheduler) Remove(string, string) error                     { return errWindowsOnly }
+func (otherScheduler) Ready() error                                    { return errWindowsOnly }

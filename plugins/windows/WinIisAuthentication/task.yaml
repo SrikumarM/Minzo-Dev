@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 55a44bf2-5a50-4bb7-9f4a-094d9362e6f3
 name: WinIisAuthentication
-version: 1.0.0
+version: 1.0.1
 friendlyName: IIS authentication
 description: Turns one IIS authentication method on or off for a website or application, and sets the Windows authentication providers and options.
 category: Deploy

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: a4a01dcd-b77f-429e-9c39-92724922bf11
 name: WinDnsRecord
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows DNS record
 description: Keep the records of one name and type in a zone of the DNS Server on the agent's machine, adding and removing only the values that differ.
 category: Deploy

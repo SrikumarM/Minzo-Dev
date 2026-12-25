@@ -245,6 +245,10 @@ func TestValidate(t *testing.T) {
 		t.Errorf("checkOnly ran %q", seen)
 	}
 	reject = true
+	// A rejected or missing validate command fails before the change, so the step reports none.
+	if r := (&task.Run{}); run(r, newFake()) == nil || r.Changed {
+		t.Errorf("rejected: changed %v", r.Changed)
+	}
 	if err := run(&task.Run{}, newFake()); err == nil || !strings.Contains(err.Error(), "rejected") {
 		t.Errorf("err %v", err)
 	}
@@ -255,7 +259,7 @@ func TestValidate(t *testing.T) {
 	if err := run(&task.Run{}, newFake()); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(p); string(b) != "a\r\nb\r\n" || len(seen) != 2 || seen[1] != `checker --file --strict "a\r\nb\r\n" <nil>` {
+	if b, _ := os.ReadFile(p); string(b) != "a\r\nb\r\n" || len(seen) != 3 || seen[2] != `checker --file --strict "a\r\nb\r\n" <nil>` {
 		t.Errorf("file %q, validate calls %q", b, seen)
 	}
 	seen = nil

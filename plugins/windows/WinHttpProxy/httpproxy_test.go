@@ -17,6 +17,7 @@ import (
 type fake struct {
 	cur, ie               setting
 	getErr, ieErr, setErr error
+	ready                 error
 	calls                 []string
 }
 
@@ -30,6 +31,7 @@ func (f *fake) Set(s setting) error {
 	f.cur = s
 	return nil
 }
+func (f *fake) Ready() error  { return f.ready }
 func (f *fake) open() winhttp { return f }
 
 func TestRun(t *testing.T) {
@@ -98,10 +100,20 @@ func TestErrors(t *testing.T) {
 	if err := run(&task.Run{}, f.open); !errors.Is(err, boom) || len(f.calls) > 0 {
 		t.Errorf("get error: %v, calls %q", err, f.calls)
 	}
-	f = &fake{setErr: errors.New("this change needs an agent running as administrator")}
+	f = &fake{setErr: boom}
 	r := &task.Run{}
-	if err := run(r, f.open); err == nil || !strings.Contains(err.Error(), "administrator") || !strings.Contains(err.Error(), "WinHTTP") || !r.Changed {
+	if err := run(r, f.open); !errors.Is(err, boom) || !strings.Contains(err.Error(), "WinHTTP") || !r.Changed {
 		t.Errorf("set error: %v, changed %v", err, r.Changed)
+	}
+	// An agent that is not an administrator fails before the change, so the step reports none; checkOnly still does.
+	f = &fake{ready: errAdmin}
+	r = &task.Run{}
+	if err := run(r, f.open); !errors.Is(err, errAdmin) || !strings.Contains(err.Error(), "WinHTTP") || r.Changed || len(f.calls) > 0 {
+		t.Errorf("not admin: %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f.open); err != nil || !r.Changed {
+		t.Errorf("not admin, checkOnly: %v, changed %v", err, r.Changed)
 	}
 	t.Setenv("INPUT_PROXY", "")
 	t.Setenv("INPUT_SOURCE", "ie")

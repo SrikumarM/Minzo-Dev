@@ -17,9 +17,12 @@ import (
 type fake struct {
 	inState, reboot bool
 	testErr, setErr error
+	readyErr        error
 	calls           []string
 	reqs            []request
 }
+
+func (f *fake) Ready() error { return f.readyErr }
 
 func (f *fake) Invoke(req request) (result, error) {
 	f.calls = append(f.calls, req.Method)
@@ -228,5 +231,22 @@ func TestPlainErrors(t *testing.T) {
 	}
 	if got := plainErrors("plain text"); got != "plain text" {
 		t.Errorf("%q", got)
+	}
+}
+
+// TestNotReady: an agent that is not an administrator fails before the Set, so the step reports no change;
+// checkOnly still reports it.
+func TestNotReady(t *testing.T) {
+	task.Out = &bytes.Buffer{}
+	setInputs(t, fileInputs)
+	notAdmin := errors.New("applying a DSC resource needs an agent running as administrator")
+	f := &fake{readyErr: notAdmin}
+	r := &task.Run{}
+	if err := run(r, f); !errors.Is(err, notAdmin) || !strings.Contains(err.Error(), "apply the DSC resource File") || r.Changed || len(f.changes()) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

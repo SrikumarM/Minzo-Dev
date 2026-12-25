@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 7948e8bd-2cea-4059-9928-882c4eefbb97
 name: WinHostname
-version: 1.0.1
+version: 1.0.2
 friendlyName: Windows computer name
 description: Rename the agent's machine, to take effect at the next restart, which this task never starts.
 category: Deploy

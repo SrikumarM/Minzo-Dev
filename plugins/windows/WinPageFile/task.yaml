@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 6fcc41e4-a4dc-4904-a2b9-df8c147e539b
 name: WinPageFile
-version: 1.0.1
+version: 1.0.2
 friendlyName: Windows page file
 description: Set the page file of the agent's machine to system-managed sizes for all drives, or set or remove the page file of one drive, changing only what differs.
 category: Deploy

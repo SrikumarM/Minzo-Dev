@@ -77,17 +77,11 @@ func (winFirewall) Create(p map[string]any) error { return change(createScript, 
 func (winFirewall) Update(id string, p map[string]any) error { return change(updateScript, p, id) }
 
 func (winFirewall) Remove(name string) error {
-	if err := admin(); err != nil {
-		return err
-	}
 	_, err := powershell(removeScript, "MZ_FW_NAME="+name)
 	return err
 }
 
 func change(script string, p map[string]any, id string) error {
-	if err := admin(); err != nil {
-		return err
-	}
 	b, err := json.Marshal(p)
 	if err != nil {
 		return err
@@ -96,7 +90,7 @@ func change(script string, p map[string]any, id string) error {
 	return err
 }
 
-func admin() error {
+func (winFirewall) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("changing firewall rules needs an agent running as administrator")
 	}

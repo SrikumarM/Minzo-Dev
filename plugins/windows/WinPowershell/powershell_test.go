@@ -149,7 +149,7 @@ func TestRunPassesRequest(t *testing.T) {
 		"parameters":          `{"Name": "web", "Count": 12345678901234567, "List": [1, "a"], "Obj": {"k": true}}`,
 		"sensitiveParameters": "Token=s3cr;et]x\nCred:credential=DOM\\svc:p:w d",
 		"arguments":           "-Sta\n\n-Version\n5.1",
-		"executable":          "pwsh",
+		"executable":          "powershell", // -Version is a Windows PowerShell 5.1 switch
 		"chdir":               dir,
 		"errorAction":         "stop",
 		"depth":               "5",
@@ -174,7 +174,7 @@ func TestRunPassesRequest(t *testing.T) {
 		t.Errorf("secrets %+v", q.Sensitive)
 	}
 	args := f.args[0]
-	if f.calls[0] != "run pwsh.exe" || f.dirs[0] != dir || !reflect.DeepEqual(args[:9],
+	if f.calls[0] != "run powershell.exe" || f.dirs[0] != dir || !reflect.DeepEqual(args[:9],
 		[]string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Sta", "-Version", "5.1", "-EncodedCommand"}) ||
 		len(args) != 10 || args[9] != encodeCommand(wrapper) {
 		t.Errorf("calls %q dir %q args %q", f.calls, f.dirs, args[:9])
@@ -420,13 +420,38 @@ func TestParameters(t *testing.T) {
 	}
 }
 
-func TestReservedArguments(t *testing.T) {
-	for a, want := range map[string]bool{"-c": true, "-Command": true, "/command": true, "-e": true, "-ec": true, "-EncodedCommand": true,
-		"-f": true, "-File": true, "--file": true, "-NoExit": true, "-nop": true, "-NonI": true, "-ex": true, "-ExecutionPolicy:Bypass": true,
-		"-": true, "-InputFormat": true, "-o": true, "-cwa": true, "-ep": true, "-ea": true, "-if": true, "-of": true, "-i": true, "-CommandWithArgs": true, "-Sta": false, "-Mta": false, "-Version": false,
-		"5.1": false, "-config": false, "-WindowStyle": false, "Hidden": false} {
-		if reservedArg(a) != want {
-			t.Errorf("reservedArg(%q) = %v, want %v", a, !want, want)
+func TestHostArguments(t *testing.T) {
+	// Every line here is refused for both hosts: the task's own switches, short names and prefixes, bare values.
+	for _, a := range []string{"-c", "-Command", "/command", "-e", "-ec", "-EncodedCommand", "-f", "-File", "--file", "-NoExit",
+		"-nop", "-NonI", "-ex", "-ExecutionPolicy:Bypass", "-", "/", "-InputFormat", "-o", "-cwa", "-ep", "-ea", "-if", "-of", "-i",
+		"-CommandWithArgs", "-config", "-St", "--Sta", "-/Sta", "-Sta:x", "-Mta:", "5.1", "Hidden", "Write-Output INJECTED",
+		"-Version 5.1", "-WindowStyle", "-WindowStyle:", "-Sta Write-Output"} {
+		for _, exe := range []string{"powershell", "pwsh"} {
+			if err := checkHostArgs(exe, []string{a}); err == nil || !strings.Contains(err.Error(), "the input arguments") {
+				t.Errorf("%s %q: err %v, want one naming the input arguments", exe, a, err)
+			}
+		}
+	}
+	for _, tt := range []struct {
+		exe  string
+		args []string
+		want string // empty: allowed
+	}{
+		{"powershell", []string{"-Sta", "-Version", "5.1"}, ""},
+		{"powershell", []string{"/sta", "-MTA", "-version:5.1", "/WindowStyle:Hidden", "-PSConsoleFile", `C:\x.psc1`, "-ConfigurationName", "x"}, ""},
+		{"pwsh", []string{"-Login", "-SettingsFile", `C:\s.json`, "-WorkingDirectory:C:\\w", "-CustomPipeName", "p", "-ConfigurationFile", `C:\c.pssc`}, ""},
+		{"pwsh", []string{"-Sta", "-WindowStyle", "Hidden", "-ConfigurationName:x"}, ""},
+		{"powershell", []string{"-Version", "-Sta"}, "-Version with no value"},
+		{"powershell", []string{"-Sta", "5.1"}, `"5.1", a value that follows no switch`},
+		{"powershell", []string{"-Version", "5.1", "Write-Output INJECTED"}, "a value that follows no switch"},
+		{"powershell", []string{"-Login"}, "-Login, which only PowerShell 7 (pwsh) takes, and the input executable is powershell"},
+		{"powershell", []string{"-WorkingDirectory", `C:\w`}, "only PowerShell 7"},
+		{"pwsh", []string{"-Version", "5.1"}, "-Version, which only Windows PowerShell 5.1 (powershell) takes, and the input executable is pwsh"},
+		{"pwsh", []string{"-PSConsoleFile:x.psc1"}, "only Windows PowerShell 5.1"},
+	} {
+		err := checkHostArgs(tt.exe, tt.args)
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%s %q: err %v, want %q", tt.exe, tt.args, err, tt.want)
 		}
 	}
 }

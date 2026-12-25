@@ -16,3 +16,4 @@ func open() winhttp { return noWinHTTP{} }
 func (noWinHTTP) Get() (setting, error) { return setting{}, errWindowsOnly }
 func (noWinHTTP) IE() (setting, error)  { return setting{}, errWindowsOnly }
 func (noWinHTTP) Set(setting) error     { return errWindowsOnly }
+func (noWinHTTP) Ready() error          { return errWindowsOnly }

@@ -120,10 +120,19 @@ func nameServers(svc, guid string) ([]string, error) {
 	return out, nil
 }
 
-func (winDNS) Set(a adapter, f family, servers []string) error {
+var errNoPowerShell = errors.New("powershell.exe is not on this machine; the task needs Windows PowerShell with the DnsClient module")
+
+func (winDNS) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("changing DNS servers needs an agent running as administrator")
 	}
+	if _, err := exec.LookPath("powershell.exe"); err != nil {
+		return errNoPowerShell
+	}
+	return nil
+}
+
+func (winDNS) Set(a adapter, f family, servers []string) error {
 	_, err := powershell(setScript, "MZ_DNS_INDEX="+strconv.FormatUint(uint64(a.Index), 10), "MZ_DNS_FAMILY="+f.String(),
 		"MZ_DNS_SERVERS="+strings.Join(servers, ","))
 	return err
@@ -134,7 +143,7 @@ func (winDNS) Set(a adapter, f family, servers []string) error {
 func powershell(script string, env ...string) ([]byte, error) {
 	exe, err := exec.LookPath("powershell.exe")
 	if err != nil {
-		return nil, errors.New("powershell.exe is not on this machine; the task needs Windows PowerShell with the DnsClient module")
+		return nil, errNoPowerShell
 	}
 	full := "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n" +
 		"$WarningPreference = 'SilentlyContinue'\n$InformationPreference = 'SilentlyContinue'\n" +

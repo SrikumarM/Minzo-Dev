@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -180,13 +179,28 @@ func TestRawEntryCopied(t *testing.T) {
 	}
 }
 
-func TestEmptyListWarns(t *testing.T) {
-	var out bytes.Buffer
-	task.Out = &out
-	dir, f := folder(t, security{Entries: parentEntries})
-	setInputs(t, map[string]string{"path": dir})
-	if err := run(&task.Run{CheckOnly: true}, f); err != nil || !strings.Contains(out.String(), "will be empty") {
-		t.Errorf("err %v log %s", err, out.String())
+// TestEmptyListRefused: turning inheritance off must not leave an access list with no entries, in a
+// real run or a check-only one.
+func TestEmptyListRefused(t *testing.T) {
+	task.Out = io.Discard
+	for _, tt := range []struct {
+		name, reorganize string
+		before           security
+		want             string
+	}{
+		{"defaults", "false", security{Entries: parentEntries}, "set reorganize=true to keep the 2 inherited"},
+		{"nothing to keep", "true", security{}, "inherits no entries to keep"},
+	} {
+		for _, checkOnly := range []bool{false, true} {
+			dir, f := folder(t, tt.before)
+			setInputs(t, map[string]string{"path": dir, "reorganize": tt.reorganize})
+			r := &task.Run{CheckOnly: checkOnly}
+			err := run(r, f)
+			if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), "reorganize="+tt.reorganize) ||
+				r.Changed || len(f.calls) > 0 || f.sec[dir].Protected {
+				t.Errorf("%s checkOnly %v: err %v changed %v calls %v", tt.name, checkOnly, err, r.Changed, f.calls)
+			}
+		}
 	}
 }
 
@@ -197,7 +211,7 @@ func TestErrors(t *testing.T) {
 	if err := run(&task.Run{}, f); err == nil || !strings.Contains(err.Error(), "no access list") || len(f.calls) > 0 {
 		t.Errorf("null list: err %v calls %v", err, f.calls)
 	}
-	dir, f = folder(t, security{Entries: parentEntries})
+	dir, f = folder(t, security{Entries: append([]ace{userRX}, parentEntries...)})
 	f.fail = errors.New("access is denied")
 	setInputs(t, map[string]string{"path": dir})
 	r := &task.Run{}

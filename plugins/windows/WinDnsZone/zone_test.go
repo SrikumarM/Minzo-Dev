@@ -14,13 +14,15 @@ import (
 )
 
 type fake struct {
-	z       *zone
-	roleErr error
-	reads   int
-	calls   []string
+	z        *zone
+	roleErr  error
+	readyErr error
+	reads    int
+	calls    []string
 }
 
-func (f *fake) Role() error { return f.roleErr }
+func (f *fake) Role() error  { return f.roleErr }
+func (f *fake) Ready() error { return f.readyErr }
 func (f *fake) Zone(string) (*zone, error) {
 	f.reads++
 	return f.z, nil
@@ -221,5 +223,22 @@ func TestScriptCoversCmdlets(t *testing.T) {
 		if strings.Contains(s, "$env:") || strings.Contains(s, "Invoke-Expression") {
 			t.Errorf("a script reads the environment or runs text as code:\n%s", s)
 		}
+	}
+}
+
+// TestNotAdmin: an agent that is not an administrator fails before the change, so the step reports none;
+// checkOnly still reports it.
+func TestNotAdmin(t *testing.T) {
+	task.Out = io.Discard
+	setInputs(t, map[string]string{"name": "corp.test", "type": "primary"})
+	notAdmin := errors.New("changing DNS zones needs an agent running as administrator")
+	f := &fake{readyErr: notAdmin}
+	r := &task.Run{}
+	if err := run(r, f); !errors.Is(err, notAdmin) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

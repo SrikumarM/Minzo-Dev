@@ -66,10 +66,14 @@ func (winLogon) Values() (map[string]string, error) {
 	return out, nil
 }
 
-func writeKey() (registry.Key, error) {
+func (winLogon) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		return 0, errors.New("changing automatic logon needs an agent running as administrator")
+		return errors.New("changing automatic logon needs an agent running as administrator")
 	}
+	return nil
+}
+
+func writeKey() (registry.Key, error) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, winlogonKey, registry.SET_VALUE|registry.WOW64_64KEY)
 	if err != nil {
 		return 0, fmt.Errorf(`open HKLM\%s: %w`, winlogonKey, err)
@@ -158,9 +162,6 @@ func (winLogon) Secret() (string, bool, error) {
 
 // store writes the secret, or deletes it when data is nil.
 func store(data *windows.NTUnicodeString) error {
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		return errors.New("changing automatic logon needs an agent running as administrator")
-	}
 	h, err := policy(policyCreateSecret)
 	if errors.Is(err, errNoRights) {
 		return errors.New("changing the stored auto logon password needs an agent running as administrator")

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 5d6c72a3-fdcf-4aac-a290-01e29972233e
 name: WinAutoLogon
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows automatic logon
 description: Turn on automatic logon of one account at start-up, with its password kept as an LSA secret, or turn it off.
 category: Deploy

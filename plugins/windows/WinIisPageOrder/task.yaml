@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 9b6bf492-6682-4595-b6db-b32d709d9d06
 name: WinIisPageOrder
-version: 1.0.0
+version: 1.0.1
 friendlyName: IIS default document order
 description: Sets the ordered list of default documents IIS tries for a website or application.
 category: Deploy

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // errNoRights is what ProfileDiffs returns when the agent may not load the default profile.
@@ -31,6 +32,23 @@ type machine interface {
 	// ProfileDiffs names each profile whose regional values differ from the agent account's, with how many.
 	ProfileDiffs() ([]string, error)
 	CopyToProfiles() error
+	// Elevated tells whether the agent runs as administrator, which SetSystemLocale and CopyToProfiles need.
+	Elevated() bool
+}
+
+var (
+	errLocaleAdmin = errors.New("changing the system locale needs an agent running as administrator")
+	errCopyAdmin   = errors.New("copying the regional settings needs an agent running as administrator")
+)
+
+// admin is the check, before the change counts, of a change only an administrator may make.
+func admin(m machine, notAdmin error) func() error {
+	return func() error {
+		if !m.Elevated() {
+			return notAdmin
+		}
+		return nil
+	}
 }
 
 type opener func() (machine, error)
@@ -110,7 +128,7 @@ func run(r *task.Run, open opener) error {
 		return err
 	}
 	if system != "" && !strings.EqualFold(next, system) {
-		if err := r.Change(fmt.Sprintf("set the system locale from %s to %s, from the next restart", next, system), func() error { return m.SetSystemLocale(system) }); err != nil {
+		if err := ready.Change(r, fmt.Sprintf("set the system locale from %s to %s, from the next restart", next, system), admin(m, errLocaleAdmin), func() error { return m.SetSystemLocale(system) }); err != nil {
 			return err
 		}
 		next = system
@@ -148,7 +166,7 @@ func copyProfiles(r *task.Run, m machine) (bool, error) {
 		task.Log("The welcome screen and the default user profile already have the agent account's regional settings")
 		return false, nil
 	}
-	return true, r.Change("copy the regional settings to "+strings.Join(diffs, " and "), m.CopyToProfiles)
+	return true, ready.Change(r, "copy the regional settings to "+strings.Join(diffs, " and "), admin(m, errCopyAdmin), m.CopyToProfiles)
 }
 
 // regValue is one registry value, its type and raw bytes.

@@ -13,6 +13,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // entry is one address of the DHCP Server that matched the ip or mac input: a reservation (with its lease's
@@ -32,6 +33,8 @@ type entry struct {
 // file, with args named as its parameters.
 type server interface {
 	Role() error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 	Find(ip, mac string) ([]entry, error)
 	Apply(cmdlet string, args map[string]any) error
 }
@@ -110,7 +113,7 @@ func run(r *task.Run, s server) error {
 			args := map[string]any{"ScopeId": t.ScopeID, "IPAddress": t.IP, "ClientId": t.ClientID}
 			optional(args, "Name", cmp.Or(in.name, t.HostName))
 			optional(args, "Description", cmp.Or(in.desc, t.Description))
-			return r.Change(fmt.Sprintf("turn the lease %s of %s into a reservation", t.IP, t.ClientID), func() error {
+			return ready.Change(r, fmt.Sprintf("turn the lease %s of %s into a reservation", t.IP, t.ClientID), s.Ready, func() error {
 				return s.Apply("Add-DhcpServerv4Reservation", args)
 			})
 		}
@@ -127,7 +130,7 @@ func run(r *task.Run, s server) error {
 		if len(what) == 0 {
 			return nil
 		}
-		return r.Change(fmt.Sprintf("set the %s of the reservation %s", strings.Join(what, " and "), t.IP), func() error {
+		return ready.Change(r, fmt.Sprintf("set the %s of the reservation %s", strings.Join(what, " and "), t.IP), s.Ready, func() error {
 			return s.Apply("Set-DhcpServerv4Reservation", args)
 		})
 	}
@@ -137,14 +140,14 @@ func run(r *task.Run, s server) error {
 		}
 		return nil
 	}
-	if err := r.Change(fmt.Sprintf("remove the reservation %s of %s, leaving a lease", t.IP, t.ClientID), func() error {
+	if err := ready.Change(r, fmt.Sprintf("remove the reservation %s of %s, leaving a lease", t.IP, t.ClientID), s.Ready, func() error {
 		return s.Apply("Remove-DhcpServerv4Reservation", map[string]any{"IPAddress": t.IP})
 	}); err != nil {
 		return err
 	}
 	// The script adds the lease only when the server holds none for the address, as when the client had not taken it.
 	args := leaseArgs(in, t.ScopeID, t.IP, t.ClientID, cmp.Or(in.host, t.HostName), cmp.Or(in.desc, t.Description))
-	return r.Change(fmt.Sprintf("keep a lease %s for %s", t.IP, t.ClientID), func() error { return s.Apply("Add-DhcpServerv4Lease", args) })
+	return ready.Change(r, fmt.Sprintf("keep a lease %s for %s", t.IP, t.ClientID), s.Ready, func() error { return s.Apply("Add-DhcpServerv4Lease", args) })
 }
 
 // create adds the reservation or lease when the server has none for the inputs.
@@ -160,12 +163,12 @@ func create(r *task.Run, s server, in inputs) error {
 		args := map[string]any{"ScopeId": in.scope, "IPAddress": in.ip, "ClientId": in.mac}
 		optional(args, "Name", in.name)
 		optional(args, "Description", in.desc)
-		return r.Change(fmt.Sprintf("reserve %s for %s in the scope %s", in.ip, in.mac, in.scope), func() error {
+		return ready.Change(r, fmt.Sprintf("reserve %s for %s in the scope %s", in.ip, in.mac, in.scope), s.Ready, func() error {
 			return s.Apply("Add-DhcpServerv4Reservation", args)
 		})
 	}
 	args := leaseArgs(in, in.scope, in.ip, in.mac, in.host, in.desc)
-	return r.Change(fmt.Sprintf("add a lease %s for %s in the scope %s", in.ip, in.mac, in.scope), func() error {
+	return ready.Change(r, fmt.Sprintf("add a lease %s for %s in the scope %s", in.ip, in.mac, in.scope), s.Ready, func() error {
 		return s.Apply("Add-DhcpServerv4Lease", args)
 	})
 }
@@ -174,7 +177,7 @@ func create(r *task.Run, s server, in inputs) error {
 func remove(r *task.Run, s server, t entry) error {
 	addr := map[string]any{"ScopeId": t.ScopeID, "IPAddress": t.IP}
 	if t.Reserved {
-		if err := r.Change(fmt.Sprintf("remove the reservation %s of %s", t.IP, t.ClientID), func() error {
+		if err := ready.Change(r, fmt.Sprintf("remove the reservation %s of %s", t.IP, t.ClientID), s.Ready, func() error {
 			return s.Apply("Remove-DhcpServerv4Reservation", map[string]any{"IPAddress": t.IP})
 		}); err != nil {
 			return err
@@ -184,7 +187,7 @@ func remove(r *task.Run, s server, t entry) error {
 		}
 	}
 	// The script skips a lease that went with the reservation.
-	return r.Change(fmt.Sprintf("remove the lease %s of %s", t.IP, t.ClientID), func() error { return s.Apply("Remove-DhcpServerv4Lease", addr) })
+	return ready.Change(r, fmt.Sprintf("remove the lease %s of %s", t.IP, t.ClientID), s.Ready, func() error { return s.Apply("Remove-DhcpServerv4Lease", addr) })
 }
 
 func leaseArgs(in inputs, scope, ip, client, host, desc string) map[string]any {

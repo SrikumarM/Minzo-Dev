@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -207,18 +208,18 @@ func readInputs() (inputs, error) {
 		if err := check.Line("arguments", a); err != nil {
 			return in, err
 		}
-		if reservedArg(a) {
-			return in, fmt.Errorf("the input arguments holds %q, which the task sets itself or which would stop it reading the script", a)
-		}
 		in.args = append(in.args, a)
 	}
 	exe, err := task.Choice("executable", "powershell", "pwsh")
 	if err != nil {
 		return in, err
 	}
-	in.exe = "powershell.exe"
-	if exe == "pwsh" {
-		in.exe = "pwsh.exe"
+	if exe == "" {
+		exe = "powershell"
+	}
+	in.exe = exe + ".exe"
+	if err := checkHostArgs(exe, in.args); err != nil {
+		return in, err
 	}
 	if in.chdir = task.Input("chdir"); in.chdir != "" {
 		if err := check.Path("chdir", in.chdir); err != nil {
@@ -463,27 +464,73 @@ func mask(s string) {
 	}
 }
 
-// The PowerShell parameters, and pwsh's short names for them, that the task sets or that would make
-// PowerShell read something other than the wrapper. A prefix of one is refused too, as PowerShell takes
-// any unique prefix of a parameter name.
-var reserved = []string{"command", "encodedcommand", "encodedarguments", "commandwithargs", "file", "noexit",
-	"noprofile", "nologo", "noninteractive", "executionpolicy", "inputformat", "outputformat",
-	"ec", "ea", "cwa", "ep", "if", "of"}
+// hostSwitch is a PowerShell program switch the input arguments may give: its name as written in the
+// help, whether it takes a value, and the executable values that take it.
+type hostSwitch struct {
+	name  string
+	value bool
+	hosts string
+}
 
-func reservedArg(a string) bool {
-	if !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "/") {
-		return false
-	}
-	n, _, _ := strings.Cut(strings.ToLower(strings.TrimLeft(a, "-/")), ":")
-	if n == "" {
-		return true // a lone - reads commands from standard input
-	}
-	for _, r := range reserved {
-		if strings.HasPrefix(r, n) {
-			return true
+// hostSwitches is an allow-list: any other argument, a bare value above all, could make PowerShell run
+// something other than the task's wrapper, as a bare value is read as the command.
+var hostSwitches = map[string]hostSwitch{
+	"sta":               {"-Sta", false, "powershell pwsh"},
+	"mta":               {"-Mta", false, "powershell pwsh"},
+	"windowstyle":       {"-WindowStyle", true, "powershell pwsh"},
+	"configurationname": {"-ConfigurationName", true, "powershell pwsh"},
+	"version":           {"-Version", true, "powershell"}, // pwsh -Version prints its version and exits
+	"psconsolefile":     {"-PSConsoleFile", true, "powershell"},
+	"login":             {"-Login", false, "pwsh"},
+	"settingsfile":      {"-SettingsFile", true, "pwsh"},
+	"workingdirectory":  {"-WorkingDirectory", true, "pwsh"},
+	"custompipename":    {"-CustomPipeName", true, "pwsh"},
+	"configurationfile": {"-ConfigurationFile", true, "pwsh"},
+}
+
+var hostLabel = map[string]string{"powershell": "Windows PowerShell 5.1 (powershell)", "pwsh": "PowerShell 7 (pwsh)"}
+
+// checkHostArgs takes only the switches of hostSwitches that exe (the executable input) takes, by their
+// full name as -Name or /Name, each with its value as -Name:value or on the next line.
+func checkHostArgs(exe string, args []string) error {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a[0] != '-' && a[0] != '/' {
+			return fmt.Errorf("the input arguments holds %q, a value that follows no switch taking one; PowerShell would run it as the command", a)
+		}
+		name, val, hasVal := strings.Cut(a[1:], ":")
+		sw, ok := hostSwitches[strings.ToLower(name)]
+		if !ok {
+			return fmt.Errorf("the input arguments holds %q; give only these switches, by their full name, one per line: %s", a, allowedNames(exe))
+		}
+		if !slices.Contains(strings.Fields(sw.hosts), exe) {
+			return fmt.Errorf("the input arguments holds %s, which only %s takes, and the input executable is %s", sw.name, hostLabel[sw.hosts], exe)
+		}
+		switch {
+		case hasVal && !sw.value:
+			return fmt.Errorf("the input arguments gives %s a value; it takes none", sw.name)
+		case hasVal && val == "":
+			return fmt.Errorf("the input arguments holds %s with no value after the colon", sw.name)
+		case !hasVal && sw.value:
+			// The task's own -EncodedCommand comes next, so a missing value would take it.
+			if i+1 == len(args) || args[i+1][0] == '-' || args[i+1][0] == '/' {
+				return fmt.Errorf("the input arguments holds %s with no value; give it as %s:value or on the next line", sw.name, sw.name)
+			}
+			i++
 		}
 	}
-	return false
+	return nil
+}
+
+func allowedNames(exe string) string {
+	var names []string
+	for _, sw := range hostSwitches {
+		if slices.Contains(strings.Fields(sw.hosts), exe) {
+			names = append(names, sw.name)
+		}
+	}
+	slices.Sort(names)
+	return strings.Join(names, ", ")
 }
 
 func newMarker() (string, error) {

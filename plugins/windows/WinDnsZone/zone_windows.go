@@ -33,9 +33,13 @@ func (winServer) Zone(name string) (*zone, error) {
 	return z, nil
 }
 
-func (winServer) Apply(cmdlet string, args map[string]any) error {
+func (winServer) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("changing DNS zones needs an agent running as administrator")
 	}
+	return nil
+}
+
+func (winServer) Apply(cmdlet string, args map[string]any) error {
 	return winps.Run(script(applyScript), map[string]any{"cmdlet": cmdlet, "args": args}, nil)
 }

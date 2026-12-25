@@ -11,6 +11,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // family is an address family of an adapter's DNS settings.
@@ -44,6 +45,8 @@ type dnsClient interface {
 	Adapters() ([]adapter, error)
 	// Set sets the servers of one family of a, in order; no servers gives them back to DHCP.
 	Set(a adapter, f family, servers []string) error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 // target is one family of one adapter to bring to the wanted servers.
@@ -88,7 +91,7 @@ func run(r *task.Run, c dnsClient) error {
 		if len(want[t.f]) == 0 {
 			what = fmt.Sprintf("give the %s DNS servers of %s back to DHCP", t.f, t.a.Alias)
 		}
-		if err := r.Change(what, func() error { return c.Set(t.a, t.f, want[t.f]) }); err != nil {
+		if err := ready.Change(r, what, c.Ready, func() error { return c.Set(t.a, t.f, want[t.f]) }); err != nil {
 			return err
 		}
 	}

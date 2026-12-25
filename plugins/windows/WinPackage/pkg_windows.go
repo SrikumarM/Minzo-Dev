@@ -146,10 +146,14 @@ func (winMachine) FileVersion(file string) (string, error) {
 	return fmt.Sprintf("%d.%d.%d.%d", info.FileVersionMS>>16, info.FileVersionMS&0xffff, info.FileVersionLS>>16, info.FileVersionLS&0xffff), nil
 }
 
-func (winMachine) Exec(c command) (int, error) {
+func (winMachine) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		return 0, errors.New("installing or removing a package needs an agent running as administrator")
+		return errors.New("installing or removing a package needs an agent running as administrator")
 	}
+	return nil
+}
+
+func (winMachine) Exec(c command) (int, error) {
 	exe, err := program(c.Line)
 	if err != nil {
 		return 0, err

@@ -5,7 +5,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"unsafe"
 
@@ -76,10 +75,14 @@ func (winHTTP) IE() (setting, error) {
 	return s, nil
 }
 
-func (winHTTP) Set(s setting) error {
+func (winHTTP) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		return errors.New("this change needs an agent running as administrator")
+		return errAdmin
 	}
+	return nil
+}
+
+func (winHTTP) Set(s setting) error {
 	info := proxyInfo{accessType: accessNoProxy}
 	if s.proxy != "" {
 		info.accessType = accessNamedProxy

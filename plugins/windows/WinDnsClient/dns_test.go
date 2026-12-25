@@ -22,6 +22,7 @@ type fake struct {
 	both     bool
 	setErr   error
 	readErr  error
+	readyErr error
 }
 
 func (f *fake) Adapters() ([]adapter, error) {
@@ -36,6 +37,7 @@ func (f *fake) Adapters() ([]adapter, error) {
 	return out, nil
 }
 
+func (f *fake) Ready() error { return f.readyErr }
 func (f *fake) Set(a adapter, fam family, servers []string) error {
 	f.calls = append(f.calls, fmt.Sprintf("%s %s [%s]", a.Alias, fam, strings.Join(servers, ",")))
 	if f.setErr != nil {
@@ -150,9 +152,10 @@ func TestRunFailures(t *testing.T) {
 		{"two adapters differ only in case", map[string]string{"adapter": "LAN"},
 			&fake{adapters: []adapter{{Alias: "lan", Index: 1, Enabled: [2]bool{true, true}}, {Alias: "Lan", Index: 2, Enabled: [2]bool{true, true}}}}, "in different case", 0},
 		{"read fails", map[string]string{"adapter": "Ethernet"}, &fake{readErr: errors.New("list the network adapters: denied")}, "denied", 0},
-		{"missing tool", map[string]string{"adapter": "Ethernet"}, &fake{adapters: machine(), setErr: missing}, "powershell.exe is not on this machine", 1},
-		{"not administrator", map[string]string{"adapter": "Ethernet"}, &fake{adapters: machine(), setErr: errors.New("changing DNS servers needs an agent running as administrator")},
-			"needs an agent running as administrator", 1},
+		{"missing tool", map[string]string{"adapter": "Ethernet"}, &fake{adapters: machine(), readyErr: missing}, "powershell.exe is not on this machine", 0},
+		{"not administrator", map[string]string{"adapter": "Ethernet"}, &fake{adapters: machine(), readyErr: errors.New("changing DNS servers needs an agent running as administrator")},
+			"needs an agent running as administrator", 0},
+		{"set fails", map[string]string{"adapter": "Ethernet"}, &fake{adapters: machine(), setErr: errors.New("boom")}, "boom", 1},
 		{"Windows did not keep the servers", map[string]string{"adapter": "Ethernet", "servers": "8.8.8.8"}, &fake{adapters: machine(), ignore: true}, "read 10.0.0.53, 10.0.0.54, not 8.8.8.8", 1},
 	}
 	for _, tt := range tests {
@@ -161,12 +164,17 @@ func TestRunFailures(t *testing.T) {
 			for k, v := range tt.inputs {
 				t.Setenv("INPUT_"+task.EnvName(k), v)
 			}
-			err := run(&task.Run{}, tt.f)
+			r := &task.Run{}
+			err := run(r, tt.f)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err %v, want %q", err, tt.want)
 			}
 			if len(tt.f.calls) != tt.calls {
 				t.Errorf("calls %q, want %d", tt.f.calls, tt.calls)
+			}
+			// A failure before the first call, such as a missing administrator right, is no change.
+			if r.Changed != (tt.calls > 0) {
+				t.Errorf("changed %v with %d calls", r.Changed, len(tt.f.calls))
 			}
 		})
 	}

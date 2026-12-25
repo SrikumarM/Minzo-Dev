@@ -18,3 +18,4 @@ func (otherPager) SetAutomatic(bool) error           { return errWindowsOnly }
 func (otherPager) Create(string, int64, int64) error { return errWindowsOnly }
 func (otherPager) Update(string, int64, int64) error { return errWindowsOnly }
 func (otherPager) Remove(string) error               { return errWindowsOnly }
+func (otherPager) Ready() error                      { return errWindowsOnly }

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 4f9ed1b3-dc7b-4302-b848-3a8020b50af7
 name: WinInetProxy
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows Internet Options proxy
 description: Sets the Internet Options proxy of the account the agent runs as, for the LAN or one dial-up or VPN connection.
 category: Deploy

@@ -376,9 +376,10 @@ func TestOpenForWriteFails(t *testing.T) {
 	var out strings.Builder
 	task.Out = &out
 	defer func() { task.Out = io.Discard }()
-	err := run(&task.Run{}, f)
-	if err == nil || !strings.Contains(err.Error(), "needs an agent running as administrator") {
-		t.Fatalf("err %v", err)
+	r := &task.Run{}
+	err := run(r, f)
+	if err == nil || !strings.Contains(err.Error(), "needs an agent running as administrator") || r.Changed || len(f.calls) > 0 {
+		t.Fatalf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
 	}
 	if strings.Contains(out.String(), "setvariable") {
 		t.Errorf("a failed run set an output: %s", out.String())

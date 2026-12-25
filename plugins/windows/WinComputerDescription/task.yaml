@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: bfb42844-a968-40fd-8d8c-334c9c5e10cc
 name: WinComputerDescription
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows computer description
 description: Set the agent machine's description and its registered owner and organization.
 category: Deploy

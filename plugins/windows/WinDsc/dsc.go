@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // property is one resource setting. Type is string, bool, int or list; Value is then a string, a bool,
@@ -42,6 +43,8 @@ type result struct {
 // dsc runs Invoke-DscResource; Test only reads, Set changes the machine.
 type dsc interface {
 	Invoke(req request) (result, error)
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 var (
@@ -70,7 +73,7 @@ func run(r *task.Run, d dsc) error {
 		task.Log("The resource is in the desired state")
 	} else {
 		task.Log("The resource is not in the desired state")
-		err = r.Change("apply the DSC resource "+req.Resource, func() error {
+		err = ready.Change(r, "apply the DSC resource "+req.Resource, d.Ready, func() error {
 			req.Method = "Set"
 			res, err := d.Invoke(req)
 			restart = res.RebootRequired

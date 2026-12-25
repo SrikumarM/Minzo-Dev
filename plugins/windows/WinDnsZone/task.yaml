@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 50aad59d-c69f-42a0-b52e-44345abfb83a
 name: WinDnsZone
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows DNS zone
 description: Create, change or remove a zone on the DNS Server of the agent's machine, changing only the settings that differ.
 category: Deploy

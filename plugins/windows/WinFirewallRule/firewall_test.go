@@ -4,7 +4,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"testing"
@@ -13,10 +15,12 @@ import (
 )
 
 type fake struct {
-	rules []rule
-	calls []string
+	rules    []rule
+	calls    []string
+	readyErr error
 }
 
+func (f *fake) Ready() error                { return f.readyErr }
 func (f *fake) Find(string) ([]rule, error) { return f.rules, nil }
 func (f *fake) Create(p map[string]any) error {
 	f.calls = append(f.calls, "create "+show(p))
@@ -163,5 +167,23 @@ func TestRunErrors(t *testing.T) {
 				t.Errorf("err %v, want %q", err, want)
 			}
 		})
+	}
+}
+
+// TestNotReady: an agent that cannot make the change, such as one that is not an administrator, fails before
+// it, so the step reports no change; checkOnly still reports it.
+func TestNotReady(t *testing.T) {
+	task.Out = io.Discard
+	t.Setenv("INPUT_NAME", "Web")
+	notReady := errors.New("this change needs an agent running as administrator")
+	f := &fake{}
+	f.readyErr = notReady
+	r := &task.Run{}
+	if err := run(r, f); !errors.Is(err, notReady) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

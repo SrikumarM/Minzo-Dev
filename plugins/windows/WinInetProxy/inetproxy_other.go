@@ -16,3 +16,4 @@ func open() inet { return noInet{} }
 func (noInet) Connections() ([]string, error) { return nil, errWindowsOnly }
 func (noInet) Get(string) (setting, error)    { return setting{}, errWindowsOnly }
 func (noInet) Set(string, setting) error      { return errWindowsOnly }
+func (noInet) Ready() error                   { return errWindowsOnly }

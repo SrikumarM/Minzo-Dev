@@ -90,10 +90,14 @@ func (w winFeatures) Remove(names []string, o options) (bool, error) {
 	return w.change(script, names, o)
 }
 
-func (w winFeatures) change(script string, names []string, o options) (bool, error) {
+func (winFeatures) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		return false, errors.New("changing Windows features needs an agent running as administrator")
+		return errors.New("changing Windows features needs an agent running as administrator")
 	}
+	return nil
+}
+
+func (w winFeatures) change(script string, names []string, o options) (bool, error) {
 	flag := map[bool]string{true: "1", false: "0"}
 	out, err := powershell(script, "MZ_FEATURE_NAMES="+strings.Join(names, "\n"), "MZ_FEATURE_SUB="+flag[o.subFeatures],
 		"MZ_FEATURE_TOOLS="+flag[o.managementTools], "MZ_FEATURE_SOURCE="+o.source)

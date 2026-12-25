@@ -70,13 +70,17 @@ func (winHost) DomainJoined() (bool, string, error) {
 	return typ == windows.NetSetupDomainName, windows.UTF16PtrToString(name), nil
 }
 
-func (winHost) SetName(name string) error {
+func (winHost) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("renaming the computer needs an agent running as administrator")
 	}
 	if err := setComputerNameEx.Find(); err != nil {
 		return fmt.Errorf("SetComputerNameExW: %w", err)
 	}
+	return nil
+}
+
+func (winHost) SetName(name string) error {
 	p, err := windows.UTF16PtrFromString(name)
 	if err != nil {
 		return err

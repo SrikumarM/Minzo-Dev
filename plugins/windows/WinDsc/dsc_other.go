@@ -14,3 +14,4 @@ func open() dsc { return otherDsc{} }
 func (otherDsc) Invoke(request) (result, error) {
 	return result{}, errors.New("WinDsc runs on Windows agents only")
 }
+func (otherDsc) Ready() error { return errors.New("WinDsc runs on Windows agents only") }

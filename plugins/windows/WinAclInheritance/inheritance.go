@@ -123,8 +123,14 @@ func run(r *task.Run, o objects) error {
 			explicit = append(explicit, e)
 		}
 	}
+	// An empty access list shuts everyone out but the owner; refuse it rather than lock the path.
 	if len(explicit) == 0 {
-		task.Warning(fmt.Sprintf("The access list of %s will be empty, so only its owner can open it or change its access", path))
+		hint := fmt.Sprintf("set reorganize=true to keep the %d inherited entries as its own, or add explicit entries first", len(inherited))
+		if reorganize {
+			hint = "it inherits no entries to keep; add explicit entries first"
+		}
+		return fmt.Errorf("turning inheritance off for %s with the inputs state=absent and reorganize=%t would leave its access list "+
+			"with no entries, shutting everyone out; %s", path, reorganize, hint)
 	}
 	return r.Change(what, func() error { return o.SetDACL(path, explicit, true) })
 }

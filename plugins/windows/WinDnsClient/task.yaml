@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 4b7b6096-562d-47a7-83bd-15bee9a4e663
 name: WinDnsClient
-version: 1.0.1
+version: 1.0.2
 friendlyName: Windows DNS servers
 description: Set the DNS servers of a network adapter on the agent's machine, or give them back to DHCP, changing only the adapters whose list differs.
 category: Deploy

@@ -15,3 +15,4 @@ func open() server                                     { return otherServer{} }
 func (otherServer) Role() error                        { return errWindowsOnly }
 func (otherServer) Zone(string) (*zone, error)         { return nil, errWindowsOnly }
 func (otherServer) Apply(string, map[string]any) error { return errWindowsOnly }
+func (otherServer) Ready() error                       { return errWindowsOnly }

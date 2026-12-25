@@ -18,6 +18,7 @@ import (
 	"minzo.dev/plugins/internal/httpget"
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	precheck "minzo.dev/plugins/windows/internal/ready"
 	"minzo.dev/plugins/windows/internal/web"
 )
 
@@ -44,6 +45,9 @@ type machine interface {
 	Appx(file, fullName string) error // adds the package file, or removes the package fullName
 	Service(name string) (bool, error)
 	FileVersion(file string) (string, error)
+	// Ready fails when the agent cannot run an installer or uninstaller; it is checked before such a change, so a
+	// refused step reports none. An msix package needs no such check.
+	Ready() error
 }
 
 // fetcher downloads an https URL into a new folder under dir and returns the file's path.
@@ -200,12 +204,16 @@ func run(r *task.Run, m machine, fetch fetcher) error {
 		restart = restart || code == 3010
 		return nil
 	}
+	ready := m.Ready
+	if s.provider == "msix" {
+		ready = func() error { return nil }
+	}
 	switch {
 	case s.state == "present" && !installed:
 		if _, err := os.Stat(s.src); !s.isURL && err != nil {
 			return fmt.Errorf("the installer %s cannot be read: %w", s.src, err)
 		}
-		err = r.Change("install "+s.what()+" from "+shown, func() error {
+		err = precheck.Change(r, "install "+s.what()+" from "+shown, ready, func() error {
 			file := s.src
 			if s.isURL {
 				dir := os.Getenv("MZ_TEMP")
@@ -240,10 +248,10 @@ func run(r *task.Run, m machine, fetch fetcher) error {
 			return err
 		}
 		if s.provider == "msix" {
-			err = r.Change("remove the app package "+e.FullName, func() error { return m.Appx("", e.FullName) })
+			err = precheck.Change(r, "remove the app package "+e.FullName, ready, func() error { return m.Appx("", e.FullName) })
 			break
 		}
-		err = r.Change("remove "+s.what()+" with "+strings.Join(lines, " and "), func() error {
+		err = precheck.Change(r, "remove "+s.what()+" with "+strings.Join(lines, " and "), ready, func() error {
 			for _, l := range lines {
 				if err := exec(l); err != nil {
 					return err

@@ -16,13 +16,15 @@ import (
 
 // fake answers Find as the script does: the entries whose address or client matches.
 type fake struct {
-	entries []entry
-	roleErr error
-	reads   int
-	calls   []string
+	entries  []entry
+	roleErr  error
+	readyErr error
+	reads    int
+	calls    []string
 }
 
-func (f *fake) Role() error { return f.roleErr }
+func (f *fake) Role() error  { return f.roleErr }
+func (f *fake) Ready() error { return f.readyErr }
 func (f *fake) Find(ip, mac string) ([]entry, error) {
 	f.reads++
 	var out []entry
@@ -195,5 +197,22 @@ func TestMac(t *testing.T) {
 		if got := mac(bad); got != "" {
 			t.Errorf("mac(%q) = %q, want none", bad, got)
 		}
+	}
+}
+
+// TestNotAdmin: an agent that is not an administrator fails before the change, so the step reports none;
+// checkOnly still reports it.
+func TestNotAdmin(t *testing.T) {
+	task.Out = io.Discard
+	setInputs(t, map[string]string{"mac": pc1})
+	notAdmin := errors.New("changing DHCP leases and reservations needs an agent running as administrator")
+	f := &fake{entries: []entry{lease50}, readyErr: notAdmin}
+	r := &task.Run{}
+	if err := run(r, f); !errors.Is(err, notAdmin) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	precheck "minzo.dev/plugins/windows/internal/ready"
 )
 
 // maxFile caps the certificate file read; a pfx with a long chain is a few tens of KB.
@@ -363,12 +364,14 @@ func apply(r *task.Run, sys system, in inputs, thumb []byte, label string, cert 
 		return err
 	}
 	// Each change opens the store for writing only then, so a run with nothing to change needs read rights only.
+	// The open comes before the change counts, so a refused one reports no change.
 	change := func(what string, do func(store) error) error {
-		return r.Change(what, func() error {
-			w, err := sys.Open(in.location, in.name, true)
-			if err != nil {
-				return err
-			}
+		var w store
+		ready := func() (err error) {
+			w, err = sys.Open(in.location, in.name, true)
+			return err
+		}
+		return precheck.Change(r, what, ready, func() error {
 			defer w.Close()
 			return do(w)
 		})

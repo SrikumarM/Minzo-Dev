@@ -79,10 +79,14 @@ func (winPager) Update(name string, initial, maximum int64) error {
 
 func (winPager) Remove(name string) error { return change(removeScript, "MZ_PF_NAME="+name) }
 
-func change(script string, env ...string) error {
+func (winPager) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("changing the page file settings needs an agent running as administrator")
 	}
+	return nil
+}
+
+func change(script string, env ...string) error {
 	_, err := powershell(script, env...)
 	return err
 }

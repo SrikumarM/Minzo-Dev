@@ -13,6 +13,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // rule is a local firewall rule as the firewall reports it, with its settings as text, such as
@@ -29,6 +30,8 @@ type firewall interface {
 	Create(params map[string]any) error
 	Update(id string, params map[string]any) error
 	Remove(displayName string) error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 func run(r *task.Run, fw firewall) error {
@@ -57,7 +60,7 @@ func run(r *task.Run, fw firewall) error {
 		if len(have) == 0 {
 			return nil
 		}
-		return r.Change(fmt.Sprintf("remove the rule %s", name), func() error { return fw.Remove(name) })
+		return ready.Change(r, fmt.Sprintf("remove the rule %s", name), fw.Ready, func() error { return fw.Remove(name) })
 	}
 	have, err := fw.Find(name)
 	if err != nil {
@@ -67,7 +70,7 @@ func run(r *task.Run, fw firewall) error {
 	case 0:
 		task.Log("Rule %s: not found", name)
 		want["DisplayName"] = name
-		return r.Change("create the rule "+name, func() error { return fw.Create(want) })
+		return ready.Change(r, "create the rule "+name, fw.Ready, func() error { return fw.Create(want) })
 	case 1:
 	default:
 		return fmt.Errorf("%d local rules are named %s; this task manages one rule per name. Remove the extra ones, or run with state absent to remove them all", len(have), name)
@@ -89,7 +92,7 @@ func run(r *task.Run, fw firewall) error {
 		diffs = append(diffs, fmt.Sprintf("%s to %v", k, v))
 	}
 	sort.Strings(diffs)
-	return r.Change(fmt.Sprintf("set %s on the rule %s", strings.Join(diffs, ", "), name), func() error { return fw.Update(h.ID, set) })
+	return ready.Change(r, fmt.Sprintf("set %s on the rule %s", strings.Join(diffs, ", "), name), fw.Ready, func() error { return fw.Update(h.ID, set) })
 }
 
 // wanted reads the settings inputs as rule parameters; an optional input left empty is left out.

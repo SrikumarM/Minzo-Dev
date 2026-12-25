@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 3205b395-e778-4d8d-803b-5d49d2501c2e
 name: WinPowershell
-version: 1.0.2
+version: 1.0.3
 friendlyName: Windows PowerShell script with results
 description: Run a PowerShell script on the agent's machine that reports through an $mz object whether it changed anything, whether it failed, and a result for later steps.
 category: Deploy
@@ -27,7 +27,7 @@ inputs:
   - name: arguments
     type: multiLine
     label: PowerShell arguments
-    helpMarkDown: Optional. Extra arguments for the PowerShell program itself, one per line, such as -Sta. They are not the script's parameters. The task's own -Command, -EncodedCommand, -File, -NoExit, -NoProfile, -NoLogo, -NonInteractive, -ExecutionPolicy, -InputFormat and -OutputFormat cannot be given.
+    helpMarkDown: "Optional. Extra switches for the PowerShell program itself, one per line, such as -Sta; they are not the script's parameters. Only these are taken, by their full name (any case), as -Name or /Name: -Sta, -Mta, -WindowStyle and -ConfigurationName for both; -Version and -PSConsoleFile for Windows PowerShell 5.1 only; -Login, -SettingsFile, -WorkingDirectory, -CustomPipeName and -ConfigurationFile for PowerShell 7 only. A switch that takes a value gets it as -Name:value or on the next line. Any other line, such as a bare value, which PowerShell would run as the command, fails the step."
   - name: executable
     type: pickList
     label: PowerShell

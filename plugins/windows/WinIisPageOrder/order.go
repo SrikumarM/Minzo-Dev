@@ -9,6 +9,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // query names the default documents of one website or application, as the scripts take it.
@@ -40,6 +41,8 @@ type server interface {
 	Role() error
 	Read(q query) (*state, error)
 	Apply(q query, files []string) error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 func run(r *task.Run, s server) error {
@@ -67,7 +70,7 @@ func run(r *task.Run, s server) error {
 		if !slices.Equal(e.Files, st.Host.Files) {
 			return fmt.Errorf("the input pageOrder: a web.config of %s sets its own default documents, which override applicationHost.config; change them in that web.config", q.Location)
 		}
-		err := r.Change(fmt.Sprintf("set the default documents of %s to %s", q.Location, strings.Join(want, ", ")), func() error {
+		err := ready.Change(r, fmt.Sprintf("set the default documents of %s to %s", q.Location, strings.Join(want, ", ")), s.Ready, func() error {
 			if err := s.Apply(q, want); err != nil {
 				return err
 			}

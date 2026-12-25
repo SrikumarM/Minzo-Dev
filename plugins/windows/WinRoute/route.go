@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // route is one static IPv4 route as Windows keeps it across restarts.
@@ -32,7 +33,11 @@ type routes interface {
 	List() ([]route, error)
 	Add(route) error
 	Delete(route) error
+	// Ready fails when the agent cannot change the routes; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
+
+var errAdmin = errors.New("this change needs an agent running as administrator")
 
 // maxMetric is the largest metric route.exe takes.
 const maxMetric = 9999
@@ -58,7 +63,7 @@ func run(r *task.Run, open func() routes) error {
 			task.Log("No kept route to %s matches; nothing to remove", want.dest)
 		}
 		for _, x := range same {
-			if err := r.Change("remove the route to "+x.String(), func() error { return rt.Delete(x) }); err != nil {
+			if err := ready.Change(r, "remove the route to "+x.String(), rt.Ready, func() error { return rt.Delete(x) }); err != nil {
 				return err
 			}
 		}
@@ -70,11 +75,11 @@ func run(r *task.Run, open func() routes) error {
 	}
 	// Windows removes a route by destination and gateway, so every copy goes before the one wanted is added.
 	for _, x := range same {
-		if err := r.Change("remove the route to "+x.String()+", as its metric differs", func() error { return rt.Delete(x) }); err != nil {
+		if err := ready.Change(r, "remove the route to "+x.String()+", as its metric differs", rt.Ready, func() error { return rt.Delete(x) }); err != nil {
 			return err
 		}
 	}
-	return r.Change("add the route to "+want.String()+", kept across restarts", func() error { return rt.Add(want) })
+	return ready.Change(r, "add the route to "+want.String()+", kept across restarts", rt.Ready, func() error { return rt.Add(want) })
 }
 
 // inputs reads and checks every input before anything is read from the machine.

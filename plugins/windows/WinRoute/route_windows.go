@@ -24,8 +24,6 @@ import (
 // key, never from route.exe's output, which Windows translates.
 const keptKey = `SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes`
 
-var errAdmin = errors.New("this change needs an agent running as administrator")
-
 type winRoutes struct{}
 
 func open() routes { return winRoutes{} }
@@ -52,10 +50,14 @@ func (winRoutes) List() ([]route, error) {
 	return out, nil
 }
 
-func (w winRoutes) Add(rt route) error {
+func (winRoutes) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errAdmin
 	}
+	return nil
+}
+
+func (w winRoutes) Add(rt route) error {
 	// route add refuses a route already in use, so a copy that is not kept across restarts goes first.
 	routeExe(false, "delete", rt.dest.Addr().String(), "mask", rt.mask(), rt.gateway.String())
 	if err := routeExe(true, "-p", "add", rt.dest.Addr().String(), "mask", rt.mask(), rt.gateway.String(), "metric", strconv.Itoa(rt.metric)); err != nil {
@@ -72,9 +74,6 @@ func (w winRoutes) Add(rt route) error {
 }
 
 func (w winRoutes) Delete(rt route) error {
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		return errAdmin
-	}
 	// Its exit code is not trusted: it fails for a route that is kept but not in use. The key is checked instead.
 	routeExe(true, "delete", rt.dest.Addr().String(), "mask", rt.mask(), rt.gateway.String())
 	list, err := w.List()

@@ -9,6 +9,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // feature is one Windows feature as the machine reports it; Sub names its sub features, on Windows Server only.
@@ -30,6 +31,8 @@ type features interface {
 	Read() ([]feature, error)
 	Install(names []string, o options) (restart bool, err error)
 	Remove(names []string, o options) (restart bool, err error)
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 func run(r *task.Run, open func() (features, error)) error {
@@ -86,7 +89,7 @@ func run(r *task.Run, open func() (features, error)) error {
 	restart := false
 	if len(todo) > 0 {
 		verb := map[bool]map[string]string{true: {"present": "install", "absent": "remove"}, false: {"present": "enable", "absent": "disable"}}[f.Server()][state]
-		err = r.Change(verb+" "+strings.Join(todo, ", "), func() (err error) {
+		err = ready.Change(r, verb+" "+strings.Join(todo, ", "), f.Ready, func() (err error) {
 			if state == "present" {
 				restart, err = f.Install(todo, o)
 			} else {

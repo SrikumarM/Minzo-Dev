@@ -12,6 +12,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // ace is one access entry of a share: Type Allow or Deny, Right Full, Change, Read or Custom.
@@ -37,6 +38,8 @@ type shares interface {
 	Set(name, scope string, params map[string]any) error
 	Access(name, scope, op, sid, right string) error
 	Remove(name, scope string) error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 // scopeName is a server name a share can be scoped to, as a cluster role or an alias gives it.
@@ -106,7 +109,7 @@ func run(r *task.Run, s shares) error {
 		if have.Special {
 			return special(name)
 		}
-		return r.Change("remove the share "+name, func() error { return s.Remove(name, scope) })
+		return ready.Change(r, "remove the share "+name, s.Ready, func() error { return s.Remove(name, scope) })
 	}
 
 	if path == "" {
@@ -159,7 +162,7 @@ func run(r *task.Run, s shares) error {
 		return special(name)
 	}
 	for _, st := range steps {
-		if err := r.Change(st.what, st.apply); err != nil {
+		if err := ready.Change(r, st.what, s.Ready, st.apply); err != nil {
 			return err
 		}
 	}

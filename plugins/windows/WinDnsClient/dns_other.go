@@ -14,3 +14,4 @@ var errWindowsOnly = errors.New("WinDnsClient runs on Windows agents only")
 func open() dnsClient                                { return otherDNS{} }
 func (otherDNS) Adapters() ([]adapter, error)        { return nil, errWindowsOnly }
 func (otherDNS) Set(adapter, family, []string) error { return errWindowsOnly }
+func (otherDNS) Ready() error                        { return errWindowsOnly }

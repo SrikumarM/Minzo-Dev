@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: d78d1734-ec69-41c0-8889-73c1ec62d914
 name: WinRoute
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows static route
 description: Adds a static IPv4 route that is kept across restarts, or removes it.
 category: Deploy

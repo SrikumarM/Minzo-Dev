@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 1fee2c63-3407-4cc0-ba16-bbb7c7bba24a
 name: WinPackage
-version: 1.1.1
+version: 1.1.2
 friendlyName: Windows package
 description: Install or remove an MSI, MSP, EXE or MSIX package on the agent's machine, only when it is not already in the wanted state.
 category: Deploy

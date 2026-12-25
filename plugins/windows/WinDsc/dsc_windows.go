@@ -48,11 +48,15 @@ type winDsc struct{}
 
 func open() dsc { return winDsc{} }
 
+func (winDsc) Ready() error {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		return errors.New("applying a DSC resource needs an agent running as administrator")
+	}
+	return nil
+}
+
 func (winDsc) Invoke(req request) (result, error) {
 	elevated := windows.GetCurrentProcessToken().IsElevated()
-	if req.Method == "Set" && !elevated {
-		return result{}, errors.New("applying a DSC resource needs an agent running as administrator")
-	}
 	b, err := encode(req)
 	if err != nil {
 		return result{}, err

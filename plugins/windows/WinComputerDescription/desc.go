@@ -8,6 +8,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // field is one of the three texts this task sets: its input name and what the log calls it.
@@ -23,6 +24,8 @@ var fields = []field{
 type machine interface {
 	Get(input string) (string, error)
 	Set(input, value string) error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 type opener func() (machine, error)
@@ -64,7 +67,7 @@ func run(r *task.Run, open opener) error {
 			task.Log("%s is already %q", f.what, v)
 			continue
 		}
-		if err := r.Change(fmt.Sprintf("set %s from %q to %q", f.what, cur, v), func() error { return m.Set(f.input, v) }); err != nil {
+		if err := ready.Change(r, fmt.Sprintf("set %s from %q to %q", f.what, cur, v), m.Ready, func() error { return m.Set(f.input, v) }); err != nil {
 			return err
 		}
 	}

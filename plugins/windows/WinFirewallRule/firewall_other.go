@@ -16,3 +16,4 @@ func (otherFirewall) Find(string) ([]rule, error)         { return nil, errWindo
 func (otherFirewall) Create(map[string]any) error         { return errWindowsOnly }
 func (otherFirewall) Update(string, map[string]any) error { return errWindowsOnly }
 func (otherFirewall) Remove(string) error                 { return errWindowsOnly }
+func (otherFirewall) Ready() error                        { return errWindowsOnly }

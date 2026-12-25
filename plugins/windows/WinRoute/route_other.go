@@ -16,3 +16,4 @@ func open() routes { return noRoutes{} }
 func (noRoutes) List() ([]route, error) { return nil, errWindowsOnly }
 func (noRoutes) Add(route) error        { return errWindowsOnly }
 func (noRoutes) Delete(route) error     { return errWindowsOnly }
+func (noRoutes) Ready() error           { return errWindowsOnly }

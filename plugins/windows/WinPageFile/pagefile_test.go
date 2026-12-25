@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -20,10 +21,12 @@ type fake struct {
 	afterOff []pageFile
 	fixed    map[string]bool
 	readErr  error
+	readyErr error
 	calls    []string
 	reads    int
 }
 
+func (f *fake) Ready() error { return f.readyErr }
 func (f *fake) Read() (settings, error) {
 	f.reads++
 	return settings{Automatic: f.st.Automatic, Files: slices.Clone(f.st.Files)}, f.readErr
@@ -197,5 +200,23 @@ func TestNoReadBeforeChecks(t *testing.T) {
 	f := &fake{fixed: fixedCD}
 	if err := run(&task.Run{}, f); err == nil || f.reads > 0 {
 		t.Errorf("err %v, reads %d", err, f.reads)
+	}
+}
+
+// TestNotReady: an agent that cannot make the change, such as one that is not an administrator, fails before
+// it, so the step reports no change; checkOnly still reports it.
+func TestNotReady(t *testing.T) {
+	task.Out = io.Discard
+	setInputs(t, map[string]string{"drive": "C", "initialSize": "1024", "maximumSize": "2048"})
+	notReady := errors.New("this change needs an agent running as administrator")
+	f := &fake{fixed: fixedCD}
+	f.readyErr = notReady
+	r := &task.Run{}
+	if err := run(r, f); !errors.Is(err, notReady) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

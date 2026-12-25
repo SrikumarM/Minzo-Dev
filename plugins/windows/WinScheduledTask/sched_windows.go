@@ -127,9 +127,6 @@ func (winScheduler) Get(folder, name string) (*current, error) {
 }
 
 func (winScheduler) Save(folder, name string, create bool, c change, password string) error {
-	if err := admin(); err != nil {
-		return err
-	}
 	b, err := json.Marshal(c)
 	if err != nil {
 		return err
@@ -144,14 +141,11 @@ func (winScheduler) Save(folder, name string, create bool, c change, password st
 }
 
 func (winScheduler) Remove(folder, name string) error {
-	if err := admin(); err != nil {
-		return err
-	}
 	_, err := powershell(removeScript, "MZ_ST_FOLDER="+folder, "MZ_ST_NAME="+name)
 	return err
 }
 
-func admin() error {
+func (winScheduler) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("changing scheduled tasks needs an agent running as administrator")
 	}

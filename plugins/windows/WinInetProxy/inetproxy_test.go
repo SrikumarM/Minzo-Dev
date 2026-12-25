@@ -18,6 +18,7 @@ type fake struct {
 	conns                   []string
 	vals                    map[string]setting
 	connErr, getErr, setErr error
+	ready                   error
 	calls                   []string
 }
 
@@ -31,7 +32,8 @@ func (f *fake) Set(conn string, s setting) error {
 	f.vals[conn] = s
 	return nil
 }
-func (f *fake) open() inet { return f }
+func (f *fake) Ready() error { return f.ready }
+func (f *fake) open() inet   { return f }
 
 func TestRun(t *testing.T) {
 	named := setting{false, "", "proxy.example.com:8080", "<local>"}
@@ -104,6 +106,16 @@ func TestErrors(t *testing.T) {
 	r := &task.Run{}
 	if err := run(r, f.open); !errors.Is(err, boom) || !strings.Contains(err.Error(), "LAN settings") || !r.Changed {
 		t.Errorf("set error: %v, changed %v", err, r.Changed)
+	}
+	// A Windows that cannot set the proxy fails before the change, so the step reports none; checkOnly still does.
+	f = &fake{ready: boom, vals: map[string]setting{}}
+	r = &task.Run{}
+	if err := run(r, f.open); !errors.Is(err, boom) || !strings.Contains(err.Error(), "LAN settings") || r.Changed || len(f.calls) > 0 {
+		t.Errorf("not ready: %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f.open); err != nil || !r.Changed {
+		t.Errorf("not ready, checkOnly: %v, changed %v", err, r.Changed)
 	}
 	t.Setenv("INPUT_CONNECTION", "Home")
 	for _, f := range []*fake{{conns: []string{"Work VPN"}, vals: map[string]setting{}}, {connErr: boom, vals: map[string]setting{}}} {

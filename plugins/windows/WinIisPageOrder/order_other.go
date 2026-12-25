@@ -15,3 +15,4 @@ func open() server                              { return otherServer{} }
 func (otherServer) Role() error                 { return errWindowsOnly }
 func (otherServer) Read(query) (*state, error)  { return nil, errWindowsOnly }
 func (otherServer) Apply(query, []string) error { return errWindowsOnly }
+func (otherServer) Ready() error                { return errWindowsOnly }

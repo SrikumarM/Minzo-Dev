@@ -14,10 +14,11 @@ import (
 
 // fake keeps the three texts in memory.
 type fake struct {
-	vals   map[string]string
-	getErr error
-	setErr error
-	calls  []string
+	vals     map[string]string
+	getErr   error
+	setErr   error
+	readyErr error
+	calls    []string
 }
 
 func (f *fake) Get(input string) (string, error) { return f.vals[input], f.getErr }
@@ -29,6 +30,7 @@ func (f *fake) Set(input, v string) error {
 	f.vals[input] = v
 	return nil
 }
+func (f *fake) Ready() error           { return f.readyErr }
 func (f *fake) open() (machine, error) { return f, nil }
 
 func newFake() *fake {
@@ -101,5 +103,23 @@ func TestErrors(t *testing.T) {
 	}
 	if err := run(&task.Run{}, func() (machine, error) { return nil, boom }); !errors.Is(err, boom) {
 		t.Errorf("open error: %v", err)
+	}
+}
+
+// TestNotReady: an agent that cannot make the change, such as one that is not an administrator, fails before
+// it, so the step reports no change; checkOnly still reports it.
+func TestNotReady(t *testing.T) {
+	task.Out = io.Discard
+	t.Setenv("INPUT_DESCRIPTION", "new")
+	notReady := errors.New("this change needs an agent running as administrator")
+	f := newFake()
+	f.readyErr = notReady
+	r := &task.Run{}
+	if err := run(r, f.open); !errors.Is(err, notReady) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f.open); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

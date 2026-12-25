@@ -12,6 +12,7 @@ import (
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
 	"minzo.dev/plugins/windows/internal/proxylist"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // setting is the proxy part of Internet Options for one connection. An empty autoConfigURL or proxy is
@@ -45,6 +46,8 @@ type inet interface {
 	Connections() ([]string, error)
 	Get(conn string) (setting, error)
 	Set(conn string, s setting) error
+	// Ready fails when this Windows cannot set the proxy; it is checked before the change, so a refused step reports none.
+	Ready() error
 }
 
 // maxConnection is the longest connection name Windows takes.
@@ -109,7 +112,7 @@ func run(r *task.Run, open func() inet) error {
 		task.Log("The proxy of %s is already %s", where, want)
 		return nil
 	}
-	return r.Change(fmt.Sprintf("set the proxy of %s from %s to %s", where, cur, want), func() error { return in.Set(conn, want) })
+	return ready.Change(r, fmt.Sprintf("set the proxy of %s from %s to %s", where, cur, want), in.Ready, func() error { return in.Set(conn, want) })
 }
 
 // configURL checks the setup script URL: http or https with a host, or file; no spaces or credentials.

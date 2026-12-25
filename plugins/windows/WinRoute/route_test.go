@@ -19,6 +19,7 @@ import (
 type fake struct {
 	kept                    []route
 	listErr, addErr, delErr error
+	ready                   error
 	calls                   []string
 }
 
@@ -39,6 +40,7 @@ func (f *fake) Delete(r route) error {
 	f.kept = slices.DeleteFunc(f.kept, func(x route) bool { return x.dest == r.dest && x.gateway == r.gateway })
 	return nil
 }
+func (f *fake) Ready() error { return f.ready }
 func (f *fake) open() routes { return f }
 
 func mk(dest, gw string, metric int) route {
@@ -126,6 +128,17 @@ func TestErrors(t *testing.T) {
 	r := &task.Run{}
 	if err := run(r, f.open); err == nil || !strings.Contains(err.Error(), "administrator") || !strings.Contains(err.Error(), "10.20.0.0/16") || !r.Changed {
 		t.Errorf("add error: %v, changed %v", err, r.Changed)
+	}
+	// An agent that is not an administrator fails before the first change, a removal here, so the step reports
+	// none; checkOnly still does.
+	f = &fake{kept: []route{mk("10.20.0.0/16", "192.168.1.1", 4)}, ready: errAdmin}
+	r = &task.Run{}
+	if err := run(r, f.open); !errors.Is(err, errAdmin) || !strings.Contains(err.Error(), "10.20.0.0/16") || r.Changed || len(f.calls) > 0 {
+		t.Errorf("not admin: %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f.open); err != nil || !r.Changed {
+		t.Errorf("not admin, checkOnly: %v, changed %v", err, r.Changed)
 	}
 	// A failed removal stops the run before the new route is added.
 	f = &fake{kept: []route{mk("10.20.0.0/16", "192.168.1.1", 4)}, delErr: boom}

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 64ab12da-a0af-46d5-8a33-1056cb1b359b
 name: WinDhcpLease
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows DHCP lease or reservation
 description: Turn an IPv4 lease of the DHCP Server on the agent's machine into a reservation, or create, change, release or remove a lease or reservation.
 category: Deploy

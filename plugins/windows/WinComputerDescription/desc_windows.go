@@ -46,10 +46,14 @@ func (winMachine) Get(input string) (string, error) {
 	return v, nil
 }
 
-func (winMachine) Set(input, value string) error {
+func (winMachine) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("this change needs an agent running as administrator")
 	}
+	return nil
+}
+
+func (winMachine) Set(input, value string) error {
 	p := places[input]
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, p.key, registry.SET_VALUE|registry.WOW64_64KEY)
 	if err != nil {

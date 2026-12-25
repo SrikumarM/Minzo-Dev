@@ -13,13 +13,15 @@ import (
 )
 
 type fake struct {
-	recs    []record
-	roleErr error
-	sets    []rrset // the record sets read
-	calls   []string
+	recs     []record
+	roleErr  error
+	readyErr error
+	sets     []rrset // the record sets read
+	calls    []string
 }
 
-func (f *fake) Role() error { return f.roleErr }
+func (f *fake) Role() error  { return f.roleErr }
+func (f *fake) Ready() error { return f.readyErr }
 func (f *fake) Records(s rrset) ([]record, error) {
 	f.sets = append(f.sets, s)
 	return f.recs, nil
@@ -177,5 +179,22 @@ func TestScripts(t *testing.T) {
 		if strings.Contains(s, "$env:") || strings.Contains(s, "Invoke-Expression") {
 			t.Errorf("a script reads the environment or runs text as code:\n%s", s)
 		}
+	}
+}
+
+// TestNotAdmin: an agent that is not an administrator fails before the change, so the step reports none;
+// checkOnly still reports it.
+func TestNotAdmin(t *testing.T) {
+	task.Out = io.Discard
+	setInputs(t, map[string]string{"zone": "corp.test", "name": "www", "type": "A", "value": "10.0.0.5"})
+	notAdmin := errors.New("changing DNS records needs an agent running as administrator")
+	f := &fake{readyErr: notAdmin}
+	r := &task.Run{}
+	if err := run(r, f); !errors.Is(err, notAdmin) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

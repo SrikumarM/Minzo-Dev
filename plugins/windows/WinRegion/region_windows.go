@@ -136,10 +136,9 @@ func (winMachine) SystemLocale() (string, string, error) {
 	return next, now, nil
 }
 
+func (winMachine) Elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
 func (winMachine) SetSystemLocale(name string) error {
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		return errors.New("changing the system locale needs an agent running as administrator")
-	}
 	return winps.Run(winps.Script{Code: setSystemLocaleScript, Module: "International"}, map[string]string{"name": name}, nil)
 }
 
@@ -275,9 +274,6 @@ func (winMachine) ProfileDiffs() ([]string, error) {
 }
 
 func (winMachine) CopyToProfiles() error {
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		return errors.New("copying the regional settings needs an agent running as administrator")
-	}
 	return eachProfile(func(_, prefix string) error {
 		for _, sub := range copied {
 			src, err := readTree(registry.CURRENT_USER, sub)

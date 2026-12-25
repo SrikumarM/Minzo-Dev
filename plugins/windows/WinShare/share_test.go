@@ -16,11 +16,13 @@ import (
 // fake holds shares and knows the accounts alice, bob and carol, by any case and with .\ or PC\ in front,
 // and Everyone. Find and Resolve are reads; every other call is recorded as a change.
 type fake struct {
-	shares  []share
-	calls   []string
-	findErr error
+	shares   []share
+	calls    []string
+	findErr  error
+	readyErr error
 }
 
+func (f *fake) Ready() error                 { return f.readyErr }
 func (f *fake) Find(string) ([]share, error) { return f.shares, f.findErr }
 func (f *fake) Resolve(a string) (member, error) {
 	if i := strings.LastIndex(a, `\`); i >= 0 {
@@ -225,5 +227,24 @@ func TestSecondRun(t *testing.T) {
 	r := &task.Run{}
 	if err := run(r, f); err != nil || r.Changed || len(f.calls) > 0 {
 		t.Errorf("second run: err %v changed %v calls %q", err, r.Changed, f.calls)
+	}
+}
+
+// TestNotReady: an agent that cannot make the change, such as one that is not an administrator, fails before
+// it, so the step reports no change; checkOnly still reports it.
+func TestNotReady(t *testing.T) {
+	task.Out = io.Discard
+	t.Setenv("INPUT_NAME", "Builds")
+	t.Setenv("INPUT_PATH", t.TempDir())
+	notReady := errors.New("this change needs an agent running as administrator")
+	f := &fake{}
+	f.readyErr = notReady
+	r := &task.Run{}
+	if err := run(r, f); !errors.Is(err, notReady) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

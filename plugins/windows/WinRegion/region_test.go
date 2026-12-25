@@ -22,6 +22,7 @@ type fake struct {
 	noRights       bool
 	readErr        error
 	writeErr       error
+	notAdmin       bool
 	calls          []string
 }
 
@@ -73,6 +74,7 @@ func (f *fake) CopyToProfiles() error {
 	f.profilesDiffer = false
 	return nil
 }
+func (f *fake) Elevated() bool         { return !f.notAdmin }
 func (f *fake) open() (machine, error) { return f, nil }
 
 func newFake() *fake { return &fake{geo: 242, format: "en-GB", next: "en-GB", now: "en-GB"} }
@@ -198,5 +200,38 @@ func TestDiffValues(t *testing.T) {
 	}
 	if got := diffValues(src, src); got != nil {
 		t.Errorf("same trees differ: %q", got)
+	}
+}
+
+// TestNotAdmin: the system locale and the copy to the other profiles need an administrator; without one the
+// step fails before that change, reporting no change, while checkOnly reports it. The agent account's own
+// settings need none.
+func TestNotAdmin(t *testing.T) {
+	task.Out = io.Discard
+	for _, tt := range []struct {
+		inputs map[string]string
+		want   error
+	}{
+		{map[string]string{"unicodeLanguage": "ja-JP"}, errLocaleAdmin},
+		{map[string]string{"copySettings": "true"}, errCopyAdmin},
+	} {
+		setInputs(t, map[string]string{"location": "", "format": "", "unicodeLanguage": "", "copySettings": ""})
+		setInputs(t, tt.inputs)
+		f := newFake()
+		f.notAdmin, f.profilesDiffer = true, true
+		r := &task.Run{}
+		if err := run(r, f.open); !errors.Is(err, tt.want) || r.Changed || len(f.calls) > 0 {
+			t.Errorf("%v: err %v, changed %v, calls %q", tt.inputs, err, r.Changed, f.calls)
+		}
+		r = &task.Run{CheckOnly: true}
+		if err := run(r, f.open); err != nil || !r.Changed {
+			t.Errorf("%v checkOnly: err %v, changed %v", tt.inputs, err, r.Changed)
+		}
+	}
+	setInputs(t, map[string]string{"location": "12", "format": "en-AU", "unicodeLanguage": "", "copySettings": ""})
+	f := newFake()
+	f.notAdmin = true
+	if err := run(&task.Run{}, f.open); err != nil || strings.Join(f.calls, "|") != "geo|format en-AU" {
+		t.Errorf("own settings: err %v, calls %q", err, f.calls)
 	}
 }

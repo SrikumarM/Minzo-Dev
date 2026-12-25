@@ -33,9 +33,13 @@ func (winServer) Find(ip, mac string) ([]entry, error) {
 	return found, nil
 }
 
-func (winServer) Apply(cmdlet string, args map[string]any) error {
+func (winServer) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("changing DHCP leases and reservations needs an agent running as administrator")
 	}
+	return nil
+}
+
+func (winServer) Apply(cmdlet string, args map[string]any) error {
 	return winps.Run(script(applyScript), map[string]any{"cmdlet": cmdlet, "args": args}, nil)
 }

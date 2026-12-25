@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"minzo.dev/plugins/internal/task"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // maxSize is the largest page file Windows accepts on x64, 16 TiB, in MiB.
@@ -35,6 +36,8 @@ type pager interface {
 	Create(name string, initial, maximum int64) error
 	Update(name string, initial, maximum int64) error
 	Remove(name string) error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 // want is the inputs, checked.
@@ -86,7 +89,7 @@ func apply(r *task.Run, p pager, w want, st settings) error {
 		if st.Automatic {
 			return nil
 		}
-		return r.Change("turn on automatic page file management for all drives", func() error { return p.SetAutomatic(true) })
+		return ready.Change(r, "turn on automatic page file management for all drives", p.Ready, func() error { return p.SetAutomatic(true) })
 	}
 	if st.Automatic {
 		if w.absent && !w.automaticSet {
@@ -94,7 +97,7 @@ func apply(r *task.Run, p pager, w want, st settings) error {
 			return nil
 		}
 		task.Log("A drive's own page file setting needs automatic management turned off; it is on, so this run turns it off")
-		if err := r.Change("turn off automatic page file management", func() error { return p.SetAutomatic(false) }); err != nil {
+		if err := ready.Change(r, "turn off automatic page file management", p.Ready, func() error { return p.SetAutomatic(false) }); err != nil {
 			return err
 		}
 		if r.CheckOnly {
@@ -130,17 +133,17 @@ func apply(r *task.Run, p pager, w want, st settings) error {
 		if len(st.Files) == 1 {
 			task.Warning(fmt.Sprintf("%s is the only page file; after the restart Windows runs without one", cur[0].Name))
 		}
-		return r.Change("remove the page file setting "+cur[0].Name, func() error { return p.Remove(cur[0].Name) })
+		return ready.Change(r, "remove the page file setting "+cur[0].Name, p.Ready, func() error { return p.Remove(cur[0].Name) })
 	}
 	if len(cur) == 0 {
 		name := w.drive + `\pagefile.sys`
-		return r.Change(fmt.Sprintf("create the page file %s with %s", name, size(w.initial, w.maximum)), func() error { return p.Create(name, w.initial, w.maximum) })
+		return ready.Change(r, fmt.Sprintf("create the page file %s with %s", name, size(w.initial, w.maximum)), p.Ready, func() error { return p.Create(name, w.initial, w.maximum) })
 	}
 	f := cur[0]
 	if !w.sizes || f.InitialSize == w.initial && f.MaximumSize == w.maximum {
 		return nil
 	}
-	return r.Change(fmt.Sprintf("set the page file %s from %s to %s", f.Name, size(f.InitialSize, f.MaximumSize), size(w.initial, w.maximum)),
+	return ready.Change(r, fmt.Sprintf("set the page file %s from %s to %s", f.Name, size(f.InitialSize, f.MaximumSize), size(w.initial, w.maximum)), p.Ready,
 		func() error { return p.Update(f.Name, w.initial, w.maximum) })
 }
 

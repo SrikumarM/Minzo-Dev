@@ -11,6 +11,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // query names one authentication section of one website or application, as the scripts take it.
@@ -57,6 +58,8 @@ type server interface {
 	Role() error
 	Read(q query) (*state, error)
 	Apply(q query, c change) error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 // method is one authType: its section name and the module and role service it needs.
@@ -104,7 +107,7 @@ func run(r *task.Run, s server) error {
 	}
 	final := *st.Effective
 	if what != "" {
-		err = r.Change(what, func() error {
+		err = ready.Change(r, what, s.Ready, func() error {
 			if err := s.Apply(in.q, c); err != nil {
 				return err
 			}

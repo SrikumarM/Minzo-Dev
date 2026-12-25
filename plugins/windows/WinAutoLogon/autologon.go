@@ -13,6 +13,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // Names of the Winlogon registry values this task reads and writes.
@@ -41,6 +42,8 @@ type winlogon interface {
 	DeleteSecret() error
 	// ComputerName is this machine's NetBIOS name, which Winlogon writes as a local account's domain.
 	ComputerName() (string, error)
+	// Ready fails when the agent cannot change automatic logon; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 type opener func() (winlogon, error)
@@ -150,13 +153,13 @@ func run(r *task.Run, open opener) error {
 		if v, ok := cur[name]; ok && (v == value || name == vDomain && strings.EqualFold(v, value)) {
 			return nil
 		}
-		return r.Change(fmt.Sprintf("set the Winlogon value %s to %s", name, value), func() error { return w.SetString(name, value) })
+		return ready.Change(r, fmt.Sprintf("set the Winlogon value %s to %s", name, value), w.Ready, func() error { return w.SetString(name, value) })
 	}
 	del := func(name, what string) error {
 		if _, ok := cur[name]; !ok {
 			return nil
 		}
-		return r.Change(what, func() error { return w.Delete(name) })
+		return ready.Change(r, what, w.Ready, func() error { return w.Delete(name) })
 	}
 
 	if s.present {
@@ -190,9 +193,9 @@ func run(r *task.Run, open opener) error {
 			// Even an administrator may be refused the read; the store is then still tried.
 			task.Log("The stored auto logon password cannot be read here, so it is written without comparing")
 			if s.present {
-				err = r.Change("store the auto logon password as an LSA secret", func() error { return w.SetSecret(s.password) })
+				err = ready.Change(r, "store the auto logon password as an LSA secret", w.Ready, func() error { return w.SetSecret(s.password) })
 			} else {
-				err = r.Change("delete the stored auto logon password", w.DeleteSecret)
+				err = ready.Change(r, "delete the stored auto logon password", w.Ready, w.DeleteSecret)
 			}
 			if err != nil {
 				return err
@@ -200,11 +203,11 @@ func run(r *task.Run, open opener) error {
 		case err != nil:
 			return err
 		case s.present && pwd != s.password:
-			if err := r.Change("store the auto logon password as an LSA secret", func() error { return w.SetSecret(s.password) }); err != nil {
+			if err := ready.Change(r, "store the auto logon password as an LSA secret", w.Ready, func() error { return w.SetSecret(s.password) }); err != nil {
 				return err
 			}
 		case !s.present && exists:
-			if err := r.Change("delete the stored auto logon password", w.DeleteSecret); err != nil {
+			if err := ready.Change(r, "delete the stored auto logon password", w.Ready, w.DeleteSecret); err != nil {
 				return err
 			}
 		}
@@ -217,7 +220,7 @@ func run(r *task.Run, open opener) error {
 			return err
 		}
 		if v, ok := cur[vAuto]; ok && v != "0" {
-			return r.Change("turn automatic logon off", func() error { return w.SetString(vAuto, "0") })
+			return ready.Change(r, "turn automatic logon off", w.Ready, func() error { return w.SetString(vAuto, "0") })
 		}
 		return nil
 	}
@@ -225,7 +228,7 @@ func run(r *task.Run, open opener) error {
 	case s.countGiven && s.count == 0:
 		err = del(vCount, "remove the auto logon count limit")
 	case s.countGiven && cur[vCount] != strconv.Itoa(s.count):
-		err = r.Change(fmt.Sprintf("set the auto logon count to %d", s.count), func() error { return w.SetCount(uint32(s.count)) })
+		err = ready.Change(r, fmt.Sprintf("set the auto logon count to %d", s.count), w.Ready, func() error { return w.SetCount(uint32(s.count)) })
 	}
 	if err != nil {
 		return err

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 057decb5-e72f-4d9d-8855-9b2b03c5c762
 name: WinRegion
-version: 1.0.0
+version: 1.0.1
 friendlyName: Windows region and language
 description: Set the home location, regional format and system locale, and copy them to the welcome screen and new user profiles.
 category: Deploy

@@ -40,10 +40,14 @@ func (winServer) Read(q query) (*state, error) {
 	return st, nil
 }
 
-func (winServer) Apply(q query, files []string) error {
+func (winServer) Ready() error {
 	if !elevated() {
 		return errors.New("changing the IIS configuration needs an agent running as administrator")
 	}
+	return nil
+}
+
+func (winServer) Apply(q query, files []string) error {
 	return winps.Run(script(applyScript), struct {
 		query
 		Files []string `json:"files"`

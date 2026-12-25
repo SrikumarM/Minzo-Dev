@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -11,13 +13,15 @@ import (
 )
 
 type fake struct {
-	server  bool
-	list    []feature
-	restart bool
-	calls   []string
-	opts    options
+	server   bool
+	list     []feature
+	restart  bool
+	calls    []string
+	opts     options
+	readyErr error
 }
 
+func (f *fake) Ready() error             { return f.readyErr }
 func (f *fake) Server() bool             { return f.server }
 func (f *fake) Read() ([]feature, error) { return f.list, nil }
 func (f *fake) Install(n []string, o options) (bool, error) {
@@ -102,5 +106,23 @@ func TestRunErrors(t *testing.T) {
 				t.Errorf("err %v, want %q", err, want)
 			}
 		})
+	}
+}
+
+// TestNotReady: an agent that cannot make the change, such as one that is not an administrator, fails before
+// it, so the step reports no change; checkOnly still reports it.
+func TestNotReady(t *testing.T) {
+	task.Out = io.Discard
+	t.Setenv("INPUT_NAMES", "telnet-client")
+	notReady := errors.New("this change needs an agent running as administrator")
+	f := &fake{server: true, list: serverList}
+	f.readyErr = notReady
+	r := &task.Run{}
+	if err := run(r, func() (features, error) { return f, nil }); !errors.Is(err, notReady) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, func() (features, error) { return f, nil }); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

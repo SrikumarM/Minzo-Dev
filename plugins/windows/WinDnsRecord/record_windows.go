@@ -53,9 +53,13 @@ func (winServer) SetTTL(s rrset, keys []string, ttl int) error {
 	return change(ttlScript, params(s, map[string]any{"keys": keys, "ttl": ttl}))
 }
 
-func change(code string, p map[string]any) error {
+func (winServer) Ready() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("changing DNS records needs an agent running as administrator")
 	}
+	return nil
+}
+
+func change(code string, p map[string]any) error {
 	return winps.Run(script(code), p, nil)
 }

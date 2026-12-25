@@ -18,3 +18,4 @@ func (otherShares) Create(map[string]any) error                         { return
 func (otherShares) Set(string, string, map[string]any) error            { return errWindowsOnly }
 func (otherShares) Access(string, string, string, string, string) error { return errWindowsOnly }
 func (otherShares) Remove(string, string) error                         { return errWindowsOnly }
+func (otherShares) Ready() error                                        { return errWindowsOnly }

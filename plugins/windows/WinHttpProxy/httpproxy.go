@@ -8,6 +8,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/proxylist"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // setting is a WinHTTP proxy setting; proxy "" means direct access, which has no bypass list.
@@ -29,7 +30,11 @@ type winhttp interface {
 	// IE reads the fixed proxy of the Internet Options of the account the agent runs as.
 	IE() (setting, error)
 	Set(setting) error
+	// Ready fails when the agent cannot set the proxy; it is checked before the change, so a refused step reports none.
+	Ready() error
 }
+
+var errAdmin = errors.New("this change needs an agent running as administrator")
 
 func run(r *task.Run, open func() winhttp) error {
 	source, err := task.Choice("source", "ie")
@@ -66,5 +71,5 @@ func run(r *task.Run, open func() winhttp) error {
 		task.Log("The WinHTTP proxy is already %s", want)
 		return nil
 	}
-	return r.Change(fmt.Sprintf("set the WinHTTP proxy from %s to %s", cur, want), func() error { return w.Set(want) })
+	return ready.Change(r, fmt.Sprintf("set the WinHTTP proxy from %s to %s", cur, want), w.Ready, func() error { return w.Set(want) })
 }

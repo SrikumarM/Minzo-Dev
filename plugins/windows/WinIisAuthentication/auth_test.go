@@ -15,15 +15,17 @@ import (
 // fake is IIS with one site, Default Web Site, holding the application shop. A write lands in host, and
 // in effective too unless stuck says a web.config holds the value.
 type fake struct {
-	st      *state
-	roleErr error
-	stuck   bool
-	reads   int
-	queries []query
-	calls   []string
+	st       *state
+	roleErr  error
+	readyErr error
+	stuck    bool
+	reads    int
+	queries  []query
+	calls    []string
 }
 
-func (f *fake) Role() error { return f.roleErr }
+func (f *fake) Ready() error { return f.readyErr }
+func (f *fake) Role() error  { return f.roleErr }
 
 func (f *fake) Read(q query) (*state, error) {
 	f.reads++
@@ -284,5 +286,23 @@ func TestScripts(t *testing.T) {
 		if !strings.HasSuffix(m.section, "Authentication") {
 			t.Errorf("section %s", m.section)
 		}
+	}
+}
+
+// TestNotReady: an agent that cannot make the change, such as one that is not an administrator, fails before
+// it, so the step reports no change; checkOnly still reports it.
+func TestNotReady(t *testing.T) {
+	task.Out = io.Discard
+	setInputs(t, map[string]string{"site": "Default Web Site", "authType": "AnonymousAuthentication", "enabled": "false"})
+	notReady := errors.New("this change needs an agent running as administrator")
+	f := &fake{st: iis(settings{Enabled: true})}
+	f.readyErr = notReady
+	r := &task.Run{}
+	if err := run(r, f); !errors.Is(err, notReady) || r.Changed || len(f.calls) > 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, f); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }

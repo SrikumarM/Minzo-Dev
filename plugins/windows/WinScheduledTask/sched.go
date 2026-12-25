@@ -15,6 +15,7 @@ import (
 
 	"minzo.dev/plugins/internal/task"
 	"minzo.dev/plugins/windows/internal/check"
+	"minzo.dev/plugins/windows/internal/ready"
 )
 
 // action is a program a task runs. Type is 0 for that; Task Scheduler numbers its other actions 5 to 7.
@@ -79,6 +80,8 @@ type scheduler interface {
 	Get(folder, name string) (*current, error)
 	Save(folder, name string, create bool, c change, password string) error
 	Remove(folder, name string) error
+	// Ready fails when the agent cannot make a change; it is checked before a change, so a refused step reports none.
+	Ready() error
 }
 
 const (
@@ -162,7 +165,7 @@ func run(r *task.Run, s scheduler) error {
 			task.Log("The task %s does not exist", path)
 			return nil
 		}
-		return r.Change("delete the task "+path, func() error { return s.Remove(at, name) })
+		return ready.Change(r, "delete the task "+path, s.Ready, func() error { return s.Remove(at, name) })
 	}
 	if err := refused(want, cur); err != nil {
 		return err
@@ -188,7 +191,7 @@ func run(r *task.Run, s scheduler) error {
 		if want.Triggers != nil && len(*want.Triggers) > 0 {
 			what += ", " + triggersText(*want.Triggers)
 		}
-		return r.Change(what, func() error { return s.Save(at, name, true, want, password) })
+		return ready.Change(r, what, s.Ready, func() error { return s.Save(at, name, true, want, password) })
 	}
 	tidy(cur)
 	task.Log("The task %s: %s", path, cur)
@@ -196,7 +199,7 @@ func run(r *task.Run, s scheduler) error {
 	if len(what) == 0 {
 		return nil
 	}
-	return r.Change(fmt.Sprintf("set %s on the task %s", strings.Join(what, ", "), path),
+	return ready.Change(r, fmt.Sprintf("set %s on the task %s", strings.Join(what, ", "), path), s.Ready,
 		func() error { return s.Save(at, name, false, c, password) })
 }
 
