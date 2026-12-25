@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 016efc43-58a8-462b-aed0-89f377a480fb
 name: LinuxUnarchive
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux unarchive
 description: Extract a zip, tar, .tar.gz, .tar.bz2, .tar.xz or .tar.zst archive into a folder on the agent's machine, writing only the entries that differ and never outside that folder.
 category: Deploy
@@ -17,7 +17,7 @@ inputs:
     type: string
     label: Destination folder
     required: true
-    helpMarkDown: The absolute path of an existing folder to extract into. Entries whose path, or link target, would leave this folder are refused, and the task then fails before it writes anything.
+    helpMarkDown: The absolute path of an existing folder to extract into. Entries whose path, or link target, would leave this folder are refused, and the task then fails before it writes anything. The files written may not leave less than 5% of the folder's file system, or 1 GiB, whichever is smaller, free; an archive that declares more is refused before any write, and one that writes more than it declares fails at that file, which is removed.
   - name: remoteSrc
     type: boolean
     label: Archive is on this machine or a URL

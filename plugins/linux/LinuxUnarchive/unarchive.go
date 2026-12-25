@@ -85,6 +85,9 @@ func run(r *task.Run) error {
 	if err := walk(src, kind, p.look); err != nil {
 		return err
 	}
+	if err := p.checkSpace(realDest); err != nil {
+		return err
+	}
 	extracted := 0
 	extract := func(e entry, body io.Reader) error {
 		it := p.items[e.name]
@@ -174,6 +177,53 @@ type plan struct {
 	n     int             // entries read so far
 	buf   []byte
 	mask  uint32
+
+	free, budget, written uint64 // free bytes at the start, how many of them files may take, and how many they took
+}
+
+// freeSpace reads the free and total bytes of dir's file system; tests replace it.
+var freeSpace = statFree
+
+// checkSpace sets the budget the written files may take, leaving 5% of the file system or 1 GiB free, whichever
+// is smaller, and refuses an archive whose files to write already declare more.
+func (p *plan) checkSpace(dir string) error {
+	free, total, err := freeSpace(dir)
+	if err != nil {
+		return fmt.Errorf("read the free space of dest: %w", err)
+	}
+	p.free = free
+	if keep := min(total/20, 1<<30); free > keep {
+		p.budget = free - keep
+	}
+	declared := uint64(0)
+	for _, n := range p.order {
+		it := p.items[n]
+		if !it.write || it.e.typ != 'f' {
+			continue
+		}
+		size := uint64(it.e.size) // back to the zip's own unsigned size; tar sizes are never negative
+		if size > p.budget-declared {
+			return fmt.Errorf("the archive's files to write, up to %s, declare more than the %d bytes they may take: dest's file system has %d bytes free and must keep 5%% of it or 1 GiB free; nothing is extracted", it.e.raw, p.budget, free)
+		}
+		declared += size
+	}
+	return nil
+}
+
+// capped writes one entry's content and counts the bytes really written, whatever the archive declares.
+type capped struct {
+	f *os.File // not embedded, so io.CopyBuffer cannot go round Write through ReadFrom
+	p *plan
+	e entry
+}
+
+func (c capped) Write(b []byte) (int, error) {
+	if uint64(len(b)) > c.p.budget-c.p.written {
+		return 0, fmt.Errorf("the archive entry %s would take the bytes written past %d: %d were written, dest's file system had %d bytes free at the start and must keep 5%% of it or 1 GiB free; the partly written file is removed", c.e.raw, c.p.budget, c.p.written, c.p.free)
+	}
+	n, err := c.f.Write(b)
+	c.p.written += uint64(n)
+	return n, err
 }
 
 // look is pass 1 for one entry: check it, filter it, and compare it with what is on disk.
@@ -405,7 +455,7 @@ func (p *plan) put(e entry, body io.Reader) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.CopyBuffer(f, body, p.buf)
+		_, err = io.CopyBuffer(capped{f, p, e}, body, p.buf)
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
