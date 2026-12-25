@@ -241,7 +241,7 @@ type MountReadOnly struct {
 const MaxTaskBundle = 100 << 20
 
 // Connection is one entry of a job message's connections, keyed by the name the steps use: a
-// registry, package-feed, kubernetes, ssh, generic or git connection's kind, URL and auth (R25; a git one only
+// registry, package-feed, kubernetes, cloud, generic or git connection's kind, URL and auth (R25; a git one only
 // for a connection:git input, ADR 0028 T3-4). Only the claim's answer
 // holds it.
 type Connection struct {
@@ -257,8 +257,7 @@ type Connection struct {
 
 // ConnectionAuth is a connection's credentials: a token, or a username and password. A
 // kubernetes connection has a kubeconfig, or a token with the API server's PEM CA certificate or
-// insecure (ADR 0028, T3-2). An ssh connection has a username with a private key and its optional
-// passphrase, or a password, and optional known_hosts lines (ADR 0028, Gated).
+// insecure (ADR 0028, T3-2).
 type ConnectionAuth struct {
 	Token      string `json:"token,omitempty"`
 	Username   string `json:"username,omitempty"`
@@ -266,15 +265,6 @@ type ConnectionAuth struct {
 	Kubeconfig string `json:"kubeconfig,omitempty"`
 	CACert     string `json:"caCert,omitempty"`
 	Insecure   bool   `json:"insecure,omitempty"`
-	PrivateKey string `json:"privateKey,omitempty"`
-	Passphrase string `json:"passphrase,omitempty"`
-	KnownHosts string `json:"knownHosts,omitempty"`
-	// A winrm connection's, with Username and Password: Negotiate (""), Kerberos or Basic; whether
-	// the session uses HTTPS (nil is true); and an optional SHA-1 or SHA-256 hex thumbprint that pins
-	// the target's HTTPS certificate. None is a secret.
-	Authentication string `json:"authentication,omitempty"`
-	UseHTTPS       *bool  `json:"useHttps,omitempty"`
-	Thumbprint     string `json:"thumbprint,omitempty"`
 	// A generic connection's extra request headers, one "Name: value" per line (ParseHeaders).
 	// Every value is a secret.
 	Headers string `json:"headers,omitempty"`
@@ -283,8 +273,9 @@ type ConnectionAuth struct {
 	Cloud *CloudAuth `json:"cloud,omitempty"`
 }
 
-// CloudAuth is a cloud connection's credentials. The provider on Connection decides which fields
-// apply; CloudSecrets is the single source of truth for which of these are masked in logs.
+// CloudAuth is a cloud connection's credentials. This is the wire shape the agent reads to build
+// the CLI's environment; the provider on Connection decides which fields apply. CloudSecrets is
+// the single source of truth for which of these are masked in logs — keep the two together.
 type CloudAuth struct {
 	AccessKeyID     string `json:"accessKeyId,omitempty"`     // aws
 	SecretAccessKey string `json:"secretAccessKey,omitempty"` // aws, secret
@@ -302,8 +293,9 @@ type CloudAuth struct {
 	Ambient         bool   `json:"ambient,omitempty"`         // any provider: take the agent's instance identity
 }
 
-// CloudSecrets are the credential-bearing values of a cloud auth that both masking passes hide,
-// never an identifier or a scope. Keep it in step with CloudAuth.
+// CloudSecrets are the values of a cloud auth that both masking passes hide: every field that
+// carries a credential, never an identifier or a scope. A field added to CloudAuth that is secret
+// and left out here leaks into build logs (design risk #1), which TestCloudSecretsCoverage guards.
 func (a CloudAuth) CloudSecrets() []string {
 	return []string{a.SecretAccessKey, a.SessionToken, a.ClientSecret, a.PrivateKey}
 }
@@ -312,11 +304,10 @@ func (a CloudAuth) CloudSecrets() []string {
 var kubeconfigSecret = regexp.MustCompile(`["']?\b(token|client-key-data|password|id-token|refresh-token|client-secret)["']?[ \t]*:[ \t]*["']?([^"'\s,}]+)`)
 
 // Secrets are the values both masking passes hide for a: the token, the password and
-// username:password, whose base64 form is Basic auth (R26), an ssh private key and its passphrase,
-// and the credential values of a kubeconfig. The kubeconfig itself is not one: its every line
-// would be masked.
+// username:password, whose base64 form is Basic auth (R26), and the credential values of a
+// kubeconfig. The kubeconfig itself is not one: its every line would be masked.
 func (a ConnectionAuth) Secrets() []string {
-	out := []string{a.Token, a.Password, a.PrivateKey, a.Passphrase}
+	out := []string{a.Token, a.Password}
 	if a.Username != "" && a.Password != "" {
 		out = append(out, a.Username+":"+a.Password)
 	}
@@ -413,6 +404,15 @@ const (
 	KindPost     = "post"
 	KindFinalize = "finalize"
 )
+
+// KindValid reports whether kind is "" (an old agent) or one of the step record kinds.
+func KindValid(kind string) bool {
+	switch kind {
+	case "", KindInit, KindCheckout, KindTask, KindPost, KindFinalize:
+		return true
+	}
+	return false
+}
 
 // TimelineRecord is one step record of POST /dispatches/{id}/timeline, keyed by Seq; the body is
 // an array of them. A completed record is never replaced by a running one. The run timeline

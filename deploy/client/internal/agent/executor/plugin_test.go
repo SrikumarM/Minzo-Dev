@@ -303,7 +303,6 @@ func TestConnectionEnv(t *testing.T) {
 		{protocol.ConnectionAuth{Kubeconfig: "k"}, "AUTH_KUBECONFIG=k SCHEME=kubeconfig URL=u"},
 		{protocol.ConnectionAuth{Token: "t", CACert: "c", Insecure: true}, "AUTH_TOKEN=t DATA_CACERT=c DATA_INSECURE=true SCHEME=token URL=u"},
 		{protocol.ConnectionAuth{}, "SCHEME=none URL=u"},
-		{protocol.ConnectionAuth{Username: "me", PrivateKey: "k", Passphrase: "p", KnownHosts: "h"}, "DATA_USERNAME=me SCHEME=basic URL=u"},
 	} {
 		env := connectionEnv(protocol.Connection{Kind: "generic", URL: "u", Auth: tc.auth})
 		var got []string

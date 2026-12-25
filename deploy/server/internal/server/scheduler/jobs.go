@@ -146,8 +146,7 @@ func (rc *runCtx) stageEnvironments(ctx context.Context, in *instance) ([]int64,
 // checkConnections re-checks the connections that the inputs of the enabled task steps of steps
 // name, one or a comma-separated list each, $(macros) expanded with vars (R28): a connection that is missing, a git connection that
 // now polls or reports status, or one of another kind (connection:git takes any git kind) fails in with the rule text of run
-// creation; ok is false then. A Gated task step fails in too while MZ_ALLOW_REMOTE_LOGIN_TASKS is
-// off (ADR 0028, Gated). Without a task catalogue there is nothing to check against.
+// creation; ok is false then. Without a task catalogue there is nothing to check against.
 func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*plan.Step, vars map[string]string) (ok bool, err error) {
 	if rc.o.Tasks == nil {
 		return true, nil
@@ -157,8 +156,8 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 			continue
 		}
 		t, err := rc.task(s)
-		// The setting may have changed since the compile, and a plugin task's bundle must still be there.
-		if errors.Is(err, tasks.ErrRemoteLogin) || err != nil && s.TaskID != "" {
+		// A plugin task's bundle must still be there.
+		if err != nil && s.TaskID != "" {
 			return false, rc.fail(ctx, in, fmt.Sprintf("step '%s': %v", s.DisplayName, err))
 		}
 		if err != nil {

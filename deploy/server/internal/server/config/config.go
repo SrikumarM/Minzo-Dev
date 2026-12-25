@@ -40,8 +40,6 @@ type Config struct {
 	LogRetentionDays int
 	// S3 locates the artifact bucket; S3PublicEndpoint is the endpoint agents dial, when it differs.
 	S3Endpoint, S3PublicEndpoint, S3Bucket, S3Region string
-	// AllowRemoteLoginTasks lets steps use the Gated tasks, which log in to another machine.
-	AllowRemoteLoginTasks bool
 	// RequireSealedSecrets fails, instead of sending in plain, a claim with secrets for an agent
 	// that has no seal key.
 	RequireSealedSecrets bool
@@ -122,9 +120,6 @@ func Load(getenv func(string) string) (Config, error) {
 	lr := or(getenv("MZ_LOG_RETENTION_DAYS"), "30")
 	if c.LogRetentionDays, err = strconv.Atoi(lr); err != nil || c.LogRetentionDays < 0 || c.LogRetentionDays > 3650 {
 		errs = append(errs, fmt.Errorf("MZ_LOG_RETENTION_DAYS %q must be an integer from 0 to 3650", lr))
-	}
-	if c.AllowRemoteLoginTasks, err = strconv.ParseBool(or(getenv("MZ_ALLOW_REMOTE_LOGIN_TASKS"), "false")); err != nil {
-		errs = append(errs, errors.New("MZ_ALLOW_REMOTE_LOGIN_TASKS must be true or false"))
 	}
 	if c.RequireSealedSecrets, err = strconv.ParseBool(or(getenv("MZ_REQUIRE_SEALED_SECRETS"), "false")); err != nil {
 		errs = append(errs, errors.New("MZ_REQUIRE_SEALED_SECRETS must be true or false"))

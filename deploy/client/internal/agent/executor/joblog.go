@@ -54,15 +54,11 @@ var secretInputs = map[string][]string{
 	"CurlUpload":                {"password"},
 	"FileDecrypt":               {"passphrase"},
 	"FtpTransfer":               {"password"},
-	"IISRemoteDeploy":           {"AdminPassword", "WebSiteAuthUserPassword", "AppPoolPassword"},
 	"IISSiteManage":             {"WebsiteAuthUserPassword", "AppPoolPasswordForWebsite", "VDAuthUserPassword", "ApplicationAuthUserPassword", "AppPoolPasswordForApplication", "AppPoolPassword"},
 	"InstallSigningCertificate": {"certPwd", "keychainPassword"},
 	"InstallTestPlatform":       {"password"},
 	"MySqlScriptRun":            {"SqlPassword"},
-	"RemotePowerShell":          {"UserPassword"},
-	"RemoteWindowsFileCopy":     {"AdminPassword"},
 	"SqlDacpacDeploy":           {"SqlPassword", "ConnectionString"},
-	"SqlRemoteDacpacDeploy":     {"AdminPassword", "SqlPassword", "ConnectionString"},
 	"SshKeySetup":               {"sshPassphrase"},
 }
 

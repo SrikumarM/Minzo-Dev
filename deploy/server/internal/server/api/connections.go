@@ -107,7 +107,7 @@ type connectionFields struct {
 	ReportStatus        *bool
 }
 
-var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "kubernetes", "ssh", "winrm", "cloud", "generic"}
+var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "kubernetes", "cloud", "generic"}
 
 // maxConnectionURL is far past any real host and path; a longer url is a paste gone wrong.
 const maxConnectionURL = 2048
@@ -135,14 +135,6 @@ func (s *Server) apply(c *store.Connection, b connectionFields) (map[string]any,
 		c.URL, data["url"] = *b.URL, *b.URL
 	}
 	switch c.Kind {
-	case "ssh":
-		if _, err := gitprovider.CheckSSHURL(c.URL); err != nil {
-			return nil, badRequest("url must be ssh://<host> or ssh://<host>:<port>")
-		}
-	case "winrm":
-		if _, err := gitprovider.CheckWinRMURL(c.URL); err != nil {
-			return nil, badRequest("url must be winrm://<host> or winrm://<host>:<port>")
-		}
 	case "cloud":
 		// A cloud connection has no URL; its region is a task input (design D3).
 		c.URL = ""
@@ -176,7 +168,6 @@ func (s *Server) apply(c *store.Connection, b connectionFields) (map[string]any,
 			a = *b.Auth
 		}
 		a.Token = strings.TrimSpace(a.Token) // a pasted token often brings spaces or a line break
-		a.Thumbprint = gitprovider.CleanThumbprint(a.Thumbprint)
 		if c.Kind == "cloud" {
 			if (a != gitprovider.Auth{Cloud: a.Cloud}) {
 				return nil, badRequest("a cloud connection's auth has only cloud fields")

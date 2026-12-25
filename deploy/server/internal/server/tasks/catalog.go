@@ -8,7 +8,6 @@ package tasks
 import (
 	"bytes"
 	"embed"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -24,17 +23,22 @@ var files embed.FS
 // Catalog is every task in catalog.yaml, in file order.
 type Catalog struct {
 	tasks []*Task
-	// AllowRemoteLogin is MZ_ALLOW_REMOTE_LOGIN_TASKS: without it Resolve refuses every Gated task.
-	// The server sets it once, before the catalogue is shared.
-	AllowRemoteLogin bool
 }
 
-// ErrRemoteLogin is the error Resolve wraps for a Gated task while AllowRemoteLogin is off.
-var ErrRemoteLogin = errors.New("an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true")
-
 // removed maps each task that earlier catalogues listed to its replacement, so a pipeline that
-// still names it fails with the task to use instead of "unknown task" (ADR 0042).
+// still names it fails with the task to use instead of "unknown task" (ADR 0042). An empty
+// replacement is a task that logged in to another machine, which has none: such work runs on an
+// agent installed on that machine (removed 2026-12-25).
 var removed = map[string]string{
+	"SshCommand":            "",
+	"SshFileCopy":           "",
+	"RemotePowerShell":      "",
+	"RemoteWindowsFileCopy": "",
+	"IISRemoteDeploy":       "",
+	"SqlRemoteDacpacDeploy": "",
+	"RemoteTestAgentDeploy": "",
+	"RemoteTestAgentRun":    "",
+
 	"ShScript":            "BashScript@1",
 	"PipelineCacheLegacy": "PipelineCache@1",
 	"InstallNodeLegacy":   "InstallNode@1",
@@ -43,6 +47,9 @@ var removed = map[string]string{
 	"NuGetRestoreLegacy":  "NuGetCli@1 with command: restore",
 	"MobileAppTestLegacy": "MobileAppTest@1",
 }
+
+// removedRemoteLogin is what a pipeline that names a removed remote-login task is told to do instead.
+const removedRemoteLogin = "run the steps in a deployment job on an agent installed on that machine"
 
 // renamed maps each task name that earlier catalogues used to its current name, so a pipeline
 // that still names it compiles as the new task, with a warning (ADR 0053).
@@ -56,7 +63,7 @@ var renamed = map[string]string{
 type Task struct {
 	Name     string // catalogue case, e.g. "FileCopy"
 	Major    int
-	Tier     string // T1, T2, T3, Cloud, Svc, Gated, Dep
+	Tier     string // T1, T2, T3, Cloud, Svc, Dep
 	Category string
 	// The rest is set for the tasks that ship only, from the manifest.
 	Version string
@@ -203,7 +210,7 @@ func checkManifest(m *manifest) error {
 }
 
 // Resolve looks up a reference such as "FileCopy@1"; the name matches case-insensitively. A
-// Gated task, one that logs in to another machine, resolves only with AllowRemoteLogin.
+// removed or not-yet-shipped task fails with a message saying so.
 func (c *Catalog) Resolve(ref string) (*Task, error) {
 	name, ver, hasAt := strings.Cut(ref, "@")
 	if name == "" {
@@ -224,6 +231,9 @@ func (c *Catalog) Resolve(ref string) (*Task, error) {
 	}
 	if t == nil {
 		for old, use := range removed {
+			if equalFold(old, name) && use == "" {
+				return nil, fmt.Errorf("%s@%d was removed; %s", old, major, removedRemoteLogin)
+			}
 			if equalFold(old, name) {
 				return nil, fmt.Errorf("%s@%d was removed; use %s", old, major, use)
 			}
@@ -232,9 +242,6 @@ func (c *Catalog) Resolve(ref string) (*Task, error) {
 	}
 	if !t.Ships() {
 		return nil, fmt.Errorf("task '%s@%d' is tier %s: task not implemented yet", t.Name, t.Major, t.Tier)
-	}
-	if t.Tier == "Gated" && !c.AllowRemoteLogin {
-		return nil, fmt.Errorf("task '%s@%d' logs in to another machine; %w", t.Name, t.Major, ErrRemoteLogin)
 	}
 	return t, nil
 }

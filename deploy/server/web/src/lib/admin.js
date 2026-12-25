@@ -197,8 +197,6 @@ export const AUTH = {
   registry: ['basic'],
   'package-feed': ['token', 'basic'],
   kubernetes: ['kubeconfig', 'token'],
-  ssh: ['sshkey', 'basic'],
-  winrm: ['basic'],
   cloud: ['cloud'],
   generic: ['token', 'basic', 'headers'],
 };
@@ -244,18 +242,6 @@ const cloudCreds = (f) => {
 // A kubernetes token may carry the API server's CA certificate, or insecure instead.
 const clusterToken = (f) => ({ token: f.token.trim(), ...(f.caCert ? { caCert: f.caCert } : f.insecure ? { insecure: true } : {}) });
 
-// An ssh connection takes a private key, with its optional passphrase, or a password, and either
-// may pin the host key with known_hosts lines.
-const sshAuth = (f, a) => ({ username: f.username, ...a, ...(f.knownHosts ? { knownHosts: f.knownHosts } : {}) });
-
-// A winrm connection sends its Windows authentication and transport, and a thumbprint, which pins
-// an HTTPS certificate, only over HTTPS.
-const winrmAuth = (f) => {
-  const https = f.useHttps !== false;
-  const thumbprint = https ? (f.thumbprint ?? '').trim() : '';
-  return { username: f.username, password: f.password, authentication: f.winrmAuth || 'Negotiate', useHttps: https, ...(thumbprint ? { thumbprint } : {}) };
-};
-
 // A generic connection adds its request headers to any of its auth shapes, or sends them alone.
 const auth = (f) => (f.kind === 'generic' && f.headers?.trim() ? { ...creds(f), headers: f.headers } : creds(f));
 
@@ -263,9 +249,6 @@ const creds = (f) => {
   if (f.kind === 'cloud') return { cloud: cloudCreds(f) };
   if (f.method === 'kubeconfig') return { kubeconfig: f.kubeconfig };
   if (f.method === 'token') return f.kind === 'kubernetes' ? clusterToken(f) : { token: f.token.trim() };
-  if (f.method === 'sshkey') return sshAuth(f, { privateKey: f.privateKey, ...(f.passphrase ? { passphrase: f.passphrase } : {}) });
-  if (f.method === 'basic' && f.kind === 'ssh') return sshAuth(f, { password: f.password });
-  if (f.kind === 'winrm') return winrmAuth(f);
   return f.method === 'basic' ? { username: f.username, password: f.password } : {};
 };
 

@@ -76,7 +76,6 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	if err != nil {
 		return err
 	}
-	comp.Tasks().AllowRemoteLogin = cfg.AllowRemoteLoginTasks
 	// git http-backend needs an absolute project root.
 	cacheDir, err := filepath.Abs(cfg.GitCacheDir)
 	if err != nil {

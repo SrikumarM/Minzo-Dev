@@ -25,6 +25,9 @@ func init() {
 	taskRunners["XcodeBuild@1"] = runXcodeBuild
 }
 
+// shQuote quotes v for a POSIX shell.
+func shQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
+
 // XcodePath is the developer folder of the selected Xcode, for the xcode capability: what
 // xcode-select -p prints when that folder holds xcodebuild. It is "" outside macOS and when only
 // the Command Line Tools are selected.

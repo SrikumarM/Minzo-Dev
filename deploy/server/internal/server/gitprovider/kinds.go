@@ -18,7 +18,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -76,19 +75,6 @@ type Auth struct {
 	Kubeconfig string `json:"kubeconfig,omitempty"`
 	CACert     string `json:"caCert,omitempty"`
 	Insecure   bool   `json:"insecure,omitempty"`
-	// An ssh connection's (ADR 0028, Gated): with the username, a private key in PEM or OpenSSH
-	// text and its optional passphrase, or the password; and optional known_hosts lines that pin
-	// the host key.
-	PrivateKey string `json:"privateKey,omitempty"`
-	Passphrase string `json:"passphrase,omitempty"`
-	KnownHosts string `json:"knownHosts,omitempty"`
-	// A winrm connection's (Gated): with the username and password, the Windows authentication
-	// (Negotiate, Kerberos or Basic; "" is Negotiate), whether the session uses HTTPS (nil is
-	// true), and an optional SHA-1 or SHA-256 thumbprint of the target's HTTPS certificate that
-	// pins it, upper-case hex (CleanThumbprint).
-	Authentication string `json:"authentication,omitempty"`
-	UseHTTPS       *bool  `json:"useHttps,omitempty"`
-	Thumbprint     string `json:"thumbprint,omitempty"`
 	// A generic connection's extra request headers, one "Name: value" per line, sent by
 	// HttpRequest@1 with its auth. Every value is a secret.
 	Headers string `json:"headers,omitempty"`
@@ -112,10 +98,6 @@ var authShapes = map[string]string{
 	"package-feed": "a token, or a username and password",
 	// A cluster's API server (ADR 0028, T3-2).
 	"kubernetes": "a kubeconfig, or a token with an optional PEM caCert or insecure, not both",
-	// A machine reached over SSH by the remote-login tasks (ADR 0028, Gated).
-	"ssh": "a username with a privateKey (and an optional passphrase) or a password, not both, and optional knownHosts",
-	// A Windows machine reached over WinRM by the remote-login tasks (Gated).
-	"winrm": "a username and a password, with an optional authentication (Negotiate, Kerberos or Basic), useHttps and thumbprint",
 	// A cloud provider (design/cloud-tasks-plan.md). Validated per provider by CheckCloudAuth; the
 	// shape here is only for a kind-level message.
 	"cloud": "a provider's credentials, checked against the connection's provider",
@@ -143,10 +125,6 @@ var KindInfos = []KindInfo{
 		"A package feed such as npm, NuGet, Maven or pip. Used by the feed sign-in tasks so builds can restore and publish packages."},
 	{"kubernetes", "Kubernetes", "A cluster's API server, with a kubeconfig, or a token and the server's CA certificate.",
 		"A Kubernetes cluster, given by its kubeconfig. Used by the kubectl, Helm and manifest deploy tasks."},
-	{"ssh", "SSH", "A machine the remote-login tasks reach over SSH, with a user name and a private key or password.",
-		"A machine reached over SSH with a username and key. Used by the SSH command and file copy tasks, for targets that run no agent."},
-	{"winrm", "WinRM", "A Windows machine the remote PowerShell and file copy tasks reach, with a user name and password.",
-		"A Windows machine reached over WinRM (PowerShell remoting) with a user name and password, for targets that run no agent. Used by RemotePowerShell and RemoteWindowsFileCopy. A machine outside a domain with a self-signed HTTPS certificate is pinned by the certificate's thumbprint."},
 	{"cloud", "Cloud provider", "AWS, Azure or OCI, for the cloud CLI tasks. The provider is chosen when the connection is made.",
 		"A cloud account on AWS, Azure or OCI. Used by the CloudCommand and CloudCli tasks to sign in before running that provider's CLI. The provider is chosen now and cannot change."},
 	{"generic", "Generic", "Any other service, with a token, a user name and password, or request headers.",
@@ -176,10 +154,8 @@ func CheckAuth(kind string, a Auth) error {
 		}
 	}
 	k8s := a.Kubeconfig != "" || a.CACert != "" || a.Insecure
-	ssh := a.PrivateKey != "" || a.Passphrase != "" || a.KnownHosts != ""
-	winrm := a.Authentication != "" || a.UseHTTPS != nil || a.Thumbprint != ""
-	token := a.Token != "" && a.Username == "" && a.Password == "" && !k8s && !ssh && !winrm
-	basic := a.Token == "" && a.Username != "" && a.Password != "" && !k8s && !ssh && !winrm
+	token := a.Token != "" && a.Username == "" && a.Password == "" && !k8s
+	basic := a.Token == "" && a.Username != "" && a.Password != "" && !k8s
 	var ok bool
 	switch kind {
 	case GitHub, GitLab, MSGit:
@@ -194,29 +170,9 @@ func CheckAuth(kind string, a Auth) error {
 		ok = token || basic
 	case "kubernetes":
 		kubeconfig := a == Auth{Kubeconfig: a.Kubeconfig} && a.Kubeconfig != ""
-		clusterToken := a.Token != "" && a.Username == "" && a.Password == "" && a.Kubeconfig == "" && !ssh && !winrm &&
+		clusterToken := a.Token != "" && a.Username == "" && a.Password == "" && a.Kubeconfig == "" &&
 			!(a.CACert != "" && a.Insecure) && (a.CACert == "" || strings.Contains(a.CACert, "-----BEGIN CERTIFICATE-----"))
 		ok = kubeconfig || clusterToken
-	case "ssh":
-		ok = a.Token == "" && !k8s && !winrm && a.Username != "" &&
-			(a.PrivateKey != "") != (a.Password != "") && (a.Passphrase == "" || a.PrivateKey != "")
-	case "winrm":
-		https := a.UseHTTPS == nil || *a.UseHTTPS
-		switch {
-		case !slices.Contains([]string{"", "Negotiate", "Kerberos", "Basic"}, a.Authentication):
-			return fmt.Errorf("authentication of a winrm connection must be Negotiate, Kerberos or Basic")
-		case a.Authentication == "Basic" && !https:
-			return fmt.Errorf("Basic authentication sends the password itself, so a winrm connection takes it only with useHttps")
-		case a.Thumbprint != "" && !https:
-			return fmt.Errorf("a thumbprint pins an HTTPS certificate, so a winrm connection takes it only with useHttps")
-		case a.Thumbprint != "" && len(a.Thumbprint) != 40 && len(a.Thumbprint) != 64 || strings.Trim(a.Thumbprint, "0123456789ABCDEF") != "":
-			return fmt.Errorf("thumbprint must be the certificate's SHA-1 (40 hex digits) or SHA-256 (64 hex digits) thumbprint")
-		// The pin is checked on a TLS connection of its own just before the session (the agent's
-		// winremote.go), so Basic, which would hand the password itself to that session, is refused.
-		case a.Thumbprint != "" && a.Authentication == "Basic":
-			return fmt.Errorf("a winrm connection with a thumbprint takes Negotiate or Kerberos, not Basic")
-		}
-		ok = a.Token == "" && !k8s && !ssh && a.Cloud == nil && a.Username != "" && a.Password != ""
 	case "cloud":
 		// A cloud connection's auth depends on its provider, which Auth does not carry. The
 		// connections API validates it with CheckCloudAuth once it knows the provider.
@@ -279,39 +235,6 @@ func baseURL(connURL, path string) (*url.URL, error) {
 		return nil, err
 	}
 	return CheckConnectionURL(connURL)
-}
-
-// CheckSSHURL parses an ssh connection's URL: ssh://<host>[:<port>], nothing more.
-func CheckSSHURL(connURL string) (*url.URL, error) { return checkHostURL("ssh", connURL) }
-
-// CheckWinRMURL parses a winrm connection's URL: winrm://<host>[:<port>], nothing more.
-func CheckWinRMURL(connURL string) (*url.URL, error) { return checkHostURL("winrm", connURL) }
-
-// CleanThumbprint is a certificate thumbprint as pasted, without the spaces, colons and the
-// invisible direction marks the Windows certificate dialog copies with it, in upper case.
-func CleanThumbprint(s string) string {
-	return strings.ToUpper(strings.Map(func(r rune) rune {
-		if r == ' ' || r == ':' || r == '\t' || r == '\u200e' || r == '\u200f' || r == '\ufeff' {
-			return -1
-		}
-		return r
-	}, s))
-}
-
-// checkHostURL parses a machine's URL: <scheme>://<host>[:<port>], nothing more.
-func checkHostURL(scheme, connURL string) (*url.URL, error) {
-	bad := fmt.Errorf("connection URL must be %s://<host> or %s://<host>:<port>", scheme, scheme)
-	u, err := url.Parse(connURL)
-	if err != nil {
-		return nil, bad
-	}
-	port, _ := strconv.Atoi(u.Port())
-	// A host starting with - would reach a command line as an option.
-	if u.Scheme != scheme || u.Hostname() == "" || strings.HasPrefix(u.Hostname(), "-") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery ||
-		u.Fragment != "" || u.Opaque != "" || u.Port() != "" && (port < 1 || port > 65535) || strings.HasSuffix(u.Host, ":") {
-		return nil, bad
-	}
-	return u, nil
 }
 
 // CheckConnectionURL parses a connection URL: https, without user info, query or fragment.

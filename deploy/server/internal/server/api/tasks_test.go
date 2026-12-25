@@ -41,8 +41,8 @@ func TestListTasks(t *testing.T) {
 	if err := json.Unmarshal(got.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if len(body.Items) != 91 || body.NextCursor != nil {
-		t.Fatalf("%d tasks, nextCursor %v; want the 91 shipped tasks and no cursor", len(body.Items), body.NextCursor)
+	if len(body.Items) != 85 || body.NextCursor != nil {
+		t.Fatalf("%d tasks, nextCursor %v; want the 85 shipped tasks and no cursor", len(body.Items), body.NextCursor)
 	}
 	seen := map[string]int{}
 	inputs := map[string]int{}

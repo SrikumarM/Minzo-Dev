@@ -7,7 +7,7 @@ import { byCategory, filterTasks, hits, neighbours, outline, plain } from './gui
 const t = (name, category, tier, tierMeaning, available, purpose) => ({ name, page: name.split('@')[0], category, tier, tierMeaning, available, purpose });
 const TASKS = [
   t('FileCopy@1', 'Utility', 'T1', 'v1', true, 'Copies the files under a source folder.'),
-  t('RemoteWindowsFileCopy@1', 'Utility', 'Gated', 'logs in to remote machines', false, 'Copies a folder to remote Windows machines.'),
+  t('CloudFileCopy@1', 'Utility', 'Cloud', 'needs a cloud connection', false, 'Copies files to cloud storage.'),
   t('DotNetCli@1', 'Build', 'T2', 'after the v1 core', false, 'Runs a dotnet CLI command.'),
   t('Archive@1', 'Utility', 'Dep', 'deprecated at the source', false, 'Packs files; COPY of FileArchive.'),
   t('CMakeBuild@1', 'Build', 'T1', 'v1', true, 'Builds with cmake.'),
@@ -15,7 +15,7 @@ const TASKS = [
 const names = (list) => list.map((x) => x.name);
 
 test('text search matches name or purpose, ignoring case', () => {
-  assert.deepEqual(names(filterTasks(TASKS, { text: 'copy' })), ['FileCopy@1', 'RemoteWindowsFileCopy@1', 'Archive@1']);
+  assert.deepEqual(names(filterTasks(TASKS, { text: 'copy' })), ['FileCopy@1', 'CloudFileCopy@1', 'Archive@1']);
   assert.deepEqual(names(filterTasks(TASKS, { text: '  DOTNET ' })), ['DotNetCli@1']);
   assert.deepEqual(names(filterTasks(TASKS, { text: 'cmake' })), ['CMakeBuild@1']);
   assert.deepEqual(filterTasks(TASKS, { text: 'nothing like it' }), []);
@@ -32,7 +32,7 @@ test('groups keep the README order of categories and of tasks inside each', () =
   assert.deepEqual(
     byCategory(TASKS).map((g) => [g.category, names(g.tasks)]),
     [
-      ['Utility', ['FileCopy@1', 'RemoteWindowsFileCopy@1', 'Archive@1']],
+      ['Utility', ['FileCopy@1', 'CloudFileCopy@1', 'Archive@1']],
       ['Build', ['DotNetCli@1', 'CMakeBuild@1']],
     ],
   );
@@ -52,7 +52,7 @@ test('plain is the text of nested inlines without markup', () => {
 
 test('a category narrows the search', () => {
   assert.deepEqual(names(filterTasks(TASKS, { category: 'Build' })), ['DotNetCli@1', 'CMakeBuild@1']);
-  assert.deepEqual(names(filterTasks(TASKS, { text: 'copies', category: 'Utility' })), ['FileCopy@1', 'RemoteWindowsFileCopy@1']);
+  assert.deepEqual(names(filterTasks(TASKS, { text: 'copies', category: 'Utility' })), ['FileCopy@1', 'CloudFileCopy@1']);
   assert.deepEqual(filterTasks(TASKS, { text: 'copy', category: 'Build' }), []);
 });
 
@@ -84,7 +84,7 @@ test('neighbours stay inside the category, and documentation pages run on across
     { title: 'Deploy', pages: [{ page: 'deployment-strategies', title: 'Deployment strategies' }] },
   ];
   const index = { tasks: TASKS, sections };
-  assert.deepEqual(neighbours(index, 'RemoteWindowsFileCopy').map((x) => x?.name), ['FileCopy@1', 'Archive@1']);
+  assert.deepEqual(neighbours(index, 'CloudFileCopy').map((x) => x?.name), ['FileCopy@1', 'Archive@1']);
   assert.deepEqual(neighbours(index, 'DotNetCli').map((x) => x?.name), [undefined, 'CMakeBuild@1']);
   assert.deepEqual(neighbours(index, 'expressions').map((x) => x?.title), ['Variables', 'Deployment strategies']);
   assert.deepEqual(neighbours(index, 'deployment-strategies').map((x) => x?.title), ['Expressions', undefined]);

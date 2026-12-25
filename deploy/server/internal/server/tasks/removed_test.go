@@ -7,16 +7,21 @@ import (
 	"testing"
 )
 
-// A removed task names its replacement, in any case, and the replacement itself resolves.
+// A removed task names its replacement, or for a remote-login task the agent to use instead, in any
+// case, and the replacement itself resolves.
 func TestResolveRemovedTask(t *testing.T) {
 	c := load(t)
 	for old, use := range removed {
 		_, err := c.Resolve(strings.ToLower(old) + "@1")
-		if err == nil || !strings.Contains(err.Error(), old+"@1 was removed; use "+use) {
-			t.Errorf("%s@1: error %v, want a removal message naming %s", old, err, use)
+		want := old + "@1 was removed; use " + use
+		if use == "" {
+			want = old + "@1 was removed; run the steps in a deployment job on an agent installed on that machine"
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s@1: error %v, want %q", old, err, want)
 		}
 		name, _, _ := strings.Cut(use, "@")
-		if c.HasName(old) || !c.HasName(name) {
+		if c.HasName(old) || use != "" && !c.HasName(name) {
 			t.Errorf("%s: HasName(old) = %v, HasName(%s) = %v", old, c.HasName(old), name, c.HasName(name))
 		}
 	}

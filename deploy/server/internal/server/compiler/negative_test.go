@@ -194,8 +194,6 @@ func TestNegativeStepsAccepted(t *testing.T) {
 func TestNegativeEveryTask(t *testing.T) {
 	c := newCompiler(t)
 	cat := c.Tasks()
-	t.Cleanup(func() { cat.AllowRemoteLogin = false })
-	cat.AllowRemoteLogin = true // Gated tasks resolve, so their inputs are checked too
 	cases := 0
 	for _, task := range cat.List() {
 		ref := fmt.Sprintf("%s@%d", task.Name, task.Major)

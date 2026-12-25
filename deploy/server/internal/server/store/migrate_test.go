@@ -989,3 +989,26 @@ func TestMigrateRolePlaces(t *testing.T) {
 		t.Error("an unknown place was stored")
 	}
 }
+
+// TestMigrateDropRemoteLoginConnections: 0085 deletes the ssh and winrm connections, keeps the
+// others, and no new one of those kinds can be stored.
+func TestMigrateDropRemoteLoginConnections(t *testing.T) {
+	pool, _ := migratedBefore(t, "0085")
+	web := insertID(t, pool, "INSERT INTO projects (name) VALUES ('web') RETURNING id")
+	if _, err := pool.Exec(ctx, `INSERT INTO connections (project_id, name, kind, url, auth_enc, trigger_mode, poll_interval_seconds, report_status)
+		SELECT $1, k, k, 'x', '', 'webhook', 60, false FROM unnest(ARRAY['ssh', 'winrm', 'registry']) k`, web); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, "SELECT kind FROM connections ORDER BY kind")
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || strings.Join(got, ", ") != "registry" {
+		t.Errorf("kinds %q, %v; want only registry", got, err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO connections (project_id, name, kind, url, auth_enc, trigger_mode, poll_interval_seconds, report_status)
+		VALUES ($1, 'again', 'ssh', 'x', '', 'webhook', 60, false)`, web); err == nil {
+		t.Error("an ssh connection was stored after 0085")
+	}
+}
