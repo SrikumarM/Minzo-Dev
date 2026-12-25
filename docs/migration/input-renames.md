@@ -109,7 +109,6 @@ Inputs that are not listed keep their source name exactly. Task names come from
 | `CloudFileCopy@1` (from `AzureFileCopy@6`) | input `azureSubscription` | input `cloudConnection` |
 | `CloudFileCopy@1` (from `AzureFileCopy@6`) | alias `ConnectedServiceNameARM` of `azureSubscription` | merged into input `cloudConnection` |
 | `CloudFileCopy@1` (from `AzureFileCopy@6`) | value `AzureBlob` of `Destination` | value `CloudBlob` |
-| `CloudFileCopy@1` (from `AzureFileCopy@6`) | value `AzureVMs` of `Destination` | value `CloudVMs` |
 | `FunctionOnKubernetesDeploy@1` (from `AzureFunctionOnKubernetes@1`) | value `Azure Resource Manager` of `connectionType` | value `Cloud resource manager` |
 | `FunctionOnKubernetesDeploy@1` (from `AzureFunctionOnKubernetes@1`) | input `azureSubscriptionConnection` | input `cloudConnection` |
 | `FunctionOnKubernetesDeploy@1` (from `AzureFunctionOnKubernetes@1`) | alias `azureSubscriptionEndpoint` of `azureSubscriptionConnection` | alias `cloudConnectionEndpoint` |
@@ -195,7 +194,6 @@ Rows without an entry here keep their source inputs unchanged. Inputs that the p
 | `ClusterComposeDeploy@1` | Default of `registryCredentials`: `AzureResourceManagerEndpoint` | `CloudEndpoint` |
 | `ClusterComposeDeploy@1` | Input `azureSubscription` | `cloudConnection` |
 | `ClusterComposeDeploy@1` | Alias `azureSubscriptionEndpoint` | `cloudEndpoint` |
-| `SshCommand@1` | Input `enableRemoteVsoCommands` | `enableRemoteLoggingCommands` |
 
 ### Other deviations from the source
 
@@ -203,11 +201,9 @@ These are not brand renames, but `minzo-migrate` must know them.
 
 | Platform task | Source | Platform |
 |---|---|---|
-| `IISRemoteDeploy@1` | Default of `WebSitePhysicalPathAuth` is the label `Application User (Pass-through)` | Default is the value `WebSiteUserPassThrough` |
 | `HttpRequest@1` | `serviceConnection` is required when `connectionType = connectedServiceName` | Also not required when the *extension* input `url` is set |
 | `HttpRequest@1` | Runs in agentless jobs only | Also runs on an agent (*extension*). `waitForCompletion: 'true'` stays server-only |
 | `IISSiteManage@1` | `ActionIISWebsite` allows `CreateOrUpdateWebsite`, `StartWebsite`, `StopWebsite` | Adds `RestoreBackup` (*extension*). `StartStopWebsiteName` is also required for it |
-| `SshCommand@1` | Remote output lines in the source's logging-command syntax | `##mz[...]` lines, under `enableRemoteLoggingCommands` |
 
 ## Package and Test (rows 77–105)
 

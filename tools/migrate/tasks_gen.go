@@ -25,7 +25,7 @@ var tasks = map[string]task{
 	}},
 	"cmake":          {name: "CMakeBuild", tier: "T3"},
 	"containerbuild": {name: "ImageBuild", tier: "T3"},
-	"docker":         {name: "Container", tier: "T1"},
+	"docker":         {name: "Docker", tier: "T1"},
 	"dockercompose": {name: "ComposeServices", tier: "T1", renames: []rename{
 		{kind: "value", input: "containerregistrytype", from: "Azure Container Registry", to: "Cloud Container Registry"},
 		{kind: "key", from: "azureContainerRegistry", to: "cloudContainerRegistry"},
@@ -148,7 +148,6 @@ var tasks = map[string]task{
 		{kind: "key", from: "azureSubscription", to: "cloudConnection"},
 		{kind: "key", from: "ConnectedServiceNameARM", to: "cloudConnection"},
 		{kind: "value", input: "Destination", from: "AzureBlob", to: "CloudBlob"},
-		{kind: "value", input: "Destination", from: "AzureVMs", to: "CloudVMs"},
 	}},
 	"azurefunctiononkubernetes": {name: "FunctionOnKubernetesDeploy", tier: "Cloud", renames: []rename{
 		{kind: "value", input: "connectionType", from: "Azure Resource Manager", to: "Cloud resource manager"},
@@ -258,10 +257,8 @@ var tasks = map[string]task{
 	}},
 	"sqldacpacdeploymentonmachinegroup": {name: "SqlDacpacDeploy", tier: "T2"},
 	"sqlserverdacpacdeployment":         {name: "SqlRemoteDacpacDeploy", tier: "Gated"},
-	"ssh": {name: "SshCommand", tier: "Gated", renames: []rename{
-		{kind: "key", from: "enableRemoteVsoCommands", to: "enableRemoteLoggingCommands"},
-	}},
-	"windowsmachinefilecopy": {name: "RemoteWindowsFileCopy", tier: "Gated"},
+	"ssh":                               {name: "SshCommand", tier: "Gated"},
+	"windowsmachinefilecopy":            {name: "RemoteWindowsFileCopy", tier: "Gated"},
 	"cargoauthenticate": {name: "CargoFeedAuth", tier: "T3", renames: []rename{
 		{kind: "key", from: "azureDevOpsServiceConnection", to: "feedConnection"},
 		{kind: "key", from: "workloadIdentityServiceConnection", to: "federatedFeedConnection"},
