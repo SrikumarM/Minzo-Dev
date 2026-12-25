@@ -20,7 +20,8 @@ uses it to rename tasks. It is the only place, together with
   [input-renames.md](input-renames.md).
 - **Platform extensions** are inputs the platform adds that the source lacks, such as IIS
   backups. They are marked *extension* on the task page.
-- **Tier**, which decides when the task is implemented. Every task page exists now regardless:
+- **Tier**, which decides when the task is implemented. Every task page exists now regardless, except those
+  of the removed Gated tasks:
 
   | Tier | When implemented |
   |---|---|
@@ -29,7 +30,7 @@ uses it to rename tasks. It is the only place, together with
   | T3 | backlog |
   | Cloud | provider-pluggable through a cloud connection kind; backlog, except `CloudCli@1`, which is built |
   | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog |
-  | Gated | logs in to remote machines; off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` |
+  | Gated | logged in to remote machines over SSH or WinRM; removed 2026-12-25, so a compile error. Run the steps on an agent installed on that machine |
   | Dep | deprecated at the source; spec only, not planned |
 - **Source versions** are the latest the reference lists. A writer who finds a newer one
   corrects the row.

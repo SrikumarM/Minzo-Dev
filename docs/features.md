@@ -132,10 +132,6 @@ bundle at run time. Tasks declare `demands` so the scheduler only sends them to 
 **How to use it.** Reference a task as `- task: Name@version`. See
 [tasks/README.md](tasks/README.md) and [plugin-sdk.md](plugin-sdk.md).
 
-> **Remote-login tasks** (SSH/WinRM: `SshCommand@1`, `RemotePowerShell@1`, `IISRemoteDeploy@1`, …)
-> break the pull-only model and are off until an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. See
-> [security.md](security.md#remote-login-tasks).
-
 ## Container jobs
 
 **What it is.** Running a job's steps inside containers on a Linux agent with Docker: `container:`,
@@ -279,21 +275,21 @@ A heartbeat watchdog fails stale jobs; secrets are masked on the agent and again
 ## Tasks
 
 A step calls a task by name and major version, `- task: Name@1`, with its settings under
-`inputs`. The catalogue lists **161 tasks**, each with its own reference page. **91 of them run
+`inputs`. The catalogue lists **153 tasks**, each with its own reference page. **85 of them run
 today**, on the agent or in the server; using a task that has not shipped yet is a compile error,
 "task not implemented yet".
 
 | Category | Running today | Examples |
 |---|---|---|
 | Build | 19 | `DotNetCli@1`, `MsBuildRun@1`, `MavenBuild@1`, `GradleBuild@1`, `GoCli@1`, `Docker@1`, `ImageBuild@1`, `XcodeBuild@1`, `CodeQualityAnalyze@1` |
-| Deploy | 18 | `IISSiteDeploy@1`, `KubectlRun@1`, `HelmRun@1`, `K8sManifest@1`, `SqlDacpacDeploy@1`, `CloudCli@1`, `HttpRequest@1`, `ManualApproval@1` |
+| Deploy | 12 | `IISSiteDeploy@1`, `KubectlRun@1`, `HelmRun@1`, `K8sManifest@1`, `SqlDacpacDeploy@1`, `CloudCli@1`, `HttpRequest@1`, `ManualApproval@1` |
 | Package | 10 | `NuGetCli@1`, `NpmCli@1`, and feed sign-in for NuGet, npm, Maven, Gradle, pip, twine and Cargo |
 | Test | 4 | `TestPlatformRun@1`, `TestResultsPublish@1`, `CoveragePublish@1`, `ImageStructureTest@1` |
 | Tool | 11 | Installers for .NET, Node.js, Python, Java, Go, NuGet, Docker, Helm and kubectl |
 | Utility | 29 | `BashScript@1`, `PowerShellScript@1`, `CommandLine@1`, `ArtifactPublish@1`, `PipelineCache@1`, `FileCopy@1`, `SecureFileDownload@1`, `Wait@1` |
 
-Six of the deploy tasks log in to remote machines over SSH or PowerShell remoting. They run only
-when an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
+No task logs in to another machine. Work on a machine runs on an agent installed on that machine,
+for example in a deployment job on an environment's agents.
 
 | To find | Read |
 |---|---|

@@ -48,7 +48,7 @@ independently under vendor-neutral names ([trademarks](docs/TRADEMARKS.md)).
 | Agents and pools | Linux, Windows and macOS agents, several per host, selected by pool, demands and tags; pools limited to the projects that may use them |
 | Deployments | Environments with approval, branch control, required template and lock checks; `runOnce` and `rolling` strategies with lifecycle hooks |
 | Library | Variable groups, and secure files with pipeline permissions, approvals and branch control |
-| Tasks | A catalogue of 161 tasks (91 running today) and a plugin SDK for Node, PowerShell or native tasks |
+| Tasks | A catalogue of 153 tasks (85 running today) and a plugin SDK for Node, PowerShell or native tasks |
 | Access | Roles from a fixed permission catalogue, global and per project; OpenID Connect and OAuth 2.0 sign-in; two-step sign-in |
 | Operations | Encrypted scheduled database backups, retention, a hash-chained audit log, and notifications to email, chat apps and webhooks |
 | Integration | Git hosts by webhook or polling, status checks, a REST API behind every screen, and an MCP endpoint for assistants |

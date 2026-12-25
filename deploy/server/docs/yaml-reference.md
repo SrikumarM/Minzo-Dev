@@ -1746,8 +1746,8 @@ The compiler rejects these with a precise error at `file:line:col`. Nothing is s
 | Unknown tasks or versions | Rejected with a did-you-mean suggestion. |
 | A task without `@Major` | "task 'X' needs a major version". |
 | `pool` on a deployment hook | All hooks of a target run on one agent. Set `pool` on the deployment. |
+| Removed tasks | "X@n was removed; use Y@1", or for a task that logged in to another machine, such as `SshCommand@1`, "X@n was removed; run the steps in a deployment job on an agent installed on that machine". |
 | Catalogue tasks that are not built yet | "task 'X@n' is tier Svc: task not implemented yet". [tasks/README.md](tasks/README.md#tiers) lists what is built. |
-| Remote-login tasks (Gated tier), unless the server allows them | "task 'X@n' logs in to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true". |
 
 Example diagnostics. Each has a severity (`error` or `warning`), a position and a message. An
 error inside a template names the line that included it.

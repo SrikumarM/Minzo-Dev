@@ -11,8 +11,7 @@ git over SSH and other ssh tooling on the agent. It trusts the given host key, l
 key into an `ssh-agent`, and can add a host entry to the SSH config file. Everything it adds is
 removed when the job ends.
 
-This task works only on the agent itself. It does not log in to other machines, so it is not in
-the Gated tier.
+This task works only on the agent itself. It does not log in to other machines.
 
 ## Platforms & demands
 

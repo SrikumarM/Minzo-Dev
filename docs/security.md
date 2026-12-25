@@ -12,7 +12,6 @@ Related: [rbac.md](rbac.md), [agents.md](agents.md), [artifacts-and-redeploy.md]
 - [Threat model](#threat-model)
 - [Secret handling end to end](#secret-handling-end-to-end)
 - [Pipeline code on the agent](#pipeline-code-on-the-agent)
-- [Remote-login tasks](#remote-login-tasks)
 - [Pull requests from forks](#pull-requests-from-forks)
 - [Transport and TLS](#transport-and-tls)
 - [Token types and lifetimes](#token-types-and-lifetimes)
@@ -28,7 +27,7 @@ Related: [rbac.md](rbac.md), [agents.md](agents.md), [artifacts-and-redeploy.md]
 
 ## Design principles
 
-- **Pull, never push.** Agents make outbound HTTPS calls only. The server holds no SSH keys or remote-management passwords for targets (ADR 0001). The one exception is the Gated remote-login tasks, off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` ([Remote-login tasks](#remote-login-tasks)).
+- **Pull, never push.** Agents make outbound HTTPS calls only. The server holds no SSH keys or remote-management passwords for targets (ADR 0001), and no task logs in from the agent to another machine: work on a machine runs on an agent installed on that machine. The SSH and WinRM tasks and their `ssh` and `winrm` connections were removed on 2026-12-25.
 - **Credentials stay on the server.** Git credentials and object-storage credentials never reach agents. Agents use a job-token git proxy and presigned URLs (ADR 0002, ADR 0003). The one exception is a separate git connection that a task input of type `connection:git` names, which never polls or reports status and never reaches a run from a fork (T3-4, [git-hosts.md](git-hosts.md#71-tokens)).
 - **Gates live on the server.** Environment checks are server-side. A YAML edit cannot remove them (ADR 0004).
 - **Least data per job.** A job receives only the secrets and connections it references.
@@ -59,7 +58,6 @@ Related: [rbac.md](rbac.md), [agents.md](agents.md), [artifacts-and-redeploy.md]
 | Web UI framed by another site | `frame-ancestors 'none'` in the CSP: no other page can frame the UI to trick a click on Approve |
 | Revoked session reads a live log | A log stream checks the session when it opens, not while it runs. The server ends every stream after 5 minutes, and the reconnect passes the gates again, so a signed-out, disabled or reset user can read a live log for up to 5 minutes. The run page's event stream follows the same rule, and carries no data: it only says that the run changed |
 | Secret left in browser storage | The web UI keeps only view settings in browser storage: the last project's name, the sidebar's open menus, the user's preferences, the application name and look, the editor's text size, and list and folder views. The New pipeline wizard also keeps the YAML you edit there until the tab closes, so do not type a secret into it. The web UI never stores a token, a password or a secret value there itself; the session lives in the `HttpOnly` cookie, which scripts cannot read. A new API token, registration token value or one-time password shows once and is gone when its dialog closes |
-| Remote-login credentials | The Gated tasks (SSH, WinRM, remote PowerShell) run only while `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`: otherwise the compiler refuses their steps and the scheduler fails a job that holds one when it starts. An `ssh` connection's key, passphrase and password, and a `winrm` connection's password, are sealed like any connection auth, never returned by the API, reach only a job whose step names the connection, and are masked. The WinRM tasks also still take a user name and password as step inputs, normally secret variables ([Remote-login tasks](#remote-login-tasks)) |
 | Job token sent to third parties | v1 sets no `System.AccessToken` variable, so `HttpRequest@1` cannot send the job token. `FunctionInvoke@1` and callback mode are post-v1 |
 | Transport interception | TLS must be provided (`MZ_TLS_CERT` / `MZ_TLS_KEY`, or a reverse proxy); without both settings the server serves plain HTTP. The agent refuses `http://` unless `--insecure-dev` |
 | Claim's answer read where TLS ends (a reverse proxy, a load balancer, an inspecting firewall, a log of responses) | Each agent holds an X25519 seal key (`seal.key`) and the server stores its public half. The claim's secrets, secret outputs and every connection's auth, cloud credentials and git tokens included, travel only sealed to it with HPKE, bound to the dispatch and the agent, so a blob opens for no other job or agent and a changed one opens nowhere ([api/agent-protocol.md](api/agent-protocol.md#sealed-secrets)). An agent older than seal keys, or one that could not write `seal.key`, still gets them in plain unless `MZ_REQUIRE_SEALED_SECRETS=true`, which fails its jobs with secrets instead. The job token, secure files and the secret variables an agent posts rely on TLS alone. An attacker who can change the traffic and holds the agent's access token can claim the job itself; sealing defends against reading, not against that |
@@ -197,53 +195,6 @@ Since M9 agents publish and download artifacts with presigned URLs ([artifacts-a
 - **Rule-based picks skip untrusted runs.** `latest`, `latestFromBranch`, pipeline resources and the retention keep set never pick a pull request run or a redeploy run.
 - **Rollbacks read the run's own bytes.** A rerun's `current` download reads that run's artifacts. A download by rule is not refused on a rerun, so a deploy hook should not use one. In a redeploy run, made before redeploy was removed on 2026-12-09, `current` means the source run, and a download that picks its run by rule fails.
 - **No credentials on agents.** Agents never get storage credentials, and the URL is masked in the job's logs. An error message drops the URL's query, which holds the signature.
-
-## Remote-login tasks
-
-`SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`,
-`IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` log in from the agent to another machine. They
-break the pull model on purpose: the target must accept inbound SSH or WinRM, and its credentials
-live in this server. They are off by default ([configuration.md](configuration.md#environment-variables)).
-
-- **The switch.** While `MZ_ALLOW_REMOTE_LOGIN_TASKS` is `false`, a pipeline that names one fails
-  to compile, and a job that holds one fails when it starts, so turning the setting off stops runs
-  compiled before. Set the same value on every replica.
-- **SSH credentials.** An `ssh` connection holds a username with a private key (and its optional
-  passphrase) or a password, sealed with `MZ_MASTER_KEY` and never returned by the API. The claim
-  delivers it only to a job whose step input names it, and the agent masks the key, its lines,
-  the passphrase and the password. The agent uses the OpenSSH client on the step's `PATH`, writes
-  the key to a file readable by the agent's user only in `Agent.TempDirectory`, never on a command
-  line, and deletes it when the step ends.
-- **Host keys.** Give the connection `knownHosts` to pin the target's host key: the agent then
-  refuses any other key. Without it the agent accepts the key it first sees in the job and
-  writes a warning, so a machine in the middle can take the login once.
-- **WinRM credentials.** A `winrm` connection holds a Windows machine's username and password,
-  sealed with `MZ_MASTER_KEY` and never returned by the API, like an `ssh` connection.
-  `RemotePowerShell@1` and `RemoteWindowsFileCopy@1` read it through their `winrmEndpoint` input;
-  the claim delivers it only to a job whose step names it, and the agent masks the password and
-  passes the username and password to PowerShell through the environment, never the script file
-  or the command line. A step that names a connection and also sets the user name, password or
-  machine inputs fails. The WinRM tasks still take a user name and password as step inputs too:
-  keep such a password in a secret variable, which the agent handles the same way.
-- **WinRM certificate.** Over HTTPS the session validates the target's certificate against the CAs
-  the agent trusts by default. A `winrm` connection may pin the certificate instead with its
-  SHA-1 or SHA-256 `thumbprint`, for a machine outside a domain with a self-signed certificate:
-  the agent connects to the machine over TLS first and goes on only when the certificate there has
-  that thumbprint, compared in constant time; then it turns off the CA, name and revocation checks
-  for that step's session only. A different certificate fails the step before any password is
-  sent. The WinRM client offers no way to check the certificate of the session's own connection,
-  so the check runs on a connection of its own just before it: a machine in the middle that lets
-  the check through and takes the session's connection would get the session. For that reason a
-  pinned connection takes `Negotiate` or `Kerberos`, which never send the password itself, and
-  never `Basic`; `Basic` needs HTTPS in any case. `RemoteWindowsFileCopy@1` copies over SMB, which
-  checks no certificate; with a pinned connection it makes the same check on the machine's WinRM
-  port first. Without a connection, `RemotePowerShell@1` skips the CA, name and revocation checks
-  only when `NewPsSessionOptionArguments` is set to include `-SkipCACheck`; `IISRemoteDeploy@1` and
-  `SqlRemoteDacpacDeploy@1` only when `TestCertificate` is `true`. Skipping gets the step a warning,
-  since the channel then proves nothing about the target. Prefer a pin to skipping.
-- **Who can use them.** Anyone who can change a pipeline's YAML in a project with an `ssh` or
-  `winrm` connection can run commands on that machine as the connection's user. Give that user only what
-  the deployment needs, and keep such connections in projects whose pipelines you trust.
 
 ## Transport and TLS
 

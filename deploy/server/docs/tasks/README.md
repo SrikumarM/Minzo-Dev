@@ -1,6 +1,6 @@
 # Task catalogue
 
-> Status: implemented. 91 of the 161 tasks are built: every T1, T2, T3 and Gated task, and the Cloud
+> Status: implemented. 85 of the 153 tasks are built: every T1, T2 and T3 task, and the Cloud
 > tasks `CloudCommand@1` and `CloudCli@1` ([Tiers](#tiers)). A pipeline's tasks are checked against
 > this catalogue when it compiles; a task that is not built is a compile error. `Wait@1` runs in
 > `pool: server` jobs since milestone M7. Since M8 the agent runs `CommandLine@1`, `BashScript@1`, `PowerShellScript@1` and `PythonRun@1`, and the
@@ -99,8 +99,13 @@ Every task below has a full reference page now. The tier decides when it is impl
 | T3 | built after v1 | 39 |
 | Cloud | provider-pluggable via a `cloud` connection; `CloudCommand@1` and `CloudCli@1` are built, the other 39 are backlog | 41 |
 | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog | 11 |
-| Gated | logs in to remote machines; built after v1 (batch Gated), and rejected unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` | 6 |
-| Dep | deprecated at the source; spec only, not planned | 20 |
+| Dep | deprecated at the source; spec only, not planned | 18 |
+
+The tasks that logged in from the agent to another machine over SSH or WinRM were removed on
+2026-12-25: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`,
+`IISRemoteDeploy@1`, `SqlRemoteDacpacDeploy@1`, `RemoteTestAgentDeploy@1` and
+`RemoteTestAgentRun@1`. A pipeline that names one fails to compile. Work on a machine runs on an
+agent installed on that machine, for example in a deployment job on an environment's agents.
 
 A task ships once it is built, whatever its tier: it then has a manifest and the agent or the
 server runs it (ADR 0028). Using a task that has
@@ -141,10 +146,6 @@ Tier 3 is built the same way. These batches are built:
 - macOS: `XcodeBuild@1`, `InstallSigningCertificate@1` and `InstallProvisioningProfile@1`, with
   macOS agent support and the `xcode` capability ([agents.md](../agents.md#macos-install)).
   They are not yet run on a real Mac (TD-212).
-- Gated: `SshCommand@1` and `SshFileCopy@1` over a new `ssh` connection kind, and
-  `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and
-  `SqlRemoteDacpacDeploy@1` over PowerShell remoting on Windows agents. The server rejects them
-  unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 - Cloud: `CloudCommand@1` and `CloudCli@1` over the `cloud` connection kind, which holds an AWS,
   Azure or OCI account. No other task takes a `cloud` connection yet.
 
@@ -276,12 +277,6 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`WebAppDeploy@1`](WebAppDeploy.md) | Cloud | Deploys a package or folder to a Windows or Linux web app on a managed app-hosting service. |
 | [`WebAppManage@1`](WebAppManage.md) | Cloud | Runs one management operation on an app in a managed app-hosting service: swap slots, start, stop or restart the app, delete a slot, install site extensions, turn on availability monitoring, or start or stop its continuous background jobs. |
 | [`WebAppSettings@1`](WebAppSettings.md) | Cloud | Sets app settings, general site settings and connection strings on an app, or on one of its slots, in a managed app-hosting service. |
-| [`IISRemoteDeploy@1`](IISRemoteDeploy.md) | Gated | Deploys a Web Deploy package to IIS on a list of remote Windows machines over WinRM. |
-| [`RemotePowerShell@1`](RemotePowerShell.md) | Gated | Runs a PowerShell script on a list of remote Windows machines through PowerShell remoting (WinRM), from one agent. |
-| [`RemoteWindowsFileCopy@1`](RemoteWindowsFileCopy.md) | Gated | Copies a file or folder from the agent to a folder on a list of remote Windows machines, over SMB with `robocopy`. |
-| [`SqlRemoteDacpacDeploy@1`](SqlRemoteDacpacDeploy.md) | Gated | Deploys a DACPAC to SQL Server through a list of remote Windows machines. |
-| [`SshCommand@1`](SshCommand.md) | Gated | Runs shell commands, a script file or an inline script on a remote machine over SSH. |
-| [`SshFileCopy@1`](SshFileCopy.md) | Gated | Copies files that match glob patterns from the agent to a folder on a remote machine, over SSH. |
 | [`ChefDeploy@1`](ChefDeploy.md) | Dep | Rolls a release out through a Chef environment by changing attributes on the environment. |
 | [`ChefKnifeRun@1`](ChefKnifeRun.md) | Dep | Runs a PowerShell script that calls `knife` against a Chef server. |
 | [`InfraGroupDeploy@1`](InfraGroupDeploy.md) | Dep | Deploys an infrastructure template to a resource group, or starts, stops, restarts or deletes the virtual machines in a group. |
@@ -321,8 +316,6 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`LoadTestRun@1`](LoadTestRun.md) | Cloud | Starts an Apache JMeter load test in a managed load-testing service, waits for it to finish, and fails the step when the test's pass/fail criteria are not met. |
 | [`MobileAppTest@1`](MobileAppTest.md) | Cloud | Runs UI test suites against an Android `.apk` or iOS `.ipa` on real devices in a hosted device-test service. |
 | [`TestPlanRun@1`](TestPlanRun.md) | Svc | Runs the test points of a test plan. |
-| [`RemoteTestAgentDeploy@1`](RemoteTestAgentDeploy.md) | Dep | Installs and configures a test agent on remote Windows machines over WinRM, so that `RemoteTestAgentRun@1` can run tests on them. |
-| [`RemoteTestAgentRun@1`](RemoteTestAgentRun.md) | Dep | Runs functional tests on remote Windows test machines through the test agents that `RemoteTestAgentDeploy@1` installed there. |
 
 ### Tool
 

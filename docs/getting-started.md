@@ -201,7 +201,6 @@ installs touch.
 | `MZ_S3_BUCKET` | Yes, for `serve` | Bucket for artifacts and cache. |
 | `MZ_S3_ENDPOINT` | No | S3-compatible endpoint. `http://objects:8333` is the built-in SeaweedFS. |
 | `COMPOSE_PROFILES` | No | `local-db`, `local-s3`, both, or empty for an external database and store ([table](#1-choose-what-runs-compose_profiles)). |
-| `MZ_ALLOW_REMOTE_LOGIN_TASKS` | No | `true` enables the SSH and WinRM tasks, which break the pull-only model. Off by default. |
 | `MZ_GIT_POLL_WORKERS` | No | Concurrent git host polls per replica, 1 to 64. Default `4`. |
 
 `docker-compose.yml` gives the server only the variables listed under its `environment:`. The last two

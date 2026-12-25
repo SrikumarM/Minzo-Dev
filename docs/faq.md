@@ -65,7 +65,7 @@ Yes. Minzo Dev is licensed under Apache-2.0. You can run it, change it and use i
   output before the first run.
 - **Container jobs need Linux.** `container:` and `services:` run on Linux agents with the
   `docker` CLI.
-- **Remote-login tasks are off by default.** SSH and WinRM tasks push into targets, which the
-  pull model avoids. Turn them on with `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` only where needed.
+- **No remote login.** No task logs in to another machine over SSH or WinRM. Work on a machine
+  runs on an agent installed on that machine.
 - **TLS is required.** Agents refuse `http://` except with `--insecure-dev` for local
   development.

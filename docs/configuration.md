@@ -438,6 +438,29 @@ own logo (`/api/org/brandings/{id}/logo`), and `PUT /api/org/settings` takes onl
 1. Back up the database first. There is no rollback script.
 2. Nothing else is needed. A secure file that pipelines name only through a variable, such as `$(keyFile)`, cannot wait for an approval: give it an approval check only after its pipelines name it directly.
 
+### Upgrading to the removal of the remote-login tasks (migration 0085)
+
+| Migration | What it changes |
+|---|---|
+| `0085_drop_remote_login_connections.sql` | **Deletes every connection of kind `ssh` or `winrm`**, with their stored credentials, and no new one can be made. The other kinds are not touched. |
+
+The tasks that logged in to another machine over SSH or WinRM are gone: `SshCommand@1`, `SshFileCopy@1`,
+`RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1`, with
+the setting `MZ_ALLOW_REMOTE_LOGIN_TASKS`, which the server no longer reads. Work on a machine runs on an
+agent installed on that machine: a deployment job on an environment's agent, or a plugin task.
+
+1. Back up the database first. There is no rollback script, and the deleted connections cannot be brought back.
+2. Before the upgrade, list the connections that go: `SELECT p.name AS project, c.name FROM connections c JOIN projects p ON p.id = c.project_id WHERE c.kind IN ('ssh', 'winrm');`
+3. Change each pipeline that names one of the tasks above before the upgrade, or it fails to compile after it
+   (`SshCommand@1 was removed; run the steps in a deployment job on an agent installed on that machine`).
+4. Let the runs that hold such a step finish, or cancel them, before the upgrade, and update the agents after it.
+   A job that names an `ssh` or `winrm` connection fails when an agent claims it (`ConnectionMissing`); one that
+   gives the machine's user name and password as inputs is not stopped by the server, and an agent not yet
+   updated still runs it.
+5. Approve or reject waiting requests to create, change or delete an `ssh` or `winrm` connection before the
+   upgrade. Afterwards an approval of one fails, because the kind or the connection is gone.
+6. Remove `MZ_ALLOW_REMOTE_LOGIN_TASKS` from `.env` and any `docker-compose.override.yml`.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |
@@ -462,8 +485,7 @@ own logo (`/api/org/brandings/{id}/logo`), and `PUT /api/org/settings` takes onl
 | `MZ_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
 | `MZ_SESSION_TTL` | `12h` | No | The idle timeout a session starts with: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. **The database value wins after the upgrade to ADR 0057.** The server that first applies migration 0036 writes this value into the sign-in policy's `sessionIdleMinutes` once, so an operator who had set it keeps it; after that the policy is edited on Organization preferences > Security and this variable is ignored. A value the policy would refuse is clamped to the nearer end of its range, never dropped: `2m` is stored as the 5-minute floor and `30d` as the 7-day ceiling, so the upgrade can only keep or tighten the timeout you had, never loosen it. The absolute lifetime, 7 days after login, is the policy's `sessionAbsoluteHours`. |
 | `MZ_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit and the [audit log](rbac.md#audit-log) is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address that is counted and recorded. A proxy on the Docker host itself reaches the container from the Docker network's gateway, such as `172.19.0.1`. |
-| `MZ_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | `true` lets steps use the Gated tasks, which log in to another machine over SSH or WinRM: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` ([tasks/README.md](tasks/README.md)). The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. While it is `false` the compiler refuses such a step (`task 'SshCommand@1' logs in to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true`), and the scheduler fails a job that holds one when it starts, so a run compiled before a restart that turned it off does not run it. These tasks break the agent's pull-only model on purpose ([security.md](security.md#remote-login-tasks)). Every replica must have the same value. |
-| `MZ_REQUIRE_SEALED_SECRETS` | `false` | No | `true` sends a job's secrets and connection auth only sealed to the claiming agent's seal key ([api/agent-protocol.md](api/agent-protocol.md#sealed-secrets)). A job with secrets or connections that an agent without a seal key claims, an agent older than seal keys or one whose `seal.key` could not be written, then fails with a `SecretMissing` issue that names this setting, and no secret is sent; that agent still runs jobs without secrets. `false` sends such an agent its secrets in plain, as before. Read like `MZ_ALLOW_REMOTE_LOGIN_TASKS`; any other value stops the server at start. Update every agent, and run `configure` again where the agent cannot write its config folder, before you turn it on: until then each claim such an agent makes of a job with secrets fails that job. Every replica must have the same value. |
+| `MZ_REQUIRE_SEALED_SECRETS` | `false` | No | `true` sends a job's secrets and connection auth only sealed to the claiming agent's seal key ([api/agent-protocol.md](api/agent-protocol.md#sealed-secrets)). A job with secrets or connections that an agent without a seal key claims, an agent older than seal keys or one whose `seal.key` could not be written, then fails with a `SecretMissing` issue that names this setting, and no secret is sent; that agent still runs jobs without secrets. `false` sends such an agent its secrets in plain, as before. The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. Update every agent, and run `configure` again where the agent cannot write its config folder, before you turn it on: until then each claim such an agent makes of a job with secrets fails that job. Every replica must have the same value. |
 | `MZ_MCP_ENABLED` | — | No | **No longer a setting** (migration 0063). The Model Context Protocol endpoint, `POST /api/mcp` ([api/mcp.md](api/mcp.md), ADR 0059), is turned on or off in **Organization preferences › MCP**, stored in the database, so a change applies at once on every replica with no restart. The variable is read once only: at the startup that applies migration 0063, `false` turns the endpoint off, so an install that had it off keeps it off. After that it is ignored; remove it from `.env`. |
 | `MZ_SMTP_HOST` | — | No | Mail server for email notification channels (ADR 0036). **These `MZ_SMTP_*` variables are now a one-time bootstrap only** (migration 0060): at the first startup that finds the `email_settings` row still unwritten and `MZ_SMTP_HOST` set, their values are imported into the database once, after which email is configured in **Organization preferences > Email** (`org.settings.manage`) and the variables are ignored — so an admin who later clears the host there is never overridden by a restart. Empty and no stored row leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured`. Webhook channels need no mail server. |
 | `MZ_SMTP_PORT` | `587`, or `465` with `MZ_SMTP_TLS=tls` | No | The mail server's port, 1 to 65535. Read only when `MZ_SMTP_HOST` is set. |
@@ -482,7 +504,7 @@ under the `environment:` of the `server` service. The file passes `MZ_DATABASE_U
 services:
   server:
     environment:
-      MZ_ALLOW_REMOTE_LOGIN_TASKS: "true"
+      MZ_REQUIRE_SEALED_SECRETS: "true"
 ```
 
 \* TLS is required on every connection. Set both `MZ_TLS_CERT` and `MZ_TLS_KEY`, or neither and
@@ -498,8 +520,7 @@ One setting of the design is post-v1, and no code reads it: `MZ_EXTERNALS_DIR`, 
 of runtimes the server would serve to agents, together with the agent's
 externals route (TD-101). Plugin tasks do not need it: their `node`
 handler takes a Node.js 24 verified from the upstream mirror, from the agent's tool cache or
-downloaded there. `MZ_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
-v1 (ADR 0028).
+downloaded there.
 
 At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
 missing. The server image ships git 2.47 on `debian:trixie-slim`.
