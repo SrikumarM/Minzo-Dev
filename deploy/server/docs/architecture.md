@@ -96,6 +96,8 @@ first production quarter.
   (ADR 0024).
   `NOTICE` names every package bundled into the SPA (`internal/lint/npm_license_test.go`).
 - No inbound connections to agents. No credentials for targets on the server.
+- Work on a machine runs on an agent installed on that machine: the server never logs in to a machine. The tasks that did, over SSH or WinRM, were removed on 2026-12-25 with the `ssh` and `winrm` connection kinds (migration 0085).
+- The plugin tasks that set up an agent's machine (packages, services, files, users, IIS and more) live in their own repository, [Minzo-Dev-tasks](https://github.com/SrikumarM/Minzo-Dev-tasks) (Go module `minzo.dev/plugins`, which needs only `golang.org/x/sys`). They reach a server only as imported bundles ([plugin-sdk.md](plugin-sdk.md)).
 - No third-party CI brand names in code, YAML, docs or UI ([TRADEMARKS.md](TRADEMARKS.md)).
 - The React SPA is embedded in the server binary (`go:embed`).
 - Container jobs run on Linux agents only (built after v1).
@@ -165,7 +167,7 @@ first production quarter.
 | Cache | `api`, `store` | Since M12: `/cache/restore`, `/cache/save` and `/cache/commit` for `PipelineCache@1`, a `cache_entries` row per entry over an object under `cache/`, scoped by pipeline and branch, first save wins, refused for a fork run ([api/agent-protocol.md](api/agent-protocol.md#cache-restore-save-and-commit), ADR 0020). | every replica |
 | Reruns | `store`, `api`, `scheduler` | Since M14e: `POST /api/runs/{id}/stages/{name}/rerun` supersedes a stage's rows and its jobs and inserts a new attempt in one transaction under the run's lock (`store.RerunStage`), and reopens the run. The scheduler, the status outbox, the locks and every list read only the current rows, so its reconcile loop is unchanged. See ADR 0026 and [environments-and-approvals.md](environments-and-approvals.md#reruns). | every replica |
 | Starters | `starters` | Since M14e: the starter pipelines of the New pipeline wizard, embedded as `<id>.yml.txt` files with a JSON index and served read-only by `GET /api/starters`. It imports no server package and adds no dependency. | every replica |
-| Secrets | `secrets`, `mask` | AES-256-GCM sealing with `MZ_MASTER_KEY`, bound to a purpose such as `connection.auth`, since M6. Since M11 the claim opens a job's secrets into its answer, and the agent routes mask every text an agent sends with `internal/mask` before it is stored. Since M12 the claim also opens the registry and generic connections a job's steps name into its answer (since the fourth Tier 2 batch the package-feed connections too, and since Tier 3 batch T3-2 the kubernetes connections), and both masking passes hide their tokens and passwords, and the credential values of a kubeconfig. | every replica |
+| Secrets | `secrets`, `mask` | AES-256-GCM sealing with `MZ_MASTER_KEY`, bound to a purpose such as `connection.auth`, since M6. Since M11 the claim opens a job's secrets into its answer, and the agent routes mask every text an agent sends with `internal/mask` before it is stored. Since M12 the claim also opens the registry and generic connections a job's steps name into its answer (since the fourth Tier 2 batch the package-feed connections too, and since Tier 3 batch T3-2 the kubernetes connections), and both masking passes hide their tokens and passwords, and the credential values of a kubeconfig. Since 2026-12-25 the claim seals a job's secrets and every connection's auth to the claiming agent's X25519 seal key (HPKE, bound to the dispatch and the agent), and since 2026-12-26 a secure file too when the agent asks for it ([api/agent-protocol.md](api/agent-protocol.md#sealed-secrets)). | every replica |
 | Task registry | `tasks` | Built-in manifests and `Name@Major` resolution; since plugin tasks (after v1) also the bundle and `task.yaml` checks, with `plugins` importing and the compiler resolving a name no built-in task has to the highest imported version. Since M12 it parses each input's `requiredWhen`, which the compiler enforces on literal values, and each manifest's `demands`, which the scheduler adds to the dispatches a pool routes. | every replica |
 | Server tasks | `servertasks`, `scheduler` | Since M7: one step function the scheduler calls for each step of a `pool: server` job on every reconcile, with the step's stored progress and the database time. `Wait@1` runs; `ManualApproval@1` runs since M10, in the scheduler itself because it reads and writes approvals. Since M12 `HttpRequest@1` runs in the scheduler too: a reconcile hands each attempt, after its transaction commits, to a pool of 16 workers on the leader, which stores the result in `run_server_results` for a later reconcile to read. | leader only |
 | Cron runner | `cronrunner` | Since M6, every 15 s on the database clock: queue one `schedule` event per schedule for each minute it matches since the last pass of this term (the current minute only on a term's first pass), keyed by pipeline, schedule and minute, so a new leader never fires a minute twice (ADR 0014). | leader only |
@@ -193,6 +195,8 @@ and `scheduler` share them without an import cycle.
 | Poll | `agent` | Long-poll `jobs/next` after the first accepted heartbeat, back-off with jitter, one job at a time; a `busy` heartbeat is accepted before a job starts. Stop signals: the first lets the job end, the second kills it. |
 | Capabilities | `agent` | Detect name, OS, architecture, version, host name and tools on `PATH`, and bash through the script tasks' resolver; lay `--capability` values over them. |
 | Service | `agent/service` | `service install`, `uninstall`, `status`, `start`, `stop` and `restart`: the systemd unit and the `minzo` user on Linux; the SCM service and the Event Log source on Windows; the LaunchAgent on macOS. |
+| Seal key | `agent` | `seal.key`, the X25519 key the server seals a claim's secrets and secure files to. An agent configured before seal keys makes one at start and sends its public half, again with backoff until the server takes it. |
+| Machine restart | `agent`, `agent/service` | A step's `task.restart` logging command asks for a restart of the machine; the agent restarts it after the job's result is accepted, only when the job did not fail and the agent runs as a root or LocalSystem service ([agents.md](agents.md#restarting-the-machine)). |
 | Workspace | `agent/executor` | `_work/<pipelineId>/` layout, the `_temp`, `_tool` and `_spool` folders, and `workspace.clean`. |
 | Executor | `agent/executor` | Step loop: condition, macros, env, task, timeouts, retries, `continueOnError`, cancel, stop and kill. Each step runs in a process group on Linux or a Job Object on Windows (ADR 0016). |
 | Reports | `agent/executor` | Spools every masked line to `_spool/<dispatchId>.jsonl`; one uploader sends step records, secret variables and log batches with retries. |
@@ -546,6 +550,7 @@ refused registration, with the name, pool and client address ([security.md](secu
 - Multi-region or HA object storage.
 - Automatic unattended updates; dashboard-requested same-server updates are built (ADR 0034).
 - Windows container jobs (O6), Kubernetes and canary strategies.
+- Seal the secret variables an agent posts to a server key, as claims and secure files are sealed to the agent's key, if a TLS-ending proxy logs request bodies (TD-314).
 
 ## 13. Decision records
 
@@ -624,3 +629,6 @@ refused registration, with the name, pool and client address ([security.md](secu
 | 0073 | A role says where it can be given: globally, in projects, or both |
 | 0074 | The agents of an environment take only the jobs of stages that deploy to it, unless their pool allows normal jobs |
 | 0075 | A pool serves every project or only the ones it lists |
+| 0076 | Secure files have pipeline permissions, and approval and branch control checks, judged at the stage gate and again when the agent fetches the file |
+| 0077 | The machine tasks are plugin tasks written from scratch, one Go program per task |
+| 0078 | Work on a machine runs on an agent installed there; the remote-login tasks are removed, and the machine tasks move to their own repository |
