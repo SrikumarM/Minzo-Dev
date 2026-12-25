@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinCertificate
+state
+path
+thumbprint
+storeName
+storeLocation
+storeType
+password
+keyExportable
+keyStorage
+fileType

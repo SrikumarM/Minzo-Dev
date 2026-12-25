@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# fullAccess, changeAccess, readAccess, denyAccess cover full, change, read, deny; encryptData covers encrypt
+task: WinShare
+name
+path
+description
+list
+fullAccess
+changeAccess
+readAccess
+denyAccess
+cachingMode
+encryptData
+state
+ruleAction
+scopeName

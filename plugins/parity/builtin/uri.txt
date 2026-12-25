@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxUri
+url
+dest
+urlUsername
+urlPassword
+body
+bodyFormat
+method
+returnContent
+forceBasicAuth
+followRedirects
+creates
+removes
+statusCode
+timeout
+headers
+validateCerts
+clientCert
+clientKey
+caPath
+ciphers skip: Go uses only its own safe TLS cipher suites
+src
+remoteSrc
+force
+useProxy
+httpAgent
+useGssapi skip: needs Kerberos/GSSAPI, which httpget does not have
+useNetrc
+unixSocket
+unredirectedHeaders
+decompress
+mode
+owner
+group
+seuser skip: SELinux file contexts are not set by this task
+serole skip: SELinux file contexts are not set by this task
+setype skip: SELinux file contexts are not set by this task
+selevel skip: SELinux file contexts are not set by this task
+attributes skip: chattr flags are not supported by this task
+unsafeWrites skip: writes are always atomic

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxFetch
+src
+dest
+failOnMissing
+validateChecksum
+flat

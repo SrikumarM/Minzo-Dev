@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# checked against the module page on 2026-12-25
+task: WinCapabilityInfo
+name
+source
+disableWindowsUpdate
+logLevel
+logPath

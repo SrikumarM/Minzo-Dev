@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxCopy
+src
+dest
+content
+backup
+force
+directoryMode
+remoteSrc
+follow
+localFollow
+checksum
+validate
+mode
+owner
+group
+seuser
+serole
+setype
+selevel
+attributes
+unsafeWrites
+decrypt skip: no vault: secrets come from secret variables

@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxFacts
+gatherSubset
+gatherTimeout
+filter
+factPath

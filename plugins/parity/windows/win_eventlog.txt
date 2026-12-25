@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinEventlog
+name
+state
+sources
+categoryFile
+messageFile
+parameterFile
+maximumSize
+overflowAction
+retentionDays

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxUnarchive
+src
+dest
+remoteSrc
+creates
+listFiles
+exclude
+include
+keepNewer
+extraOpts skip: no tar or unzip command line: the task extracts natively
+ioBufferSize
+validateCerts
+mode
+owner
+group
+seuser
+serole
+setype
+selevel
+attributes
+unsafeWrites
+decrypt skip: no vault: secrets come from secret variables
+copy skip: old form of remoteSrc

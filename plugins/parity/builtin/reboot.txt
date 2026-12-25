@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# blocked until a job can resume after a reboot
+task: LinuxReboot
+preRebootDelay
+postRebootDelay
+rebootTimeout
+testCommand
+msg
+searchPaths
+bootTimeCommand
+rebootCommand
+connectTimeout skip: no connection: the agent runs on the machine

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinRegistry
+path
+name
+data
+type
+state
+deleteKey
+hive

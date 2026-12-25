@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinCopy
+src
+dest
+content
+backup
+force
+remoteSrc
+localFollow
+decrypt skip: no vault: secrets come from secret variables

@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+# fullName covers fullname
+task: WinUser
+name
+fullName
+password
+updatePassword
+passwordExpired
+passwordNeverExpires
+userCannotChangePassword
+accountDisabled
+accountLocked
+groups
+groupsAction
+state
+description
+homeDirectory
+loginScript
+profile

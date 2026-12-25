@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# resource covers resource_name, properties covers the free-form resource properties
+task: WinDsc
+resource
+moduleVersion
+properties

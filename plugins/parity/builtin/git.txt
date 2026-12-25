@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxGit
+repo
+dest
+version
+force
+depth
+clone
+update
+remote
+refspec
+bare
+umask
+recursive
+singleBranch
+trackSubmodules
+reference
+keyFile
+acceptHostkey
+acceptNewhostkey
+sshOpts
+executable
+verifyCommit
+gpgAllowlist
+archive
+archivePrefix
+separateGitDir

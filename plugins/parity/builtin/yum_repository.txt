@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxYumRepository
+name
+description
+baseurl
+metalink
+mirrorlist
+enabled
+gpgcheck
+gpgkey
+state
+file
+reposdir
+async
+bandwidth
+cost
+countme
+deltarpmMetadataPercentage
+deltarpmPercentage
+enablegroups
+exclude
+failovermethod
+gpgcakey
+httpCaching
+include
+includepkgs
+ipResolve
+keepalive
+keepcache
+metadataExpire
+metadataExpireFilter
+mirrorlistExpire
+moduleHotfixes
+password
+priority
+protect
+proxy
+proxyPassword
+proxyUsername
+repoGpgcheck
+retries
+s3Enabled
+skipIfUnavailable
+sslCheckCertPermissions
+sslcacert
+sslclientcert
+sslclientkey
+sslverify
+throttle
+timeout
+uiRepoidVars
+username
+mode
+owner
+group
+seuser skip: SELinux file contexts are not set by this task; the .repo file gets its folder's default label, LinuxFile sets another
+serole skip: SELinux file contexts are not set by this task; the .repo file gets its folder's default label, LinuxFile sets another
+setype skip: SELinux file contexts are not set by this task; the .repo file gets its folder's default label, LinuxFile sets another
+selevel skip: SELinux file contexts are not set by this task; the .repo file gets its folder's default label, LinuxFile sets another
+attributes skip: chattr flags are not set by this task; LinuxFile sets them
+unsafeWrites skip: the .repo file is always replaced by an atomic rename

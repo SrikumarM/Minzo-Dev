@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: Apache-2.0
+# folder covers path, user covers username
+task: WinScheduledTask
+name
+folder
+state
+actions
+triggers
+displayName
+group
+logonType
+password
+runLevel
+user
+allowDemandStart
+allowHardTerminate
+author
+compatibility
+date
+description
+disallowStartIfOnBatteries
+enabled
+executionTimeLimit
+hidden
+multipleInstances
+priority
+restartCount
+restartInterval
+runOnlyIfIdle
+runOnlyIfNetworkAvailable
+source
+startWhenAvailable
+stopIfGoingOnBatteries
+updatePassword
+version
+wakeToRun
+deleteExpiredTaskAfter

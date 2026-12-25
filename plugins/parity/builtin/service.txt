@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxService
+name
+state
+enabled
+sleep
+pattern
+arguments skip: systemd starts a unit without arguments; LinuxSysvinit passes them to an init script
+runlevel skip: OpenRC only; this task drives systemd, LinuxSysvinit covers runlevels
+use skip: this task drives systemd only; LinuxSysvinit covers init scripts

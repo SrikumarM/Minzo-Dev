@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# Checked against the module page 2026-12-25; allow_update_any added. computerName takes this machine's name only.
+task: WinDnsRecord
+name
+type
+value
+zone
+zoneScope
+ttl
+state
+computerName
+port
+priority
+weight
+aging
+allowUpdateAny

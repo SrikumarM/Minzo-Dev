@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinDsc3
+config
+configFile
+remoteConfigFile skip: the agent runs on the machine it configures, so configFile is always a path on that machine and there is nothing to copy
+parameters
+parametersFile
+chdir
+executable
+resourcePath
+systemRoot
+ignoreSettingsFile
+traceLevel

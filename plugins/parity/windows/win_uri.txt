@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinUri
+url
+method
+contentType
+body
+dest
+creates
+removes
+returnContent
+statusCode
+urlTimeout
+urlUsername
+urlPassword
+forceBasicAuth
+headers
+httpAgent
+followRedirects
+maximumRedirection
+useDefaultCredential skip: no NTLM or Kerberos; httpget does basic and digest only
+useProxy
+proxyUrl
+proxyUsername
+proxyPassword
+proxyUseDefaultCredential skip: no NTLM or Kerberos for proxies
+validateCerts
+clientCert
+clientCertPassword skip: httpget reads only unencrypted PEM keys; no PFX, encrypted key or certificate store

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinIisWebsite
+name
+siteId
+state
+physicalPath
+applicationPool
+bindings
+preloadEnabled

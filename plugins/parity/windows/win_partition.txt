@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinPartition
+driveLetter
+diskNumber
+partitionNumber
+partitionSize
+readOnly
+active
+hidden
+offline
+mbrType
+gptType
+state

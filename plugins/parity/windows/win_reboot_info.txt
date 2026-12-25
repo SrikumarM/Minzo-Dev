@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+# No options: a read-only check of the pending-restart markers. No info module of this name was found in
+# the source collections (checked 2026-12-25), so the task and its outputs are our own.
+task: WinRebootInfo

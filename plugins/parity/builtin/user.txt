@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+# appendGroups covers append, createHome create_home, passwordHash password, removeHome remove
+task: LinuxUser
+name
+state
+uid
+group
+groups
+appendGroups
+shell
+home
+createHome
+moveHome
+system
+comment
+passwordHash
+removeHome
+force
+nonUnique
+seuser
+skeleton
+generateSshKey
+sshKeyBits
+sshKeyComment
+sshKeyFile
+sshKeyPassphrase
+sshKeyType
+updatePassword
+expires
+passwordExpireMin
+passwordExpireMax
+passwordExpireWarn
+passwordExpireAccountDisable
+passwordLock
+local skip: the task always reads and changes the local /etc files with the shadow tools; no libuser (luseradd) backend
+umask
+uidMin
+uidMax
+hidden skip: macOS only
+loginClass skip: BSD only
+profile skip: Solaris only
+authorization skip: Solaris only
+role skip: Solaris only

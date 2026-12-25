@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinInetProxy
+autoDetect
+autoConfigUrl
+bypass
+connection
+proxy

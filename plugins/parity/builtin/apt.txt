@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxApt
+name
+state
+updateCache
+updateCacheRetries
+updateCacheRetryMaxDelay
+cacheValidTime
+purge
+defaultRelease
+installRecommends
+force
+allowUnauthenticated
+allowDowngrade
+allowChangeHeldPackages
+upgrade
+dpkgOptions
+deb
+autoremove
+autoclean
+onlyUpgrade
+failOnAutoremove
+forceAptGet skip: the task always uses apt-get, never aptitude
+lockTimeout
+policyRcD
+clean
+autoInstallModuleDeps skip: installs Python bindings; the task needs no Python

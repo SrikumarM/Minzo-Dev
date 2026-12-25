@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinUpdates
+categoryNames
+acceptList
+rejectList
+state
+serverSelection
+skipOptional
+logPath
+reboot skip: the agent cannot resume a job after a reboot; the task sets rebootRequired instead
+rebootTimeout skip: the agent cannot resume a job after a reboot; the task sets rebootRequired instead
+postRebootDelay skip: the agent cannot resume a job after a reboot; the task sets rebootRequired instead
+maximumRetriesOnFailedUpdates skip: the agent cannot resume a job after a reboot; the task sets rebootRequired instead (the retries only happen after a reboot)

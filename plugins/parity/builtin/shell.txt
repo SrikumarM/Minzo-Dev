@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxShell
+cmd
+chdir
+creates
+removes
+executable
+stdin
+stdinAddNewline
+freeForm skip: the free-form command is the cmd input

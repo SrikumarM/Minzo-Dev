@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxLineInFile
+path
+line
+regexp
+searchString
+state
+insertAfter
+insertBefore
+create
+backup
+backrefs
+firstmatch
+validate
+mode
+owner
+group
+seuser
+serole
+setype
+selevel
+attributes
+unsafeWrites

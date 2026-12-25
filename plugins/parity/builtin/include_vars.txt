@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+task: PlayIncludeVars
+file
+dir
+name
+depth
+filesMatching
+ignoreFiles
+extensions
+ignoreUnknownExtensions
+hashBehaviour
+freeForm skip: the free-form path is the file input

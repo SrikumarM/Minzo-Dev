@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxAptRepository
+repo
+state
+mode
+updateCache
+updateCacheRetries
+updateCacheRetryMaxDelay
+validateCerts
+filename
+codename
+installPythonApt skip: installs Python bindings; the task needs no Python

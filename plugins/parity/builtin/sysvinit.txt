@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxSysvinit
+name
+state
+enabled
+sleep
+pattern
+runlevels
+arguments
+daemonize

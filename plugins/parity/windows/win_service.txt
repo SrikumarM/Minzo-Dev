@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinService
+name
+state
+startMode
+displayName
+description
+path
+dependencies
+dependencyAction
+username
+password
+updatePassword
+desktopInteract
+forceDependentServices
+loadOrderGroup
+errorControl
+failureActions
+failureActionsOnNonCrashFailure
+failureCommand
+failureRebootMsg
+failureResetPeriodSec
+preShutdownTimeoutMs
+requiredPrivileges
+serviceType
+sidInfo

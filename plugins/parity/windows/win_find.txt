@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinFind
+paths
+patterns
+age
+ageStamp
+checksumAlgorithm
+fileType
+follow
+getChecksum
+hidden
+recurse
+depth
+size
+useRegex
+caseSensitive

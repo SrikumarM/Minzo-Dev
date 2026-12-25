@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinAcl
+path
+user
+state
+type
+rights
+inherit
+propagation
+follow

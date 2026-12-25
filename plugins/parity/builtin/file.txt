@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxFile
+path
+state
+owner
+group
+mode
+src
+recurse
+force
+follow
+modificationTime
+modificationTimeFormat
+accessTime
+accessTimeFormat
+seuser
+serole
+setype
+selevel
+attributes
+unsafeWrites skip: LinuxFile writes no file content, so there is no atomic write to relax

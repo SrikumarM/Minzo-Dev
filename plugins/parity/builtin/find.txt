@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+task: LinuxFind
+paths
+patterns
+excludes
+contains
+readWholeFile
+fileType
+recurse
+size
+age
+ageStamp
+hidden
+follow
+getChecksum
+checksumAlgorithm
+useRegex
+depth
+encoding
+limit
+mode
+exactMode

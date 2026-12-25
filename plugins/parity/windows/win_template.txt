@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+task: WinTemplate
+src
+dest
+backup
+force
+newlineSequence
+blockStartString
+blockEndString
+variableStartString
+variableEndString
+commentStartString
+commentEndString
+trimBlocks
+lstripBlocks
+outputEncoding

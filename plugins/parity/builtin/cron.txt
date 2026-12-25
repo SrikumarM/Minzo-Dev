@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+# special covers special_time
+task: LinuxCron
+name
+job
+minute
+hour
+day
+month
+weekday
+special
+user
+cronFile
+disabled
+env
+state
+backup
+insertAfter
+insertBefore

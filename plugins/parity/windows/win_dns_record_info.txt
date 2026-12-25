@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# checked against the module page, 2026-12-25
+task: WinDnsRecordInfo
+name
+type
+zone
+zoneScope
+computerName skip: a task acts on its agent's own machine; run an agent on the DNS server instead

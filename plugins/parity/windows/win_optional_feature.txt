@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# checked against the module page (2026-12-25)
+task: WinOptionalFeature
+name
+state
+includeParent
+source

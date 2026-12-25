@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# gateway has no on-link default (0.0.0.0): such a route needs an interface, which this task does not take
+task: WinRoute
+destination
+gateway
+metric
+state
