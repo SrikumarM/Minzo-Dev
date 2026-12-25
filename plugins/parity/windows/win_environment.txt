@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-# scope covers level
-task: WinEnvironment
-name
-value
-scope
-state
-variables

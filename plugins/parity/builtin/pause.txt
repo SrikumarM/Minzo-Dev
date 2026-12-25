@@ -1,6 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-task: PlayPause
-minutes
-seconds
-prompt skip: a step cannot wait for keyboard input; use ManualApproval@1 or ManualPause@1 in a pool: server job
-echo skip: same reason as prompt

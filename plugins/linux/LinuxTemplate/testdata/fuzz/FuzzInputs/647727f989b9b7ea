@@ -1,9 +1,0 @@
-go test fuzz v1
-string("0")
-string("0")
-string("0")
-string("0")
-string("")
-string("")
-string("\xa9")
-bool(false)

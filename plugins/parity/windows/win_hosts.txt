@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-# hostname covers canonical_name, ip covers ip_address, mode covers action
-task: WinHosts
-state
-hostname
-ip
-aliases
-mode

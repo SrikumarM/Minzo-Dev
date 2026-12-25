@@ -1,5 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-# adapter covers adapter_names, servers covers dns_servers
-task: WinDnsClient
-adapter
-servers

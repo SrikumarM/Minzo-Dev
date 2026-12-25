@@ -1,7 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-# checksum covers get_checksum and checksum_algorithm
-task: WinStat
-path
-follow
-checksum
-getSize

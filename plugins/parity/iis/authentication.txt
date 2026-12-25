@@ -1,9 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-task: WinIisAuthentication
-site
-application
-authType
-enabled
-providers
-tokenChecking
-useKernelMode

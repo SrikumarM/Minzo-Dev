@@ -1,5 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-# checked against the module page on 2026-12-25; the task adds direction and enabled filters of its own
-task: WinFirewallRuleInfo
-name
-group

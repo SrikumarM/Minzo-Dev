@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-task: WinInitializeDisk
-diskNumber
-uniqueid
-path
-style
-online
-force

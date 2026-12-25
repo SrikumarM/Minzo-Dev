@@ -1,3 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-task: LinuxFacts
-parallel skip: one agent gathers its own machine only

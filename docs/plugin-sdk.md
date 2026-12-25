@@ -8,6 +8,8 @@ Related: [tasks/README.md](tasks/README.md) (built-in catalogue), [logging-comma
 
 Built-in tasks use the same manifest format with `execution.native: {}` (ADR 0007). The SDK has no dependency on any other CI product's task runtime.
 
+A set of ready plugin tasks that set up the machine an agent runs on (packages, services, files, users, the registry, the firewall, IIS and more) lives in its own repository, [Minzo-Dev-tasks](https://github.com/SrikumarM/Minzo-Dev-tasks). Build its zips there and import them as below.
+
 ## Contents
 
 - [Bundle layout](#bundle-layout)

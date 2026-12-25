@@ -1,9 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-task: LinuxScript
-cmd
-chdir
-creates
-removes
-executable
-freeForm skip: the free-form command is the cmd input
-decrypt skip: no vault: secrets come from secret variables
