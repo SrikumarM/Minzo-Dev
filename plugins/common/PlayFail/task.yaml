@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 874df27c-a374-4ee3-b0f2-5f6cdb9dd5fb
+name: PlayFail
+version: 1.0.0
+friendlyName: Fail the step
+description: Fail the step with a message, changing nothing; give the step a condition to fail the job only in some cases.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: msg
+    type: string
+    label: Message
+    default: The step failed as asked
+    helpMarkDown: The error the step fails with. It shows in the log and the run timeline.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. This task never changes anything, so a check-only run fails too.
+outputs:
+  - name: changed
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64, windows-x64]

@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 6e924d2a-e415-4679-bb7d-73188930da71
+name: PlayAssert
+version: 1.0.0
+friendlyName: Check conditions
+description: Check that every condition holds, written as template expressions over the job's variables, and fail the step when one does not, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: that
+    type: multiLine
+    label: Conditions
+    required: true
+    helpMarkDown: One condition per line, each a template expression such as vars.BUILD_SOURCEBRANCHNAME == 'main' or port | int > 1024. Blank lines are skipped. The conditions are checked in order and the first false one fails the step. A condition that cannot be evaluated, such as one using a name that is not defined, also fails the step, with the line number. A line may not hold a template tag delimiter, such as {{ or {%, even inside a string.
+  - name: failMsg
+    type: string
+    label: Failure message
+    helpMarkDown: The error the step fails with when a condition is false. Leave empty to fail with a message naming the condition.
+  - name: successMsg
+    type: string
+    label: Success message
+    default: All assertions passed
+    helpMarkDown: The line logged when every condition holds.
+  - name: quiet
+    type: boolean
+    label: Quiet
+    default: false
+    helpMarkDown: Log only the condition that fails, not each one that holds or the success message.
+  - name: variables
+    type: multiLine
+    label: Extra variables
+    helpMarkDown: A YAML or JSON mapping whose keys become names the conditions can use, so a key port holding 8080 is checked with port > 1024. Keys are letters, digits and _, not starting with a digit, and not vars. The job's non-secret variables are always there as vars, keyed by their environment names, such as vars.BUILD_BUILDNUMBER; their values are strings.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. This task never changes anything, so a check-only run checks the conditions and fails the same way.
+outputs:
+  - name: changed
+  - name: passed
+  - name: failedCondition
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64, windows-x64]

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 4871cdd3-2024-459a-bde4-55c42d68baa3
+name: PlayPause
+version: 1.0.0
+friendlyName: Pause the step
+description: Wait a set number of seconds or minutes on the agent, changing nothing; for a wait that needs no agent or a person's answer, use Wait, ManualPause or ManualApproval in a server job.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: seconds
+    type: int
+    label: Seconds
+    helpMarkDown: How long to wait, 1 to 86400 seconds. Give this or minutes, not both. The agent stays busy while it waits, and the job's timeout still applies.
+  - name: minutes
+    type: int
+    label: Minutes
+    helpMarkDown: How long to wait, 1 to 1440 minutes. Give this or seconds, not both.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. A check-only run logs how long it would wait and does not wait.
+outputs:
+  - name: changed
+  - name: start
+  - name: stop
+  - name: delta
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64, windows-x64]

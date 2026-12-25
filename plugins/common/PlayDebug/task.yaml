@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+id: a0978f55-453b-4563-ad52-e6ee354819cb
+name: PlayDebug
+version: 1.0.1
+friendlyName: Print a debug message
+description: Print a message, or the value of one variable, to the step log when the run's verbosity is high enough, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: msg
+    type: multiLine
+    label: Message
+    helpMarkDown: The text to print. Leave both this and var empty to print Hello world!. Cannot be used with var.
+  - name: var
+    type: string
+    label: Variable
+    helpMarkDown: The name of one variable to print as name and value, such as Build.BuildNumber or calc.semver, instead of a message. A secret variable mapped through the step's env prints as ***; a variable that is not set prints as not defined. Cannot be used with msg.
+  - name: verbosity
+    type: int
+    label: Verbosity
+    default: 0
+    helpMarkDown: The verbosity the run needs before the message prints, 0 or more. 0 always prints. A higher number prints only when the variable System.Debug is true, or when the variable Play.Verbosity holds a number at least this high.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. This task never changes anything, so a check-only run prints the same as a real one.
+outputs:
+  - name: changed
+  - name: msg
+execution:
+  process:
+    target: bin/task
+    platforms: [linux-x64, windows-x64]
