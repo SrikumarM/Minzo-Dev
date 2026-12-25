@@ -75,10 +75,12 @@ func TestMSGitPollStartsARun(t *testing.T) {
 	if _, err := f.pool.Exec(ctx, "UPDATE repo_poll_state SET next_poll_at = now()"); err != nil {
 		t.Fatal(err)
 	}
+	// The poller records the event and then, in a later statement, the poll result: wait for both.
 	f.pollUntil(t, &calls, func() bool {
 		var n int
 		f.pool.QueryRow(ctx, "SELECT count(*) FROM trigger_events WHERE kind = 'ref'").Scan(&n)
-		return n > 0
+		_, r, _ := f.pollState(pl.RepositoryID)
+		return n > 0 && r != "baseline"
 	})
 	if _, r, e := f.pollState(pl.RepositoryID); r != "changed" || e != "" {
 		t.Fatalf("poll result %q, error %q", r, e)
