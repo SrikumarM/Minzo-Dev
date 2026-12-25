@@ -88,6 +88,10 @@ func run(r *task.Run, s *system) error {
 			textdiff.Log("dpkg selection of "+name, []byte(orNotPresent(before)+"\n"), []byte(selection+"\n"))
 		}
 		what := fmt.Sprintf("set the selection of %s from %s to %s", name, orNotPresent(before), selection)
+		// Checked before r.Change, so a run without root does not report a change it never made.
+		if !r.CheckOnly && !s.isRoot {
+			return errors.New("setting a dpkg selection needs root: run the agent as root")
+		}
 		if err := r.Change(what, func() error { return s.set(name, selection) }); err != nil {
 			if errors.Is(err, errIgnored) {
 				r.Changed = false
@@ -143,9 +147,6 @@ func (s *system) get(name string) (string, error) {
 // set writes the selection through dpkg --set-selections, which needs root. dpkg only warns, and exits 0,
 // for a package it does not know, so that warning is an error here.
 func (s *system) set(name, selection string) error {
-	if !s.isRoot {
-		return errors.New("setting a dpkg selection needs root: run the agent as root")
-	}
 	res, err := s.run(name+" "+selection+"\n", "dpkg", "--set-selections")
 	if err != nil {
 		return err

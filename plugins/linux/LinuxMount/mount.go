@@ -23,6 +23,7 @@ type sys struct {
 	mountinfo string                                  // /proc/self/mountinfo
 	run       func(name string, args ...string) error // runs mount or umount
 	euid      func() int
+	has       func(name string) bool // tells whether a tool is on PATH
 	mkdir     func(path string) error
 	exists    func(path string) bool
 }
@@ -123,10 +124,10 @@ func run(r *task.Run, s sys) error {
 		if task.Input("opts") != "" {
 			remount += "," + opts
 		}
-		return r.Change("remount "+p, s.root(func() error { return s.run("mount", "-o", remount, "--", p) }))
+		return s.change(r, "remount "+p, "mount", func() error { return s.run("mount", "-o", remount, "--", p) })
 	case "unmounted", "absent":
 		if mounted {
-			if err := r.Change("unmount "+p, s.root(func() error { return s.run("umount", "--", p) })); err != nil {
+			if err := s.change(r, "unmount "+p, "umount", func() error { return s.run("umount", "--", p) }); err != nil {
 				return err
 			}
 		}
@@ -142,32 +143,41 @@ func run(r *task.Run, s sys) error {
 		return err
 	}
 	if !s.exists(p) {
-		if err := r.Change("create the mount point folder "+p, s.root(func() error { return s.mkdir(p) })); err != nil {
+		if err := s.change(r, "create the mount point folder "+p, "mount", func() error { return s.mkdir(p) }); err != nil {
 			return err
 		}
 	}
 	if !mounted {
-		return r.Change("mount "+src+" on "+p, s.root(func() error {
+		return s.change(r, "mount "+src+" on "+p, "mount", func() error {
 			return s.run("mount", "-t", fstype, "-o", opts, "--", src, p)
-		}))
+		})
 	}
 	// shortcut: a changed src or fstype on a mounted path is remounted, not moved; unmount first to switch devices.
 	if edited {
-		return r.Change("remount "+p+" with the new fstab line", s.root(func() error {
+		return s.change(r, "remount "+p+" with the new fstab line", "mount", func() error {
 			return s.run("mount", "-o", "remount,"+opts, "--", p)
-		}))
+		})
 	}
 	return nil
 }
 
-// root wraps a change that needs root, so it fails with a plain message before running anything.
-func (s sys) root(apply func() error) func() error {
-	return func() error {
+// change records and makes a change that needs root and the tool (mount or umount; a mount point is made
+// only to mount there). Both are checked before r.Change, so a run that cannot do it reports no change.
+func (s sys) change(r *task.Run, what, tool string, apply func() error) error {
+	if !r.CheckOnly {
 		if s.euid() != 0 {
 			return errors.New("needs root: run the agent as root to mount, unmount or make the mount point")
 		}
-		return apply()
+		if !s.has(tool) {
+			return notOnPath(tool)
+		}
 	}
+	return r.Change(what, apply)
+}
+
+// notOnPath is the error for a missing mount or umount.
+func notOnPath(name string) error {
+	return fmt.Errorf("%s is not on PATH: LinuxMount needs util-linux or busybox mount and umount", name)
 }
 
 // save writes the fstab when setLine edited it; a write without rights fails as "needs root".

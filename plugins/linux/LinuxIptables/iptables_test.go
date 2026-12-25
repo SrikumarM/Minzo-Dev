@@ -327,9 +327,14 @@ func TestRunErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			setInputs(t, tt.in)
-			err := run(&task.Run{CheckOnly: tt.check}, sys{has: tt.f.has, run: tt.f.run, isRoot: tt.root})
+			r := &task.Run{CheckOnly: tt.check}
+			err := run(r, sys{has: tt.f.has, run: tt.f.run, isRoot: tt.root})
 			if err == nil || !strings.Contains(err.Error(), tt.want) || len(tt.f.calls) != tt.nCalls {
 				t.Errorf("err %v, calls %q; want an error with %q and %d calls", err, tt.f.calls, tt.want, tt.nCalls)
+			}
+			// A failure before the first change (no rule call made) reports no change; not root is one of them.
+			if tt.nCalls == 0 && r.Changed {
+				t.Errorf("changed is true, yet nothing changed")
 			}
 		})
 	}

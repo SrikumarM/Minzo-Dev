@@ -21,6 +21,9 @@ import (
 func TestGetJSON(t *testing.T) {
 	s := newServer(t, func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "sid", Value: "cookie-value-1"})
+		http.SetCookie(w, &http.Cookie{Name: "lang", Value: "en"})
+		http.SetCookie(w, &http.Cookie{Name: "seven", Value: "1234567"})
+		http.SetCookie(w, &http.Cookie{Name: "eight", Value: "12345678"})
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"a": 1, "b": [true]}`)
 	})
@@ -30,14 +33,18 @@ func TestGetJSON(t *testing.T) {
 		t.Fatalf("changed %v, err %v", changed, err)
 	}
 	if out["status"] != "200" || out["content"] != `{"a": 1, "b": [true]}` || out["json"] != `{"a":1,"b":[true]}` ||
-		out["redirected"] != "false" || out["url"] != s.URL+"/items" || out["cookies"] != `{"sid":"cookie-value-1"}` || out["elapsed"] != "0" {
+		out["redirected"] != "false" || out["url"] != s.URL+"/items" || out["cookies"] != `{"eight":"12345678","lang":"en","seven":"1234567","sid":"cookie-value-1"}` || out["elapsed"] != "0" {
 		t.Errorf("outputs %v", out)
 	}
 	if data, err := os.ReadFile(out["resultFile"]); err != nil || string(data) != `{"a":1,"b":[true]}` {
 		t.Errorf("resultFile %q, %v", data, err)
 	}
-	if !strings.Contains(buf.String(), "##mz[task.setsecret]cookie-value-1\n") {
-		t.Errorf("the cookie is not masked:\n%s", buf)
+	if !strings.Contains(buf.String(), "##mz[task.setsecret]cookie-value-1\n") || !strings.Contains(buf.String(), "##mz[task.setsecret]12345678\n") {
+		t.Errorf("a cookie of 8 or more characters is not masked:\n%s", buf)
+	}
+	// A short value such as lang=en is no secret, and masking it would hide every "en" in the job log.
+	if strings.Contains(buf.String(), "##mz[task.setsecret]en\n") || strings.Contains(buf.String(), "##mz[task.setsecret]1234567\n") {
+		t.Errorf("a cookie shorter than 8 characters is masked:\n%s", buf)
 	}
 	if s.last().method != "GET" {
 		t.Errorf("method %s", s.last().method)

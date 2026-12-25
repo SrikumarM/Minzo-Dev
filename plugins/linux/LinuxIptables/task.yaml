@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: d684eef3-883d-45bf-a98a-555391bc3bc7
 name: LinuxIptables
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux iptables rule
 description: Add or remove one iptables or ip6tables rule, or flush a chain, set a chain's policy or create and delete a chain, changing only what differs.
 category: Deploy

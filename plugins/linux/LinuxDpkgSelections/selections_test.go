@@ -179,7 +179,7 @@ func TestErrors(t *testing.T) {
 		changed              bool
 	}{
 		{"no dpkg", "bash", "hold", func(_ *system, f *fake) { f.missing = true }, "dpkg is not on PATH", false},
-		{"not root", "bash", "hold", func(s *system, _ *fake) { s.isRoot = false }, "needs root: run the agent as root", true},
+		{"not root", "bash", "hold", func(s *system, _ *fake) { s.isRoot = false }, "needs root: run the agent as root", false},
 		{"two architectures", "multi", "hold", nil, "more than one architecture (multi:amd64, multi:i386)", false},
 		{"get fails", "bash", "hold", func(_ *system, f *fake) { f.getErr = &result{code: 2, errOut: "dpkg: error: database locked"} }, "database locked", false},
 		{"set fails", "bash", "hold", func(_ *system, f *fake) { f.setRes = &result{code: 2, errOut: "dpkg: error: unknown wanted status"} }, "exited with code 2: dpkg: error: unknown wanted status", true},
@@ -202,9 +202,9 @@ func TestErrors(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) || r.Changed != tt.changed {
 				t.Errorf("err %v changed %v, want an error with %q, changed %v", err, r.Changed, tt.want, tt.changed)
 			}
-			// Only a started change may call --set-selections; not root stops before the call. With a stale
+			// Only a started change may call --set-selections; not root stops before the change. With a stale
 			// available list dpkg is called and ignores the selection, so nothing changed.
-			if tt.name != "stale available list" && (!tt.changed || tt.name == "not root") {
+			if tt.name != "stale available list" && !tt.changed {
 				if len(f.calls) != 0 {
 					t.Errorf("calls %q", f.calls)
 				}

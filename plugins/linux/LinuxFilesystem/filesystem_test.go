@@ -159,8 +159,8 @@ func runCase(t *testing.T, c tc) {
 	r := &task.Run{CheckOnly: c.checkOnly}
 	err := run(r, m)
 	if c.err != "" {
-		if err == nil || !strings.Contains(err.Error(), c.err) || len(f.calls) != 0 {
-			t.Fatalf("err %v calls %q; want an error with %q and no change", err, f.calls, c.err)
+		if err == nil || !strings.Contains(err.Error(), c.err) || len(f.calls) != 0 || r.Changed {
+			t.Fatalf("err %v calls %q changed %v; want an error with %q and no change", err, f.calls, r.Changed, c.err)
 		}
 		return
 	}
@@ -297,6 +297,28 @@ func TestGrow(t *testing.T) {
 		{name: "swap is never grown", inputs: resize("DEVICE", "/data/big", "FSTYPE", "swap"), f: fake{sig: "TYPE=swap\n"}},
 	} {
 		t.Run(c.name, func(t *testing.T) { runCase(t, c) })
+	}
+}
+
+// The tests run on fakes, so every tool is on PATH unless a test says otherwise.
+func init() { onPath = func(string) bool { return true } }
+
+// A missing mkfs or grow tool fails before r.Change: nothing ran, and changed stays false.
+func TestMissingChangeTool(t *testing.T) {
+	task.Out = io.Discard
+	defer func() { onPath = func(string) bool { return true } }()
+	onPath = func(name string) bool { return name != "mkfs.ext4" }
+	t.Setenv("INPUT_DEVICE", "/data/img")
+	t.Setenv("INPUT_FSTYPE", "ext4")
+	f := &fake{}
+	r := &task.Run{}
+	if err := run(r, &machine{root: tree(t, nil), run: f.run, stat: fakeStat}); err == nil || !strings.Contains(err.Error(), "mkfs.ext4 is not on PATH: install e2fsprogs") || r.Changed || len(f.calls) != 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	// checkOnly runs no tool that changes anything, so it needs none.
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, &machine{root: tree(t, nil), run: f.run, stat: fakeStat}); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }
 

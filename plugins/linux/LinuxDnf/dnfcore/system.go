@@ -103,7 +103,8 @@ var safeFile = regexp.MustCompile(`[^A-Za-z0-9._+~-]`)
 // maxDownload bounds one downloaded package.
 const maxDownload = 4 << 30
 
-// download fetches an .rpm over http or https into dir. verify false skips the server certificate check.
+// download fetches an .rpm over https into dir. verify false skips the server certificate check. A redirect
+// to plain http is refused, as the file is installed without a signature check.
 func download(rawURL, dir string, verify bool) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -117,7 +118,15 @@ func download(rawURL, dir string, verify bool) (string, error) {
 	if !verify {
 		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
-	client := &http.Client{Transport: tr, Timeout: 30 * time.Minute}
+	client := &http.Client{Transport: tr, Timeout: 30 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" {
+			return fmt.Errorf("refusing the redirect to %s: only https is allowed", req.URL.Redacted())
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}}
 	resp, err := client.Get(rawURL)
 	if err != nil {
 		return "", err

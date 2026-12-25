@@ -14,6 +14,9 @@ import (
 	"minzo.dev/plugins/internal/task"
 )
 
+// writable tells whether the agent may create entries in a folder; writable_unix.go sets it, tests replace it.
+var writable = func(string) bool { return true }
+
 type opts struct {
 	dir            bool // a folder, not a file
 	path           string
@@ -29,6 +32,11 @@ func run(r *task.Run) error {
 	if o.dir {
 		kind = "folder"
 	}
+	notWritable := fmt.Errorf("%s is not writable by the agent's user: needs root: run the agent as root, or pick another path", o.path)
+	// Checked before r.Change, so a run that cannot write there does not report a change.
+	if !r.CheckOnly && !writable(o.path) {
+		return notWritable
+	}
 	var made string
 	err = r.Change(fmt.Sprintf("create a temporary %s %s*%s in %s", kind, o.prefix, o.suffix, o.path), func() error {
 		pattern := o.prefix + "*" + o.suffix
@@ -42,7 +50,7 @@ func run(r *task.Run) error {
 			}
 		}
 		if errors.Is(err, fs.ErrPermission) && os.Geteuid() != 0 {
-			return fmt.Errorf("%s is not writable by the agent's user: needs root: run the agent as root, or pick another path", o.path)
+			return notWritable
 		}
 		return err
 	})

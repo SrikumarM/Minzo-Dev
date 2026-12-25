@@ -339,12 +339,14 @@ func TestNotRoot(t *testing.T) {
 	setInputs(t, map[string]string{"NAME": "mzpkg", "QUESTION": "mzpkg/str", "VTYPE": "string", "VALUE": "bye"})
 	s, f := machine(t)
 	s.isRoot, f.root = false, false
-	err := run(&task.Run{}, s)
-	if err == nil || !strings.Contains(err.Error(), "needs root: run the agent as root") || len(f.calls) != 0 {
-		t.Errorf("err %v calls %q", err, f.calls)
+	r := &task.Run{}
+	err := run(r, s)
+	// The root check runs before r.Change: nothing changed, so changed stays false.
+	if err == nil || !strings.Contains(err.Error(), "needs root: run the agent as root") || len(f.calls) != 0 || r.Changed {
+		t.Errorf("err %v calls %q changed %v", err, f.calls, r.Changed)
 	}
 	// checkOnly only reads, so it works without root.
-	r := &task.Run{CheckOnly: true}
+	r = &task.Run{CheckOnly: true}
 	if err := run(r, s); err != nil || !r.Changed || len(f.calls) != 0 {
 		t.Errorf("checkOnly: err %v changed %v calls %q", err, r.Changed, f.calls)
 	}

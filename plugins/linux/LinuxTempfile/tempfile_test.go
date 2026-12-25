@@ -117,7 +117,22 @@ func TestNotWritable(t *testing.T) {
 	}
 	defer os.Chmod(dir, 0o700)
 	changed, _, _, err := try(t, false, "PATH", dir)
-	if err == nil || !strings.Contains(err.Error(), "needs root") || !changed {
+	if err == nil || !strings.Contains(err.Error(), "needs root") || changed {
 		t.Fatalf("changed %v, err %v", changed, err)
+	}
+}
+
+// A folder the agent cannot write fails before the change is recorded, so changed stays false; checkOnly still
+// says what a run would do. This one runs as root too, as writable is replaced.
+func TestNotWritableIsNoChange(t *testing.T) {
+	defer func(old func(string) bool) { writable = old }(writable)
+	writable = func(string) bool { return false }
+	dir := t.TempDir()
+	changed, p, _, err := try(t, false, "PATH", dir)
+	if err == nil || !strings.Contains(err.Error(), "needs root") || changed || p != "" || len(entries(t, dir)) != 0 {
+		t.Fatalf("changed %v, path %q, err %v", changed, p, err)
+	}
+	if changed, _, _, err := try(t, true, "PATH", dir); err != nil || !changed {
+		t.Fatalf("checkOnly: changed %v, err %v", changed, err)
 	}
 }

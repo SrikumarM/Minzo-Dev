@@ -16,6 +16,7 @@ import (
 func main() {
 	task.Main(func(r *task.Run) error {
 		return run(r, sys{mountinfo: "/proc/self/mountinfo", run: command, euid: os.Geteuid,
+			has:    func(name string) bool { _, err := exec.LookPath(name); return err == nil },
 			mkdir:  func(p string) error { return os.MkdirAll(p, 0o755) },
 			exists: func(p string) bool { _, err := os.Stat(p); return err == nil }})
 	})
@@ -27,7 +28,7 @@ func command(name string, args ...string) error {
 	var ee *exec.ExitError
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
-		return fmt.Errorf("%s is not on PATH: LinuxMount needs util-linux or busybox mount and umount", name)
+		return notOnPath(name)
 	case errors.As(err, &ee):
 		return fmt.Errorf("%s %s: %s", name, strings.Join(args, " "), strings.TrimSpace(string(ee.Stderr)))
 	}

@@ -49,7 +49,9 @@ func (f *fake) run(args ...string) (result, error) {
 		}
 		return result{Out: "Id=" + name + "\nLoadState=" + u.load + "\nActiveState=" + u.active + "\nSubState=" + u.sub +
 			"\nUnitFileState=" + u.file + "\nMainPID=" + map[bool]string{true: "42", false: "0"}[u.active == "active"] +
-			"\nExecStart={ path=/bin/x ; argv[]=/bin/x a=b }\nEnvironment=DB_PASSWORD=s3cret\n"}, nil
+			"\nExecStart={ path=/bin/x ; argv[]=/bin/x --token t0ken-arg ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }" +
+			"\nExecStartPreEx={ path=/bin/pre ; argv[]=/bin/pre pre-s3cret ; flags= ; start_time=[n/a] } { path=/bin/pre2 ; argv[]=/bin/pre2 ; flags=ignore-failure }" +
+			"\nExecMainPID=42\nEnvironment=DB_PASSWORD=s3cret\n"}, nil
 	case "is-enabled":
 		if u == nil {
 			return result{Err: "Failed to get unit file state for " + name + ": No such file or directory\n", Code: 1}, nil
@@ -220,9 +222,9 @@ func TestRunErrors(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("err %v, want %q", err, tt.want)
 			}
-			// The root check runs inside the change, after it is recorded but before systemctl runs.
-			if len(f.calls) != 0 {
-				t.Errorf("calls %q", f.calls)
+			// No failure here changed anything, so none reports a change (the root check runs before r.Change).
+			if len(f.calls) != 0 || r.Changed {
+				t.Errorf("calls %q, changed %v", f.calls, r.Changed)
 			}
 		})
 	}
@@ -301,11 +303,15 @@ func TestOutputs(t *testing.T) {
 	}
 	b, _ := os.ReadFile(files[0])
 	var props map[string]string
-	if err := json.Unmarshal(b, &props); err != nil || props["ExecStart"] != "{ path=/bin/x ; argv[]=/bin/x a=b }" || props["ActiveState"] != "active" {
+	if err := json.Unmarshal(b, &props); err != nil || props["ExecStart"] != "/bin/x" || props["ExecStartPreEx"] != "/bin/pre ; /bin/pre2" || props["ExecMainPID"] != "42" || props["ActiveState"] != "active" {
 		t.Errorf("props %v err %v", props, err)
 	}
 	if _, ok := props["Environment"]; ok || strings.Contains(log, "s3cret") {
 		t.Errorf("the unit's Environment reached the outputs: %v\n%s", props, log)
+	}
+	// Command arguments may hold secrets too: only the program paths reach the outputs.
+	if s := string(b) + log; strings.Contains(s, "t0ken-arg") || strings.Contains(s, "pre-s3cret") {
+		t.Errorf("command arguments reached the outputs: %v\n%s", props, log)
 	}
 }
 

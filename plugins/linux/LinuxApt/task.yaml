@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 19077a9d-c680-4489-b735-e8648c36380e
 name: LinuxApt
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux apt packages
 description: Install, remove, upgrade or clean up Debian and Ubuntu packages on the agent's machine with apt-get, changing only what differs.
 category: Deploy
@@ -26,7 +26,7 @@ inputs:
   - name: deb
     type: string
     label: Deb file
-    helpMarkDown: A .deb file to install, as a path on the agent's machine (a relative path starts in the working folder) or an http or https URL. Its dependencies come from the repositories. Skipped when the same version is installed. Cannot be used with name or upgrade.
+    helpMarkDown: A .deb file to install, as a path on the agent's machine (a relative path starts in the working folder) or an https URL (a plain http URL is refused, as the file is installed without a signature check; download it first with LinuxGetUrl and a checksum). Its dependencies come from the repositories. Skipped when the same version is installed. Cannot be used with name or upgrade.
   - name: updateCache
     type: boolean
     label: Update the package lists first

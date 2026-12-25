@@ -21,6 +21,7 @@ type machine struct {
 	calls                 []string
 	euid                  int
 	fail                  error
+	missing               string // a tool that is not on PATH
 }
 
 func newMachine(t *testing.T, fstab string, mounts ...string) *machine {
@@ -57,7 +58,7 @@ func (m *machine) read(t *testing.T) string {
 }
 
 func (m *machine) sys() sys {
-	return sys{mountinfo: m.mountinfo, euid: func() int { return m.euid },
+	return sys{mountinfo: m.mountinfo, euid: func() int { return m.euid }, has: func(n string) bool { return n != m.missing },
 		run: func(name string, args ...string) error {
 			m.calls = append(m.calls, name+" "+strings.Join(args, " "))
 			return m.fail
@@ -183,8 +184,9 @@ func TestRunErrors(t *testing.T) {
 		m := newMachine(t, header, "/mnt/data")
 		m.euid = 1000
 		setInputs(t, "PATH", "/mnt/data", "STATE", "unmounted")
-		if _, err := m.run(t, false); err == nil || !strings.Contains(err.Error(), "needs root") || len(m.calls) != 0 {
-			t.Errorf("err %v, calls %q", err, m.calls)
+		// The root check runs before r.Change, so nothing is reported as changed.
+		if changed, err := m.run(t, false); err == nil || !strings.Contains(err.Error(), "needs root") || len(m.calls) != 0 || changed {
+			t.Errorf("err %v, calls %q, changed %v", err, m.calls, changed)
 		}
 		if changed, err := m.run(t, true); err != nil || !changed { // checkOnly needs no root
 			t.Errorf("checkOnly: changed %v, %v", changed, err)
@@ -197,6 +199,15 @@ func TestRunErrors(t *testing.T) {
 		setInputs(t, "PATH", "/mnt/data", "SRC", "/dev/sdb1", "FSTYPE", "ext4")
 		if _, err := m.run(t, false); err == nil || !strings.Contains(err.Error(), "mount is not on PATH") {
 			t.Errorf("err %v", err)
+		}
+	})
+	// A missing tool is found before r.Change: nothing ran, and nothing is reported as changed.
+	t.Run("missing tool before the change", func(t *testing.T) {
+		m := newMachine(t, header, "/mnt/data")
+		m.missing = "umount"
+		setInputs(t, "PATH", "/mnt/data", "STATE", "unmounted")
+		if changed, err := m.run(t, false); err == nil || !strings.Contains(err.Error(), "umount is not on PATH") || changed || len(m.calls) != 0 {
+			t.Errorf("err %v, changed %v, calls %q", err, changed, m.calls)
 		}
 	})
 	t.Run("unreadable mountinfo", func(t *testing.T) {

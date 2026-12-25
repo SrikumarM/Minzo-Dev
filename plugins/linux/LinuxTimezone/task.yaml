@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 72e6edd8-d0a7-426e-a1ae-ce216178ca51
 name: LinuxTimezone
-version: 1.0.3
+version: 1.0.4
 friendlyName: Linux time zone
 description: Set the time zone of the agent's machine, and whether the hardware clock keeps UTC or local time, changing only what differs.
 category: Deploy

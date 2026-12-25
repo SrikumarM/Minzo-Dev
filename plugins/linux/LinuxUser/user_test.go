@@ -175,6 +175,34 @@ func TestMissingTool(t *testing.T) {
 	}
 }
 
+// Without root, or without the tool, a needed change fails before r.Change: nothing ran, and changed stays false.
+func TestNotReadyIsNoChange(t *testing.T) {
+	task.Out = io.Discard
+	defer func(old func(...string) error) { ready = old }(ready)
+	for _, tt := range []struct {
+		name string
+		in   map[string]string
+		err  func(tools ...string) error
+		want string
+	}{
+		{"create, not root", map[string]string{"NAME": "carol"}, func(...string) error { return errNoRoot }, "needs root"},
+		{"remove, no userdel", map[string]string{"NAME": "bob", "STATE": "absent"}, func(tools ...string) error { return notOnPath(tools[0]) }, "userdel is not on PATH"},
+		{"lock, not root", map[string]string{"NAME": "bob", "PASSWORDLOCK": "true"}, func(...string) error { return errNoRoot }, "needs root"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for k, v := range tt.in {
+				t.Setenv("INPUT_"+k, v)
+			}
+			ready = tt.err
+			f := &fake{}
+			r := &task.Run{}
+			if err := run(r, fakeRoot(t), f.run); err == nil || !strings.Contains(err.Error(), tt.want) || r.Changed || len(f.calls) != 0 {
+				t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+			}
+		})
+	}
+}
+
 func TestShadowUnreadable(t *testing.T) {
 	task.Out = io.Discard
 	root := fakeRoot(t)

@@ -40,6 +40,9 @@ func fakeRoot(t *testing.T) string {
 	return root
 }
 
+// The tests run on fakes, so modprobe is on PATH unless a test says otherwise.
+func init() { hasModprobe = func() bool { return true } }
+
 func asRoot(t *testing.T, uid int) {
 	old := geteuid
 	geteuid = func() int { return uid }
@@ -219,6 +222,29 @@ func TestNeedsRoot(t *testing.T) {
 		for k := range in {
 			os.Unsetenv("INPUT_" + k)
 		}
+	}
+}
+
+// Without root or without modprobe the load fails before r.Change: nothing ran, and changed stays false.
+func TestNotReadyIsNoChange(t *testing.T) {
+	task.Out = io.Discard
+	defer func() { hasModprobe = func() bool { return true } }()
+	for _, tt := range []struct {
+		name string
+		uid  int
+		has  bool
+		want string
+	}{{"not root", 1000, true, "needs root"}, {"no modprobe", 0, false, "modprobe is not on PATH"}} {
+		t.Run(tt.name, func(t *testing.T) {
+			asRoot(t, tt.uid)
+			hasModprobe = func() bool { return tt.has }
+			t.Setenv("INPUT_NAME", "dummy")
+			f := &fake{}
+			r := &task.Run{}
+			if err := run(r, fakeRoot(t), f.run); err == nil || !strings.Contains(err.Error(), tt.want) || r.Changed || len(f.calls) != 0 {
+				t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+			}
+		})
 	}
 }
 

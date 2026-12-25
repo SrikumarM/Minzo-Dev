@@ -16,13 +16,18 @@ func main() {
 	task.Main(func(r *task.Run) error { return run(r, "/", modprobe) })
 }
 
+var errNoModprobe = errors.New("modprobe is not on PATH: LinuxModprobe needs kmod (the kmod package)")
+
+// hasModprobe tells whether modprobe is on PATH; tests replace it.
+var hasModprobe = func() bool { _, err := exec.LookPath("modprobe"); return err == nil }
+
 // modprobe runs the real modprobe; a failed command returns its output as the error.
 func modprobe(args ...string) error {
 	out, err := exec.Command("modprobe", args...).CombinedOutput()
 	var ee *exec.ExitError
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
-		return errors.New("modprobe is not on PATH: LinuxModprobe needs kmod (the kmod package)")
+		return errNoModprobe
 	case errors.As(err, &ee):
 		return fmt.Errorf("modprobe %s: %s", strings.Join(args, " "), strings.TrimSpace(string(out)))
 	}

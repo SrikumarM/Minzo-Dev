@@ -128,23 +128,23 @@ func run(r *task.Run, s *system) error {
 				return fmt.Errorf("the input link is needed: the group %s does not exist yet", name)
 			}
 			what := fmt.Sprintf("add %s to %s (link %s, priority %d)", p, name, link, prio)
-			if err := r.Change(what, s.change("--install", link, name, p, strconv.Itoa(prio))); err != nil {
+			if err := s.change(r, what, "--install", link, name, p, strconv.Itoa(prio)); err != nil {
 				return err
 			}
 		}
 		if state == "selected" && !(g.manual && g.value == p) {
-			return r.Change("select "+p+" for "+name, s.change("--set", name, p))
+			return s.change(r, "select "+p+" for "+name, "--set", name, p)
 		}
 	case "auto":
 		if !g.exists {
 			return fmt.Errorf("the group %s does not exist on this machine", name)
 		}
 		if g.manual {
-			return r.Change("set "+name+" back to automatic mode", s.change("--auto", name))
+			return s.change(r, "set "+name+" back to automatic mode", "--auto", name)
 		}
 	case "absent":
 		if _, ok := g.alts[p]; ok {
-			return r.Change("remove "+p+" from "+name, s.change("--remove", name, p))
+			return s.change(r, "remove "+p+" from "+name, "--remove", name, p)
 		}
 	}
 	return nil
@@ -170,15 +170,16 @@ func orNone(s string) string {
 	return s
 }
 
-// change returns a change that runs the tool with args, which needs root.
-func (s *system) change(args ...string) func() error {
-	return func() error {
-		if !s.isRoot {
-			return errors.New("changing alternatives needs root: run the agent as root")
-		}
+// change records and makes a change that runs the tool with args, which needs root. The root check comes
+// before r.Change, so a run without root does not report a change it never made.
+func (s *system) change(r *task.Run, what string, args ...string) error {
+	if !r.CheckOnly && !s.isRoot {
+		return errors.New("changing alternatives needs root: run the agent as root")
+	}
+	return r.Change(what, func() error {
 		_, err := s.run(args...)
 		return err
-	}
+	})
 }
 
 // query reads the group; a group that does not exist is not an error.

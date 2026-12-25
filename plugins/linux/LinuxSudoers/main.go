@@ -22,6 +22,7 @@ func main() {
 			root:   os.Geteuid() == 0,
 			mode:   0o440,
 			visudo: visudo,
+			find:   func() error { _, err := findVisudo(); return err },
 			chown:  func(f *os.File) error { return f.Chown(0, 0) },
 			owned: func(fi fs.FileInfo) bool {
 				uid, gid, ok := textfile.Owner(fi)
@@ -31,8 +32,8 @@ func main() {
 	})
 }
 
-// visudo checks file alone with visudo -cf; it looks in the sbin folders too, which a non-root PATH may lack.
-func visudo(file string) error {
+// findVisudo finds visudo on PATH or in the sbin folders, which a non-root PATH may lack.
+func findVisudo() (string, error) {
 	bin, err := exec.LookPath("visudo")
 	for _, p := range []string{"/usr/sbin/visudo", "/sbin/visudo"} {
 		if err == nil {
@@ -43,7 +44,16 @@ func visudo(file string) error {
 		}
 	}
 	if err != nil {
-		return errors.New("visudo is not on PATH: LinuxSudoers needs the sudo package installed")
+		return "", errors.New("visudo is not on PATH: LinuxSudoers needs the sudo package installed")
+	}
+	return bin, nil
+}
+
+// visudo checks file alone with visudo -cf.
+func visudo(file string) error {
+	bin, err := findVisudo()
+	if err != nil {
+		return err
 	}
 	out, err := exec.Command(bin, "-c", "-f", file).CombinedOutput()
 	var ee *exec.ExitError

@@ -251,15 +251,19 @@ func readOptions() (options, error) {
 	return o, nil
 }
 
-// checkDeb checks the deb input: an http or https URL, or a .deb file that exists, made absolute.
+// checkDeb checks the deb input: an https URL, or a .deb file that exists, made absolute.
+// A plain http URL is refused: apt installs the downloaded file without a signature check.
 func checkDeb(o *options) error {
 	if err := oneLine("deb", o.deb); err != nil {
 		return err
 	}
 	if strings.Contains(o.deb, "://") {
 		u, err := url.Parse(o.deb)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return errors.New("the input deb is not an http or https URL")
+		if err == nil && u.Scheme == "http" {
+			return errors.New("the input deb is a plain http URL, and apt installs the file without a signature check: give an https URL, or download the file first with LinuxGetUrl and a checksum and give its path")
+		}
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return errors.New("the input deb is not an https URL")
 		}
 		o.debURL = true
 		return nil

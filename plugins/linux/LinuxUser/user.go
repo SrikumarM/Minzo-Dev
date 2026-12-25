@@ -23,6 +23,21 @@ import (
 // runner runs a program with args and stdin; tests pass a fake.
 type runner func(stdin, name string, args ...string) error
 
+// ready says why a change that runs tools cannot be made: the agent is not root, or a tool is not on PATH.
+// main sets the real check; tests keep this one or replace it.
+var ready = func(tools ...string) error { return nil }
+
+// change is r.Change for a change that runs tools. ready is checked first, so a run that cannot make the
+// change fails without reporting one.
+func change(r *task.Run, what string, apply func() error, tools ...string) error {
+	if !r.CheckOnly {
+		if err := ready(tools...); err != nil {
+			return err
+		}
+	}
+	return r.Change(what, apply)
+}
+
 var (
 	// validName keeps names that the shadow tools accept and that cannot be read as an option.
 	validName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$`)
@@ -205,7 +220,7 @@ func run(r *task.Run, root string, cmd runner) error {
 		if bools["removeHome"] {
 			args = append(args, "-r")
 		}
-		return r.Change("remove user "+name, func() error { return cmd("", "userdel", append(args, "--", name)...) })
+		return change(r, "remove user "+name, func() error { return cmd("", "userdel", append(args, "--", name)...) }, "userdel")
 	}
 
 	db, err := readGroups(root)
@@ -276,7 +291,7 @@ func run(r *task.Run, root string, cmd runner) error {
 				args = append(args, "-K", prefix+"UID_"+strings.ToUpper(k[3:])+"="+strconv.Itoa(ints[k]))
 			}
 		}
-		if err := r.Change("create user "+name, func() error { return cmd("", "useradd", append(args, "--", name)...) }); err != nil {
+		if err := change(r, "create user "+name, func() error { return cmd("", "useradd", append(args, "--", name)...) }, "useradd"); err != nil {
 			return err
 		}
 		if r.CheckOnly {
@@ -319,7 +334,7 @@ func run(r *task.Run, root string, cmd runner) error {
 // modify changes an existing account where it differs and updates cur to match.
 func modify(r *task.Run, cmd runner, name string, cur *account, db *groupDB, uid, gid int, shell, home, comment string, groups []string, bools map[string]bool) error {
 	usermod := func(what string, args ...string) error {
-		return r.Change("user "+name+": "+what, func() error { return cmd("", "usermod", append(args, "--", name)...) })
+		return change(r, "user "+name+": "+what, func() error { return cmd("", "usermod", append(args, "--", name)...) }, "usermod")
 	}
 	if uid >= 0 && uid != cur.uid {
 		args := []string{"-u", strconv.Itoa(uid)}
@@ -385,7 +400,7 @@ func shadow(r *task.Run, root string, cmd runner, name, hash string, setHash boo
 	}
 	// A locked account's hash starts with !, so compare without it, as usermod -L and -U only add or drop it.
 	if setHash && strings.TrimLeft(f[1], "!") != strings.TrimLeft(hash, "!") {
-		if err := r.Change("user "+name+": set the password", func() error { return cmd(name+":"+hash+"\n", "chpasswd", "-e") }); err != nil {
+		if err := change(r, "user "+name+": set the password", func() error { return cmd(name+":"+hash+"\n", "chpasswd", "-e") }, "chpasswd"); err != nil {
 			return err
 		}
 		f[1] = hash
@@ -404,7 +419,7 @@ func shadow(r *task.Run, root string, cmd runner, name, hash string, setHash boo
 		}
 	}
 	if len(args) > 0 {
-		if err := r.Change("user "+name+": set "+strings.Join(what, ", "), func() error { return cmd("", "chage", append(args, "--", name)...) }); err != nil {
+		if err := change(r, "user "+name+": set "+strings.Join(what, ", "), func() error { return cmd("", "chage", append(args, "--", name)...) }, "chage"); err != nil {
 			return err
 		}
 	}
@@ -414,12 +429,12 @@ func shadow(r *task.Run, root string, cmd runner, name, hash string, setHash boo
 	locked := strings.HasPrefix(f[1], "!")
 	switch {
 	case lock && !locked:
-		return r.Change("user "+name+": lock the password", func() error { return cmd("", "usermod", "-L", "--", name) })
+		return change(r, "user "+name+": lock the password", func() error { return cmd("", "usermod", "-L", "--", name) }, "usermod")
 	case !lock && locked && strings.TrimLeft(f[1], "!") == "":
 		// usermod -U refuses this: unlocking would leave an account with no password.
 		task.Warning("user " + name + " has no password, so it stays locked; set passwordHash to unlock it")
 	case !lock && locked:
-		return r.Change("user "+name+": unlock the password", func() error { return cmd("", "usermod", "-U", "--", name) })
+		return change(r, "user "+name+": unlock the password", func() error { return cmd("", "usermod", "-U", "--", name) }, "usermod")
 	}
 	return nil
 }
@@ -459,9 +474,10 @@ func (k sshKey) make(r *task.Run, root string, cmd runner, cur account) error {
 		if _, err := os.Stat(filepath.Join(root, path.Dir(dir))); err != nil {
 			return fmt.Errorf("the folder %s for the SSH key cannot be made: %s does not exist", dir, path.Dir(dir))
 		}
-		if err := r.Change("create the folder "+dir, func() error {
+		// ssh-keygen and chown are checked here too, so a missing ssh-keygen fails before the folder is made.
+		if err := change(r, "create the folder "+dir, func() error {
 			return cmd("", "install", "-d", "-m", "700", "-o", strconv.Itoa(cur.uid), "-g", strconv.Itoa(cur.gid), "--", dir)
-		}); err != nil {
+		}, "install", "ssh-keygen", "chown"); err != nil {
 			return err
 		}
 	case err != nil:
@@ -482,7 +498,7 @@ func (k sshKey) make(r *task.Run, root string, cmd runner, cur account) error {
 	if exists {
 		what = "replace the SSH key " + p
 	}
-	err = r.Change(what, func() error {
+	err = change(r, what, func() error {
 		if exists {
 			if err := cmd("", "rm", "-f", "--", p, p+".pub"); err != nil {
 				return err
@@ -493,7 +509,7 @@ func (k sshKey) make(r *task.Run, root string, cmd runner, cur account) error {
 			return err
 		}
 		return cmd("", "chown", "-h", owner, "--", p, p+".pub")
-	})
+	}, "rm", "ssh-keygen", "chown")
 	if err != nil || r.CheckOnly {
 		return err
 	}

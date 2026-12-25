@@ -37,7 +37,11 @@ type boolean struct {
 type change struct {
 	what  string
 	apply func() error
+	tool  string // the program apply runs, if any
 }
+
+// onPath tells whether a program is on PATH; tests replace it.
+var onPath = func(name string) bool { _, err := exec.LookPath(name); return err == nil }
 
 func run(r *task.Run, cmd runner, root bool) error {
 	state, err := task.Choice("state", "enforcing", "permissive", "disabled")
@@ -132,7 +136,7 @@ func run(r *task.Run, cmd runner, root bool) error {
 			}
 			data := d.Bytes()
 			changes = append(changes, change{"set " + strings.Join(what, ", ") + " in " + path,
-				func() error { return textfile.Write(path, data) }})
+				func() error { return textfile.Write(path, data) }, ""})
 		}
 	}
 
@@ -143,7 +147,7 @@ func run(r *task.Run, cmd runner, root bool) error {
 		} else {
 			arg := map[string]string{"enforcing": "1", "permissive": "0"}[state]
 			changes = append(changes, change{"set the running mode to " + state,
-				func() error { _, err := cmd("setenforce", arg); return err }})
+				func() error { _, err := cmd("setenforce", arg); return err }, "setenforce"})
 		}
 	}
 
@@ -179,12 +183,18 @@ func run(r *task.Run, cmd runner, root bool) error {
 		}
 		if len(what) > 0 {
 			changes = append(changes, change{"set the booleans " + strings.Join(what, ", "),
-				func() error { _, err := cmd("setsebool", args...); return err }})
+				func() error { _, err := cmd("setsebool", args...); return err }, "setsebool"})
 		}
 	}
 
 	if len(changes) > 0 && !r.CheckOnly && !root {
 		return errors.New("changing SELinux needs root: run the agent as root")
+	}
+	// setsebool (policycoreutils) can be missing where getsebool (the selinux utils) is not: found before r.Change.
+	for _, c := range changes {
+		if c.tool != "" && !r.CheckOnly && !onPath(c.tool) {
+			return fmt.Errorf("%s is not on PATH: %s", c.tool, toolHint)
+		}
 	}
 	for _, c := range changes {
 		if err := r.Change(c.what, c.apply); err != nil {

@@ -77,6 +77,9 @@ func readState(t *testing.T, root string) (link, tz string) {
 
 const sg = "/usr/share/zoneinfo/Asia/Singapore"
 
+// The tests run on fakes, so timedatectl is on PATH unless a test says otherwise.
+func init() { hasTimedatectl = func() bool { return true } }
+
 func TestRun(t *testing.T) {
 	task.Out = io.Discard
 	tests := []struct {
@@ -169,6 +172,7 @@ func TestRunErrors(t *testing.T) {
 				}
 				return "", boom
 			}, "not on PATH"},
+		{"timedatectl not on PATH", nil, 0, true, false, nil, "timedatectl is not on PATH"},
 		{"a table, not a zone", map[string]string{"NAME": "zone.tab"}, 0, false, false, nil, "not a zone file"},
 		{"an empty file", map[string]string{"NAME": "Empty"}, 0, false, false, nil, "not a zone file"},
 		{"a folder", map[string]string{"NAME": "Asia"}, 0, false, false, nil, "not a zone file"},
@@ -182,14 +186,23 @@ func TestRunErrors(t *testing.T) {
 			}
 			root := fakeRoot(t, t.TempDir(), "/usr/share/zoneinfo/UTC", "UTC\n")
 			before := negtest.Snapshot(t, root)
+			if tt.name == "timedatectl not on PATH" {
+				defer func() { hasTimedatectl = func() bool { return true } }()
+				hasTimedatectl = func() bool { return false }
+			}
 			f := &fake{localRTC: "yes"}
 			tdc := tt.tdc
 			if tdc == nil {
 				tdc = f.run
 			}
-			err := run(&task.Run{CheckOnly: tt.checkOnly}, root, tt.euid, tt.systemd, tdc)
+			r := &task.Run{CheckOnly: tt.checkOnly}
+			err := run(r, root, tt.euid, tt.systemd, tdc)
 			if err == nil || !strings.Contains(err.Error(), tt.want) || len(f.calls) != 0 {
 				t.Errorf("err %v, calls %q; want an error with %q and no calls", err, f.calls, tt.want)
+			}
+			// Only the failing set ran inside a change; the root and tool checks come before r.Change.
+			if r.Changed != (tt.name == "timedatectl missing on set") {
+				t.Errorf("changed %v", r.Changed)
 			}
 			if negtest.Snapshot(t, root) != before {
 				t.Error("the folder changed")

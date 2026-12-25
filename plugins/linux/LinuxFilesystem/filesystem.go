@@ -46,6 +46,14 @@ type machine struct {
 	euid int
 }
 
+// needTool fails when a real run lacks the tool of a change, before r.Change, so it reports no change.
+func needTool(r *task.Run, tool string) error {
+	if !r.CheckOnly && !onPath(tool) {
+		return notOnPath(tool)
+	}
+	return nil
+}
+
 var fstypes = []string{"ext4", "ext3", "xfs", "btrfs", "vfat", "swap"}
 
 var mkfsTool = map[string]string{"ext4": "mkfs.ext4", "ext3": "mkfs.ext3", "xfs": "mkfs.xfs",
@@ -143,6 +151,9 @@ func run(r *task.Run, m *machine) error {
 	what := "create " + fstype + " on " + dev
 	if held != "" {
 		what += ", overwriting " + held
+	}
+	if err := needTool(r, args[0]); err != nil {
+		return err
 	}
 	return r.Change(what, func() error {
 		if _, err := m.run(args...); err != nil {
@@ -490,6 +501,9 @@ func (m *machine) grow(r *task.Run, dev string, d devInfo, fstype string) error 
 	}
 	if d.block && m.euid != 0 && !r.CheckOnly {
 		return fmt.Errorf("growing the filesystem on %s needs root", dev)
+	}
+	if err := needTool(r, args[0]); err != nil {
+		return err
 	}
 	return r.Change(fmt.Sprintf("grow %s on %s from %d to %d bytes", fstype, dev, fsSize, devSize), func() error {
 		_, err := m.run(args...)

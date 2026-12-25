@@ -23,6 +23,7 @@ type sys struct {
 	root   bool                    // the agent runs as root
 	mode   fs.FileMode             // 0440, which sudo wants
 	visudo func(file string) error // checks a rule file alone
+	find   func() error            // fails when visudo is missing
 	chown  func(f *os.File) error  // gives a file to root:root
 	owned  func(fs.FileInfo) bool  // whether a file belongs to root:root
 }
@@ -106,8 +107,9 @@ func run(r *task.Run, s sys) error {
 	if exists && !fi.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a regular file; remove it by hand", path)
 	}
+	// needRoot runs before r.Change, so a run without root does not report a change it never made.
 	needRoot := func() error {
-		if !s.root {
+		if !r.CheckOnly && !s.root {
 			return fmt.Errorf("changing %s needs root", path)
 		}
 		return nil
@@ -117,12 +119,10 @@ func run(r *task.Run, s sys) error {
 		if !exists {
 			return nil
 		}
-		return r.Change("remove "+path, func() error {
-			if err := needRoot(); err != nil {
-				return err
-			}
-			return os.Remove(path)
-		})
+		if err := needRoot(); err != nil {
+			return err
+		}
+		return r.Change("remove "+path, func() error { return os.Remove(path) })
 	}
 
 	who := user
@@ -153,12 +153,16 @@ func run(r *task.Run, s sys) error {
 		}
 		verb = "update "
 	}
-	return r.Change(verb+path, func() error {
-		if err := needRoot(); err != nil {
+	if err := needRoot(); err != nil {
+		return err
+	}
+	// visudo checks the new file inside the change; a missing one is found first, for the same reason.
+	if !r.CheckOnly {
+		if err := s.find(); err != nil {
 			return err
 		}
-		return install(s, path, want)
-	})
+	}
+	return r.Change(verb+path, func() error { return install(s, path, want) })
 }
 
 // commands reads the commands input: one per line, spaces folded, each ALL or an absolute path with arguments.

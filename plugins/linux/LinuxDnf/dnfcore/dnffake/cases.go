@@ -38,6 +38,8 @@ func InvalidCases(backends bool) []negtest.Case {
 		{"trailing slash", w("NAME", "/usr/bin/"), "input name"},
 		{"missing rpm file", w("NAME", "/nope/nope.rpm"), "does not exist"},
 		{"ftp URL", w("NAME", "ftp://example.test/x.rpm"), "input name"},
+		{"plain http URL", w("NAME", "http://example.test/x.rpm"), "plain http URL"},
+		{"plain http URL, upper case", w("NAME", "HTTP://example.test/x.rpm"), "plain http URL"},
 		{"file URL", w("NAME", "file:///etc/x.rpm"), "input name"},
 		{"URL not an rpm", w("NAME", "https://example.test/x.sh"), "input name"},
 		{"URL with a user", w("NAME", "https://u:p@example.test/x.rpm"), "input name"},

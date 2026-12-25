@@ -65,6 +65,10 @@ func run(r *task.Run, s sys) error {
 		}
 		steps = append(steps, st...)
 	}
+	// Checked before r.Change, so a run without root does not report a change it never made.
+	if len(steps) > 0 && !r.CheckOnly && !s.isRoot {
+		return errors.New("changing iptables rules needs root: run the agent as root")
+	}
 	for _, st := range steps {
 		if err := r.Change(st.what, func() error { return s.apply(st) }); err != nil {
 			return err
@@ -74,9 +78,6 @@ func run(r *task.Run, s sys) error {
 }
 
 func (s sys) apply(st step) error {
-	if !s.isRoot {
-		return errors.New("changing iptables rules needs root: run the agent as root")
-	}
 	for range 100 {
 		if _, _, err := s.run(st.tool, st.args...); err != nil {
 			return err

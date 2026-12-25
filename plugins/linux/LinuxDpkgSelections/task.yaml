@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 6f71f700-a695-41ff-a4e8-700d0a97d4ea
 name: LinuxDpkgSelections
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux dpkg selection (hold a package)
 description: Set what dpkg should do with a package (install, hold, deinstall or purge), changing it only when it differs.
 category: Deploy

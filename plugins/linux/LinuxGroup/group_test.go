@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -111,13 +112,36 @@ func TestRunErrors(t *testing.T) {
 	}
 }
 
-func TestMissingTool(t *testing.T) {
+// The tests run on fakes, so every tool is found unless a test says otherwise.
+func init() { lookPath = func(name string) (string, error) { return "/usr/sbin/" + name, nil } }
+
+func TestCommandFails(t *testing.T) {
 	task.Out = io.Discard
 	t.Setenv("INPUT_NAME", "app")
-	boom := errors.New("groupadd is not on PATH")
+	boom := errors.New("groupadd: cannot lock /etc/group")
 	err := run(&task.Run{}, fakeRoot(t), func(string, ...string) error { return boom })
 	if !errors.Is(err, boom) {
 		t.Errorf("err %v", err)
+	}
+}
+
+// A missing tool (here the libuser tools of local) fails before the change is recorded: changed stays false.
+func TestMissingTool(t *testing.T) {
+	task.Out = io.Discard
+	t.Setenv("INPUT_NAME", "app")
+	t.Setenv("INPUT_LOCAL", "true")
+	defer func(old func(string) (string, error)) { lookPath = old }(lookPath)
+	lookPath = func(name string) (string, error) { return "", exec.ErrNotFound }
+	f := &fake{}
+	r := &task.Run{}
+	err := run(r, fakeRoot(t), f.run)
+	if err == nil || !strings.Contains(err.Error(), "lgroupadd is not on PATH") || r.Changed || len(f.calls) != 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	// checkOnly runs no tool, so it needs none.
+	r = &task.Run{CheckOnly: true}
+	if err := run(r, fakeRoot(t), f.run); err != nil || !r.Changed {
+		t.Errorf("checkOnly: err %v, changed %v", err, r.Changed)
 	}
 }
 

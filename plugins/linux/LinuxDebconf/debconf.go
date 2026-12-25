@@ -253,10 +253,11 @@ func set(r *task.Run, s *system, name, question, vtype, value string, unseen, di
 	if unseen {
 		what += ", leaving it unseen"
 	}
+	// Checked before r.Change, so a run without root does not report a change it never made.
+	if !r.CheckOnly && !s.isRoot {
+		return errors.New(errRoot)
+	}
 	return r.Change(what, func() error {
-		if !s.isRoot {
-			return errors.New(errRoot)
-		}
 		var args []string
 		if unseen {
 			args = append(args, "-u")

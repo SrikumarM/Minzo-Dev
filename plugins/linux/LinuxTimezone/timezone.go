@@ -62,16 +62,21 @@ func run(r *task.Run, root string, euid int, systemd bool, tdc runner) error {
 		task.Log("Hardware clock keeps local time: %s", localRTC)
 	}
 
-	change := func(what string, apply func() error) error {
-		return r.Change(what, func() error {
+	// change checks root, and timedatectl when the change uses it, before r.Change: a run that cannot make
+	// the change does not report one.
+	change := func(what string, usesTdc bool, apply func() error) error {
+		if !r.CheckOnly {
 			if euid != 0 {
 				return errors.New("changing the time zone needs root: run the agent as root")
 			}
-			return apply()
-		})
+			if usesTdc && !hasTimedatectl() {
+				return errNoTimedatectl
+			}
+		}
+		return r.Change(what, apply)
 	}
 	if linked != name {
-		err := change("set the time zone to "+name, func() error {
+		err := change("set the time zone to "+name, systemd, func() error {
 			if systemd {
 				_, err := tdc("set-timezone", "--", name)
 				return err
@@ -85,12 +90,12 @@ func run(r *task.Run, root string, euid int, systemd bool, tdc runner) error {
 	// Read after the link change: timedatectl may have written it already.
 	tzFile := filepath.Join(etc, "timezone")
 	if data, err := os.ReadFile(tzFile); err == nil && strings.TrimSpace(string(data)) != name {
-		if err := change("write "+name+" to /etc/timezone", func() error { return textfile.Write(tzFile, []byte(name+"\n")) }); err != nil {
+		if err := change("write "+name+" to /etc/timezone", false, func() error { return textfile.Write(tzFile, []byte(name+"\n")) }); err != nil {
 			return err
 		}
 	}
 	if hwclock != "" && localRTC != rtc[hwclock][0] {
-		return change("set the hardware clock to "+hwclock, func() error {
+		return change("set the hardware clock to "+hwclock, true, func() error {
 			_, err := tdc("set-local-rtc", rtc[hwclock][1])
 			return err
 		})

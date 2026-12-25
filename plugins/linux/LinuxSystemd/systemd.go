@@ -167,10 +167,13 @@ func run(r *task.Run, s *system) error {
 		return args
 	}
 	change := func(verb string, args ...string) error {
-		return r.Change(verb+" "+o.name, func() error {
+		// Checked before r.Change, so a run without root does not report a change it never made.
+		if !r.CheckOnly {
 			if err := s.needRoot(o.scope, verb); err != nil {
 				return err
 			}
+		}
+		return r.Change(verb+" "+o.name, func() error {
 			_, err := s.must(args...)
 			return err
 		})
@@ -325,6 +328,12 @@ func (s *system) status(o opts, sc func(...string) []string) (map[string]string,
 func report(o opts, u map[string]string) error {
 	// A unit's Environment= often holds passwords or tokens; outputs reach the server and later jobs.
 	delete(u, "Environment")
+	// So do the arguments of ExecStart, ExecStop and the other command properties: keep the programs only.
+	for k, v := range u {
+		if strings.HasPrefix(k, "Exec") && strings.Contains(v, "argv[]=") {
+			u[k] = programsOnly(v)
+		}
+	}
 	if o.scope == "global" {
 		task.SetOutput("unitFileState", u["UnitFileState"])
 		return nil
@@ -347,6 +356,19 @@ func report(o opts, u map[string]string) error {
 		task.SetOutput(k, scalars[k])
 	}
 	return nil
+}
+
+// execPath finds the program of each command in a systemctl show value such as
+// "{ path=/bin/x ; argv[]=/bin/x --token t ; ... } { path=/bin/y ; argv[]=... }".
+var execPath = regexp.MustCompile(`\{ path=(.*?) ; argv\[\]=`)
+
+// programsOnly turns a command property into its program paths, one per command, joined by " ; ".
+func programsOnly(v string) string {
+	var paths []string
+	for _, m := range execPath.FindAllStringSubmatch(v, -1) {
+		paths = append(paths, m[1])
+	}
+	return strings.Join(paths, " ; ")
 }
 
 func orNone(s string) string {

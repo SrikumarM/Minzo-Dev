@@ -20,6 +20,7 @@ type fake struct {
 	calls     []string
 	visudoErr error
 	seen      string // the content visudo was given
+	missing   error  // what finding visudo answers
 }
 
 // testMode is 0440 where the OS keeps Unix modes; Windows reports a read-only file as 0444.
@@ -41,6 +42,7 @@ func (f *fake) sys(dir string) sys {
 			f.calls = append(f.calls, "visudo")
 			return f.visudoErr
 		},
+		find:  func() error { return f.missing },
 		chown: func(*os.File) error { f.calls = append(f.calls, "chown"); return nil },
 		owned: func(fs.FileInfo) bool { return true },
 	}
@@ -195,7 +197,7 @@ func TestErrors(t *testing.T) {
 			return dir
 		}, "visudo refused"},
 		{"visudo missing", base, func(dir string, f *fake, s *sys) string {
-			f.visudoErr = errors.New("visudo is not on PATH: LinuxSudoers needs the sudo package installed")
+			f.missing = errors.New("visudo is not on PATH: LinuxSudoers needs the sudo package installed")
 			return dir
 		}, "visudo is not on PATH"},
 		{"not root", base, func(dir string, f *fake, s *sys) string { s.root = false; return dir }, "needs root"},
@@ -216,9 +218,14 @@ func TestErrors(t *testing.T) {
 			f := &fake{}
 			s := f.sys(dir)
 			s.dir = tt.prepare(dir, f, &s)
-			err := run(&task.Run{}, s)
+			r := &task.Run{}
+			err := run(r, s)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("err %v, want %q", err, tt.want)
+			}
+			// Only a refusing visudo ran inside the change; every other failure comes before r.Change.
+			if r.Changed != (tt.name == "visudo refuses") || tt.name != "visudo refuses" && len(f.calls) != 0 {
+				t.Errorf("changed %v, calls %q", r.Changed, f.calls)
 			}
 			entries, _ := os.ReadDir(dir)
 			var names []string

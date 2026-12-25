@@ -285,15 +285,18 @@ func parseSpec(n string) (spec, error) {
 			return spec{}, bad("which is not a group name such as @Development Tools")
 		}
 		return spec{text: n, kind: kindGroup}, nil
-	case strings.HasPrefix(n, "http://"), strings.HasPrefix(n, "https://"):
+	case len(n) >= 7 && strings.EqualFold(n[:7], "http://"):
+		// The task installs a downloaded .rpm without a signature check, so plain http could swap it on the way.
+		return spec{}, bad("a plain http URL, and the file it names is installed without a signature check: give an https URL, or download the file first with LinuxGetUrl and a checksum and give its path")
+	case strings.HasPrefix(n, "https://"):
 		u, err := url.Parse(n)
 		if err != nil || strings.ContainsAny(n, " \t") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !urlPath.MatchString(u.EscapedPath()) ||
 			!strings.HasSuffix(u.Path, ".rpm") || strings.ContainsAny(u.Host, "@ ") {
-			return spec{}, bad("which is not an http or https URL of an .rpm file, without a query or a user")
+			return spec{}, bad("which is not an https URL of an .rpm file, without a query or a user")
 		}
 		return spec{text: n, kind: kindURL}, nil
 	case strings.Contains(n, "://"):
-		return spec{}, bad("a URL this task cannot download: use http or https")
+		return spec{}, bad("a URL this task cannot download: use https")
 	case strings.HasPrefix(n, "/"):
 		if !filePath.MatchString(n) || path.Clean(n) != n || n == "/" {
 			return spec{}, bad("which is not a clean absolute path")

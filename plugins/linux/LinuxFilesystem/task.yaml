@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 0460536b-866a-4121-98d8-f5014691081d
 name: LinuxFilesystem
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux filesystem
 description: Create a filesystem on a block device or image file, refusing a device that is mounted, in use, or holds other data unless told to overwrite it.
 category: Deploy

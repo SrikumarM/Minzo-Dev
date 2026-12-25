@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 6096e9b7-6e63-4de1-b499-496968a24763
 name: LinuxDnf
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux dnf packages
 description: Install, upgrade or remove packages, groups, module streams and .rpm files with dnf, changing only what differs.
 category: Deploy
@@ -11,7 +11,7 @@ inputs:
   - name: name
     type: multiLine
     label: Packages
-    helpMarkDown: "One package spec per line, or several separated by commas. A spec is a name (curl), a name with a version (curl-8.6.0), a name with an architecture (curl.x86_64), a glob (python3-*), a comparison with spaces around the operator (httpd >= 2.4), an absolute path of a file a package provides (/usr/bin/cowsay), an .rpm file on the agent's machine, an http or https URL of an .rpm file, a group (@Development Tools, @^environment-id), or with dnf 4 a module stream (@nodejs:20/common; write the stream, as a plain @name is a group). With state latest, * alone upgrades every installed package. Leave it empty with list, or with autoremove or updateCache alone."
+    helpMarkDown: "One package spec per line, or several separated by commas. A spec is a name (curl), a name with a version (curl-8.6.0), a name with an architecture (curl.x86_64), a glob (python3-*), a comparison with spaces around the operator (httpd >= 2.4), an absolute path of a file a package provides (/usr/bin/cowsay), an .rpm file on the agent's machine, an https URL of an .rpm file (a plain http URL is refused, as the file is installed without a signature check; download it first with LinuxGetUrl and a checksum), a group (@Development Tools, @^environment-id), or with dnf 4 a module stream (@nodejs:20/common; write the stream, as a plain @name is a group). With state latest, * alone upgrades every installed package. Leave it empty with list, or with autoremove or updateCache alone."
   - name: list
     type: string
     label: List instead

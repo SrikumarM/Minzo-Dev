@@ -82,6 +82,8 @@ func invalidCases() []negtest.Case {
 		{"deb missing", none("DEB", "../missing.deb"), "input deb"},
 		{"deb a folder", none("DEB", "{dir}/folder.deb"), "input deb"},
 		{"deb ftp", none("DEB", "ftp://example.com/x.deb"), "input deb"},
+		{"deb plain http", none("DEB", "http://example.com/x.deb"), "input deb is a plain http URL"},
+		{"deb plain http, upper case", none("DEB", "HTTP://example.com/x.deb"), "input deb is a plain http URL"},
 		{"deb file URL", none("DEB", "file:///etc/passwd.deb"), "input deb"},
 		{"deb URL without a host", none("DEB", "https:///x.deb"), "input deb"},
 		{"deb on two lines", none("DEB", "{dir}/ok.deb\n/etc/x.deb"), "input deb"},

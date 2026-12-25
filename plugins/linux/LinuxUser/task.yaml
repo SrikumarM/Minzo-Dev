@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 139b88a0-ffc8-4ebe-a969-1be9935b707e
 name: LinuxUser
-version: 1.1.0
+version: 1.1.1
 friendlyName: Linux user
 description: Create, change or remove a local user account on the agent's machine, changing only what differs.
 category: Deploy

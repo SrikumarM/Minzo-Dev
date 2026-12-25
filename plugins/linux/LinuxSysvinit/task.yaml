@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 85e898e4-2cf0-4805-bc2b-c2fe9b72dae9
 name: LinuxSysvinit
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux SysV init service
 description: Start, stop, restart or reload a service with an /etc/init.d script, and turn its start at boot on or off per runlevel, changing only what differs.
 category: Deploy

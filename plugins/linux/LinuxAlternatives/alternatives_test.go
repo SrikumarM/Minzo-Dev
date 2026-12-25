@@ -270,9 +270,11 @@ func TestRunErrors(t *testing.T) {
 			if tt.noTool {
 				s.tool = ""
 			}
-			err := run(&task.Run{}, s)
-			if err == nil || !strings.Contains(err.Error(), tt.want) || len(f.calls) != 0 {
-				t.Errorf("err %v, calls %q; want an error with %q and no calls", err, f.calls, tt.want)
+			r := &task.Run{}
+			err := run(r, s)
+			// None of these failures changed anything (the root check runs before r.Change), so none reports a change.
+			if err == nil || !strings.Contains(err.Error(), tt.want) || len(f.calls) != 0 || r.Changed {
+				t.Errorf("err %v, calls %q, changed %v; want an error with %q, no calls and no change", err, f.calls, r.Changed, tt.want)
 			}
 		})
 	}

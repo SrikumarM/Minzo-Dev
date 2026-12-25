@@ -66,7 +66,7 @@ func run(r *task.Run, root string, modprobe runner) error {
 	case state == "absent" && builtin:
 		return fmt.Errorf("the module %s is built into the kernel and cannot be unloaded", mod)
 	case state == "absent" && loaded:
-		if err := change(r, "unload the module "+mod, func() error { return modprobe("-r", "--", mod) }); err != nil {
+		if err := withModprobe(r, "unload the module "+mod, func() error { return modprobe("-r", "--", mod) }); err != nil {
 			return err
 		}
 	case state == "absent":
@@ -80,7 +80,7 @@ func run(r *task.Run, root string, modprobe runner) error {
 		}
 	default:
 		args := append([]string{"--", mod}, params...)
-		if err := change(r, "load the module "+strings.Join(args[1:], " "), func() error { return modprobe(args...) }); err != nil {
+		if err := withModprobe(r, "load the module "+strings.Join(args[1:], " "), func() error { return modprobe(args...) }); err != nil {
 			return err
 		}
 	}
@@ -147,6 +147,14 @@ func change(r *task.Run, what string, apply func() error) error {
 		return fmt.Errorf("%s needs root: run the agent as root", what)
 	}
 	return r.Change(what, apply)
+}
+
+// withModprobe is change for a modprobe call: a missing modprobe fails first, so no change is reported.
+func withModprobe(r *task.Run, what string, apply func() error) error {
+	if !r.CheckOnly && !hasModprobe() {
+		return errNoModprobe
+	}
+	return change(r, what, apply)
 }
 
 // ensure makes path hold exactly content.

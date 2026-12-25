@@ -71,6 +71,15 @@ func run(r *task.Run, root string, cmd runner) error {
 	if local {
 		add, mod, del = "lgroupadd", "lgroupmod", "lgroupdel"
 	}
+	// change runs tool with args; a missing tool fails before r.Change, so nothing is reported as changed.
+	change := func(what, tool string, args ...string) error {
+		if !r.CheckOnly {
+			if _, err := lookPath(tool); err != nil {
+				return missingTool(tool)
+			}
+		}
+		return r.Change(what, func() error { return cmd(tool, args...) })
+	}
 
 	// shortcut: reads the local /etc/group only, so LDAP or NIS groups count as missing; use getent if those are needed.
 	cur, found, err := lookup(root, name)
@@ -86,7 +95,7 @@ func run(r *task.Run, root string, cmd runner) error {
 		if force {
 			args = append(args, "-f") // also when it is a user's primary group
 		}
-		return r.Change("remove group "+name, func() error { return cmd(del, append(args, "--", name)...) })
+		return change("remove group "+name, del, append(args, "--", name)...)
 	}
 	unique := []string{}
 	if nonUnique {
@@ -111,13 +120,12 @@ func run(r *task.Run, root string, cmd runner) error {
 		if gidMax >= 0 {
 			args = append(args, "-K", prefix+"GID_MAX="+strconv.Itoa(gidMax))
 		}
-		return r.Change("create group "+name, func() error { return cmd(add, append(args, "--", name)...) })
+		return change("create group "+name, add, append(args, "--", name)...)
 	}
 	task.Log("Group %s exists with id %d", name, cur)
 	if gid >= 0 && gid != cur {
 		args := append(append([]string{"-g", strconv.Itoa(gid)}, unique...), "--", name)
-		return r.Change(fmt.Sprintf("change the id of group %s from %d to %d", name, cur, gid),
-			func() error { return cmd(mod, args...) })
+		return change(fmt.Sprintf("change the id of group %s from %d to %d", name, cur, gid), mod, args...)
 	}
 	return nil
 }

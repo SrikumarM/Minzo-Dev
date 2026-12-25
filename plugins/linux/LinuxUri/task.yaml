@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 6ba3ab69-46ba-4f57-be12-ee954b6828ed
 name: LinuxUri
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux HTTP request
 description: Send an HTTP or HTTPS request from the agent's machine, check its status, and give the response to later steps or save it in a file.
 category: Utility

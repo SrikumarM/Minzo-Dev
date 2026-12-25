@@ -81,9 +81,10 @@ func runError(name string, args []string, err error, stderr string) error {
 	return fmt.Errorf("%s: exit code %d: %s", cmd, ee.ExitCode(), msg)
 }
 
-// fetch downloads url into dest with certificates checked.
+// fetch downloads url into dest with certificates checked. A redirect to plain http is refused, as the
+// file is installed without a signature check.
 func fetch(url, dest string) error {
-	resp, err := httpget.Do(url, httpget.Options{Timeout: 2 * time.Minute})
+	resp, err := httpget.Do(url, httpget.Options{Timeout: 2 * time.Minute, HTTPSOnly: true})
 	if err != nil {
 		return err
 	}

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: 36b5c0e5-a99f-4665-ac4a-2cb8cdd8391d
 name: LinuxSystemd
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux systemd unit
 description: Start, stop, restart, reload, enable, disable, mask or unmask a systemd unit of the system or user manager, changing only what differs, and report the unit's state.
 category: Deploy

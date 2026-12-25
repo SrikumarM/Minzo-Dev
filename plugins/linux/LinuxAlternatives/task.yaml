@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: fe7f88df-0c26-405f-9b3c-95cc75fce3af
 name: LinuxAlternatives
-version: 1.0.1
+version: 1.0.2
 friendlyName: Linux alternatives (default program)
 description: Pick which program an alternatives group such as java or editor points to, adding or removing an alternative, changing only what differs.
 category: Deploy

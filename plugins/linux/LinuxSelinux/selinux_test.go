@@ -215,13 +215,35 @@ func TestRunErrors(t *testing.T) {
 			f := &fake{mode: tt.mode, bools: tt.bools}
 			r := &task.Run{}
 			err := run(r, f.run, tt.root)
-			if err == nil || !strings.Contains(err.Error(), tt.want) || len(f.calls) != 0 {
-				t.Errorf("err %v, calls %q; want an error with %q and no calls", err, f.calls, tt.want)
+			if err == nil || !strings.Contains(err.Error(), tt.want) || len(f.calls) != 0 || r.Changed {
+				t.Errorf("err %v, calls %q, changed %v; want an error with %q, no calls and no change", err, f.calls, r.Changed, tt.want)
 			}
 			if got := read(t, path); got != tt.config {
 				t.Errorf("config changed to %q", got)
 			}
 		})
+	}
+}
+
+// The tests run on fakes, so every program is on PATH unless a test says otherwise.
+func init() { onPath = func(string) bool { return true } }
+
+// A missing setsebool is found before r.Change, also when the config file would change first: nothing
+// changes, and changed stays false.
+func TestMissingSetsebool(t *testing.T) {
+	task.Out = io.Discard
+	defer func() { onPath = func(string) bool { return true } }()
+	onPath = func(name string) bool { return name != "setsebool" }
+	path := machine(t, config)
+	t.Setenv("INPUT_STATE", "permissive")
+	t.Setenv("INPUT_BOOLEANS", "a=on")
+	f := &fake{mode: "Enforcing", bools: map[string]bool{"a": false}}
+	r := &task.Run{}
+	if err := run(r, f.run, true); err == nil || !strings.Contains(err.Error(), "setsebool is not on PATH") || r.Changed || len(f.calls) != 0 {
+		t.Errorf("err %v, changed %v, calls %q", err, r.Changed, f.calls)
+	}
+	if got := read(t, path); got != config {
+		t.Errorf("config changed to %q", got)
 	}
 }
 

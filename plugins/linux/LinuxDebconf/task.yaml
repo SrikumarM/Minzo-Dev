@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: afde28cd-6057-43a6-a45e-8aaf90c84a62
 name: LinuxDebconf
-version: 1.0.0
+version: 1.0.1
 friendlyName: Linux debconf answer
 description: Read a package's debconf answers, or preseed one answer, changing it only when it differs.
 category: Deploy

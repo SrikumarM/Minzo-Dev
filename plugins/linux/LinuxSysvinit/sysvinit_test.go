@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -230,6 +231,21 @@ func TestRun(t *testing.T) {
 			r = &task.Run{}
 			if err := run(r, f.system(true)); err != nil || r.Changed || len(f.calls) != 0 {
 				t.Errorf("second run: err %v changed %v calls %q", err, r.Changed, f.calls)
+			}
+		})
+	}
+}
+
+// Without root a needed change fails before it is recorded, so the step does not report changed=true.
+func TestNotRootIsNoChange(t *testing.T) {
+	task.Out = io.Discard
+	for _, in := range []map[string]string{{"ENABLED": "true"}, {"STATE": "started"}} {
+		t.Run(strings.Join(slices.Collect(maps.Keys(in)), ","), func(t *testing.T) {
+			setInputs(t, in)
+			f := newFake(t, false, "service", "update-rc.d")
+			r := &task.Run{}
+			if err := run(r, f.system(false)); err == nil || !strings.Contains(err.Error(), "needs root") || r.Changed || len(f.calls) != 0 {
+				t.Errorf("err %v changed %v calls %q", err, r.Changed, f.calls)
 			}
 		})
 	}

@@ -34,6 +34,9 @@ const maxBody = 64 << 20
 // maxContent is the most bytes of the content output, counted after escaping, as a job's outputs are capped.
 const maxContent = 16 << 10
 
+// minSecretCookie is the shortest cookie value masked as a secret; shorter ones are no session tokens.
+const minSecretCookie = 8
+
 // maxHeader is the most bytes of the url, location and cookies outputs, which the server sets.
 const maxHeader = 4 << 10
 
@@ -196,7 +199,10 @@ func (k call) do(r *task.Run, c *urltask.Conn, o httpget.Options) error {
 	task.SetOutput("elapsed", strconv.Itoa(int(time.Since(start).Seconds())))
 	cookies := map[string]string{}
 	for _, ck := range resp.Cookies() {
-		urltask.Secret(ck.Value)
+		// The log masker has no minimum length: masking a short value such as lang=en would hide every "en".
+		if len(ck.Value) >= minSecretCookie {
+			urltask.Secret(ck.Value)
+		}
 		cookies[ck.Name] = ck.Value
 	}
 	cj, _ := json.Marshal(cookies)

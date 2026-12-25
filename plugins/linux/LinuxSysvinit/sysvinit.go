@@ -151,10 +151,10 @@ func run(r *task.Run, s *system) error {
 		if len(o.levels) > 0 {
 			what += " in runlevels " + strings.Join(o.levels, ",")
 		}
+		if !r.CheckOnly && !s.isRoot {
+			return errors.New("needs root: run the agent as root")
+		}
 		err := r.Change(what, func() error {
-			if !s.isRoot {
-				return errors.New("needs root: run the agent as root")
-			}
 			if err := boot.apply(s, o, links); err != nil {
 				return err
 			}
@@ -208,10 +208,10 @@ func run(r *task.Run, s *system) error {
 		if steps[0] == "start" && o.state != "started" {
 			what += " (it is stopped, so start it)"
 		}
+		if !r.CheckOnly && !s.isRoot {
+			return errors.New("needs root: run the agent as root")
+		}
 		err := r.Change(what, func() error {
-			if !s.isRoot {
-				return errors.New("needs root: run the agent as root")
-			}
 			for _, st := range steps {
 				if st == "sleep" {
 					s.sleep(time.Duration(o.sleep) * time.Second)
