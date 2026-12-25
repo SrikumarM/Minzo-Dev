@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+id: cfd0ea87-c2e2-4d84-aedb-ec83489da64e
+name: WinIisWebAppPoolInfo
+version: 1.0.1
+friendlyName: IIS application pool info
+description: List the IIS application pools of the agent's machine with their state and every setting, changing nothing.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Pool name
+    helpMarkDown: Optional. One application pool's exact name, matched without case. Empty lists every pool. The result has each pool's name, state, attributes and its cpu, failure, processModel and recycling settings; passwords are left out, and environment variables give their names only. Reading the IIS configuration needs an agent running as administrator.
+outputs:
+  - name: changed
+  - name: exists
+  - name: count
+  - name: resultFile
+  - name: json
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

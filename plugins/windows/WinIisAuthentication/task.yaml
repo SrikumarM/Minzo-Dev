@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 55a44bf2-5a50-4bb7-9f4a-094d9362e6f3
+name: WinIisAuthentication
+version: 1.0.0
+friendlyName: IIS authentication
+description: Turns one IIS authentication method on or off for a website or application, and sets the Windows authentication providers and options.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: site
+    type: string
+    label: Website
+    required: true
+    helpMarkDown: The name of the IIS website, such as Default Web Site.
+  - name: application
+    type: string
+    label: Application
+    helpMarkDown: The path of an application in the website, such as api or shop/admin. Leave empty for the website itself.
+  - name: authType
+    type: pickList
+    label: Authentication method
+    required: true
+    options:
+      AnonymousAuthentication: Anonymous
+      BasicAuthentication: Basic
+      WindowsAuthentication: Windows
+      DigestAuthentication: Digest
+      ClientCertificateMappingAuthentication: Client certificate mapping (Active Directory)
+    helpMarkDown: The authentication method to set. The settings are written to applicationHost.config for the website or application, as IIS Manager does for these locked sections.
+  - name: enabled
+    type: boolean
+    label: Enabled
+    helpMarkDown: True turns the method on, false turns it off. Leave empty to keep it as it is. Turning a method on needs its IIS role service, such as Windows Authentication (Web-Windows-Auth).
+  - name: providers
+    type: string
+    label: Windows authentication providers
+    helpMarkDown: Windows authentication only. The providers in the order they are tried, separated by commas, such as Negotiate,NTLM. The list replaces the one there. Leave empty to keep it.
+  - name: tokenChecking
+    type: pickList
+    label: Extended protection
+    options:
+      None: None
+      Allow: Allow
+      Require: Require
+    helpMarkDown: Windows authentication only. Whether a channel binding token is checked. Leave empty to keep it.
+  - name: useKernelMode
+    type: boolean
+    label: Use kernel mode
+    helpMarkDown: Windows authentication only. True lets the kernel do the authentication, which is faster. Leave empty to keep it.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+  - name: enabled
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

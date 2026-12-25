@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+id: 9b6bf492-6682-4595-b6db-b32d709d9d06
+name: WinIisPageOrder
+version: 1.0.0
+friendlyName: IIS default document order
+description: Sets the ordered list of default documents IIS tries for a website or application.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: site
+    type: string
+    label: Website
+    required: true
+    helpMarkDown: The name of the IIS website, such as Default Web Site.
+  - name: application
+    type: string
+    label: Application
+    helpMarkDown: The path of an application in the website, such as api or shop/admin. Leave empty for the website itself.
+  - name: pageOrder
+    type: multiLine
+    label: Default documents
+    required: true
+    helpMarkDown: The file names IIS tries, in order, when a request names a folder, such as index.html and default.aspx, one per line or separated by commas. The list replaces the one IIS uses, inherited entries included. It is written to applicationHost.config for the website or application; a web.config there that sets its own list makes the task fail, so change that web.config instead.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing.
+outputs:
+  - name: changed
+  - name: pageOrder
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]

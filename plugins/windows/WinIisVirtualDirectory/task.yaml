@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+id: b8c6f931-6315-4f19-8a58-345d2214667e
+name: WinIisVirtualDirectory
+version: 1.0.0
+friendlyName: IIS virtual directory
+description: Create, change or remove a virtual directory in an IIS site or web application of the agent's machine, changing only the settings that differ.
+category: Deploy
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: name
+    type: string
+    label: Directory name
+    required: true
+    helpMarkDown: The directory's path under its application, such as images or assets/images. A leading / is optional. An application's root cannot be given; change it with WinIisWebApplication.
+  - name: site
+    type: string
+    label: Site
+    required: true
+    helpMarkDown: The IIS site the directory belongs to, such as Default Web Site. It must exist.
+  - name: application
+    type: string
+    label: Application
+    helpMarkDown: The web application the directory belongs to, such as api or shop/api. It must exist. Leave empty, or give /, for the site's root application.
+  - name: state
+    type: pickList
+    label: State
+    options:
+      present: Present
+      absent: Absent
+    default: present
+    helpMarkDown: Present creates the directory or brings it to the settings below. Absent removes it from IIS; its folder and files stay.
+  - name: physicalPath
+    type: string
+    label: Physical path
+    helpMarkDown: The folder the directory serves, such as C:\inetpub\images, \\server\share\images or %SystemDrive%\inetpub\images. A local folder must exist already. Needed to create the directory; leave empty to keep the current folder.
+  - name: connectAs
+    type: pickList
+    label: Connect as
+    options:
+      pass_through: The visitor's own account (pass-through)
+      specific_user: A specific user
+    helpMarkDown: The account IIS uses to read the folder. Pass-through uses the visitor's account, or the pool's identity for anonymous visitors. A specific user is often needed for a folder on a share. Leave empty to keep the current setting.
+  - name: username
+    type: string
+    label: User name
+    helpMarkDown: The account to connect as, such as CONTOSO\webcontent, .\webcontent or webcontent@contoso.com. Required with connectAs specific_user, and only used with it.
+  - name: password
+    type: string
+    label: Password
+    helpMarkDown: The password of the user name. Required with connectAs specific_user. Pass it from a secret variable, for example through env, never as plain text in the pipeline. It is masked in the log, sent to PowerShell as data and never written out; the task compares it with the stored one without reading that back.
+  - name: checkOnly
+    type: boolean
+    label: Check only
+    default: false
+    helpMarkDown: Report what would change and change nothing. Unlike most tasks this still needs an agent running as administrator, because only administrators may read the IIS configuration.
+outputs:
+  - name: changed
+  - name: physicalPath
+  - name: connectAs
+  - name: username
+execution:
+  process:
+    target: bin/task.exe
+    platforms: [windows-x64]
