@@ -63,3 +63,12 @@ func keepSecurity(path, from string) (warning string, err error) {
 	}
 	return fmt.Sprintf("%s keeps its permissions but its owner %s is now the agent's account: %v", from, owner, err), nil
 }
+
+// releaseSecurity gives path an empty DACL that inherits from its folder again, so a temporary file whose
+// copied DACL lacks DELETE can still be removed. Best effort.
+func releaseSecurity(path string) {
+	if acl, err := windows.ACLFromEntries(nil, nil); err == nil {
+		windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+			windows.DACL_SECURITY_INFORMATION|windows.UNPROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+	}
+}

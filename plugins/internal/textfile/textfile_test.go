@@ -50,10 +50,16 @@ func TestMixedEndings(t *testing.T) {
 	if got := string(d.Bytes()); got != "a\nb\n" {
 		t.Errorf("a changed mixed file gets one ending: %q", got)
 	}
-	d = Parse([]byte("a\r\nb\n"))
+	d = Parse([]byte("a\r\nb\r\nc\n"))
 	d.Mixed = false
-	if got := string(d.Bytes()); got != "a\r\nb\r\n" {
+	if got := string(d.Bytes()); got != "a\r\nb\r\nc\r\n" {
 		t.Errorf("Mixed false writes every ending: %q", got)
+	}
+	// An edited mixed file takes the ending most lines have, not the first line's.
+	d = Parse([]byte("a\nb\r\nc\r\nd\r\n"))
+	d.Lines = append(d.Lines, "x")
+	if got := string(d.Bytes()); got != "a\r\nb\r\nc\r\nd\r\nx\r\n" {
+		t.Errorf("mostly CRLF: %q", got)
 	}
 }
 
@@ -130,6 +136,29 @@ func TestWriteKeepsDanglingLink(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "conf", "app.conf")); string(b) != "b\n" {
 		t.Errorf("target holds %q", b)
+	}
+}
+
+// A relative target is taken from the folder's real place, as the kernel does, not from the path as written.
+func TestWriteDanglingLinkThroughLinkedFolder(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{"real/conf", "real/shared", "shared"} {
+		os.MkdirAll(filepath.Join(dir, d), 0o755)
+	}
+	if err := os.Symlink("real/conf", filepath.Join(dir, "etc")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	os.Symlink("../shared/app.conf", filepath.Join(dir, "real", "conf", "link"))
+	unrelated := filepath.Join(dir, "shared", "app.conf")
+	os.WriteFile(unrelated, []byte("keep\n"), 0o644)
+	if err := Write(filepath.Join(dir, "etc", "link"), []byte("new\n")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(unrelated); string(b) != "keep\n" {
+		t.Errorf("an unrelated file was written: %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "real", "shared", "app.conf")); string(b) != "new\n" {
+		t.Errorf("the link's real target holds %q", b)
 	}
 }
 

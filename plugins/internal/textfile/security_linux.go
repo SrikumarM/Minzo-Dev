@@ -82,3 +82,6 @@ func xattr(path, name string) ([]byte, error) {
 	n, err = unix.Getxattr(path, name, b)
 	return b[:n], err
 }
+
+// releaseSecurity does nothing on Linux: deleting a file depends on its folder, not on its attributes.
+func releaseSecurity(string) {}

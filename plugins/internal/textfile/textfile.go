@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -61,6 +62,12 @@ func Parse(data []byte) *Doc {
 		}
 	}
 	d.Mixed = crlf != 0 && crlf != ended
+	if d.Mixed { // an edited mixed file takes the ending most of its lines have
+		d.EOL = "\n"
+		if 2*crlf > ended {
+			d.EOL = "\r\n"
+		}
+	}
 	return d
 }
 
@@ -140,17 +147,20 @@ func Save(r *task.Run, path string, d *Doc, backup bool, what string) error {
 // Write replaces path with data atomically: a temporary file in the same folder, synced, then renamed.
 // An existing file keeps its mode, owner and permissions, and a symbolic link keeps pointing at it, also when
 // its target does not exist yet; a new file gets 0644.
-func Write(path string, data []byte) error {
+func Write(path string, data []byte) error { return WriteFrom(path, bytes.NewReader(data)) }
+
+// WriteFrom is Write with the new content read from src, so a large file is never held in memory.
+func WriteFrom(path string, src io.Reader) error {
 	path, err := resolve(path)
 	if err != nil {
 		return err
 	}
 	if _, err := os.Stat(path); err == nil {
-		return write(path, data, path)
+		return write(path, src, path)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return write(path, data, "")
+	return write(path, src, "")
 }
 
 // resolve follows the symbolic links of path, also a link whose target is missing, so that a write goes to
@@ -169,16 +179,21 @@ func resolve(path string) (string, error) {
 			return "", err
 		}
 		if !filepath.IsAbs(to) {
-			to = filepath.Join(filepath.Dir(path), to)
+			// From the folder's real place: the kernel follows .. there, not in the path as written.
+			dir := filepath.Dir(path)
+			if d, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = d
+			}
+			to = filepath.Join(dir, to)
 		}
 		path = to
 	}
 	return "", fmt.Errorf("%s: too many levels of symbolic links", path)
 }
 
-// write writes data to path through a temporary file, with the mode, owner and permissions of the file from
+// write writes src to path through a temporary file, with the mode, owner and permissions of the file from
 // ("": 0644, our owner, the folder's permissions).
-func write(path string, data []byte, from string) (err error) {
+func write(path string, src io.Reader, from string) (err error) {
 	var like fs.FileInfo
 	if from != "" {
 		if like, err = os.Stat(from); err != nil {
@@ -189,9 +204,13 @@ func write(path string, data []byte, from string) (err error) {
 	if err != nil {
 		return err
 	}
+	secured := false
 	defer func() {
 		if err != nil {
 			f.Close()
+			if secured {
+				releaseSecurity(f.Name()) // the copied permissions may not let us delete it
+			}
 			os.Remove(f.Name())
 		}
 	}()
@@ -207,10 +226,18 @@ func write(path string, data []byte, from string) (err error) {
 			}
 		}
 	}
-	if _, err = f.Write(data); err != nil {
-		return err
+	// Before the content: on Windows the temporary file has its folder's permissions until now, and a handle
+	// opened then would keep reading what the file's own DACL keeps out. Our open handle keeps its write access.
+	// Before the chmod: a read-only temporary file refuses a user.* attribute to a non-root agent. The chmod
+	// after a Linux ACL sets its mask from the group bits, which are the original mask already.
+	var warning string
+	if from != "" {
+		secured = true
+		if warning, err = keepSecurity(f.Name(), from); err != nil {
+			return fmt.Errorf("keep the permissions of %s: %w", from, err)
+		}
 	}
-	if err = f.Chmod(mode); err != nil {
+	if _, err = io.Copy(f, src); err != nil {
 		return err
 	}
 	if err = f.Sync(); err != nil {
@@ -219,12 +246,8 @@ func write(path string, data []byte, from string) (err error) {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	// After the chmod: a Linux ACL sets the group bits of the mode as well.
-	var warning string
-	if from != "" {
-		if warning, err = keepSecurity(f.Name(), from); err != nil {
-			return fmt.Errorf("keep the permissions of %s: %w", from, err)
-		}
+	if err = os.Chmod(f.Name(), mode); err != nil {
+		return err
 	}
 	if err = os.Rename(f.Name(), path); err == nil && warning != "" {
 		task.Warning(warning) // only now: a caller that falls back to writing in place keeps the owner after all
@@ -237,12 +260,13 @@ func Backup(path string) (string, error) {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
+	defer f.Close()
 	name := path + "." + time.Now().Format("20060102T150405.000000") + "~"
-	return name, write(name, data, path)
+	return name, write(name, f, path)
 }
 
 // Position is the index to insert new lines at. after and before are a regular expression matched
