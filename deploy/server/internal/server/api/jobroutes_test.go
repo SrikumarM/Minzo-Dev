@@ -354,6 +354,13 @@ func TestSecureFileRoute(t *testing.T) {
 	if string(sf.Content) != "bytes of a.keystore" || sf.Sealed != "" {
 		t.Fatalf("unsealed: %+v", sf)
 	}
+	// With sealed secrets required, an agent that does not ask for the file sealed gets none.
+	f.s.opts.RequireSealedSecrets = true
+	if r := get(j, j.token, "a.keystore").want(http.StatusForbidden); !strings.Contains(r.Body.String(), "MZ_REQUIRE_SEALED_SECRETS") ||
+		strings.Contains(r.Body.String(), base64.StdEncoding.EncodeToString([]byte("bytes of a.keystore"))) {
+		t.Fatalf("required: %s", r.Body)
+	}
+	f.s.opts.RequireSealedSecrets = false
 	if r := get(j, j.token, "b.keystore").want(http.StatusNotFound); !strings.Contains(r.Body.String(), "secure file 'b.keystore' is not available to this job") {
 		t.Fatalf("b.keystore: %s", r.Body)
 	}

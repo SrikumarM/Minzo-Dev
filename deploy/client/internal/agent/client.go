@@ -318,8 +318,15 @@ func (c *Client) TaskBundle(ctx context.Context, id, version string, w io.Writer
 // SecureFile fetches the secure file ref, which a SecureFileDownload@1 step of dispatch id names.
 func (c *Client) SecureFile(ctx context.Context, id int64, jobToken, ref string) (protocol.SecureFileResponse, error) {
 	var out protocol.SecureFileResponse
-	_, err := c.do(ctx, "POST", "/dispatches/"+strconv.FormatInt(id, 10)+"/secure-file", requestTimeout,
-		map[string]string{protocol.JobTokenHeader: jobToken}, protocol.SecureFileRequest{SecureFile: ref, Seal: c.sealKey != nil}, &out)
+	ask := func(seal bool) error {
+		_, err := c.do(ctx, "POST", "/dispatches/"+strconv.FormatInt(id, 10)+"/secure-file", requestTimeout,
+			map[string]string{protocol.JobTokenHeader: jobToken}, protocol.SecureFileRequest{SecureFile: ref, Seal: seal}, &out)
+		return err
+	}
+	err := ask(c.sealKey != nil)
+	if e := (*APIError)(nil); c.sealKey != nil && errors.As(err, &e) && e.Status == http.StatusBadRequest {
+		err = ask(false) // a server older than the seal field refuses it as an unknown field
+	}
 	if err != nil || out.Sealed == "" {
 		return out, err
 	}

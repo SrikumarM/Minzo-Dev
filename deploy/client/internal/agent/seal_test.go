@@ -256,3 +256,31 @@ func TestSecureFileSealed(t *testing.T) {
 		t.Fatalf("asked %v", asked)
 	}
 }
+
+// TestSecureFileOldServer: a server older than the seal field refuses it as unknown (400), so the
+// client asks once more without it and gets the content.
+func TestSecureFileOldServer(t *testing.T) {
+	key, _ := NewSealKey()
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		d := json.NewDecoder(r.Body)
+		d.DisallowUnknownFields()
+		var b struct {
+			SecureFile string `json:"secureFile"`
+		}
+		if err := d.Decode(&b); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"code": "bad_request", "message": err.Error()})
+			return
+		}
+		json.NewEncoder(w).Encode(protocol.SecureFileResponse{Name: b.SecureFile, Content: []byte("pfx bytes")})
+	}))
+	t.Cleanup(s.Close)
+	c := NewClient(s.URL, "mzs_test")
+	c.UseSealKey(key)
+	f, err := c.SecureFile(context.Background(), 7, "mzj_x", "a.pfx")
+	if err != nil || string(f.Content) != "pfx bytes" || calls != 2 {
+		t.Fatalf("%+v %v, %d calls", f, err, calls)
+	}
+}
