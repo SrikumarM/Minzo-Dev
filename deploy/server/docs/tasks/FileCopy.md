@@ -37,7 +37,9 @@ By default it succeeds when no file matches; set `failOnEmpty` to make that an e
 
 ## Outputs
 
-None.
+| Output | Description |
+|---|---|
+| `changed` | *Extension.* `true` when the task copied a file or emptied or created `TargetFolder`, otherwise `false`. Read it as `$(<stepName>.changed)`. |
 
 ## Behaviour
 
@@ -63,9 +65,14 @@ None.
      the later file is treated like any existing target: skipped and logged with
      `OverWrite: false`, written over the earlier one with `OverWrite: true`.
    - A file that already exists in the target is replaced when `OverWrite: true`, even when it
-     is read-only. With
+     is read-only, unless it has the same content: a target file of the same size and the
+     same SHA-256 as its source is left as it is, modification time included, and logged.
+     Sizes are compared first, so only files of the same size are read. With
      `OverWrite: false` it is left as it is, and the task logs that it skipped the file.
-   - With `preserveTimestamp: true`, the copy keeps the source modification time.
+   - With `preserveTimestamp: true`, the copy keeps the source modification time. A file
+     skipped for its same content keeps its own time.
+   - The last log line counts the files copied, the files skipped for their same content and
+     the files skipped because `OverWrite` is `false`.
 6. A copy that fails is tried again up to `retryCount` times, with `delayBetweenRetries`
    milliseconds between attempts.
 7. The task fails when a file still cannot be copied after its retries. Otherwise it succeeds.

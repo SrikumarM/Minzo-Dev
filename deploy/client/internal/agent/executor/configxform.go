@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"minzo.dev/minzo/internal/protocol"
 )
@@ -41,58 +42,64 @@ func runConfigTransform(_ context.Context, s *stepRun) (string, error) {
 	if len(folders) == 0 {
 		return "", fmt.Errorf("no folder or zip matches 'folderPath'")
 	}
+	s.setOutput("changed", "false")
 	for _, f := range folders {
-		if err := transformFolder(s, f, o); err != nil {
+		changed, err := transformFolder(s, f, o)
+		if err != nil {
 			return "", err
+		}
+		if changed {
+			s.setOutput("changed", "true")
 		}
 	}
 	return protocol.Succeeded, nil
 }
 
 // transformFolder runs the transforms and substitutions of o in folder, a folder or a zip
-// package (R9). A zip is extracted to the temp folder, and written back over its path, its
-// entry order kept, only when a file in it changed.
-func transformFolder(s *stepRun, folder string, o xformOpts) error {
+// package (R9), and reports whether a file changed. A file is written only when its content
+// changes. A zip is extracted to the temp folder, and written back over its path, its entry order
+// kept, only when a file in it changed.
+func transformFolder(s *stepRun, folder string, o xformOpts) (bool, error) {
 	fi, err := os.Stat(folder)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if fi.IsDir() {
-		_, err := transformDir(s, folder, o)
-		return err
+		changed, err := transformDir(s, folder, o)
+		return len(changed) > 0, err
 	}
 	f, err := os.Open(folder)
 	if err != nil {
-		return err
+		return false, err
 	}
 	kind, err := sniffArchive(f)
 	f.Close()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if kind != "zip" {
-		return fmt.Errorf("%s is neither a folder nor a zip package", folder)
+		return false, fmt.Errorf("%s is neither a folder nor a zip package", folder)
 	}
 	tmp, err := os.MkdirTemp(s.temp, "transform-*")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.RemoveAll(tmp)
 	root, err := os.OpenRoot(tmp)
 	if err != nil {
-		return err
+		return false, err
 	}
 	_, err = extractInto(s.ctx, s, folder, root, true)
 	root.Close()
 	if err != nil {
-		return fmt.Errorf("extract %s: %w", folder, err)
+		return false, fmt.Errorf("extract %s: %w", folder, err)
 	}
 	changed, err := transformDir(s, tmp, o)
 	if err != nil || len(changed) == 0 {
-		return err
+		return false, err
 	}
 	s.log("Writing the changed files back to " + folder)
-	return writeShared(folder, func(w io.Writer) error {
+	return true, writeShared(folder, func(w io.Writer) error {
 		zr, err := zip.OpenReader(folder)
 		if err != nil {
 			return err
@@ -138,13 +145,27 @@ func transformFolder(s *stepRun, folder string, o xformOpts) error {
 // changed, by slash path relative to dir.
 func transformDir(s *stepRun, dir string, o xformOpts) (map[string]bool, error) {
 	changed := map[string]bool{}
+	type before struct {
+		data, last []byte
+		time       time.Time
+	}
+	was := map[string]*before{} // the files written, as they were before the first write
 	write := func(p string, b []byte) error {
-		if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, b) {
+		old, err := os.ReadFile(p)
+		if err == nil && bytes.Equal(old, b) {
 			return nil
+		}
+		if was[p] == nil {
+			w := &before{data: old}
+			if fi, err := os.Stat(p); err == nil {
+				w.time = fi.ModTime()
+			}
+			was[p] = w
 		}
 		if err := os.WriteFile(p, b, 0o644); err != nil {
 			return err
 		}
+		was[p].last = b
 		rel, _ := filepath.Rel(dir, p)
 		changed[filepath.ToSlash(rel)] = true
 		return nil
@@ -217,6 +238,14 @@ func transformDir(s *stepRun, dir string, o xformOpts) (map[string]bool, error) 
 			if err := write(p, out); err != nil {
 				return nil, err
 			}
+		}
+	}
+	// A substitution can put back what a transform changed, as on a second run over the same
+	// files; such a file gets its modification time back and does not count as changed.
+	for p, w := range was {
+		if !w.time.IsZero() && bytes.Equal(w.data, w.last) && os.Chtimes(p, time.Time{}, w.time) == nil {
+			rel, _ := filepath.Rel(dir, p)
+			delete(changed, filepath.ToSlash(rel))
 		}
 	}
 	return changed, nil

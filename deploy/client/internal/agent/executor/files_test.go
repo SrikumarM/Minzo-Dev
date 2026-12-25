@@ -185,3 +185,78 @@ func TestFileDelete(t *testing.T) {
 		t.Fatalf("tree %q", got)
 	}
 }
+
+// namedStep is fileStep with the step name, which a step needs for outputs.
+func namedStep(task, name string, inputs map[string]string) map[string]any {
+	return installStep(task, inputs, "name", name, "condition", "always()")
+}
+
+// TestFileCopySameContent: with OverWrite, a target of the same size and content is left as it
+// is, time included, and a target that differs in content or size is replaced; changed is true
+// only when a file was written, and the counts are logged. OverWrite false keeps every existing
+// target as before.
+func TestFileCopySameContent(t *testing.T) {
+	work := t.TempDir()
+	src, dst := filepath.Join(work, "src"), filepath.Join(work, "dst")
+	writeTree(t, src, map[string]string{"same.txt": "same", "content.txt": "new-content", "size.txt": "x"})
+	writeTree(t, dst, map[string]string{"same.txt": "same", "content.txt": "old-content", "size.txt": "longer"})
+	old := time.Unix(1e9, 0)
+	if err := os.Chtimes(filepath.Join(dst, "same.txt"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	in := map[string]string{"SourceFolder": src, "TargetFolder": dst, "OverWrite": "true"}
+	f := &fakeReports{}
+	req := runInWork(t, f, work, fakeMessage(
+		namedStep("FileCopy", "first", in),
+		namedStep("FileCopy", "again", in),
+		namedStep("FileCopy", "keep", map[string]string{"SourceFolder": src, "TargetFolder": dst}),
+		namedStep("FileCopy", "none", map[string]string{"SourceFolder": src, "Contents": "*.none", "TargetFolder": dst}),
+	))
+	wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded)
+	if fi, err := os.Stat(filepath.Join(dst, "same.txt")); err != nil || !fi.ModTime().Equal(old) {
+		t.Fatalf("the same file was rewritten: %v %v", fi, err)
+	}
+	for _, p := range []string{"content.txt", "size.txt"} {
+		if got, want := readFile(t, filepath.Join(dst, p)), readFile(t, filepath.Join(src, p)); got != want {
+			t.Errorf("%s is %q, want %q", p, got, want)
+		}
+	}
+	out := outputsOf(t, req)
+	for step, want := range map[string]string{"first": "true", "again": "false", "keep": "false", "none": "false"} {
+		if out[step+".changed"] != want {
+			t.Errorf("%s.changed = %q, want %q (outputs %v)", step, out[step+".changed"], want, out)
+		}
+	}
+	for seq, want := range map[int]string{1: "Copied 2 files to " + dst + ", skipped 1 with the same content and 0 that exist",
+		2: "Copied 0 files to " + dst + ", skipped 3 with the same content and 0 that exist",
+		3: "Copied 0 files to " + dst + ", skipped 0 with the same content and 3 that exist"} {
+		if !hasLine(t, f, seq, want) {
+			t.Errorf("step %d has no %q: %q", seq, want, f.stepOutput(t, seq))
+		}
+	}
+}
+
+// TestFileDeleteChanged: changed is true only when something was deleted; a RemoveSourceFolder
+// whose folder is gone deletes nothing.
+func TestFileDeleteChanged(t *testing.T) {
+	work := t.TempDir()
+	src := filepath.Join(work, "src")
+	writeTree(t, src, map[string]string{"a.log": ""})
+	f := &fakeReports{}
+	req := runInWork(t, f, work, fakeMessage(
+		namedStep("FileDelete", "none", map[string]string{"SourceFolder": src, "Contents": "*.none"}),
+		namedStep("FileDelete", "some", map[string]string{"SourceFolder": src, "Contents": "*.log"}),
+		namedStep("FileDelete", "folder", map[string]string{"SourceFolder": src, "Contents": "*.none", "RemoveSourceFolder": "true"}),
+		namedStep("FileDelete", "gone", map[string]string{"SourceFolder": src, "Contents": "*.none", "RemoveSourceFolder": "true"}),
+	))
+	wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded)
+	out := outputsOf(t, req)
+	for step, want := range map[string]string{"none": "false", "some": "true", "folder": "true", "gone": "false"} {
+		if out[step+".changed"] != want {
+			t.Errorf("%s.changed = %q, want %q (outputs %v)", step, out[step+".changed"], want, out)
+		}
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("the source folder is still there: %v", err)
+	}
+}

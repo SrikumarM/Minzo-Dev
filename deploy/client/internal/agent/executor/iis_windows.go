@@ -237,6 +237,7 @@ func runIISSiteDeploy(ctx context.Context, s *stepRun) (string, error) {
 	env, _ := s.j.vars.get("Environment.Name")
 	xo, transform := deployXform(in, env)
 	s.setOutput("backupFile", "")
+	s.setOutput("changed", "false") // set by the file sync and the transforms, not the backup or app_offline.htm
 	src := pkg
 	for _, a := range deployActions(isZip, backupDir != "", in.is("TakeAppOfflineFlag", false), transform) {
 		switch a {
@@ -286,9 +287,16 @@ func runIISSiteDeploy(ctx context.Context, s *stepRun) (string, error) {
 				return "", err
 			}
 			s.log(fmt.Sprintf("Copied %d files and deleted %d items in %s", copied, removed, folder))
+			if copied+removed > 0 {
+				s.setOutput("changed", "true")
+			}
 		case "transform":
-			if err := transformFolder(s, folder, xo); err != nil {
+			changed, err := transformFolder(s, folder, xo)
+			if err != nil {
 				return "", err
+			}
+			if changed {
+				s.setOutput("changed", "true")
 			}
 		case "startPool":
 			if err := runIISCmd(s, stateCmd("start", "apppool", pool, iisPoolWait)); err != nil {

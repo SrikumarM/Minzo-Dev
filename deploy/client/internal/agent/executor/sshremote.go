@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -289,7 +290,9 @@ func runSshFileCopy(_ context.Context, s *stepRun) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(t.dir)
+	s.setOutput("changed", "false")
 	dir := cmp.Or(target, ".")
+	kept, same := 0, 0
 	if clean {
 		cmd := "[ ! -d " + shQuote(dir) + " ] || find " + shQuote(dir) + " -mindepth 1 -maxdepth 1 ! -name '.*' -exec rm -rf -- {} +"
 		if boolInput(s, "cleanHiddenFilesInTarget", false) {
@@ -322,9 +325,12 @@ func runSshFileCopy(_ context.Context, s *stepRun) (string, error) {
 				if rel == l || win && strings.EqualFold(rel, l) {
 					s.log("Skipping " + rel + ": it exists in " + dir + " and overwrite is false")
 					delete(dest, rel)
+					kept++
 				}
 			}
 		}
+	} else if same, err = sameOnRemote(s, t, ssh, dir, win, dest); err != nil {
+		return "", err
 	}
 	// sftp's mkdir makes one folder, so each parent comes first; '-' lets one that exists be.
 	dirs := map[string]bool{}
@@ -336,10 +342,12 @@ func runSshFileCopy(_ context.Context, s *stepRun) (string, error) {
 		}
 		puts = append(puts, "put "+sftpQuote(filepath.ToSlash(f))+" "+sftpQuote(to))
 	}
+	skipped := fmt.Sprintf("skipped %d with the same content and %d that exist because overwrite is false", same, kept)
 	if len(puts) == 0 {
-		s.log("Every file exists on the target already, so nothing was copied")
+		s.log("Copied no files to " + dir + " on " + t.host + ": " + skipped)
 		return protocol.Succeeded, nil
 	}
+	s.setOutput("changed", "true")
 	batch := slices.Sorted(func(yield func(string) bool) {
 		for d := range dirs {
 			if !yield("-mkdir " + sftpQuote(d)) {
@@ -352,9 +360,77 @@ func runSshFileCopy(_ context.Context, s *stepRun) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s.log(fmt.Sprintf("Copying %d files to %s on %s", len(puts), dir, t.host))
+	s.log(fmt.Sprintf("Copying %d files to %s on %s, %s", len(puts), dir, t.host, skipped))
 	argv := append(append([]string{sftp}, t.opts...), "-b", file, t.remote())
 	return runCLI(s, argv, s.workDir, t.env)
+}
+
+// sumBatch caps the quoted file names in one checksum command, so the ssh command line stays
+// well under the agent's 32K limit on Windows. sumBatchWin is lower: the Windows OpenSSH server
+// runs the command through cmd.exe, which takes 8191 characters, and the base64 of a UTF-16
+// script is 8/3 its length.
+const sumBatch, sumBatchWin = 6000, 2500
+
+// sameOnRemote drops from dest each file whose copy under dir on the target has the same SHA-256,
+// and returns how many it dropped. A command per batch of names prints a mz-sum: line per name,
+// - for a file the target lacks or cannot read; a target folder that does not exist prints none.
+// Any file without a matching sum is uploaded.
+func sameOnRemote(s *stepRun, t *sshTarget, ssh, dir string, win bool, dest map[string]string) (int, error) {
+	rels, same, limit := slices.Sorted(maps.Keys(dest)), 0, sumBatch
+	if win {
+		limit = sumBatchWin
+	}
+	for len(rels) > 0 {
+		var q []string
+		size := 0
+		for _, r := range rels {
+			if len(q) > 0 && size+len(r) > limit {
+				break
+			}
+			if win {
+				q = append(q, strings.ReplaceAll(psQuote(r), "%", "%%")) // psRemote formats the script
+			} else {
+				q = append(q, shQuote(r))
+			}
+			size += len(q[len(q)-1]) + 2
+		}
+		batch := rels[:len(q)]
+		rels = rels[len(q):]
+		// Reading the file on stdin keeps a name that starts with - from being an option; the
+		// stderr redirect comes first so a missing file logs nothing.
+		cmd := "cd " + shQuote(dir) + " 2>/dev/null || exit 0; for f in " + strings.Join(q, " ") +
+			`; do h=$(sha256sum 2>/dev/null <"$f") && echo "mz-sum:${h%% *}" || echo mz-sum:-; done`
+		if win {
+			cmd = psRemote(dir, "foreach ($f in @("+strings.Join(q, ", ")+")) { $p = Join-Path %s $f; "+
+				"if (Test-Path -LiteralPath $p -PathType Leaf) { 'mz-sum:' + (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash } else { 'mz-sum:-' } }", false)
+		}
+		argv := t.sshArgv(ssh, cmd)
+		s.command(argv)
+		out, _, err := capture(s, argv, t.env)
+		if err != nil {
+			return 0, err
+		}
+		var sums []string
+		for _, l := range out {
+			if v, ok := strings.CutPrefix(l, "mz-sum:"); ok {
+				sums = append(sums, v)
+			}
+		}
+		if len(sums) != len(batch) {
+			continue
+		}
+		for i, rel := range batch {
+			if sums[i] == "-" {
+				continue
+			}
+			if h, err := fileSHA256(dest[rel]); err == nil && strings.EqualFold(h, sums[i]) {
+				s.log("Skipping " + rel + ": it has the same content in " + dir)
+				delete(dest, rel)
+				same++
+			}
+		}
+	}
+	return same, nil
 }
 
 // remoteFolder is the targetFolder input as sftp and the remote shell take it: relative to the

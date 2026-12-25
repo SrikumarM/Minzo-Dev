@@ -15,7 +15,7 @@ Copies files that match glob patterns from the agent to a folder on a remote mac
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows agents. The target runs an SSH server with SFTP. |
-| Requirements | The OpenSSH client, `ssh` and `sftp`, on the step's `PATH`. A connection with a passphrase or a password needs OpenSSH 8.4 or later, and on Windows Git for Windows' OpenSSH first on the `PATH` (TD-204). A clean, or `overwrite: false`, runs a shell command on the target: a POSIX shell, or Windows PowerShell with `isWindowsOnTarget: true`. |
+| Requirements | The OpenSSH client, `ssh` and `sftp`, on the step's `PATH`. A connection with a passphrase or a password needs OpenSSH 8.4 or later, and on Windows Git for Windows' OpenSSH first on the `PATH` (TD-204). Every run that matches a file runs a shell command on the target, to clean it, list it or read its checksums: a POSIX shell, or Windows PowerShell with `isWindowsOnTarget: true`. The checksums need `sha256sum` on a POSIX target; without it, or on an account limited to SFTP, every file is uploaded. |
 | Automatic demands | None. The task is built into the agent. |
 | Pool | Agent pools. Not available in `pool: server`. |
 | Server setting | `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. |
@@ -42,7 +42,9 @@ Copies files that match glob patterns from the agent to a folder on a remote mac
 
 ## Outputs
 
-None.
+| Output | Description |
+|---|---|
+| `changed` | *Extension.* `true` when the task uploaded a file, otherwise `false`. Read it as `$(<stepName>.changed)`. |
 
 ## Behaviour
 
@@ -72,11 +74,19 @@ ends.
    part.
 5. With `overwrite: false` and no clean, one `ssh` command lists the files already under
    `targetFolder`. Matched files that exist there are skipped, with a log line each.
+   With `overwrite: true` and no clean, `ssh` commands read the SHA-256 of each matched file's
+   target path, with `sha256sum` reading the file on its input, or, with
+   `isWindowsOnTarget: true`, `Get-FileHash` in a script sent as `-EncodedCommand`. File names
+   are quoted for the remote shell and go in batches, so each command line stays short. A file
+   whose target has the same SHA-256 is skipped, with a log line. A file that is missing on the
+   target, or that the target cannot hash (for example without `sha256sum`), is uploaded.
 6. Create the remote folders and upload the files in one `sftp` batch: a `-mkdir` for each
    folder, parents first, where a folder that exists is not an error, then a `put` for each
    file.
    - Each file keeps its path relative to `sourceFolder`, unless `flattenFolders: true`.
    - The files go up one after another in that one session.
+   - A log line counts the files uploaded, the files skipped for their same content and the
+     files skipped because `overwrite` is `false`.
 7. The task fails when any upload fails. The connection's key, passphrase and password are
    masked in the log.
 

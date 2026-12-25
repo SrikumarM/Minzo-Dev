@@ -47,3 +47,5 @@ inputs:
   - name: delayBetweenUploads
     type: string
     default: '50'
+outputs:
+  - name: changed

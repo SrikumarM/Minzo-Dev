@@ -30,7 +30,9 @@ also remove the source folder itself.
 
 ## Outputs
 
-None.
+| Output | Description |
+|---|---|
+| `changed` | *Extension.* `true` when the task deleted an item or `SourceFolder`, otherwise `false`. Read it as `$(<stepName>.changed)`. |
 
 ## Behaviour
 
@@ -41,7 +43,8 @@ None.
    `RemoveDotFiles: true`.
 2. Delete each matched file. A matched folder is deleted with everything in it. A link is
    deleted, never its target. A read-only item is deleted too.
-3. With `RemoveSourceFolder: true`, delete `SourceFolder` too.
+3. With `RemoveSourceFolder: true`, delete `SourceFolder` too. A `SourceFolder` that does not
+   exist is nothing to delete.
 4. No item matches: the task logs that nothing was deleted and succeeds.
 5. The task fails when an item cannot be deleted. It does not try again.
 

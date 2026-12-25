@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"minzo.dev/minzo/internal/protocol"
 )
@@ -126,5 +127,40 @@ func TestConfigTransformZip(t *testing.T) {
 	}
 	if !slices.Equal(names, []string{"z.txt", "web.config", `cfg\web.Release.config`, "web.Release.config"}) {
 		t.Fatalf("entries %q", names)
+	}
+}
+
+// TestConfigTransformChanged: the first run changes web.config; the second run's transform
+// changes it again but the substitution puts back what was there, so the file keeps its time and
+// changed is false.
+func TestConfigTransformChanged(t *testing.T) {
+	work := t.TempDir()
+	site := filepath.Join(work, "site")
+	cfg := filepath.Join(site, "web.config")
+	writeTree(t, site, map[string]string{
+		"web.config":         `<configuration><appSettings><add key="B" value="2"/></appSettings></configuration>`,
+		"web.Release.config": `<configuration ` + xdtDecl + `><appSettings><add key="B" value="release" xdt:Transform="SetAttributes" xdt:Locator="Match(key)"/></appSettings></configuration>`,
+	})
+	run := func() string {
+		t.Helper()
+		f := &fakeReports{}
+		req := runInWork(t, f, work, transformMessage(map[string]string{"B": "from var"}, nil,
+			namedStep("ConfigTransform", "xf", map[string]string{"folderPath": site, "xmlTargetFiles": `**\web.config`})))
+		wantResults(t, f, protocol.Succeeded)
+		return outputsOf(t, req)["xf.changed"]
+	}
+	if got := run(); got != "true" {
+		t.Fatalf("first run changed = %q", got)
+	}
+	want := readFile(t, cfg)
+	old := time.Unix(1e9, 0)
+	if err := os.Chtimes(cfg, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(); got != "false" {
+		t.Fatalf("second run changed = %q", got)
+	}
+	if fi, err := os.Stat(cfg); err != nil || !fi.ModTime().Equal(old) || readFile(t, cfg) != want {
+		t.Fatalf("web.config was rewritten: %v %v %q", fi, err, readFile(t, cfg))
 	}
 }

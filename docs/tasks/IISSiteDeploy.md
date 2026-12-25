@@ -49,6 +49,7 @@ engine. See [ConfigTransform.md](ConfigTransform.md).
 | Output | Description |
 |---|---|
 | `backupFile` | *Extension.* Full path of the backup zip this run created. Empty when no backup was taken. Read it as `$(<stepName>.backupFile)`. |
+| `changed` | *Extension.* `true` when the file sync copied or deleted a file or a transform changed a file, otherwise `false`. The backup and `app_offline.htm` do not count. Read it as `$(<stepName>.changed)`. |
 
 ## Behaviour
 
@@ -73,6 +74,8 @@ before the site changes.
      `app_offline.htm` stays until step 6.
    - With `ExcludeFilesFromAppDataFlag: true`, `App_Data` is neither changed nor deleted.
    - Folder links are not followed.
+   - A file that step 5 transforms no longer matches the package, so it is copied again, and
+     `changed` is `true`, on every deployment that has transforms.
 5. **Apply the transforms** to the deployed files, with the
    [ConfigTransform](ConfigTransform.md) engine, in this order:
    - `XmlTransformation`: XDT transforms. `<environment>` is `$(Environment.Name)`. Outside a

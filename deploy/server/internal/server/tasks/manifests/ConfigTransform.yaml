@@ -25,3 +25,5 @@ inputs:
   - name: errorOnInvalidSubstitution
     type: boolean
     default: 'false'
+outputs:
+  - name: changed

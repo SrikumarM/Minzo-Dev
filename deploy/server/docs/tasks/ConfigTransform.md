@@ -36,7 +36,9 @@ Windows agents.
 
 ## Outputs
 
-None.
+| Output | Description |
+|---|---|
+| `changed` | *Extension.* `true` when the task changed the content of a file or a zip, otherwise `false`. Read it as `$(<stepName>.changed)`. |
 
 ## Behaviour
 
@@ -75,9 +77,14 @@ None.
    - Secret variables are substituted. The log names the variables a file received, never a
      value, and no file content reaches the log.
    - A file keeps its UTF-8 byte order mark and its CRLF line endings.
-4. With `errorOnInvalidSubstitution: true`, an empty target file or a variable that names a
+4. A file is written only when its new content differs from what is there; otherwise the file
+   and its modification time are left alone. When a substitution puts back what a transform
+   changed in the same run, as a second run over the same files does when a variable sets a
+   value the transform also sets, the file gets its modification time back and does not
+   count as changed.
+5. With `errorOnInvalidSubstitution: true`, an empty target file or a variable that names a
    JSON object or array fails the task. With `false`, the task logs a warning and continues.
-5. The task fails on a file that cannot be parsed, a transform that cannot be applied, or a
+6. The task fails on a file that cannot be parsed, a transform that cannot be applied, or a
    construct the engine does not support (see below). A `Replace`, `Remove`, `SetAttributes`
    or other operation that finds no element logs a warning; `RemoveAll` with no match is
    silent.

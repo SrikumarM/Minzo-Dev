@@ -48,3 +48,4 @@ inputs:
     type: int
 outputs:
   - name: backupFile
+  - name: changed

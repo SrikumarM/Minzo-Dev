@@ -22,8 +22,11 @@ import (
 // runFileCopy copies the files under SourceFolder that Contents matches into TargetFolder
 // (R1 to R3, KTD2). Every match is found before the first write, so a target inside the source
 // is not copied again, and matches go in sorted order, so with flattenFolders the first of two
-// files of one name is kept unless OverWrite lets the later one win.
+// files of one name is kept unless OverWrite lets the later one win. With OverWrite, a target
+// file of the same size and SHA-256 as its source is left as it is. The output changed is true
+// when the task wrote, emptied or created anything.
 func runFileCopy(ctx context.Context, s *stepRun) (string, error) {
+	s.setOutput("changed", "false")
 	src := sourceFolder(s)
 	target, err := inputPath(s, "TargetFolder")
 	if err != nil {
@@ -55,6 +58,10 @@ func runFileCopy(ctx context.Context, s *stepRun) (string, error) {
 		}
 	}
 	if boolInput(s, "CleanTargetFolder", false) {
+		// Only a target that exists and is empty stays as it was.
+		if entries, err := os.ReadDir(target); err != nil || len(entries) > 0 {
+			s.setOutput("changed", "true")
+		}
 		if err := cleanFolder(s, target); err != nil {
 			return "", err
 		}
@@ -65,7 +72,7 @@ func runFileCopy(ctx context.Context, s *stepRun) (string, error) {
 		})
 	}
 	overwrite, flatten, keepTime := boolInput(s, "OverWrite", false), boolInput(s, "flattenFolders", false), boolInput(s, "preserveTimestamp", false)
-	copied := 0
+	copied, same, kept := 0, 0, 0
 	for _, p := range matches {
 		fi, err := os.Stat(p)
 		if err != nil {
@@ -79,9 +86,17 @@ func runFileCopy(ctx context.Context, s *stepRun) (string, error) {
 			rel = filepath.Base(rel)
 		}
 		dst := filepath.Join(target, rel)
-		if _, err := os.Lstat(dst); err == nil && !overwrite {
-			s.log("Skipped " + p + ": " + dst + " already exists and OverWrite is not set")
-			continue
+		if old, err := os.Lstat(dst); err == nil {
+			if !overwrite {
+				s.log("Skipped " + p + ": " + dst + " already exists and OverWrite is not set")
+				kept++
+				continue
+			}
+			if old.Mode().IsRegular() && old.Size() == fi.Size() && sameContent(p, dst) {
+				s.log("Skipped " + p + ": " + dst + " has the same content")
+				same++
+				continue
+			}
 		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			if !boolInput(s, "ignoreMakeDirErrors", false) {
@@ -103,10 +118,22 @@ func runFileCopy(ctx context.Context, s *stepRun) (string, error) {
 			return "", fmt.Errorf("copy %s to %s: %w", p, dst, err)
 		}
 		s.log("Copied " + p + " to " + dst)
+		s.setOutput("changed", "true")
 		copied++
 	}
-	s.log(fmt.Sprintf("Copied %d files to %s", copied, target))
+	s.log(fmt.Sprintf("Copied %d files to %s, skipped %d with the same content and %d that exist because OverWrite is not set", copied, target, same, kept))
 	return protocol.Succeeded, nil
+}
+
+// sameContent reports whether the files a and b have the same SHA-256; a file that cannot be
+// read counts as different, so it is copied and the copy reports the error.
+func sameContent(a, b string) bool {
+	ha, err := fileSHA256(a)
+	if err != nil {
+		return false
+	}
+	hb, err := fileSHA256(b)
+	return err == nil && ha == hb
 }
 
 // copyFile copies the file src, of info fi, to dst. An existing dst is removed first, its
@@ -154,13 +181,15 @@ func runFileDelete(_ context.Context, s *stepRun) (string, error) {
 	if len(matches) == 0 {
 		s.log("No items matched under " + src + ", so nothing was deleted")
 	}
+	s.setOutput("changed", strconv.FormatBool(len(matches) > 0))
 	for _, p := range matches {
 		if err := removeAll(p); err != nil {
 			return "", fmt.Errorf("delete %s: %w", p, err)
 		}
 		s.log("Deleted " + p)
 	}
-	if boolInput(s, "RemoveSourceFolder", false) {
+	if _, err := os.Lstat(src); err == nil && boolInput(s, "RemoveSourceFolder", false) {
+		s.setOutput("changed", "true")
 		if err := removeAll(src); err != nil {
 			return "", fmt.Errorf("delete %s: %w", src, err)
 		}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -364,5 +365,97 @@ func TestSshFileCopyFailures(t *testing.T) {
 		{map[string]string{"sshEndpoint": "plain", "targetFolder": "/srv"}, "exited with code 1"},
 	} {
 		failsWithMsg(t, work, sshMessage(installStep("SshFileCopy", c.in)), c.text)
+	}
+}
+
+// TestSshFileCopySameContent: with overwrite, one ssh command reads the SHA-256 of each target
+// file, here by running it in a folder standing in for the remote home; a file of the same
+// content is skipped, one that differs or is missing goes up, and changed says whether sftp ran.
+// A Windows target hashes with Get-FileHash in an encoded script.
+func TestSshFileCopySameContent(t *testing.T) {
+	needSh(t)
+	newFakeTask(t)
+	home := t.TempDir()
+	t.Setenv("REMOTE_HOME", home)
+	sshTools(t, `case "$*" in *mz-sum*|*EncodedCommand*) for a; do last=$a; done; echo "sum-cmd: $last" >&2;; esac
+case "$*" in *mz-sum*) cd "$REMOTE_HOME" && sh -c "$last";; esac`)
+	t.Setenv("WANT_SECRET", "key-pass-1")
+	work := t.TempDir()
+	writeTree(t, filepath.Join(work, "12", "s", "site"), map[string]string{"a.txt": "same", "-it's.txt": "same too", "sub/b.txt": "new", "c.txt": "c"})
+	writeTree(t, filepath.Join(home, "www"), map[string]string{"a.txt": "same", "-it's.txt": "same too", "sub/b.txt": "old"})
+	site := filepath.ToSlash(filepath.Join(work, "12", "s", "site"))
+	f := &fakeReports{}
+	req := runInWork(t, f, work, sshMessage(
+		installStep("SshFileCopy", map[string]string{"sshEndpoint": "web01", "sourceFolder": "site", "targetFolder": "~/www"}, "name", "up"),
+		installStep("SshFileCopy", map[string]string{"sshEndpoint": "web01", "sourceFolder": "site", "contents": "a.txt\n-it's.txt",
+			"targetFolder": "~/www"}, "name", "same"),
+		installStep("SshFileCopy", map[string]string{"sshEndpoint": "web01", "sourceFolder": "site", "contents": "a.txt",
+			"targetFolder": `D:\www`, "isWindowsOnTarget": "true"}, "name", "win"),
+	))
+	wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded)
+	wantBatch(t, f, 1, `-mkdir "www"`, `-mkdir "www/sub"`, `put "`+site+`/c.txt" "www/c.txt"`, `put "`+site+`/sub/b.txt" "www/sub/b.txt"`)
+	for _, want := range []string{"Skipping a.txt: it has the same content in www", "Skipping -it's.txt: it has the same content in www",
+		"Copying 2 files to www on web01.example, skipped 2 with the same content and 0 that exist"} {
+		if !hasLine(t, f, 1, want) {
+			t.Errorf("no %q in %q", want, f.stepOutput(t, 1))
+		}
+	}
+	if hasLine(t, f, 1, "No such file") || hasLine(t, f, 1, "cannot open") {
+		t.Errorf("the missing c.txt logged an error: %q", f.stepOutput(t, 1))
+	}
+	wantBatch(t, f, 2)
+	if !hasLine(t, f, 2, "Copied no files to www on web01.example: skipped 2 with the same content") {
+		t.Errorf("step 2 %q", f.stepOutput(t, 2))
+	}
+	var script string
+	for _, l := range f.stepOutput(t, 3) {
+		if c, ok := strings.CutPrefix(l, "sum-cmd: "); ok {
+			script = decodePs(t, c)
+		}
+	}
+	if want := "if (Test-Path -LiteralPath 'D:/www') { foreach ($f in @('a.txt')) { $p = Join-Path 'D:/www' $f; " +
+		"if (Test-Path -LiteralPath $p -PathType Leaf) { 'mz-sum:' + (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash } else { 'mz-sum:-' } } }"; script != want {
+		t.Errorf("windows script %q, want %q", script, want)
+	}
+	wantBatch(t, f, 3, `-mkdir "D:"`, `-mkdir "D:/www"`, `put "`+site+`/a.txt" "D:/www/a.txt"`)
+	out := outputsOf(t, req)
+	for step, want := range map[string]string{"up": "true", "same": "false", "win": "true"} {
+		if out[step+".changed"] != want {
+			t.Errorf("%s.changed = %q, want %q (outputs %v)", step, out[step+".changed"], want, out)
+		}
+	}
+}
+
+// TestSameOnRemoteBatches: many names go in several checksum commands, each under sumBatch,
+// and for a Windows target under cmd.exe's 8191 characters.
+func TestSameOnRemoteBatches(t *testing.T) {
+	needSh(t)
+	newFakeTask(t)
+	sshTools(t, `for a; do last=$a; done; echo "len: ${#last}" >&2`)
+	work := t.TempDir()
+	files := map[string]string{}
+	for i := range 400 {
+		files[strings.Repeat("n", 40)+strconv.Itoa(i)+".txt"] = "x"
+	}
+	writeTree(t, filepath.Join(work, "12", "s", "site"), files)
+	f := &fakeReports{}
+	runInWork(t, f, work, sshMessage(
+		installStep("SshFileCopy", map[string]string{"sshEndpoint": "plain", "sourceFolder": "site", "targetFolder": "/srv"}),
+		installStep("SshFileCopy", map[string]string{"sshEndpoint": "plain", "sourceFolder": "site", "targetFolder": `D:\srv`, "isWindowsOnTarget": "true"}),
+	))
+	wantResults(t, f, protocol.Succeeded, protocol.Succeeded)
+	for seq, limit := range map[int]int{1: sumBatch + 500, 2: 8191} {
+		n := 0
+		for _, l := range f.stepOutput(t, seq) {
+			if v, ok := strings.CutPrefix(l, "len: "); ok {
+				if c, _ := strconv.Atoi(v); c > limit {
+					t.Errorf("step %d: a checksum command of %d characters", seq, c)
+				}
+				n++
+			}
+		}
+		if n < 3 {
+			t.Errorf("step %d: %d checksum commands for 400 names", seq, n)
+		}
 	}
 }

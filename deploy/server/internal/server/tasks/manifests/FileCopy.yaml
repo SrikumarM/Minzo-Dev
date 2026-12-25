@@ -41,3 +41,5 @@ inputs:
   - name: failOnEmpty
     type: boolean
     default: 'false'
+outputs:
+  - name: changed
