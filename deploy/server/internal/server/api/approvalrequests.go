@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/auth"
@@ -166,6 +167,13 @@ func (s *Server) closeRequest(c *call, action string) error {
 	id, err := pathID(c, "id")
 	if err != nil {
 		return notFound("approval request")
+	}
+	if action == "approve" { // the last approval runs the change in this transaction
+		release, err := trialSlot(c.ctx())
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	var d store.ApprovalRequest
 	err = s.tx(c, func(tx pgx.Tx) error {
@@ -343,6 +351,25 @@ func (*answer) WriteHeader(int)     {}
 
 var errTrial = errors.New("trial")
 
+// trials bounds the trials and approvals that run at once on this server. Each holds a transaction's
+// connection while the handler runs.
+// shortcut: a handler that still reads through s.pool there takes a second connection; with at most
+// two such calls, a pool of at least 4 (pgxpool's smallest default) always has one free, so they
+// cannot all wait on each other. Drop it once every critical handler reads through c.db().
+var trials = make(chan struct{}, 2)
+
+// trialSlot waits for a place among trials, or for the caller to leave. release may be called more
+// than once, so a deferred call also frees the place after a panic.
+func trialSlot(ctx context.Context) (release func(), err error) {
+	select {
+	case trials <- struct{}{}:
+		var once sync.Once
+		return func() { once.Do(func() { <-trials }) }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // holdChange runs a critical route: the change itself when nobody has to approve it, else it keeps it
 // as a request and answers 202. It first tries the change and rolls it back, so a request is refused
 // for the same reasons as the change, and says exactly what the change does.
@@ -376,6 +403,11 @@ func (s *Server) holdChange(c *call) error {
 	}
 	d := store.ApprovalRequest{Method: c.r.Method, Path: c.r.URL.RequestURI(), ContentType: c.r.Header.Get("Content-Type"),
 		RequesterID: c.p.User.ID, Events: []store.RequestEvent{}}
+	release, err := trialSlot(c.ctx())
+	if err != nil {
+		return err
+	}
+	defer release()
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		x := again()
 		x.w, x.txn, x.trial, x.events = &answer{}, tx, true, &d.Events
@@ -387,6 +419,7 @@ func (s *Server) holdChange(c *call) error {
 		}
 		return errTrial
 	})
+	release()
 	if !errors.Is(err, errTrial) {
 		return err
 	}
@@ -515,11 +548,11 @@ func (s *Server) criticalKinds() map[string][]string {
 }
 
 func (s *Server) approvalSettings(c *call) error {
-	n, kinds, err := store.ApprovalSettings(c.ctx(), s.pool)
+	n, kinds, err := store.ApprovalSettings(c.ctx(), c.db()) // c.db(): the settings save answers with this inside its trial
 	if err != nil {
 		return err
 	}
-	others, err := store.OtherRequestApprovers(c.ctx(), s.pool, c.p.User.ID)
+	others, err := store.OtherRequestApprovers(c.ctx(), c.db(), c.p.User.ID)
 	if err != nil {
 		return err
 	}

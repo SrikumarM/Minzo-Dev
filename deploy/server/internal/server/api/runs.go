@@ -159,7 +159,9 @@ func (s *Server) projectPipeline(c *call, perm rbac.Permission) (store.Pipeline,
 	if err != nil {
 		return store.Pipeline{}, notFound("pipeline")
 	}
-	p, err := store.PipelineByID(c.ctx(), s.pool, id)
+	// c.db(): inside a trial or an approval the call holds a transaction, and a second connection
+	// from the pool could wait for ever behind other such calls.
+	p, err := store.PipelineByID(c.ctx(), c.db(), id)
 	if errors.Is(err, store.ErrNotFound) || err == nil && p.Project != c.r.PathValue("p") {
 		return store.Pipeline{}, notFound("pipeline")
 	}
