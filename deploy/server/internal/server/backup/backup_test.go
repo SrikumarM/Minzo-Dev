@@ -3,7 +3,9 @@
 package backup
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
@@ -43,6 +45,12 @@ func TestCheck(t *testing.T) {
 	}
 	if err := Check(h, "k2", true); err != nil {
 		t.Fatal(err)
+	}
+	// minzo-server restore passes MZ_MASTER_KEY as typed, in base64; the server holds it decoded.
+	raw := string(bytes.Repeat([]byte{7}, 32))
+	h.MasterKeyFingerprint = MasterKeyFingerprint(raw)
+	if err := Check(h, base64.StdEncoding.EncodeToString([]byte(raw)), false); err != nil {
+		t.Fatalf("the base64 form of the master key: %v", err)
 	}
 	h.SchemaVersion++
 	if err := Check(h, "k1", true); err == nil || !strings.Contains(err.Error(), "newer than this server") {
@@ -127,8 +135,11 @@ func TestBackupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, plain, err := Decrypt(obj, key)
+	hd, plain, err := Decrypt(obj, key)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(hd, "mk", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := Restore(ctx, url, plain); err != nil {
@@ -156,6 +167,63 @@ func TestBackupAndRestore(t *testing.T) {
 	}
 	if err := check.QueryRow(ctx, "SELECT name FROM backup_jobs WHERE id = $1", job).Scan(&name); err != nil || name != "changed" {
 		t.Fatalf("after a failed restore: %q %v", name, err)
+	}
+}
+
+// TestPrepareChecksTheFile: a live restore refuses, before anything changes, a file in the
+// destination that this server did not write, though it opens with the job's key, and one this
+// server cannot check, which only minzo-server restore takes.
+func TestPrepareChecksTheFile(t *testing.T) {
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, storetest.Database(t, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	priv, pub := keys(t)
+	dest, err := store.SaveBackupDestination(ctx, pool, store.BackupDestination{Name: "d", Type: "local", Path: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := store.SaveBackupJob(ctx, pool, store.BackupJob{Name: "nightly", DestinationID: dest, Cron: "0 3 * * *", KeepLast: 1, Enabled: true, PublicKey: pub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := (&Service{Pool: pool, MasterKey: testMasterKey, Dir: t.TempDir()}).Init()
+	b, err := s.Target(ctx, store.BackupDestination{Type: "local", Path: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := ParsePrivate(priv)
+	prepare := func(name string, file []byte) error {
+		t.Helper()
+		run, err := store.StartBackup(ctx, pool, job, "manual")
+		if err == nil {
+			err = b.Put(ctx, "nightly/"+name, file)
+		}
+		if err == nil {
+			err = store.FinishBackup(ctx, pool, run.ID, "nightly/"+name, int64(len(file)), "")
+		}
+		if err == nil {
+			run, err = store.GetBackupRun(ctx, pool, run.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.Prepare(ctx, LiveRestore{Run: run, Key: key})
+		return err
+	}
+	genuine := seal(t, pub, []byte("dump"))
+	if err := prepare("genuine", genuine); err != nil {
+		t.Fatal(err)
+	}
+	raw, sealed, fk := fileKey(t, priv, genuine)
+	forged := append(prefix(raw, sealed), sealChunk(t, raw, fk, []byte("COPY (SELECT 1) TO PROGRAM 'id';\n"), make([]byte, tagSize))...)
+	if err := prepare("forged", forged); !errors.Is(err, errChanged) {
+		t.Errorf("a file sealed again with the job's key: %v", err)
+	}
+	if err := prepare("old", seal2(t, pub, []byte("dump"))); err != ErrUnsigned {
+		t.Errorf("a format 2 file: %v", err)
 	}
 }
 
@@ -211,6 +279,24 @@ func TestLocalBackup(t *testing.T) {
 	}
 	if h, err := s.Prepare(ctx, LiveRestore{Run: runs[0], Key: key}); err != nil || h.SchemaVersion != Migrations() {
 		t.Fatalf("prepare: %+v %v", h, err)
+	}
+	// The signed file restores through pg_restore and psql, as a live restore runs it.
+	if _, err := exec.LookPath("psql"); err == nil {
+		f, err := os.Open(files[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		h, plain, err := Decrypt(f, key)
+		if err == nil {
+			err = Check(h, "mk", false)
+		}
+		if err == nil {
+			err = Restore(ctx, url, plain)
+		}
+		if err != nil {
+			t.Fatalf("restore: %v", err)
+		}
 	}
 	if err := s.Probe(ctx, store.BackupDestination{Type: "local", Path: "probe"}); err != nil {
 		t.Fatal(err)

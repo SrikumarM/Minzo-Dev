@@ -114,7 +114,7 @@ Every error has the same body:
 | 409 | `downstream_active`, `run_finishing` | A run, pipeline or project force delete while a run elsewhere still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid), [DELETE /api/projects/{id}](#delete-apiprojectsid)) |
 | 409 | `pipeline_disabled` | A queue on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
 | 409 | `task_deleted` | A queue whose pipeline uses a plugin task version that was deleted while the run was being created ([DELETE /api/tasks/{id}/versions/{version}](#delete-apitasksidversionsversion)); queue it again |
-| 409 | `not_restorable`, `master_key_mismatch`, `not_viewable` | A backup that cannot be restored, or an audit log backup that cannot be loaded ([Backups](#backups)) |
+| 409 | `not_restorable`, `not_verifiable`, `not_viewable` | A backup that cannot be restored, or an audit log backup that cannot be loaded ([Backups](#backups)) |
 | 409 | `name_taken`, `seeded` | A branding with a name in use, or the delete of a built-in one ([Organization](#organization)) |
 | 409 | `local_off` | A password reset or change for a user without a local password ([/api/users](#apiusers)) |
 | 409 | `no_public_url` | A single sign-on start on a server without `MZ_PUBLIC_URL` ([POST /api/auth/oidc/{id}/start](#post-apiauthoidcidstart)) |
@@ -3514,7 +3514,8 @@ Permission: `backups.restore`, from a signed-in browser session (an API token is
 | The row did not succeed, or it is an audit log backup | `409 not_restorable` |
 | The key is not a private key, is not the job's key, or the backup does not decrypt | `400 bad_request` |
 | The backup's schema is newer than this server | `400 bad_request` |
-| The backup was made under another `MZ_MASTER_KEY`, and `acknowledgeMasterKey` is not `true` | `409 master_key_mismatch` |
+| The server cannot check that it wrote the backup: it was made under another `MZ_MASTER_KEY`, or before backups were signed (format 2). `acknowledgeMasterKey` no longer accepts it; restore such a file with `minzo-server restore --accept-master-key-mismatch` on the host | `409 not_verifiable` |
+| A chunk does not carry this server's signature: the file was changed or sealed again by someone else | `400 bad_request` |
 
 Otherwise it answers `202 {"status": "restoring", "backup": {header}}`. The server enters maintenance mode, stops its background work, takes a safety backup to the job's destination, restores in one transaction, migrates and exits so its restart policy starts it again. A failed restore leaves the data as it was; the server restarts either way.
 

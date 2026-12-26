@@ -7,8 +7,11 @@ or the bucket cannot read the backups. The design is in
 ADR 0047, and the routes are in
 [api/rest.md](api/rest.md#backups).
 
-Files are written and read in format 2. A server that does not know a file's format refuses it
-rather than guessing.
+Files are written in format 3: each part of the file carries a signature made with the server's
+`MZ_MASTER_KEY`, so a restore runs only what this server wrote. Format 2 files, from servers before
+signatures, are still read, but only `minzo-server restore` with `--accept-master-key-mismatch`
+restores them ([The master key](#the-master-key)). A server that does not know a file's format
+refuses it rather than guessing.
 
 ## Contents
 
@@ -185,7 +188,9 @@ applies this server's migrations, so a backup from an older server works.
 3. Type the database name to confirm.
 
 Before anything changes, the server checks that the key opens the backup, that the backup is not
-from a newer server, and that the master key matches ([The master key](#the-master-key)). Then:
+from a newer server, that the master key matches, and that the file carries this server's
+signature ([The master key](#the-master-key)). It checks the signature again on every part of the
+file while it restores, so a file swapped in the bucket meanwhile is refused too. Then:
 
 1. **Maintenance mode.** Every API call answers `503`, and the UI shows a banner. On a server with
    several replicas, only the replica that received the restore stops answering (TD-272).
@@ -231,11 +236,21 @@ Connection credentials, secrets and secure files are sealed with `MZ_MASTER_KEY`
 holds them sealed. Each backup records a fingerprint (an HMAC) of the master key, never the key
 itself.
 
-- **Same key:** the restore goes ahead.
-- **Different key:** the UI asks you to acknowledge, and `restore` needs
-  `--accept-master-key-mismatch`. After such a restore, every sealed value fails to open. You can
-  either set the old `MZ_MASTER_KEY` back and restart, or enter every credential, secret and file
-  again.
+The master key also signs each backup. A restore runs the SQL inside the file as the database
+user, which in the shipped install can run programs on the database host. The job's key pair
+cannot show who wrote a file, since anyone with the private key can open one and seal another. The
+signature can: the server checks every part of the file before it reaches `pg_restore`.
+
+- **Same key:** the server checks the signature, and the restore goes ahead.
+- **Different key, no key set, or a format 2 file** (made before backups were signed): the server
+  cannot check the file. The web UI refuses it (`not_verifiable`), and no acknowledgement there
+  accepts it. Restore it on the host with `minzo-server restore --accept-master-key-mismatch`,
+  and only a file you know came from your server. After a restore under another key, every sealed
+  value fails to open. You can either set the old `MZ_MASTER_KEY` back and restart, or enter every
+  credential, secret and file again.
+
+After upgrading to a server that signs backups, run a backup job once, so the newest backup is one
+the web UI can restore.
 
 Keep `MZ_MASTER_KEY` with your `.env` backup. It is not in the database backup.
 
@@ -247,7 +262,8 @@ Keep `MZ_MASTER_KEY` with your `.env` backup. It is not in the database backup.
 | `pg_dump: error: aborting because of server version mismatch` | The database is newer than the image's `pg_dump` (17). Rebuild the image with a newer client. |
 | **Test** says `AccessDenied` or `NoSuchBucket` | The artifact credentials cannot write to that bucket, or it does not exist. Create it, and grant the actions listed in [2. Add a destination](#2-add-a-destination). |
 | `this backup is encrypted for key X; the private key given is Y` | The key file belongs to another job, or the job's public key changed after this backup. Use the private key whose fingerprint is X; the job's history shows the current one. |
-| `the backup file is cut short or was changed` | The object is incomplete or was changed. Restore an older backup. |
+| `the backup file is cut short or was changed` | The object is incomplete, was changed, or was not written by this server (its signature does not match). Restore an older backup. |
+| `this backup carries no signature this server can check` | A format 2 backup, or `MZ_MASTER_KEY` is not set. Restore it with `minzo-server restore --accept-master-key-mismatch` if you know it came from your server, or take a new backup. |
 | `not a Minzo backup file` | The file does not start with this format's magic, so it is not a backup this server wrote. |
 | `the backup has schema version N ..., newer than this server's` | The backup is from a newer Minzo Dev. Upgrade the image, then restore. |
 | `the database already has N tables` | Add `--force` to `restore`. It replaces them all. |

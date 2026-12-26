@@ -299,7 +299,7 @@ func (s *Service) upload(ctx context.Context, job store.BackupJob, b Target, key
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		enc, err := Encrypt(pw, pub, h)
+		enc, err := Encrypt(pw, pub, h, s.MasterKey)
 		if err == nil {
 			err = write(ctx, enc)
 		}

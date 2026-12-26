@@ -456,9 +456,10 @@ func (s *Server) backupRuns(c *call) error {
 // memory and the restore's; it is never stored or logged.
 func (s *Server) restoreBackup(c *call) error {
 	var b struct {
-		Confirm              string `json:"confirm"`
-		PrivateKey           string `json:"privateKey"`
-		AcknowledgeMasterKey bool   `json:"acknowledgeMasterKey"`
+		Confirm    string `json:"confirm"`
+		PrivateKey string `json:"privateKey"`
+		// Still decoded, so an older page's body is accepted, but it accepts nothing: see LiveRestore.
+		AcknowledgeMasterKey bool `json:"acknowledgeMasterKey"`
 	}
 	if err := decode(c, &b); err != nil {
 		return err
@@ -499,20 +500,20 @@ func (s *Server) restoreBackup(c *call) error {
 	if err != nil {
 		return badRequest("privateKey: %v", err)
 	}
-	r := backup.LiveRestore{Run: run, Key: key, Acknowledged: b.AcknowledgeMasterKey, By: c.p.User.Username,
-		Stop: s.opts.StopLoops, Restart: s.opts.Restart}
+	r := backup.LiveRestore{Run: run, Key: key, By: c.p.User.Username, Stop: s.opts.StopLoops, Restart: s.opts.Restart}
 	ctx, cancel := context.WithTimeout(c.ctx(), time.Minute)
 	defer cancel()
 	h, err := s.opts.Backups.Prepare(ctx, r)
-	if errors.Is(err, backup.ErrMasterKey) {
-		return refused(http.StatusConflict, "master_key_mismatch", "%v; acknowledge it to restore anyway", err)
+	if errors.Is(err, backup.ErrMasterKey) { // also ErrUnsigned
+		return refused(http.StatusConflict, "not_verifiable", "%v; restore it on the server host with minzo-server restore "+
+			"--accept-master-key-mismatch, or restore a backup this server made", err)
 	}
 	if err != nil {
 		return badRequest("%v", err)
 	}
 	// Written to the current database: a successful restore replaces it and writes backup.restore.
 	if err := c.audit(s.pool, "backup.restore_start", "backup_run", itoa(run.ID), map[string]any{"objectKey": *run.ObjectKey,
-		"schemaVersion": h.SchemaVersion, "serverVersion": h.ServerVersion, "masterKeyAcknowledged": b.AcknowledgeMasterKey}); err != nil {
+		"schemaVersion": h.SchemaVersion, "serverVersion": h.ServerVersion}); err != nil {
 		return err
 	}
 	s.opts.Backups.Start(r)

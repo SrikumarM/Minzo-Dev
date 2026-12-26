@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdh"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -21,8 +22,25 @@ import (
 // ErrMasterKey refuses a backup made under another MZ_MASTER_KEY until the caller acknowledges it.
 var ErrMasterKey = errors.New("this backup was made with a different MZ_MASTER_KEY: connection credentials, secrets and secure files in it will not decrypt with this server's key")
 
+// ErrUnsigned refuses, until the caller acknowledges it, a backup whose chunks carry no tag this
+// server can check: one written before format 3, or checked without MZ_MASTER_KEY. A restore runs
+// the file's SQL as the database role, so a file nobody can show this server wrote is not run by
+// default. It is also an ErrMasterKey: the acknowledgement that accepts one accepts the other.
+var ErrUnsigned error = unsignedErr{}
+
+type unsignedErr struct{}
+
+func (unsignedErr) Error() string {
+	return "this backup carries no signature this server can check: it was written before backups were signed, " +
+		"or MZ_MASTER_KEY is not set, so its SQL would run unchecked"
+}
+
+func (unsignedErr) Is(target error) bool { return target == ErrMasterKey }
+
 // Check refuses a backup this server cannot restore: one with a newer schema, or, unless
-// acknowledged, one made under another master key. masterKey empty skips the master key check.
+// acknowledged, one made under another master key or one it cannot check (ErrUnsigned). When the
+// master key matches, it makes the reader Decrypt returned with h check every chunk's tag before
+// the chunk is read, acknowledged or not; otherwise an acknowledged file is read unchecked.
 func Check(h Header, masterKey string, acknowledged bool) error {
 	if h.Kind == KindAudit {
 		return errors.New("this is an audit log backup: it cannot be restored, only viewed with Load on the Audit log")
@@ -31,8 +49,21 @@ func Check(h Header, masterKey string, acknowledged bool) error {
 		return fmt.Errorf("the backup has schema version %d (%s), newer than this server's %d; restore it with minzo-server %s or newer",
 			h.SchemaVersion, h.SchemaName, n, h.ServerVersion)
 	}
-	if masterKey != "" && h.MasterKeyFingerprint != MasterKeyFingerprint(masterKey) && !acknowledged {
+	// The server holds the key decoded (config.LoadServe); minzo-server restore passes MZ_MASTER_KEY
+	// as typed, in base64. 32 raw bytes are never 44 base64 characters, so the two do not mix up.
+	if b, err := base64.StdEncoding.DecodeString(masterKey); err == nil && len(b) == 32 && len(masterKey) == 44 {
+		masterKey = string(b)
+	}
+	sameKey := masterKey != "" && h.MasterKeyFingerprint == MasterKeyFingerprint(masterKey)
+	switch {
+	case sameKey && h.Format == format:
+		h.arm(signKey(masterKey))
+	case !acknowledged && masterKey != "" && !sameKey:
 		return ErrMasterKey
+	case !acknowledged:
+		return ErrUnsigned
+	default:
+		h.readUnchecked()
 	}
 	return nil
 }
@@ -99,18 +130,19 @@ func Migrate(ctx context.Context, dbURL string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// LiveRestore is a restore asked for in the running server.
+// LiveRestore is a restore asked for in the running server. It has no acknowledgement: a file this
+// server cannot check, made under another master key or before backups were signed, is restored
+// with minzo-server restore on the host, so a browser session alone never runs SQL nobody checked.
 type LiveRestore struct {
-	Run          store.BackupRun
-	Key          *ecdh.PrivateKey
-	Acknowledged bool   // the master key differs and the caller accepts it
-	By           string // the username, for the audit row
+	Run store.BackupRun
+	Key *ecdh.PrivateKey
+	By  string // the username, for the audit row
 	// Stop stops the server's background loops before the restore; Restart exits the server after it.
 	Stop, Restart func()
 }
 
 // Prepare checks a live restore before anything changes: the backup's object decrypts with the key,
-// its schema is not newer and its master key matches or is acknowledged.
+// its schema is not newer, its master key matches and its first chunk carries this server's tag.
 func (s *Service) Prepare(ctx context.Context, r LiveRestore) (Header, error) {
 	b, err := s.runBucket(ctx, r.Run)
 	if err != nil {
@@ -125,10 +157,13 @@ func (s *Service) Prepare(ctx context.Context, r LiveRestore) (Header, error) {
 	if err != nil {
 		return h, err
 	}
+	if err := Check(h, s.MasterKey, false); err != nil {
+		return h, err
+	}
 	if _, err := plain.Read(make([]byte, 1)); err != nil {
 		return h, fmt.Errorf("the backup does not decrypt: %w", err)
 	}
-	return h, Check(h, s.MasterKey, r.Acknowledged)
+	return h, nil
 }
 
 func (s *Service) runBucket(ctx context.Context, run store.BackupRun) (Target, error) {
@@ -186,8 +221,12 @@ func (s *Service) live(ctx context.Context, r LiveRestore) error {
 		return err
 	}
 	defer obj.Close()
-	_, plain, err := Decrypt(obj, r.Key)
+	// The object is read again, so it is checked again: it may have been replaced since Prepare.
+	h, plain, err := Decrypt(obj, r.Key)
 	if err != nil {
+		return err
+	}
+	if err := Check(h, s.MasterKey, false); err != nil {
 		return err
 	}
 	if err := Restore(ctx, s.DatabaseURL, plain); err != nil {

@@ -145,6 +145,9 @@ func ReadAudit(r io.Reader, key *ecdh.PrivateKey, limit int64) (Header, []AuditR
 	if h.Kind != KindAudit {
 		return h, nil, errors.New("this file is a database backup, not an audit log backup")
 	}
+	// Nothing runs what an audit file holds, and the viewer checks its hash chain, so a file from
+	// another server, or from before backups were signed, is read as it is.
+	h.readUnchecked()
 	lr := &io.LimitedReader{R: plain, N: limit + 1}
 	dec := json.NewDecoder(lr)
 	var recs []AuditRecord

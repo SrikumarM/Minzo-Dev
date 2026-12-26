@@ -122,12 +122,13 @@ func TestAuditBackup(t *testing.T) {
 	}
 
 	// Tamper with one record's action inside the plaintext by re-encrypting an edited copy.
-	_, plain, _ := Decrypt(bytes.NewReader(raw), key)
+	opened, plain, _ := Decrypt(bytes.NewReader(raw), key)
+	opened.readUnchecked()
 	body, _ := io.ReadAll(plain)
 	edited := bytes.Replace(body, []byte(`"a.two"`), []byte(`"a.twx"`), 1)
 	var buf bytes.Buffer
 	pk, _ := ParsePublic(pub)
-	enc, _ := Encrypt(&buf, pk, h)
+	enc, _ := Encrypt(&buf, pk, h, "mk")
 	enc.Write(edited)
 	enc.Close()
 	if _, trecs, err := ReadAudit(&buf, key, 1<<20); err != nil || verify(trecs) != auditchain.HashMismatch {
