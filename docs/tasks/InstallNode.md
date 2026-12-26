@@ -28,7 +28,7 @@ Installs a Node.js version, chosen by a version range or read from a version fil
 | `versionFilePath` | — | string | — | — | No. Shown when `versionSource` = `fromFile`. | Path of a file that holds the version, such as `src/.nvmrc`. |
 | `checkLatest` | — | boolean | `false` | `true`, `false` | No | Look up the newest release that fits the range on every run, and download it when the cache does not have it. Costs a lookup on each run. |
 | `force32bit` | — | boolean | `false` | `true`, `false` | No | Windows only. Install the 32-bit build on a 64-bit agent. |
-| `nodejsMirror` | — | string | `https://nodejs.org/dist` | A base URL laid out like the official distribution site | No | Where to download Node.js builds and the release index from. |
+| `nodejsMirror` | — | string | `https://nodejs.org/dist` | A base URL laid out like the official distribution site | No | Where to download Node.js builds and the release index from. It must be `https`; plain `http` works only to `localhost`, and a redirect to plain `http` fails the step. |
 | `retryCountOnDownloadFails` | — | string | `5` | A whole number, `0` or more | No | Extra attempts when a download fails. |
 | `delayBetweenRetries` | — | string | `1000` | A whole number, `0` or more | No | Wait between download attempts, in milliseconds. |
 

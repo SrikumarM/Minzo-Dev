@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -150,7 +151,7 @@ func fetch(ctx context.Context, s *stepRun, u string, o fetchOpts, read func(r i
 	for n := 1; ; n++ {
 		err = fetchOnce(ctx, u, o, read)
 		var se *statusError
-		if err == nil || errors.As(err, &se) && se.final() || n >= o.tries() || ctx.Err() != nil {
+		if err == nil || errors.As(err, &se) && se.final() || errors.Is(err, errPlainHTTP) || n >= o.tries() || ctx.Err() != nil {
 			return err
 		}
 		wait := o.delay
@@ -164,6 +165,20 @@ func fetch(ctx context.Context, s *stepRun, u string, o fetchOpts, read func(r i
 		case <-time.After(wait):
 		}
 	}
+}
+
+// errPlainHTTP refuses a tool download that is not https: a machine on the path could change the
+// archive and its checksum together.
+var errPlainHTTP = errors.New("a tool download must use https; plain http is allowed only to this machine (localhost)")
+
+// toolURLAllowed says whether a tool may be downloaded from u: https, or http to a loopback host.
+func toolURLAllowed(u *url.URL) bool {
+	if u.Scheme == "https" {
+		return true
+	}
+	h := u.Hostname()
+	ip := net.ParseIP(h)
+	return u.Scheme == "http" && (strings.EqualFold(h, "localhost") || ip != nil && ip.IsLoopback())
 }
 
 func fetchOnce(ctx context.Context, u string, o fetchOpts, read func(io.Reader, int64) error) error {
@@ -180,9 +195,22 @@ func fetchOnce(ctx context.Context, u string, o fetchOpts, read func(io.Reader, 
 		req.Header[k] = v
 	}
 	req.Header.Set("User-Agent", product.Exe()+"/"+version.Version)
-	c := toolClient
-	if o.client != nil {
-		c = o.client
+	c := o.client
+	if c == nil { // a tool download, also its checksum and index: https only, redirects too
+		if !toolURLAllowed(req.URL) {
+			return fmt.Errorf("GET %s: %w", redactURL(u), errPlainHTTP)
+		}
+		tc := *toolClient // a copy: tests swap toolClient
+		tc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			if !toolURLAllowed(r.URL) {
+				return fmt.Errorf("a redirect to %s: %w", redactURL(r.URL.String()), errPlainHTTP)
+			}
+			return nil
+		}
+		c = &tc
 	}
 	resp, err := c.Do(req)
 	if err != nil {

@@ -26,7 +26,7 @@ rest of the job.
 | `version` | — | string | `1.10` | A Go release number, such as `1.23.4` | Yes | Toolchain release to use. |
 | `goPath` | — | string | — | — | No | Value for the `GOPATH` environment variable in later steps. Empty leaves `GOPATH` alone. |
 | `goBin` | — | string | — | — | No | Value for the `GOBIN` environment variable in later steps. Empty leaves `GOBIN` alone. |
-| `goDownloadUrl` | — | string | `https://dl.google.com/go` | A base URL laid out like the official download site | No | Where to download Go archives from. Point it at an internal mirror or a compatible Go distribution. |
+| `goDownloadUrl` | — | string | `https://dl.google.com/go` | A base URL laid out like the official download site | No | Where to download Go archives from. Point it at an internal mirror or a compatible Go distribution. It must be `https`; plain `http` works only to `localhost`, and a redirect to plain `http` fails the step. |
 
 ## Outputs
 

@@ -832,6 +832,8 @@ Every installer download follows the same rules:
   release index. The docker static archives have no published checksum, so `InstallDocker@1`
   warns that its download is not verified. A mirror that does not publish the checksum file
   (a 404, or a 403 as S3-style hosts answer for a missing file) gives a warning, not a failure. A checksum that does not match fails the install.
+- https only: a download, its checksum and the release index must be `https`; plain `http`
+  works only to `localhost`, and a redirect to plain `http` fails the step.
 - Logs: a download URL is logged without its query string and user information, which may
   hold a signature or token.
 - Requests carry the `User-Agent` `minzo-client/<version>`.
