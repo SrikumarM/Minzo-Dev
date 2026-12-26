@@ -43,6 +43,13 @@ fi
 url="${url%/}"
 name="${name:-$(hostname)}"
 { [ -n "$url" ] && [ -n "$token" ] && [ -n "$pool" ]; } || { echo "server url, registration token and pool are required" >&2; exit 2; }
+# The script downloads the program it runs as root, so it talks to the server over https only, before
+# any request (the agent refuses http too). curl also refuses a redirect to anything but https.
+case "$url" in
+https://?*) ;;
+*) echo "the server url must start with https:// (got: $url)" >&2; exit 2 ;;
+esac
+fetch() { curl -fsSL --proto '=https' --proto-redir '=https' "$@"; }
 
 # The agent folder is this script's own folder, and it belongs to the user who ran sudo (root if the
 # script is run as root directly), the way the Azure agent's folder belongs to its installer.
@@ -53,7 +60,7 @@ command -v git >/dev/null || echo "note: git is not installed; only jobs that ch
 
 # The server's product name (GET /api/org/identity), the same rule the agent reads back from its file
 # name; minzo when the server is older or cannot be reached.
-product="$(curl -fsSL -H "X-Requested-With: minzo" "$url/api/org/identity" 2>/dev/null | sed -n 's/.*"product":"\([a-z][a-z0-9-]*\)".*/\1/p' || true)"
+product="$(fetch -H "X-Requested-With: minzo" "$url/api/org/identity" 2>/dev/null | sed -n 's/.*"product":"\([a-z][a-z0-9-]*\)".*/\1/p' || true)"
 exe="$install_dir/${product:-minzo}-client"
 # A folder that already holds an agent keeps its name, so running this again updates that install
 # instead of adding a second, differently named agent and service beside it.
@@ -76,13 +83,16 @@ if [ -n "$bin" ] && [ "$bin" != "$exe" ]; then
 	install -m 0755 "$bin" "$exe"
 elif [ -z "$bin" ]; then
 	# to a new file that then takes the name: Linux refuses to write over a program that runs, and a bad
-	# download must not cost the agent that is there
-	curl -fsSL "$url/download/minzo-client" -o "$exe.new"
-	expected="$(curl -fsSL "$url/download/minzo-client.sha256" | awk '{print $1}')"
-	actual="$(sha256sum "$exe.new" | awk '{print $1}')"
-	[ "$actual" = "$expected" ] || { rm -f "$exe.new"; echo "agent download checksum mismatch" >&2; exit 1; }
-	chmod 0755 "$exe.new"
-	mv -f "$exe.new" "$exe"
+	# download must not cost the agent that is there. The download waits in a folder only root can
+	# write, since the agent folder belongs to the user whose jobs could plant a link there; install
+	# removes the old name first, so a link at $exe is replaced, not followed.
+	tmp="$(mktemp -d)"
+	trap 'rm -rf "$tmp"' EXIT
+	fetch "$url/download/minzo-client" -o "$tmp/client"
+	expected="$(fetch "$url/download/minzo-client.sha256" | awk '{print $1}')"
+	actual="$(sha256sum "$tmp/client" | awk '{print $1}')"
+	[ "$actual" = "$expected" ] || { echo "agent download checksum mismatch" >&2; exit 1; }
+	install -m 0755 "$tmp/client" "$exe"
 fi
 
 # MZ_AGENT_CONFIG_DIR puts agent.json, agent.key and .env in the agent folder, not /etc/<product>, which is

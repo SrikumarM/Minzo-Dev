@@ -58,6 +58,13 @@ if (-not $Pool)  { throw 'Pass -Pool with the pool name.' }
 if (-not $Token) { throw 'Pass -Token or set $env:MINZO_TOKEN with the registration token.' }
 if (-not $Dir)   { throw 'Pass -Dir with the agent folder (it defaults to this script''s folder).' }
 $Url = $Url.TrimEnd('/')
+# The script downloads the program it runs as Administrator, so it talks to the server over https
+# only, before any request; -InsecureDev, which the agent needs for http too, is the one exception.
+$parsed = $null
+if (-not ([Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$parsed) -and
+        ($parsed.Scheme -eq 'https' -or ($InsecureDev -and $parsed.Scheme -eq 'http')))) {
+    throw "The server URL must start with https:// (got: $Url). -InsecureDev allows http:// for development only."
+}
 # the service starts in another folder, so it needs the full path
 $Dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Dir)
 if (-not $Work) { $Work = Join-Path $Dir '_work' }
@@ -69,7 +76,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Host 'No git o
 # name; minzo when the server is older or cannot be reached.
 $product = 'minzo'
 try {
-    $p = (Invoke-RestMethod -UseBasicParsing -Headers @{ 'X-Requested-With' = 'minzo' } "$Url/api/org/identity").product
+    $p = (Invoke-RestMethod -UseBasicParsing -MaximumRedirection 0 -Headers @{ 'X-Requested-With' = 'minzo' } "$Url/api/org/identity").product
     if ($p -cmatch '^[a-z][a-z0-9-]*$') { $product = $p }
 } catch {}
 $exe = Join-Path $dir "$product-client.exe"
@@ -96,8 +103,9 @@ if (-not (Test-Path -LiteralPath $local)) { $local = $null }
 $new = "$exe.new"
 if ($local -and ((Resolve-Path $local).Path -ne $exe)) { Copy-Item $local $new -Force }
 elseif (-not $local) {
-    Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client.exe" -OutFile $new
-    $expected = ((Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
+    # No redirect is followed: Windows PowerShell would follow one from https to http.
+    Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 "$Url/download/minzo-client.exe" -OutFile $new
+    $expected = ((Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 "$Url/download/minzo-client.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $new).Hash.ToLowerInvariant()
     if ($actual -ne $expected) { Remove-Item -LiteralPath $new -Force; throw 'Agent download checksum mismatch.' }
 }
