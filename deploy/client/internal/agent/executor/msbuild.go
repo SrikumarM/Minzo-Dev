@@ -53,7 +53,7 @@ func runSolutionBuild(_ context.Context, s *stepRun) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	props := []string{"/p:VisualStudioVersion=" + cmp.Or(s.inputs["customVersion"], vs)}
+	props := []string{"/p:VisualStudioVersion=" + msbuildEscape(cmp.Or(s.inputs["customVersion"], vs))}
 	return buildSolutions(s, exe, `**\*.sln`, props, s.inputs["msbuildArgs"], boolInput(s, "logProjectEvents", true),
 		boolInput(s, "enableDefaultLogger", true))
 }
@@ -202,16 +202,20 @@ func buildSolutions(s *stepRun, exe, def string, props []string, extra string, p
 	return protocol.Succeeded, nil
 }
 
+// msbuildEscape escapes a value for one MSBuild property, as MSBuild reads %XX escapes: MSBuild
+// splits /p: at ; and , so a value holding them would set more properties.
+var msbuildEscape = strings.NewReplacer("%", "%25", ";", "%3B", ",", "%2C").Replace
+
 // msbuildArgs is the MSBuild command line, without the program, that builds file, or with clean
 // runs its Clean target. Node reuse is off so no MSBuild node outlives the step.
 // shortcut: logProjectEvents prints MSBuild's performance summary and issues come from its console lines, add a structured logger when the run page shows project timings (TD-150)
 func msbuildArgs(s *stepRun, file string, props, extra []string, projectEvents, clean bool) []string {
 	a := append([]string{file, "/nologo", "/nr:false"}, props...)
 	if p := s.inputs["platform"]; p != "" {
-		a = append(a, "/p:Platform="+p)
+		a = append(a, "/p:Platform="+msbuildEscape(p))
 	}
 	if c := s.inputs["configuration"]; c != "" {
-		a = append(a, "/p:Configuration="+c)
+		a = append(a, "/p:Configuration="+msbuildEscape(c))
 	}
 	if boolInput(s, "maximumCpuCount", false) {
 		a = append(a, "/m")

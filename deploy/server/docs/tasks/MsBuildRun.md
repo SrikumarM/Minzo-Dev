@@ -30,7 +30,7 @@ plus the platform, configuration and extra arguments.
 | `msbuildArchitecture` | — | pickList | `x86` | `x86`, `x64`, `arm64` | No. Shown when `msbuildLocationMethod` = `version`. | Run the 32-bit, 64-bit or ARM64 MSBuild. |
 | `msbuildLocation` | — | string | — | — | No. Shown when `msbuildLocationMethod` = `location`. | Full path of `MSBuild.exe` or `msbuild`. |
 | `platform` | — | string | — | — | No | Value for the `Platform` property, for example `x64` or `Any CPU`. |
-| `configuration` | — | string | — | — | No | Value for the `Configuration` property, for example `Release`. |
+| `configuration` | — | string | — | — | No | Value for the `Configuration` property, for example `Release`. The agent escapes `%`, `;` and `,` in `platform` and `configuration` (as `%25`, `%3B`, `%2C`), so each stays one property value and cannot set another property. |
 | `msbuildArguments` | — | string | — | — | No | Extra arguments for MSBuild, such as `/p:DeployOnBuild=true`. |
 | `clean` | — | boolean | `false` | `true`, `false` | No | Run the `Clean` target before the build. |
 | `maximumCpuCount` | — | boolean | `false` | `true`, `false` | No | Build projects in parallel (`/m`). |

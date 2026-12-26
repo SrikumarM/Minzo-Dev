@@ -68,7 +68,7 @@ A *platform feed* below is a `package-feed` connection: the platform hosts no fe
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
 | `packagesToPack` | `searchPatternPack` | string | `**/*.csproj` | Paths or globs, separated by `;`. A leading `!` excludes. | Yes, when `command` = `pack` | `.csproj` or `.nuspec` files to pack, for example `**/*.csproj;!**/*.Tests.csproj`. |
-| `configuration` | `configurationToPack` | string | `$(BuildConfiguration)` | — | No. Shown when `command` = `pack`. | Build configuration to pack when the input is a `.csproj`. |
+| `configuration` | `configurationToPack` | string | `$(BuildConfiguration)` | — | No. Shown when `command` = `pack`. | Build configuration to pack when the input is a `.csproj`. The agent escapes `%`, `;` and `,` in it (as `%25`, `%3B`, `%2C`), so it stays one entry of `-Properties`. |
 | `packDestination` | `outputDir` | filePath | `$(Build.ArtifactStagingDirectory)` | — | No. Shown when `command` = `pack`. | Folder for the new packages. Empty means the source root. |
 | `versioningScheme` | — | pickList | `off` | `off`, `byPrereleaseNumber` (date and time), `byEnvVar` (an environment variable), `byBuildNumber` (the run number) | Yes, when `command` = `pack` | How the task sets the package version. Cannot be combined with `includeReferencedProjects`. |
 | `includeReferencedProjects` | — | boolean | `false` | `true`, `false` | No. Shown when `versioningScheme` = `off` and `command` = `pack`. | Pack referenced projects too. A referenced project with a `.nuspec` of the same name becomes a dependency; any other is packed into the package. |

@@ -85,7 +85,7 @@ func runNuGetCli(_ context.Context, s *stepRun) (string, error) {
 		}
 		var props []string
 		if c := setInput(s, "configuration", "$(BuildConfiguration)"); c != "" {
-			props = append(props, "Configuration="+c)
+			props = append(props, "Configuration="+msbuildEscape(c))
 		}
 		if p := strings.Trim(s.inputs["buildProperties"], "; "); p != "" {
 			props = append(props, p)

@@ -232,7 +232,7 @@ func dotnetPack(s *stepRun, dotnet string) (string, error) {
 		flags = append(flags, "--output", s.underWorkDir(out))
 	}
 	if c := setInput(s, "configuration", "$(BuildConfiguration)"); c != "" {
-		flags = append(flags, "--configuration", c)
+		flags = append(flags, "--configuration", msbuildEscape(c))
 	}
 	for _, opt := range [][2]string{{"nobuild", "--no-build"}, {"includesymbols", "--include-symbols"}, {"includesource", "--include-source"}} {
 		if boolInput(s, opt[0], false) {
@@ -240,7 +240,7 @@ func dotnetPack(s *stepRun, dotnet string) (string, error) {
 		}
 	}
 	if version != "" {
-		flags = append(flags, "-p:PackageVersion="+version)
+		flags = append(flags, "-p:PackageVersion="+msbuildEscape(version))
 	}
 	for p := range strings.SplitSeq(s.inputs["buildProperties"], ";") {
 		if p = strings.TrimSpace(p); p != "" {

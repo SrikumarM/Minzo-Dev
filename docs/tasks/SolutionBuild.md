@@ -41,7 +41,7 @@ with `msbuildVersion: '4.0'` and `/p:VisualStudioVersion=11.0` instead.
 | `createLogFile` | — | boolean | `false` | `true`, `false` | No | Also write the MSBuild log to a file next to each solution. |
 | `logFileVerbosity` | — | pickList | `normal` | `quiet`, `minimal`, `normal`, `detailed`, `diagnostic` | No. Shown when `createLogFile` = `true`. | How much detail the log file holds. |
 | `enableDefaultLogger` | — | boolean | `true` | `true`, `false` | No | Attach the agent's MSBuild logger, which turns errors and warnings into run issues. |
-| `customVersion` | — | string | — | — | No | Value for `VisualStudioVersion` that replaces the one taken from `vsVersion`, for example `17.0`. |
+| `customVersion` | — | string | — | — | No | Value for `VisualStudioVersion` that replaces the one taken from `vsVersion`, for example `17.0`. The agent escapes `%`, `;` and `,` in `platform`, `configuration` and `customVersion` (as `%25`, `%3B`, `%2C`), so each stays one property value and cannot set another property. |
 
 ## Outputs
 
