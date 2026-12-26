@@ -41,7 +41,9 @@ A backup does **not** hold:
 
 Who can do what: `backups.view` sees the two screens, `backups.manage` changes destinations and
 jobs and runs them, and `backups.restore` restores. Only Admin holds them by default
-([rbac.md](rbac.md)). Every change, run and restore writes an audit row.
+([rbac.md](rbac.md)). A restore also needs a signed-in browser session, never an API token, and
+every permission of the Admin role, because the restored users and roles replace today's. Every
+change, run and restore writes an audit row.
 
 ## 1. Make a key pair
 

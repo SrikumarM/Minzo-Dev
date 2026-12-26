@@ -533,7 +533,7 @@ Permission: `pipelines.create`. The caller becomes the pipeline's creator, so it
 | `folder` | Optional; `""` (the root) when absent. Up to 8 names separated by `/`, each following the project name rule (1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit), at most 255 characters in all. A segment that matches a stored folder without regard to case is stored in that folder's spelling |
 | `repo` | Repository path under the connection URL ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)); `project/repo` on `ms-git-repos` |
 | `defaultBranch` | Required. `main` or `refs/heads/main`; stored and returned short |
-| `yamlPath` | Required. Path of the pipeline file in the repository: a clean path, at most 255 characters |
+| `yamlPath` | Required. Path of the pipeline file in the repository: a clean path to a `.yml` or `.yaml` file, at most 255 characters |
 | `statusName` | Optional, 1 to 100 characters. It defaults to `name` |
 | `settings.variables` | Optional. Pipeline-settings variables, name to value ([../variables.md](../variables.md#queue-time-and-pipeline-settings-variables)) |
 
@@ -543,7 +543,7 @@ Before it answers, the server checks the repository and the default branch with 
 
 Response `201 Created`: the pipeline object, as in the list. Errors:
 
-- `400 bad_request`: a `folder` that breaks its rule, a `name` or `statusName` of the wrong length, a `yamlPath` that is missing or not a clean path (`/ci.yml`, `./ci.yml`, `../ci.yml`), an invalid `defaultBranch`, or an invalid `repo` path.
+- `400 bad_request`: a `folder` that breaks its rule, a `name` or `statusName` of the wrong length, a `yamlPath` that is missing, not a clean path (`/ci.yml`, `./ci.yml`, `../ci.yml`) or not a `.yml` or `.yaml` file, an invalid `defaultBranch`, or an invalid `repo` path.
 - `404 not_found`: the project has no such connection, or the caller cannot see it under `connections.view` (at Own, a connection they did not create). Before M14b this was `422`.
 - `409 conflict`: the name exists in the project, or another pipeline on the same host repository uses the `statusName`.
 - `422 unprocessable`: the connection is not a git kind, the repository cannot be read (unreachable host, wrong token, unknown repository), or it has no such branch.
@@ -2998,7 +2998,7 @@ Users have no project, so these permissions are judged on the caller's global ro
 | `GET /api/users` | `users.view` | Lists users that are not deleted, in id order; at Own, only the caller. Paginated. For a caller who also holds `users.edit` or `users.resetpassword`, each user has `recoveryCodesLeft` (`0` without two-step sign-in) and, with it on, `mfaEnrolledAt`; `online` (a session used in the last five minutes); and, after the first sign-in, `lastLoginAt` and `lastLoginVia` (`password` or `oidc`, the latter for every single sign-on). These five are in the list only |
 | `GET /api/users/{id}` | `users.view` | One user, shaped like [GET /api/me](#get-apime) without `effective` |
 | `POST /api/users` | `users.create`, signed-in session only | Creates a user |
-| `PATCH /api/users/{id}` | `users.edit`; for `localLogin` and `ssoLogin` also `users.resetpassword` and a signed-in session | Changes `displayName`, `email`, `roles`, `localLogin` and `ssoLogin` |
+| `PATCH /api/users/{id}` | `users.edit`; for `email`, `localLogin` and `ssoLogin` also `users.resetpassword` and a signed-in session | Changes `displayName`, `email`, `roles`, `localLogin` and `ssoLogin` |
 | `POST /api/users/{id}/disable`, `POST /api/users/{id}/enable` | `users.disable` | Disables or enables the user (since M14b). Request body: none. Response `200 OK` with the user |
 | `DELETE /api/users/{id}` | `users.disable`, signed-in session only | Deletes the user (since ADR 0052). Request body `{"confirm": "<username>"}`. Response `204 No Content` |
 | `POST /api/users/{id}/password-reset` | `users.resetpassword`, signed-in session only | Issues a new one-time password |
@@ -3479,7 +3479,7 @@ Permission: `backups.view`. The newest 100 history rows: `{"items": [{"id", "job
 
 ### POST /api/backups/runs/{id}/restore
 
-Permission: `backups.restore`. Replaces the whole database with a succeeded backup. Body `{"confirm": "<database>", "privateKey": "<the key file's text>", "acknowledgeMasterKey": false}`. The private key is used in memory and never stored or logged.
+Permission: `backups.restore`, from a signed-in browser session (an API token is `403 session_only`), and the caller must hold every permission of the Admin role (`403 escalation` otherwise), because the restored users and roles replace today's. Replaces the whole database with a succeeded backup. Body `{"confirm": "<database>", "privateKey": "<the key file's text>", "acknowledgeMasterKey": false}`. The private key is used in memory and never stored or logged.
 
 | Refusal | Answer |
 |---|---|
@@ -3552,7 +3552,7 @@ For `"oauth2"`: `authUrl`, `tokenUrl` and `userinfoUrl` are required and must ea
 
 ### PUT /api/auth/providers/{id}
 
-Permission: `auth.manage`. Replaces the provider; an empty or absent `clientSecret` keeps the stored one. A `kind` other than the stored one is `400 bad_request`: the provider's accounts are recorded under it. For `"oauth2"` the account namespace follows `userinfoUrl` and `subClaim`, so a new value of either means the provider's next sign-ins are new people, as a new `issuer` does for `"oidc"`. Answers `200`.
+Permission: `auth.manage`. Replaces the provider; an empty or absent `clientSecret` keeps the stored one, except that a new `issuer` (`"oidc"`) or `tokenUrl` (`"oauth2"`) needs it again (`400 bad_request`), so the stored secret only goes where it was given for. A `kind` other than the stored one is `400 bad_request`: the provider's accounts are recorded under it. For `"oauth2"` the account namespace follows `userinfoUrl` and `subClaim`, so a new value of either means the provider's next sign-ins are new people, as a new `issuer` does for `"oidc"`. Answers `200`.
 
 ### DELETE /api/auth/providers/{id}
 

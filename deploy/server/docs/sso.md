@@ -55,7 +55,7 @@ On **Organization preferences › Single sign-on**, select **Add provider** and 
 | Name | A name for the list, such as Corp. |
 | Protocol | OpenID Connect, or OAuth 2.0 for a provider without a discovery document; see [A provider without OpenID Connect](#a-provider-without-openid-connect). |
 | Issuer URL | The provider's issuer: the https address that serves `/.well-known/openid-configuration`. It must match the `issuer` in that document exactly, trailing slash included. |
-| Client ID, Client secret | From the app registration at the provider. The secret is stored encrypted with `MZ_MASTER_KEY` and never shown again; leave it empty when editing to keep it. |
+| Client ID, Client secret | From the app registration at the provider. The secret is stored encrypted with `MZ_MASTER_KEY` and never shown again; leave it empty when editing to keep it. A new issuer or token URL needs the secret again. |
 | Scopes | `openid profile email` by default. `openid` is required for OpenID Connect; an OAuth 2.0 provider asks for whatever it needs instead, such as `profile email`. |
 | Button label | Optional. Empty shows "Sign in with <Name>". |
 | Allowed email domains | Optional. When set, only a verified email in one of them signs in. |
