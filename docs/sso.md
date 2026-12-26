@@ -199,6 +199,14 @@ email. Whoever the provider confirms as the owner of the email gets the account,
 administrator, so turn SSO on for administrators only with a provider whose emails you trust. For the same reason only
 someone who holds every permission of the Admin role can save an enabled provider with that switch on, or one that speaks OAuth 2.0.
 
+Every provider uses the same redirect URI, so an enabled provider can be sent the sign-in codes of people
+who meant to use another one. So only someone who holds every permission of the Admin role can add a
+provider, turn one on, or change the issuer, the endpoints or "allow private" of one, also while it is
+off. Anyone with `auth.manage` can still change its other settings, or turn it off. A provider that names
+itself in its answer (RFC 9207, the `iss` parameter) must name the provider the sign-in started with,
+and one whose discovery document says it always does so must send it; otherwise the sign-in fails
+before the code is used.
+
 Changing the options later needs `users.edit` and `users.resetpassword`, from a signed-in browser:
 
 | Change | What happens |

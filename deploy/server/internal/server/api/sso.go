@@ -308,17 +308,39 @@ func (s *Server) saveOIDCProvider(c *call) error {
 	if err := s.coversRoles(c, mapped); err != nil {
 		return err
 	}
-	// Linking by email lets the provider say who owns an account, an Admin's too (ssoNewUser), and an
-	// OAuth 2.0 provider's token URL receives the code of everyone who signs in with it, so a caller who
-	// could not give the Admin role could take one with a provider, or a server, of their own.
-	if p.Enabled && (p.LinkByEmail || p.OAuth2()) && s.coversRoles(c, []store.Assignment{globalAdmin}) != nil {
-		return refused(http.StatusForbidden, "escalation", "an OAuth 2.0 provider, and one that links to existing users by email, can open "+
-			"every account, so only someone who holds every permission of the Admin role can save one while it is enabled")
+	// Linking by email lets the provider say who owns an account, an Admin's too (ssoNewUser). And every
+	// provider shares one redirect URI, so the token endpoint of an enabled provider, typed for OAuth 2.0
+	// or found from an OpenID Connect issuer, can be sent the code another provider issued to whoever
+	// clicked its button (a mix-up). So a caller who could not give the Admin role could take one with a
+	// provider, or a server, of their own: a new provider, enabling one, or moving where one sends codes
+	// needs every permission of the Admin role, also while it is off, since an Admin may turn it back on
+	// without seeing that it moved. Anyone with auth.manage may still turn one off or edit the rest.
+	admin := s.coversRoles(c, []store.Assignment{globalAdmin}) == nil
+	adminOnly := func(old *store.OIDCProvider) error {
+		if admin {
+			return nil
+		}
+		if old == nil || old.Issuer != p.Issuer || old.AuthURL != p.AuthURL || old.TokenURL != p.TokenURL ||
+			old.UserinfoURL != p.UserinfoURL || old.AllowPrivate != p.AllowPrivate ||
+			p.Enabled && (!old.Enabled || p.LinkByEmail || p.OAuth2()) {
+			return refused(http.StatusForbidden, "escalation", "a sign-in provider receives the sign-in codes of the people who use it "+
+				"and can open their accounts, so only someone who holds every permission of the Admin role can add one, turn one on, "+
+				"or change its issuer, endpoints or private network setting")
+		}
+		return nil
+	}
+	if id == 0 {
+		if err := adminOnly(nil); err != nil {
+			return err
+		}
 	}
 	var old store.OIDCProvider
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		if id != 0 {
 			if old, err = store.GetOIDCProvider(c.ctx(), tx, id); err != nil {
+				return err
+			}
+			if err := adminOnly(&old); err != nil {
 				return err
 			}
 			if old.Kind != p.Kind {
@@ -704,6 +726,13 @@ func (s *Server) oidcFinish(r *http.Request) (l auth.Login, p store.OIDCProvider
 	if err != nil {
 		s.log.Warn("oidc discovery failed", "provider", p.ID, "err", err)
 		return l, p, u, &ssoFail{"provider", "discovery"}
+	}
+	// RFC 9207: a provider that names itself in the response must be the one this sign-in started
+	// with, or the code another provider issued would go to this provider's token endpoint (a mix-up).
+	// An OAuth 2.0 provider has no issuer to compare: its Issuer is the namespace of its accounts.
+	if iss, sent := q["iss"]; !p.OAuth2() && (sent || d.IssParameter) && (len(iss) != 1 || iss[0] != p.Issuer) {
+		s.log.Warn("oidc callback names another issuer", "provider", p.ID)
+		return l, p, u, &ssoFail{"provider", "issuer_mismatch"}
 	}
 	tok, err := s.oidc.Exchange(cctx, d, p.AllowPrivate, p.ClientID, string(secret), q.Get("code"), l.Verifier, s.redirectURI())
 	if err != nil {

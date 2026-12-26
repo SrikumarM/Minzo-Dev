@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/base32"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -390,14 +391,21 @@ func TestOIDCProviderMappingNoEscalation(t *testing.T) {
 	e.role("authmgr", map[string]string{"auth.manage": "all", "auth.view": "all"})
 	e.role("authviewer", map[string]string{"auth.view": "all"})
 	c := e.session(e.user("mgr", global("authmgr")))
+	// Only an Admin adds a provider; the manager then edits its mappings.
+	path := "/api/auth/providers/" + itoa(int64(e.do(req{method: "POST", path: "/api/auth/providers", cookie: e.session(e.admin), csrf: true,
+		body: map[string]any{"name": "Corp2", "issuer": "https://idp2.example", "clientId": "c", "clientSecret": "s"}}).
+		want(http.StatusCreated).json()["id"].(float64)))
+	mapTo := func(role string) resp {
+		return e.do(req{method: "PUT", path: path, cookie: c, csrf: true, body: map[string]any{
+			"name": "Corp2", "issuer": "https://idp2.example", "clientId": "c",
+			"groupClaim": "g", "groupRoles": []map[string]string{{"group": "x", "role": role}}}})
+	}
 	// Mapping a group to admin grants Admin on sign-in; the caller cannot cover it.
-	e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: map[string]any{
-		"name": "Corp2", "issuer": "https://idp2.example", "clientId": "c", "clientSecret": "s", "enabled": true,
-		"groupClaim": "g", "groupRoles": []map[string]string{{"group": "x", "role": "admin"}}}}).want(http.StatusForbidden)
+	if r := mapTo("admin").want(http.StatusForbidden); !strings.Contains(r.Body.String(), "you do not hold") {
+		t.Fatal(r.Body.String())
+	}
 	// A role whose only grant the caller holds (auth.view) is allowed.
-	e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: map[string]any{
-		"name": "Corp3", "issuer": "https://idp3.example", "clientId": "c", "clientSecret": "s", "enabled": true,
-		"groupClaim": "g", "groupRoles": []map[string]string{{"group": "x", "role": "authviewer"}}}}).want(http.StatusCreated)
+	mapTo("authviewer").want(http.StatusOK)
 }
 
 // enrol sets up a second factor for u through the API and returns the secret and recovery codes.
@@ -932,14 +940,92 @@ func TestOIDCProviderLinkNoEscalation(t *testing.T) {
 	if r := save("POST", "/api/auth/providers", mgr, true, true).want(http.StatusForbidden); r.code() != "escalation" {
 		t.Fatal(r.Body.String())
 	}
-	id := int64(save("POST", "/api/auth/providers", mgr, false, true).want(http.StatusCreated).json()["id"].(float64))
+	id := int64(save("POST", "/api/auth/providers", admin, false, true).want(http.StatusCreated).json()["id"].(float64))
 	path := "/api/auth/providers/" + itoa(id)
 	save("PUT", path, mgr, true, true).want(http.StatusForbidden)
 	if p, _ := store.GetOIDCProvider(ctx, e.pool, id); p.Enabled {
 		t.Fatal("a refused change was kept")
 	}
-	save("PUT", path, mgr, true, false).want(http.StatusOK)
+	save("PUT", path, mgr, false, false).want(http.StatusOK)
 	save("PUT", path, admin, true, true).want(http.StatusOK)
+	// Once it is on, the manager cannot save it with the switch on.
+	save("PUT", path, mgr, true, true).want(http.StatusForbidden)
+}
+
+// TestOIDCProviderNeedsAdmin: every provider shares one redirect URI, so an enabled OpenID Connect
+// provider whose issuer an auth.manage holder chose could be sent the codes another provider issues
+// (a mix-up). Adding one, turning one on, or moving where one sends codes, also while it is off, needs
+// every permission of the Admin role; other edits and turning one off do not.
+func TestOIDCProviderNeedsAdmin(t *testing.T) {
+	e := newSSOEnv(t)
+	e.role("authmgr", map[string]string{"auth.manage": "all", "auth.view": "all"})
+	mgr, admin := e.session(e.user("mgr", global("authmgr"))), e.session(e.admin)
+	body := map[string]any{"name": "Mine", "issuer": "https://mine.example", "clientId": "c", "clientSecret": "s", "enabled": true}
+	save := func(method, path, cookie string, change map[string]any) resp {
+		t.Helper()
+		maps.Copy(body, change)
+		return e.do(req{method: method, path: path, cookie: cookie, csrf: true, body: body})
+	}
+	for _, on := range []bool{true, false} {
+		if r := save("POST", "/api/auth/providers", mgr, map[string]any{"enabled": on}).want(http.StatusForbidden); r.code() != "escalation" {
+			t.Fatal(r.Body.String())
+		}
+	}
+	id := int64(save("POST", "/api/auth/providers", admin, nil).want(http.StatusCreated).json()["id"].(float64))
+	path := "/api/auth/providers/" + itoa(id)
+	save("PUT", path, mgr, map[string]any{"buttonLabel": "Staff sign-in"}).want(http.StatusOK)
+	unchanged := func() {
+		t.Helper()
+		if p, _ := store.GetOIDCProvider(ctx, e.pool, id); p.Issuer != "https://mine.example" || p.AllowPrivate {
+			t.Fatalf("a refused change was kept: %+v", p)
+		}
+		body["issuer"], body["allowPrivate"] = "https://mine.example", false
+	}
+	for _, moved := range []map[string]any{{"issuer": "https://evil.example"}, {"allowPrivate": true},
+		{"issuer": "https://evil.example", "enabled": false}} { // off and moved in one save
+		save("PUT", path, mgr, moved).want(http.StatusForbidden)
+		unchanged()
+		body["enabled"] = true
+	}
+	save("PUT", path, mgr, map[string]any{"enabled": false}).want(http.StatusOK)
+	save("PUT", path, mgr, map[string]any{"enabled": true}).want(http.StatusForbidden)
+	if p, _ := store.GetOIDCProvider(ctx, e.pool, id); p.Enabled {
+		t.Fatal("a refused change was kept")
+	}
+	save("PUT", path, mgr, map[string]any{"enabled": false, "issuer": "https://evil.example"}).want(http.StatusForbidden)
+	unchanged()
+	save("PUT", path, admin, map[string]any{"enabled": true, "issuer": "https://evil.example"}).want(http.StatusOK)
+}
+
+// TestOIDCCallbackIssuer: a provider that names itself in the response (RFC 9207) must be the one the
+// sign-in started with, and the code is then never sent to the token endpoint. One that says it always
+// names itself is refused without the name.
+func TestOIDCCallbackIssuer(t *testing.T) {
+	e := newSSOEnv(t)
+	e.idp.Iss = true // before the first sign-in reads the discovery document
+	e.idp.SetUser(map[string]any{"sub": "u-1", "email": "ana@corp.example", "email_verified": true})
+	if res, c := e.signIn("/", nil); c == "" {
+		t.Fatal("a sign-in that names the right issuer failed:", res.Header.Get("Location"))
+	}
+	calls := e.idp.TokenCalls()
+	for name, tamper := range map[string]func(url.Values){
+		"another issuer":   func(q url.Values) { q.Set("iss", "https://evil.example") },
+		"no issuer":        func(q url.Values) { q.Del("iss") },
+		"two issuers":      func(q url.Values) { q.Add("iss", "https://evil.example") },
+		"a trailing slash": func(q url.Values) { q.Set("iss", e.idp.URL+"/") },
+		"an empty issuer":  func(q url.Values) { q.Set("iss", "") },
+	} {
+		res, c := e.signIn("/", tamper)
+		if c != "" || res.Header.Get("Location") != "/login?sso_error=provider" {
+			t.Errorf("%s: %s, cookie %q", name, res.Header.Get("Location"), c)
+		}
+	}
+	if n := e.idp.TokenCalls() - calls; n != 0 {
+		t.Fatalf("the token endpoint was called %d times for a response that named another issuer", n)
+	}
+	if es := e.audits("auth.login_failed"); len(es) == 0 || es[len(es)-1].Data["reason"] != "issuer_mismatch" {
+		t.Fatalf("auth.login_failed rows %+v", es)
+	}
 }
 
 // TestOIDCCallbackFlood: anyone can call the callback, and repeating it does not fill the audit log or
@@ -989,8 +1075,8 @@ func TestOAuth2ProviderNeedsAdmin(t *testing.T) {
 		t.Fatalf("a role without every permission saves it: %d %s", r.Code, r.Body)
 	}
 	body["enabled"] = false
-	if r := save(tok); r.Code >= 300 {
-		t.Fatalf("one that is off: %d %s", r.Code, r.Body)
+	if r := save(tok); r.Code != http.StatusForbidden {
+		t.Fatalf("one that is off, which an Admin may turn on later: %d %s", r.Code, r.Body)
 	}
 	body["enabled"], body["name"] = true, "Corp 2"
 	if r := save(e.token(e.user("ann", global("admin")))); r.Code >= 300 {

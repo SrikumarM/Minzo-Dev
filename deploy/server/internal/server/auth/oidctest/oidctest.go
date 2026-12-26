@@ -27,12 +27,23 @@ import (
 type Provider struct {
 	*httptest.Server
 	ClientID, Secret string
+	// Iss makes the provider name itself in every authorization response and say so in its discovery
+	// document (RFC 9207). Set it before the first sign-in.
+	Iss bool
 
 	mu     sync.Mutex
 	user   map[string]any
 	key    *rsa.PrivateKey
 	codes  map[string]grant
 	access map[string]map[string]any
+	tokens int
+}
+
+// TokenCalls is how many requests the token endpoint has had.
+func (p *Provider) TokenCalls() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tokens
 }
 
 // AuthEndpoint, TokenEndpoint and UserinfoEndpoint are the addresses an OAuth 2.0 provider row
@@ -55,7 +66,7 @@ func New(clientID, secret string) *Provider {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"issuer": p.URL, "authorization_endpoint": p.URL + "/authorize",
-			"token_endpoint": p.URL + "/token", "jwks_uri": p.URL + "/jwks"})
+			"token_endpoint": p.URL + "/token", "jwks_uri": p.URL + "/jwks", "authorization_response_iss_parameter_supported": p.Iss})
 	})
 	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{"kty": "RSA", "kid": "k1", "use": "sig",
@@ -91,6 +102,9 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	bq := back.Query()
 	bq.Set("code", code)
 	bq.Set("state", q.Get("state"))
+	if p.Iss {
+		bq.Set("iss", p.URL)
+	}
 	back.RawQuery = bq.Encode()
 	http.Redirect(w, r, back.String(), http.StatusFound)
 }
@@ -106,6 +120,7 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	}
 	code := r.PostForm.Get("code")
 	p.mu.Lock()
+	p.tokens++
 	g, ok := p.codes[code]
 	delete(p.codes, code)
 	p.mu.Unlock()
