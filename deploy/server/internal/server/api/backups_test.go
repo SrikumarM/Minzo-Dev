@@ -101,7 +101,8 @@ func backupMatrixRows() []matrixRow {
 func TestBackupRoutes(t *testing.T) {
 	e := newEnv(t)
 	e.s.opts.Backups.S3.Bucket = "minzo-artifacts"
-	admin := e.token(e.user("ba", global("admin")))
+	adminUser := e.user("ba", global("admin"))
+	admin := e.token(adminUser)
 	viewer := e.token(e.user("bv", global("viewer")))
 	do := func(method, path string, body any) resp {
 		return e.do(req{method: method, path: path, bearer: admin, body: body})
@@ -168,11 +169,22 @@ func TestBackupRoutes(t *testing.T) {
 	// restore: the confirmation, then only a succeeded backup
 	list := do("GET", "/api/backups/jobs", nil).want(http.StatusOK).json()
 	db := list["database"].(string)
-	if do("POST", "/api/backups/runs/"+run+"/restore", map[string]any{"confirm": "x"}).want(http.StatusBadRequest).code() != "confirm_mismatch" {
+	restore := func(cookie string, body any) resp {
+		return e.do(req{method: "POST", path: "/api/backups/runs/" + run + "/restore", cookie: cookie, csrf: true, body: body})
+	}
+	ac := e.session(adminUser)
+	if restore(ac, map[string]any{"confirm": "x"}).want(http.StatusBadRequest).code() != "confirm_mismatch" {
 		t.Fatal("confirm")
 	}
-	if do("POST", "/api/backups/runs/"+run+"/restore", map[string]any{"confirm": db}).want(http.StatusConflict).code() != "not_restorable" {
+	if restore(ac, map[string]any{"confirm": db}).want(http.StatusConflict).code() != "not_restorable" {
 		t.Fatal("queued run restored")
+	}
+	// A restore replaces every user and role: never from an API token, and only by someone who
+	// already holds all of the Admin role.
+	do("POST", "/api/backups/runs/"+run+"/restore", map[string]any{"confirm": db}).want(http.StatusForbidden)
+	e.role("restorer", map[string]string{"backups.view": "all", "backups.restore": "all"})
+	if restore(e.session(e.user("br", global("restorer"))), map[string]any{"confirm": db}).want(http.StatusForbidden).code() != "escalation" {
+		t.Fatal("a restorer without the Admin role's permissions got past the guard")
 	}
 
 	// audit rows for every change

@@ -24,6 +24,7 @@ import (
 
 // backupRoutes declares the database backup routes (ADR 0047); table appends them.
 func (s *Server) backupRoutes() []route {
+	sessionOnly := func(rt route) route { rt.SessionOnly = true; return rt }
 	r := func(method, pattern string, perm rbac.Permission, h func(*call) error) route {
 		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, Judged: rbac.Global}, h: h}
 	}
@@ -40,7 +41,9 @@ func (s *Server) backupRoutes() []route {
 		critical("backup.delete", r("DELETE", job+"/{id}", rbac.BackupsManage, s.deleteBackupJob)),
 		r("POST", job+"/{id}/run", rbac.BackupsManage, s.runBackupJob),
 		r("GET", job+"/{id}/runs", rbac.BackupsView, s.backupRuns),
-		r("POST", "/api/backups/runs/{id}/restore", rbac.BackupsRestore, s.restoreBackup),
+		// A restore replaces every user and role, so it is a browser action of someone who already holds
+		// every permission of the Admin role (checked in restoreBackup).
+		sessionOnly(r("POST", "/api/backups/runs/{id}/restore", rbac.BackupsRestore, s.restoreBackup)),
 		r("GET", "/api/backups/database", rbac.BackupsView, s.backupDatabase),
 	}
 }
@@ -458,6 +461,11 @@ func (s *Server) restoreBackup(c *call) error {
 		AcknowledgeMasterKey bool   `json:"acknowledgeMasterKey"`
 	}
 	if err := decode(c, &b); err != nil {
+		return err
+	}
+	// The restored users and roles replace today's, so a caller who could not give the Admin role
+	// could take it back from an older backup.
+	if err := s.coversRoles(c, []store.Assignment{globalAdmin}); err != nil {
 		return err
 	}
 	id, err := pathID(c, "id")
