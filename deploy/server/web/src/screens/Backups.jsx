@@ -466,7 +466,7 @@ function JobForm({ job, kind, destinations, onClose }) {
 
 function History({ job, audit, session, onRun, onRestore, onClose }) {
   const runs = usePoll(() => api(`/api/backups/jobs/${job.id}/runs`), 5000, [job.id]);
-  const restore = !audit && session.can('backups.restore');
+  const restore = !audit && session.can('backups.restore') && session.holdsAdmin(); // the server's 403 escalation otherwise
   return (
     <Dialog title={`${job.name} history`} size="lg" onClose={onClose}>
       <p className="mb-3 text-sm text-ink-2">

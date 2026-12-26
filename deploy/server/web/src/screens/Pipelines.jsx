@@ -106,7 +106,9 @@ function useDebounced(value, ms) {
 }
 
 export default function Pipelines({ project, query, session }) {
-  const [tab, setTab] = useState(TABS.some((t) => t.id === query.get('tab')) ? query.get('tab') : 'recent');
+  const tabs = TABS.filter((t) => t.id !== 'runs' || session.can('runs.view', project));
+  const [picked, setTab] = useState(query.get('tab'));
+  const tab = tabs.some((t) => t.id === picked) ? picked : 'recent';
   const [search, setSearch] = useState('');
   const [starredOnly, setStarredOnly] = useState(false);
   const [newFolderAt, setNewFolderAt] = useState(null); // null closed, '' root, 'parent/' a subfolder
@@ -159,7 +161,7 @@ export default function Pipelines({ project, query, session }) {
   return (
     <>
       <PageHeader title="Pipelines" description={`Pipelines of ${project}`} actions={add} />
-      <Tabs label="Pipeline views" tabs={TABS} value={tab} onChange={setTab} />
+      <Tabs label="Pipeline views" tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'runs' ? (
         <ProjectRuns project={project} pipelines={list.data?.pipelines ?? []} session={session} />
       ) : (

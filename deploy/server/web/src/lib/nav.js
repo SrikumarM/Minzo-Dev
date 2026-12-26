@@ -118,6 +118,14 @@ export function scopeOf(catalogue, effective, perm, project) {
 // global screen; pass the item's own project on /runs/{id}).
 export const can = (catalogue, effective, perm, project) => Boolean(scopeOf(catalogue, effective, perm, project));
 
+// holdsAdmin tells whether the caller holds every catalogue permission at All on their global role,
+// as the Admin role does: what a restore needs, since it brings back the users and roles of its day.
+export const holdsAdmin = (catalogue, effective) => catalogue.length > 0 && catalogue.every((e) => effective.global[e.id] === 'all');
+
+// canOn judges a scope on one item as the server's allowed does: All acts on any item, Own only on
+// one the caller owns. owner is the item's username, '' once that user is gone.
+export const canOn = (scope, owner, username) => scope === 'all' || (scope === 'own' && Boolean(owner) && owner === username);
+
 // stored is the listed project that name matches without regard to case, else undefined: names
 // ignore case (R3), so a remembered or typed spelling still finds its project.
 export const stored = (projects, name) => (name ? projects.find((p) => p.toLowerCase() === String(name).toLowerCase()) : undefined);

@@ -115,10 +115,14 @@ export default function Pipeline({ project, id, session }) {
                 The pipeline file on {p.defaultBranch} could not be read: {p.rulesError}
               </p>
             )}
-            <Tabs label="Pipeline history" tabs={TABS} value={tab} onChange={setTab} />
-            {tab === 'runs' && <RunHistory project={project} pipelineId={id} session={session} toggle fields={['state', 'requestedFor', 'branch']} emptyText={`No run of ${p.name} yet. Run the pipeline to start one.`} />}
-            {tab === 'stages' && <Stages base={base} />}
-            {tab === 'branches' && <Branches base={base} />}
+            {session.can('runs.view', project) && (
+              <>
+                <Tabs label="Pipeline history" tabs={TABS} value={tab} onChange={setTab} />
+                {tab === 'runs' && <RunHistory project={project} pipelineId={id} session={session} toggle fields={['state', 'requestedFor', 'branch']} emptyText={`No run of ${p.name} yet. Run the pipeline to start one.`} />}
+                {tab === 'stages' && <Stages base={base} />}
+                {tab === 'branches' && <Branches base={base} />}
+              </>
+            )}
           </>
         )}
       </Panel>

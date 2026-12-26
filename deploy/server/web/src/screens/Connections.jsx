@@ -159,6 +159,7 @@ export default function Connections({ project, session }) {
           conn={editing.id ? editing : null}
           project={project}
           kinds={kinds}
+          mayTest={session.can('connections.create', project)}
           onClose={(name) => {
             setEditing(null);
             if (name) {
@@ -226,7 +227,8 @@ function Problem({ label, text }) {
   );
 }
 
-function ConnectionForm({ conn, project, kinds, onClose }) {
+// mayTest: POST /api/connections/test needs connections.create, also from the edit dialog.
+function ConnectionForm({ conn, project, kinds, mayTest, onClose }) {
   const [f, setF] = useState(() => ({
     kind: conn?.kind ?? 'github',
     name: conn?.name ?? '',
@@ -281,7 +283,7 @@ function ConnectionForm({ conn, project, kinds, onClose }) {
     ? "The host's base address, not a repository, for example https://git.example.internal."
     : 'An https address.';
 
-  const canTest = TESTABLE.includes(f.kind) && f.replaceAuth && f.url && (f.method === 'token' ? f.token : f.username && f.password);
+  const canTest = mayTest && TESTABLE.includes(f.kind) && f.replaceAuth && f.url && (f.method === 'token' ? f.token : f.username && f.password);
   const runTest = async () => {
     const { kind, url, auth } = connectionBody(null, f, project);
     setTested(Boolean(await test.run(() => api('/api/connections/test', { method: 'POST', body: { project, kind, url, auth } }))));

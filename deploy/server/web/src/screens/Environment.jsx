@@ -64,7 +64,7 @@ export default function Environment({ project, id, session }) {
       <Tabs label="Environment views" tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'deployments' && <Deployments key={id} id={id} env={name} />}
       {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} project={project} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
-      {tab === 'resources' && <Resources id={id} env={name} edit={editResources} addPool={editResources && session.can('environments.pools.add')} />}
+      {tab === 'resources' && <Resources id={id} env={name} edit={editResources} addPool={editResources && session.can('environments.pools.add') && session.can('pools.view')} />}
       {tab === 'settings' && (
         <Panel poll={envs} plain>
           {() => env && <Settings key={id} id={id} env={env} onSaved={envs.reload} />}

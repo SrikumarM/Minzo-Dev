@@ -86,3 +86,16 @@ export function fileDiffs(before, after) {
   }
   return out;
 }
+
+// applyChoices is what the caller may pick for where a library applies, as the server's mayApply
+// judges it (ADR 0031): adding a project needs pipelines.edit there, so the options are the projects
+// it applies to already and those; every project needs perm (templates.create or .edit) and
+// pipelines.edit at All on the global role. A library that applies to every project already may be
+// narrowed to any. scope is session.scope; was is {allProjects, projects} before the change.
+export function applyChoices(projects, was, scope, perm) {
+  const has = (p) => was.projects.some((w) => w.toLowerCase() === p.toLowerCase());
+  return {
+    projects: was.allProjects ? projects : projects.filter((p) => has(p) || scope('pipelines.edit', p)),
+    all: was.allProjects || (scope(perm) === 'all' && scope('pipelines.edit') === 'all'),
+  };
+}

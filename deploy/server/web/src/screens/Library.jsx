@@ -32,20 +32,23 @@ const TABS = [
 const dash = <span className="text-ink-2">-</span>;
 
 export default function Library({ project, session }) {
-  const [tab, setTab] = useState(() => (new URLSearchParams(location.search).get('tab') === 'files' ? 'files' : 'groups'));
+  const [picked, setTab] = useState(() => (new URLSearchParams(location.search).get('tab') === 'files' ? 'files' : 'groups'));
   const [adding, setAdding] = useState(false);
   const can = (perm) => session.can(perm, project);
+  // A tab shows with its own view permission only; the sidebar shows Library with either one.
+  const tabs = TABS.filter((t) => can(t.id === 'groups' ? 'variablegroups.view' : 'securefiles.view'));
+  const tab = tabs.some((t) => t.id === picked) ? picked : (tabs[0]?.id ?? picked);
   const groups = tab === 'groups';
   const add = can(groups ? 'variablegroups.create' : 'securefiles.upload') && (
     <button type="button" className="primary" onClick={() => setAdding(true)}>
       {groups ? 'New variable group' : 'Upload file'}
     </button>
   );
-  const props = { project, can, adding, added: () => setAdding(false) };
+  const props = { project, can, canOn: (perm, owner) => session.canOn(perm, project, owner), adding, added: () => setAdding(false) };
   return (
     <>
       <PageHeader title="Library" description={`Variables, secrets and files that pipelines in ${project} share.`} actions={add} />
-      <Tabs label="Library views" tabs={TABS} value={tab} onChange={setTab} />
+      <Tabs label="Library views" tabs={tabs} value={tab} onChange={setTab} />
       {groups ? <Groups {...props} /> : <Files {...props} />}
     </>
   );
@@ -213,12 +216,11 @@ function upload(project, name, file) {
   return api('/api/secure-files', { method: 'POST', body });
 }
 
-function Files({ project, can, adding, added }) {
+function Files({ project, can, canOn, adding, added }) {
   const { list, done, mine } = useList('/api/secure-files', project);
   const [deleting, setDeleting] = useState(null);
   const [search, setSearch] = useState('');
-  const remove = can('securefiles.delete');
-  const menu = remove || can('securefiles.edit');
+  const menu = can('securefiles.delete') || can('securefiles.edit');
   const page = (f) => projectPath(project, `/library/files/${f.id}`);
   const q = search.trim().toLowerCase();
   const shown = (d) => mine(d).filter((f) => f.name.toLowerCase().includes(q));
@@ -233,31 +235,27 @@ function Files({ project, can, adding, added }) {
           <>
             <Toolbar searchLabel="Search secure files" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
             <Table label="Secure files" head={['Name', { label: 'Size', num: true }, 'Uploaded by', 'Uploaded', ...(menu ? [''] : [])]}>
-              {shown(d).map((f) => (
-                <tr key={f.id}>
-                  <td>
-                    <a className="font-semibold no-underline hover:underline" href={page(f)}>
-                      {f.name}
-                    </a>
-                  </td>
-                  <td className="num">{bytes(f.size)}</td>
-                  <td>{f.uploadedBy || dash}</td>
-                  <td className="text-sm whitespace-nowrap text-ink-2">
-                    <Time iso={f.uploadedAt} />
-                  </td>
-                  {menu && (
-                    <td className="text-right">
-                      <OverflowMenu
-                        label={`More actions for ${f.name}`}
-                        items={[
-                          ...(can('securefiles.edit') ? [{ label: 'Edit', onSelect: () => navigate(page(f)) }] : []),
-                          ...(remove ? [{ label: 'Delete', danger: true, onSelect: () => setDeleting(f) }] : []),
-                        ]}
-                      />
+              {shown(d).map((f) => {
+                const items = [
+                  ...(canOn('securefiles.edit', f.uploadedBy) ? [{ label: 'Edit', onSelect: () => navigate(page(f)) }] : []),
+                  ...(canOn('securefiles.delete', f.uploadedBy) ? [{ label: 'Delete', danger: true, onSelect: () => setDeleting(f) }] : []),
+                ];
+                return (
+                  <tr key={f.id}>
+                    <td>
+                      <a className="font-semibold no-underline hover:underline" href={page(f)}>
+                        {f.name}
+                      </a>
                     </td>
-                  )}
-                </tr>
-              ))}
+                    <td className="num">{bytes(f.size)}</td>
+                    <td>{f.uploadedBy || dash}</td>
+                    <td className="text-sm whitespace-nowrap text-ink-2">
+                      <Time iso={f.uploadedAt} />
+                    </td>
+                    {menu && <td className="text-right">{items.length > 0 && <OverflowMenu label={`More actions for ${f.name}`} items={items} />}</td>}
+                  </tr>
+                );
+              })}
             </Table>
             {shown(d).length === 0 && <Empty>No secure file matches {search.trim()}.</Empty>}
           </>

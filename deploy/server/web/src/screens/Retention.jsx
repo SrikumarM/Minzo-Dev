@@ -78,7 +78,7 @@ export function RetentionDefault({ session, embedded }) {
   return (
     <>
       {!embedded && <PageHeader title="Data retention defaults" description="The policy every project and pipeline inherits until it sets its own." />}
-      <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={canEdit} prodReleases intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
+      <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={canEdit} canPreview={canEdit} prodReleases intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
       {s && (
         <Panel title="Log retention" className="mt-9">
           <LogRetentionForm days={s.logRetentionDays} canEdit={canEdit} onSaved={info.reload} />
@@ -180,8 +180,10 @@ function ArtifactRetentionForm({ days, keepRuns, canEdit, onSaved }) {
 }
 
 // PolicyPanel is the form of the policy at base (GET and PUT base, POST base/preview). canEdit
-// shows Save; clearable adds Remove override for a level that can inherit everything.
-export function PolicyPanel({ title, base, canEdit, clearable, prodReleases, intro, onSaved }) {
+// shows Save; clearable adds Remove override for a level that can inherit everything. canPreview
+// shows Preview deletions: the default policy's preview needs retentiondefaults.edit, a project's
+// only retention.view.
+export function PolicyPanel({ title, base, canEdit, canPreview = true, clearable, prodReleases, intro, onSaved }) {
   const poll = usePoll(() => api(base), null, [base]);
   return (
     <Panel title={title} poll={poll}>
@@ -191,6 +193,7 @@ export function PolicyPanel({ title, base, canEdit, clearable, prodReleases, int
           base={base}
           d={d}
           canEdit={canEdit}
+          canPreview={canPreview}
           clearable={clearable}
           prodReleases={prodReleases}
           intro={intro}
@@ -201,7 +204,7 @@ export function PolicyPanel({ title, base, canEdit, clearable, prodReleases, int
   );
 }
 
-function PolicyForm({ base, d, canEdit, clearable, prodReleases, intro, reload }) {
+function PolicyForm({ base, d, canEdit, canPreview, clearable, prodReleases, intro, reload }) {
   const [form, setForm] = useState(toForm(d.policy));
   const [prod, setProd] = useState(d.policy.keepProdReleases == null ? '' : String(d.policy.keepProdReleases));
   const [preview, setPreview] = useState(null);
@@ -272,10 +275,12 @@ function PolicyForm({ base, d, canEdit, clearable, prodReleases, intro, reload }
             Save policy
           </button>
         )}
-        <button type="button" disabled={dry.busy || Boolean(error)} onClick={run}>
-          {dry.busy && <Dots />}
-          Preview deletions
-        </button>
+        {canPreview && (
+          <button type="button" disabled={dry.busy || Boolean(error)} onClick={run}>
+            {dry.busy && <Dots />}
+            Preview deletions
+          </button>
+        )}
         {canEdit && clearable && Object.values(d.policy).some((v) => v != null) && (
           <button type="button" className="text" disabled={save.busy} onClick={(e) => submit(e, {}, 'clear')}>
             {save.busy === 'clear' && <Dots />}

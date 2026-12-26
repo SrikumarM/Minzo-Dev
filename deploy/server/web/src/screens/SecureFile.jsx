@@ -33,7 +33,8 @@ const TABS = [
 export default function SecureFile({ project, id, session }) {
   const file = usePoll(() => api(`/api/secure-files/${id}`), null, [id]);
   const [tab, setTab] = useState('file');
-  const edit = session.can('securefiles.edit', project);
+  const owner = file.data?.uploadedBy;
+  const edit = session.canOn('securefiles.edit', project, owner);
   const name = file.data?.name ?? `Secure file ${id}`;
   return (
     <>
@@ -60,7 +61,7 @@ export default function SecureFile({ project, id, session }) {
           kinds={FILE_KINDS}
           gate={`No checks. A stage that uses ${name} starts without a gate. Add your first check.`}
           users={`Stages that use ${name}`}
-          edit={session.can('securefiles.checks.edit', project)}
+          edit={session.canOn('securefiles.checks.edit', project, owner)}
           roles={session.roles}
         />
       ) : (

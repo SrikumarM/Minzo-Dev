@@ -77,6 +77,8 @@ function Library({ session, base, l, reload, can }) {
   const toast = useToast();
   const drafting = useAction();
   const mayEdit = can('templates.edit');
+  // A sync goes through a project's git connection, as trusted as editing its pipelines' YAML.
+  const syncProjects = session.projects.filter((p) => session.can('pipelines.edit', p));
   const saved = head.data ? (draft ? withChanges(head.data.files, draft.changes) : head.data.files) : {};
   const files = work ?? saved;
   const pending = head.data ? changes(head.data.files, files) : {};
@@ -148,7 +150,7 @@ function Library({ session, base, l, reload, can }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {mayEdit && (
+          {mayEdit && syncProjects.length > 0 && (
             <button type="button" onClick={() => setDialog({ kind: 'sync' })}>
               Sync
             </button>
@@ -258,7 +260,7 @@ function Library({ session, base, l, reload, can }) {
         <RestoreDialog base={base} headId={l.headId} v={dialog.v} onClose={() => setDialog(null)} onSaved={(v) => done(`Restored as version ${v.number}`)} />
       )}
       {dialog?.kind === 'tag' && <TagDialog base={base} l={l} onClose={() => setDialog(null)} onSaved={(t) => told(`Tag ${t.name} points at version ${t.version}`)} />}
-      {dialog?.kind === 'sync' && <SyncDialog projects={session.projects} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onPushed={told} onPulled={done} />}
+      {dialog?.kind === 'sync' && <SyncDialog projects={syncProjects} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onPushed={told} onPulled={done} />}
     </>
   );
 }
@@ -478,7 +480,9 @@ function TagDialog({ base, l, onClose, onSaved }) {
 
 // SyncDialog pushes the newest version to, or pulls a new version from, a folder of a git branch,
 // through a git connection of a project: a library has no project, so the dialog asks for one.
-function SyncDialog({ projects, base, l, dirty, onClose, onPushed, onPulled }) {
+function SyncDialog({ projects, base, l: lib, dirty, onClose, onPushed, onPulled }) {
+  // The last sync's place only when the caller may sync through its project.
+  const l = lib.sync && !projects.includes(lib.sync.project) ? { ...lib, sync: null } : lib;
   const conns = usePoll(() => everyPage('/api/connections'), null, []);
   const [form, setForm] = useState({
     project: l.sync?.project ?? '',

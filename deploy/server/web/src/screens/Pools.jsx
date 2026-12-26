@@ -66,6 +66,8 @@ export default function Pools({ session }) {
   const canDelete = session.can('pools.delete');
   const canEdit = session.can('pools.create');
   const canUpdate = session.can('agents.update');
+  // the agents list and a pool's jobs (GET /api/pools/{id}/jobs) need agents.view, not pools.view
+  const viewAgents = session.can('agents.view');
   const newPool = canEdit && (
     <button type="button" className="primary" onClick={() => setCreating(true)}>
       New pool
@@ -104,9 +106,11 @@ export default function Pools({ session }) {
                   <AppliesTo l={p} />
                 </td>
                 <td className="w-px text-right whitespace-nowrap">
-                  <a className="font-semibold" href={`/agents?pool=${encodeURIComponent(p.name)}`} aria-label={`Show agents of ${p.name}`}>
-                    Show agents
-                  </a>
+                  {viewAgents && (
+                    <a className="font-semibold" href={`/agents?pool=${encodeURIComponent(p.name)}`} aria-label={`Show agents of ${p.name}`}>
+                      Show agents
+                    </a>
+                  )}
                   {(canDelete || canUpdate || canEdit) && (
                     <span className="ml-2 inline-block align-middle">
                       <OverflowMenu label={`More actions for pool ${p.name}`} items={[
@@ -124,7 +128,7 @@ export default function Pools({ session }) {
           </Pager>
         )}
       </Panel>
-      {open && <PoolDetail pool={open} onClose={() => setOpen(null)} />}
+      {open && <PoolDetail pool={open} jobs={viewAgents} onClose={() => setOpen(null)} />}
       {removing && (
         <DeletePool
           pool={removing}
@@ -175,12 +179,12 @@ export default function Pools({ session }) {
 
 // PoolDetail is the pool's dialog: Info (description, agents by status, the projects it serves and
 // what its agents may run) and Jobs, the jobs queued for the pool and run by its agents, newest
-// first, with the agent that took each.
-function PoolDetail({ pool, onClose }) {
+// first, with the agent that took each (only with jobs, for a holder of agents.view).
+function PoolDetail({ pool, jobs, onClose }) {
   const [tab, setTab] = useState('info');
   return (
     <Dialog title={pool.name} size="lg" onClose={onClose}>
-      <Tabs label="Pool details" tabs={[{ id: 'info', label: 'Info' }, { id: 'jobs', label: 'Jobs' }]} value={tab} onChange={setTab} />
+      <Tabs label="Pool details" tabs={[{ id: 'info', label: 'Info' }, ...(jobs ? [{ id: 'jobs', label: 'Jobs' }] : [])]} value={tab} onChange={setTab} />
       {tab === 'jobs' ? (
         <JobsTable path={`/api/pools/${pool.id}/jobs`} pool />
       ) : (

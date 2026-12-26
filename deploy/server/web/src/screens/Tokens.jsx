@@ -115,12 +115,13 @@ export default function Tokens({ session }) {
             >
               {page.map((t) => {
                 const { lamp, label, renewable, soon } = tokenState(t, now);
+                const on = (perm) => session.canOn(perm, undefined, t.createdBy);
                 const menu = [
-                  edit && !t.revokedAt && { label: 'Edit token', onSelect: () => setEditing(t) },
-                  renew && renewable && { label: 'Extend expiry', onSelect: () => setRenewing(t) },
-                  rotate && !t.revokedAt && { label: 'Rotate value', onSelect: () => setRotating(t) },
-                  revoke && !t.revokedAt && { label: 'Revoke token', danger: true, onSelect: () => setRevoking(t) },
-                  revoke && t.revokedAt && { label: 'Delete token', danger: true, onSelect: () => setDeleting(t) },
+                  on('regtokens.create') && !t.revokedAt && { label: 'Edit token', onSelect: () => setEditing(t) },
+                  on('regtokens.renew') && renewable && { label: 'Extend expiry', onSelect: () => setRenewing(t) },
+                  on('regtokens.rotate') && !t.revokedAt && { label: 'Rotate value', onSelect: () => setRotating(t) },
+                  on('regtokens.revoke') && !t.revokedAt && { label: 'Revoke token', danger: true, onSelect: () => setRevoking(t) },
+                  on('regtokens.revoke') && t.revokedAt && { label: 'Delete token', danger: true, onSelect: () => setDeleting(t) },
                 ].filter(Boolean);
                 const notes = [t.autoCreate && 'Auto-create', t.startDisabled && 'Hold until enabled', t.ownAgentsOnly && 'Only its own agents']
                   .filter(Boolean)

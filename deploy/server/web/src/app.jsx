@@ -3,7 +3,7 @@
 // The shell (docs/web-ui.md sections 1 and 19): session bootstrap, the sidebar, routes.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, configure } from './lib/api.js';
-import { NAV_KEY, can, parse, scopeOf, sidebar, stateValue, stored, toggleGroup, toggleRail } from './lib/nav.js';
+import { NAV_KEY, can, canOn, holdsAdmin, parse, scopeOf, sidebar, stateValue, stored, toggleGroup, toggleRail } from './lib/nav.js';
 import { canonicalProject, landing, redirect } from './lib/router.js';
 import { use as applyPrefs } from './lib/prefs.js';
 import { read, write } from './lib/storage.js';
@@ -235,6 +235,8 @@ export default function App() {
     reload: load,
     can: (perm, project) => can(session.catalogue, session.me.effective, perm, project),
     scope: (perm, project) => scopeOf(session.catalogue, session.me.effective, perm, project),
+    holdsAdmin: () => holdsAdmin(session.catalogue, session.me.effective),
+    canOn: (perm, project, owner) => canOn(scopeOf(session.catalogue, session.me.effective, perm, project), owner, session.me.username),
   };
   const Screen = route.name === 'home' ? NoProjects : SCREENS[route.name];
   return (
@@ -471,7 +473,7 @@ function Shell({ route, session, onSignedOut, children }) {
           <Mark logoUrl={logoUrl} />
           {appName}
         </span>
-        <RightControls className="ml-auto" inert={navOpen || undefined} name={name} themeLocked={session.themeLocked} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
+        <RightControls className="ml-auto" inert={navOpen || undefined} guide={session.can('guide.view')} name={name} themeLocked={session.themeLocked} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
       </header>
       {navOpen && <div className="fixed inset-0 z-40 bg-scrim shell:hidden" onClick={closeNav} />}
       <nav
@@ -537,7 +539,7 @@ function Shell({ route, session, onSignedOut, children }) {
             account menu at the right (rebrand); the phone carries the controls in its own top bar and the switcher in main */}
         <header className="sticky top-0 z-20 hidden h-[52px] shrink-0 items-center justify-between gap-3 border-b border-rule bg-paper px-4 shell:flex sm:px-[clamp(16px,3.2vw,44px)]">
           {route.params.project || route.name === 'overview' ? <div className="flex min-w-0"><ProjectSwitch project={route.params.project ?? null} /></div> : <span />}
-          <RightControls name={name} themeLocked={session.themeLocked} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
+          <RightControls guide={session.can('guide.view')} name={name} themeLocked={session.themeLocked} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
         </header>
         <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="w-full min-w-0 px-4 pt-5 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
         {maintenance && (
@@ -563,25 +565,28 @@ function Shell({ route, session, onSignedOut, children }) {
 // guide in a new tab, the theme switch (not where the organization locks the theme), and the account
 // menu, a round button of the user's initials that opens My account or signs out. The Guide is always
 // first and the account menu always last: a new icon goes between them. It keeps its own open state
-// and anchor, so a bar can render its own instance.
-const ROUND = 'grid size-9 min-h-9 place-items-center rounded-full border-transparent p-0 hover:border-transparent';
+// and anchor, so a bar can render its own instance. guide is false for a caller without guide.view,
+// whom /api/guide refuses: the icon is left out.
+const ROUND ='grid size-9 min-h-9 place-items-center rounded-full border-transparent p-0 hover:border-transparent';
 const ROUND_ICON = `${ROUND} bg-tint text-ink hover:bg-fog`;
-function RightControls({ name, themeLocked, onAccount, onSignOut, signOutError, className = '', inert }) {
+function RightControls({ guide = true, name, themeLocked, onAccount, onSignOut, signOutError, className = '', inert }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   return (
     <div inert={inert} className={`flex items-center gap-3 ${className}`}>
-      <Tip label="Guide">
-        <a
-          href="/guide"
-          target="_blank"
-          rel="noopener"
-          aria-label="Guide"
-          className={`${ROUND_ICON} no-underline`}
-        >
-          <Glyph name="guide" />
-        </a>
-      </Tip>
+      {guide && (
+        <Tip label="Guide">
+          <a
+            href="/guide"
+            target="_blank"
+            rel="noopener"
+            aria-label="Guide"
+            className={`${ROUND_ICON} no-underline`}
+          >
+            <Glyph name="guide" />
+          </a>
+        </Tip>
+      )}
       {!themeLocked && <ThemeSwitch className={ROUND_ICON} />}
       <button
         ref={ref}

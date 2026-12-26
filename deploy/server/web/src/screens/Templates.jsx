@@ -6,6 +6,7 @@
 // creates one; a row opens its page (TemplateLibrary.jsx).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
+import { applyChoices } from '../lib/templates.js';
 import { navigate, useAction, usePoll } from '../hooks.js';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -84,12 +85,13 @@ export default function Templates({ session }) {
           </Pager>
         )}
       </Panel>
-      {adding && <NewLibrary projects={session.projects} onClose={() => setAdding(false)} />}
+      {adding && <NewLibrary projects={session.projects} scope={session.scope} onClose={() => setAdding(false)} />}
       {dialog?.kind === 'applies' && (
         <AppliesDialog
           base={`${templatesPath}/${dialog.l.id}`}
           l={dialog.l}
           projects={session.projects}
+          scope={session.scope}
           onClose={() => setDialog(null)}
           onSaved={() => {
             toast('Where the library applies is saved');
@@ -117,8 +119,9 @@ export default function Templates({ session }) {
 }
 
 // AppliesDialog changes the projects library l applies to (shared with the library page).
-function AppliesDialog({ base, l, projects, onClose, onSaved }) {
+function AppliesDialog({ base, l, projects, scope, onClose, onSaved }) {
   const [where, setWhere] = useState({ allProjects: l.allProjects, projects: l.projects });
+  const may = applyChoices(projects, l, scope, 'templates.edit');
   const act = useAction();
   const submit = async () => {
     const res = await act.run(() => api(base, { method: 'PATCH', body: where }));
@@ -129,7 +132,7 @@ function AppliesDialog({ base, l, projects, onClose, onSaved }) {
   };
   return (
     <Dialog title={`Where ${l.name} applies`} onClose={onClose} onSubmit={submit} submitLabel="Save" busy={act.busy} error={act.error}>
-      <Applicability value={where} onChange={setWhere} projects={projects} />
+      <Applicability value={where} onChange={setWhere} projects={may.projects} allowAll={may.all} />
       <p className="text-sm text-ink-2">A pipeline of a project the library no longer applies to fails to compile on its next run.</p>
     </Dialog>
   );
@@ -153,12 +156,19 @@ export function AppliesTo({ l }) {
 
 // Applicability edits {allProjects, projects}: an All projects switch, else the projects the
 // caller can see, picked by typing. The settings of a pool use it too, with their own words.
-export function Applicability({ value, onChange, projects, legend = 'Applies to', hint = 'Pipelines of these projects can use the library. Leave empty while you prepare it.' }) {
+export function Applicability({ value, onChange, projects, allowAll = true, legend = 'Applies to', hint = 'Pipelines of these projects can use the library. Leave empty while you prepare it.' }) {
   return (
     <fieldset className="mb-1">
       <legend className="mb-1.5 text-sm font-semibold">{legend}</legend>
       <label className={CHECK}>
-        <input type="checkbox" role="switch" checked={value.allProjects} onChange={(e) => onChange({ ...value, allProjects: e.target.checked })} />
+        <input
+          type="checkbox"
+          role="switch"
+          checked={value.allProjects}
+          disabled={!allowAll && !value.allProjects}
+          title={allowAll || value.allProjects ? undefined : 'Needs pipelines.edit at All on your global role'}
+          onChange={(e) => onChange({ ...value, allProjects: e.target.checked })}
+        />
         All projects, including projects created later
       </label>
       {!value.allProjects && (
@@ -171,10 +181,11 @@ export function Applicability({ value, onChange, projects, legend = 'Applies to'
   );
 }
 
-function NewLibrary({ projects, onClose }) {
+function NewLibrary({ projects, scope, onClose }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [where, setWhere] = useState({ allProjects: false, projects: [] });
+  const may = applyChoices(projects, { allProjects: false, projects: [] }, scope, 'templates.create');
   const act = useAction();
   const submit = async () => {
     const res = await act.run(() => api(templatesPath, { method: 'POST', body: { name: name.trim(), description, ...where } }));
@@ -188,7 +199,7 @@ function NewLibrary({ projects, onClose }) {
       <Field label="Description">
         <input maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
-      <Applicability value={where} onChange={setWhere} projects={projects} />
+      <Applicability value={where} onChange={setWhere} projects={may.projects} allowAll={may.all} />
     </Dialog>
   );
 }

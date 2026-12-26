@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changes, fileDiffs, lineDiff, pathProblem, withChanges } from './templates.js';
+import { applyChoices, changes, fileDiffs, lineDiff, pathProblem, withChanges } from './templates.js';
+
+test('applyChoices offers the projects with pipelines.edit and those applied already, and All only at All', () => {
+  const grants = { global: { 'templates.edit': 'all' }, web: { 'pipelines.edit': 'own' } };
+  const scope = (perm, project) => (project ? grants[project]?.[perm] : grants.global[perm]);
+  const was = { allProjects: false, projects: ['API'] };
+  assert.deepEqual(applyChoices(['web', 'api', 'ops'], was, scope, 'templates.edit'), { projects: ['web', 'api'], all: false });
+  grants.global['pipelines.edit'] = 'all';
+  assert.equal(applyChoices([], was, scope, 'templates.edit').all, true);
+  assert.equal(applyChoices([], was, scope, 'templates.create').all, false, 'templates.create is not held');
+  assert.deepEqual(applyChoices(['web', 'ops'], { allProjects: true, projects: [] }, () => undefined, 'templates.edit'), { projects: ['web', 'ops'], all: true }, 'already every project: narrowed to any');
+});
 
 test('pathProblem follows the server rule', () => {
   assert.equal(pathProblem('steps/build.yml'), '');
