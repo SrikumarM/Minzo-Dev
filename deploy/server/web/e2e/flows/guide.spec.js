@@ -24,7 +24,7 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
     await expect(page.getByRole('region', { name: /^(Writing pipelines|Get started|APIs)/ }).getByRole('link', { name: ref, exact: true })).toHaveAttribute('href', /^\/guide\//);
   }
   await expect(page.getByRole('heading', { level: 2, name: /^Utility/ })).toBeVisible();
-  await expect(page.getByText('125 of 125 pages')).toBeVisible();
+  await expect(page.getByText('119 of 119 pages')).toBeVisible();
   await noSideScroll(page);
   await shot(page, 'guide');
 
@@ -73,12 +73,12 @@ test('AE14: a task not in this build is left out, and the Guide lists FileCopy@1
   await page.getByRole('searchbox', { name: 'Search the Guide' }).fill('no task has this');
   await expect(page.getByText('Nothing in the Guide matches this search.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByText('125 of 125 pages')).toBeVisible();
+  await expect(page.getByText('119 of 119 pages')).toBeVisible();
 
 
   // The built-in tasks stay in the Guide; /tasks opens the imported ones under Agents (tasks.spec.js).
   await expect(page.getByRole('link', { name: 'FileCopy@1', exact: true })).toHaveAttribute('href', '/guide/FileCopy');
-  await expect(page.getByText('125 of 125 pages')).toBeVisible();
+  await expect(page.getByText('119 of 119 pages')).toBeVisible();
   await noSideScroll(page);
   await page.getByRole('link', { name: 'FileCopy@1', exact: true }).click();
   await expect(h1(page, 'FileCopy@1')).toBeVisible();
@@ -122,7 +122,7 @@ test('the wheel scrolls the page while the pointer is over a table, a short one 
 
 test('the home: search marks matches, the category narrows, Back keeps both, "/" and Enter work', async ({ page }) => {
   await page.goto('/guide');
-  await expect(page.getByText('125 of 125 pages')).toBeVisible();
+  await expect(page.getByText('119 of 119 pages')).toBeVisible();
   const search = page.getByRole('searchbox', { name: 'Search the Guide' });
   await page.keyboard.press('/');
   await expect(search).toBeFocused();
@@ -147,7 +147,7 @@ test('the home: search marks matches, the category narrows, Back keeps both, "/"
   await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toHaveText(/^Get started/); // before the tasks
   await docs.click();
   await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveCount(8);
-  await expect(page.getByText('34 of 125 pages')).toBeVisible();
+  await expect(page.getByText('34 of 119 pages')).toBeVisible();
   await shot(page, 'guide-writing');
   await search.fill('expres');
   await page.keyboard.press('Enter');
@@ -177,7 +177,7 @@ test('a page: the outline follows the reader, code and headings copy, and the fo
   await page.goto('/guide/FileCopy');
   const nav = page.getByRole('navigation', { name: 'On this page' });
   await expect(nav).toBeVisible();
-  expect(await page.locator('article table').evaluateAll((all) => all.map((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth))).toEqual([0, 0]); // no table is cut off
+  expect(await page.locator('article table').evaluateAll((all) => all.map((t) => t.parentElement.scrollWidth - t.parentElement.clientWidth))).toEqual([0, 0, 0]); // no table is cut off: platforms, inputs and outputs
   await nav.getByRole('link', { name: 'Behaviour', exact: true }).click();
   await expect(page).toHaveURL('/guide/FileCopy#behaviour');
   await expect(nav.getByRole('link', { name: 'Behaviour', exact: true })).toHaveAttribute('aria-current', 'location');
