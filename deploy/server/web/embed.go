@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"html"
+	"io"
 	"io/fs"
 	"net/http"
 	"regexp"
@@ -117,13 +118,7 @@ func handler(fsys fs.FS, identity Identity) http.Handler {
 			return
 		}
 		if name, ok := strings.CutPrefix(r.URL.Path, "/assets/"); ok {
-			b, err := fs.ReadFile(fsys, "assets/"+name)
-			if err != nil {
-				http.NotFound(w, r)
-				return
-			}
-			h.Set("Cache-Control", "public, max-age=31536000, immutable")
-			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
+			serveAsset(w, r, fsys, name)
 			return
 		}
 		// no-cache with an ETag: a deep link loads, and a new release or a new branding is picked up
@@ -141,4 +136,31 @@ func handler(fsys fs.FS, identity Identity) http.Handler {
 		}
 		http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(index))
 	})
+}
+
+// assetWrite is how long an asset answer may take to write; the server itself sets no WriteTimeout.
+var assetWrite = 2 * time.Minute
+
+// serveAsset serves file assets/name of fsys straight from the file, without a copy per request: an
+// embedded file reads from the binary's own data. A client that stops reading is cut off after
+// assetWrite.
+func serveAsset(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string) {
+	f, err := fsys.Open("assets/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	rs, ok := f.(io.ReadSeeker)
+	if st, err := f.Stat(); !ok || err != nil || st.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(assetWrite)) // a writer without deadlines, as in tests, just has none
+	http.ServeContent(w, r, name, time.Time{}, rs)
+	// The kept-alive connection may carry a log stream next, which must not inherit the deadline.
+	_ = rc.Flush()
+	_ = rc.SetWriteDeadline(time.Time{})
 }

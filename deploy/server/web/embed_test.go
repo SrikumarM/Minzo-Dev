@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 const wantCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " +
@@ -75,6 +76,49 @@ func TestBuilt(t *testing.T) {
 	}
 	if w := get(t, h, "POST", "/"); w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST /: %d, want 405", w.Code)
+	}
+}
+
+// noCopyFS counts the whole-file reads of assets, which would copy the file for each request.
+type noCopyFS struct {
+	fstest.MapFS
+	reads *int
+}
+
+func (f noCopyFS) ReadFile(name string) ([]byte, error) {
+	if strings.HasPrefix(name, "assets/") {
+		*f.reads++
+	}
+	return f.MapFS.ReadFile(name)
+}
+
+// deadlineRecorder records the write deadlines a handler sets.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
+	d.deadlines = append(d.deadlines, t)
+	return nil
+}
+
+// TestAssetServedWithoutCopy: an asset is served from the file itself, not from a copy made per
+// request, under a write deadline that is cleared again for the next answer on the connection.
+func TestAssetServedWithoutCopy(t *testing.T) {
+	reads := 0
+	h := handler(noCopyFS{fstest.MapFS{"index.html": {Data: []byte("<title>x</title>")},
+		"assets/main-abc.js": {Data: []byte("export {}")}, "assets/dir/x.js": {Data: []byte("x")}}, &reads}, nil)
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/assets/main-abc.js", nil))
+	if w.Code != http.StatusOK || w.Body.String() != "export {}" || reads != 0 {
+		t.Fatalf("asset: %d %q, %d whole-file reads", w.Code, w.Body, reads)
+	}
+	if len(w.deadlines) != 2 || w.deadlines[0].IsZero() || time.Until(w.deadlines[0]) > assetWrite || !w.deadlines[1].IsZero() {
+		t.Fatalf("write deadlines %v, want one within %v and then none", w.deadlines, assetWrite)
+	}
+	if w := get(t, h, "GET", "/assets/dir"); w.Code != http.StatusNotFound {
+		t.Errorf("a directory: %d, want 404", w.Code)
 	}
 }
 
