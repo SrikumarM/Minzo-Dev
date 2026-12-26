@@ -59,7 +59,7 @@ These inputs are compile errors:
 | `helmChart` | — | filePath | — | — | When `action` = `bake` and `renderType` = `helm` | Chart folder or chart archive to render. |
 | `releaseName` | — | string | — | — | No. Shown when `action` = `bake` and `renderType` = `helm` | Release name used when the chart is rendered. |
 | `overrideFiles` | — | multiLine | — | — | No. Shown when `action` = `bake` and `renderType` = `helm` | Values files for the chart, one per line. |
-| `overrides` | — | multiLine | — | — | No. Shown when `action` = `bake` and `renderType` = `helm` | Single chart values as `key:value`, one per line. |
+| `overrides` | — | multiLine | — | — | No. Shown when `action` = `bake` and `renderType` = `helm` | Single chart values as `key:value`, one per line. Each value stays one value: the agent escapes `\` and `,` in it, and a leading `{`, the way helm reads them, so `C:\x` reaches the chart as written and `1.0,image.repository=x` cannot set another value. A list such as `{a,b}` is therefore one text value here; put lists in `overrideFiles`. |
 | `kustomizationPath` | — | filePath | — | — | When `action` = `bake` and `renderType` = `kustomize` | Folder that contains `kustomization.yaml`. |
 | `resourceToPatch` | — | pickList | `file` | `file`, `name` | When `action` = `patch` | Find the object to patch from a manifest `file`, or by `name` and `kind`. |
 | `resourceFileToPatch` | — | filePath | — | — | When `action` = `patch` and `resourceToPatch` = `file` | Manifest that identifies the object to patch. |

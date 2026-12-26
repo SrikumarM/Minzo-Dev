@@ -245,6 +245,18 @@ func addPullSecrets(spec map[string]any, secrets []string) {
 	}
 }
 
+// helmSetEscape escapes one --set value as helm reads it, so the value stays one value: helm
+// starts another key=value at a comma, reads a backslash as an escape, and reads a leading { as a
+// list, after whose } another key may follow. Numbers and true or false keep their type, which
+// --set-string would lose.
+func helmSetEscape(v string) string {
+	v = strings.NewReplacer(`\`, `\\`, ",", `\,`).Replace(v)
+	if strings.HasPrefix(v, "{") {
+		v = `\` + v
+	}
+	return v
+}
+
 // k8sBake renders manifests with helm template, kompose convert or kubectl kustomize into a new
 // folder in Agent.TempDirectory and sets manifestsBundle to it. Nothing reaches the cluster.
 func k8sBake(s *stepRun) (string, error) {
@@ -276,7 +288,7 @@ func k8sBake(s *stepRun) (string, error) {
 		}
 		for _, o := range lines(s.inputs["overrides"]) {
 			k, v, _ := strings.Cut(o, ":")
-			argv = append(argv, "--set", strings.TrimSpace(k)+"="+strings.TrimSpace(v))
+			argv = append(argv, "--set", strings.TrimSpace(k)+"="+helmSetEscape(strings.TrimSpace(v)))
 		}
 	case "kustomize":
 		kubectl, err := stepLookPath(s, "kubectl")
