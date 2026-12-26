@@ -163,6 +163,7 @@ Rules:
 
 - Without `name`, the format is `$(Date:yyyyMMdd)$(Rev:.r)`. So the counter restarts each day.
 - A name has at most one `$(Rev)` token.
+- The format, and the build number it expands to, are at most 1,024 bytes each. A longer one is a diagnostic.
 - Only the tokens above are allowed. `$(Build.BuildId)` is the run's id, written in when the run is stored. A user variable, another run-time value, an unknown token or an unclosed `$(` is a diagnostic. A manual queue then answers `422`; a triggered run is created failed.
 - The characters `"` `/` `:` `<` `>` `\` `|` `?` `*` `@`, and a trailing `.`, become `_` in the build number.
 - The run's display name is the build number, then a space and the first line of the commit message unless `appendCommitMessageToRunName` is `false`. Control characters are removed, and it is cut at 255 characters.

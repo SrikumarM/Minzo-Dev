@@ -100,3 +100,24 @@ func TestExpandNameErrors(t *testing.T) {
 		})
 	}
 }
+
+// TestExpandNameLimits: a long format, or a value repeated by its tokens past the limit, is an error
+// before the text is built; a name at the limit still expands.
+func TestExpandNameLimits(t *testing.T) {
+	long := strings.Repeat("a", 1<<20) // an author name of a crafted commit
+	vars := map[string]string{"Build.RequestedFor": long, "Build.SourceBranchName": strings.Repeat("b", 600)}
+	for name, format := range map[string]string{
+		"format":     strings.Repeat("x", maxNameText+1),
+		"value":      "$(Build.RequestedFor)",
+		"repeated":   "$(Build.SourceBranchName)$(Build.SourceBranchName)",
+		"around rev": "$(Build.SourceBranchName)$(Rev:" + strings.Repeat("r", 430) + ")",
+	} {
+		if _, err := ExpandName(format, time.Now(), vars); err == nil || !strings.Contains(err.Error(), "longer than 1024 bytes") {
+			t.Errorf("%s: got %v, want the length error", name, err)
+		}
+	}
+	n, err := ExpandName("$(Build.SourceBranchName)$(Rev:r)", time.Now(), map[string]string{"Build.SourceBranchName": strings.Repeat("b", maxNameText-1)})
+	if err != nil || len(n.BuildNumber(1)) != maxNameText {
+		t.Fatalf("a name at the limit: %v", err)
+	}
+}

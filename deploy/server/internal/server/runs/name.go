@@ -14,6 +14,9 @@ import (
 // DefaultNameFormat is the build number format of a pipeline without `name`.
 const DefaultNameFormat = "$(Date:yyyyMMdd)$(Rev:.r)"
 
+// maxNameText is the most bytes a `name` format, and the build number it expands to, may hold.
+const maxNameText = 1024
+
 // Name is a build number with every token expanded except $(Rev), whose counter the store
 // keeps per RevKey.
 type Name struct {
@@ -33,20 +36,36 @@ var (
 // UTC, and $(Build.*) from vars, matched ignoring case. $(Build.BuildId), the run's id, is not
 // known before the run is stored: without it in vars it becomes store.BuildIDMark, which the
 // insert replaces. Any other token, or a second $(Rev), is an error. An empty format is
-// DefaultNameFormat.
+// DefaultNameFormat. A format or a result over maxNameText bytes is an error, found before the
+// write that would pass it.
 func ExpandName(format string, now time.Time, vars map[string]string) (Name, error) {
 	if format == "" {
 		format = DefaultNameFormat
 	}
+	if len(format) > maxNameText {
+		return Name{}, fmt.Errorf("the format is longer than %d bytes", maxNameText)
+	}
 	var n Name
 	var b strings.Builder
+	tooLong := fmt.Errorf("the name is longer than %d bytes once expanded", maxNameText)
+	write := func(s string) bool {
+		if len(n.before)+len(n.revPrefix)+n.width+len(n.revSuffix)+b.Len()+len(s) > maxNameText {
+			return false
+		}
+		b.WriteString(s)
+		return true
+	}
 	for rest := format; rest != ""; {
 		i := strings.Index(rest, "$(")
 		if i < 0 {
-			b.WriteString(rest)
+			if !write(rest) {
+				return Name{}, tooLong
+			}
 			break
 		}
-		b.WriteString(rest[:i])
+		if !write(rest[:i]) {
+			return Name{}, tooLong
+		}
 		j := strings.IndexByte(rest[i:], ')')
 		if j < 0 {
 			return Name{}, fmt.Errorf("token '%s' is not closed", rest[i:])
@@ -60,7 +79,9 @@ func ExpandName(format string, now time.Time, vars map[string]string) (Name, err
 			if err != nil {
 				return Name{}, fmt.Errorf("%s: %v", token, err)
 			}
-			b.WriteString(s)
+			if !write(s) {
+				return Name{}, tooLong
+			}
 		case hasArg && strings.EqualFold(kind, "Rev"):
 			if n.width > 0 {
 				return Name{}, fmt.Errorf("second $(Rev) token '%s'; a name can have only one", token)
@@ -80,14 +101,21 @@ func ExpandName(format string, now time.Time, vars map[string]string) (Name, err
 			if !ok {
 				v = store.BuildIDMark
 			}
-			b.WriteString(v)
+			if !write(v) {
+				return Name{}, tooLong
+			}
 		default:
 			v, ok := lookup(vars, body)
 			if !ok || len(body) <= 6 || !strings.EqualFold(body[:6], "Build.") {
 				return Name{}, fmt.Errorf("unknown token '%s'; a name allows $(Date:…), $(Rev:…) and $(Build.*)", token)
 			}
-			b.WriteString(v)
+			if !write(v) {
+				return Name{}, tooLong
+			}
 		}
+	}
+	if !write("") { // the $(Rev) text is counted here
+		return Name{}, tooLong
 	}
 	if n.width > 0 {
 		n.after = b.String()
