@@ -327,6 +327,15 @@ func (s *Server) saveOIDCProvider(c *call) error {
 				// Connect token linked. A changed kind is therefore a new provider.
 				return badRequest("the kind of a provider cannot be changed; add a provider of the other kind instead")
 			}
+			// The stored secret goes to the token endpoint (OpenID Connect finds it from the issuer), so
+			// it may only go where it was given for: a new destination needs the secret typed again.
+			moved := old.Issuer != p.Issuer
+			if p.OAuth2() {
+				moved = old.TokenURL != p.TokenURL
+			}
+			if b.ClientSecret == "" && moved {
+				return badRequest("a changed issuer or token URL needs the client secret again")
+			}
 		}
 		for _, a := range mapped {
 			if err := store.CheckPlace(c.ctx(), tx, a); err != nil {

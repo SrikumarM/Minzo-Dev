@@ -456,7 +456,7 @@ function ProviderForm({ provider, session, onClose }) {
       <Field label="Client ID">
         <input required spellCheck={false} value={form.clientId} onChange={set('clientId')} />
       </Field>
-      <Field label="Client secret" hint={provider.id ? 'Leave empty to keep the stored secret. It is never shown again.' : 'Stored encrypted; it is never shown again.'}>
+      <Field label="Client secret" hint={provider.id ? 'Leave empty to keep the stored secret; a new issuer or token URL needs it again. It is never shown again.' : 'Stored encrypted; it is never shown again.'}>
         <input type="password" autoComplete="new-password" required={!provider.id} value={form.clientSecret} onChange={set('clientSecret')} />
       </Field>
       <Field label="Scopes" hint={oauth2 ? 'Space-separated, at least one. Ask for whatever the provider needs to answer the fields below, such as profile email.' : 'Space-separated. openid is required; add groups if the provider needs it for the group claim.'}>

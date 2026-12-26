@@ -338,6 +338,16 @@ func TestOIDCProviderAdmin(t *testing.T) {
 	if string(p0.Secret) != string(p1.Secret) {
 		t.Fatal("secret changed")
 	}
+	// A new issuer needs the secret again: the stored one is never sent somewhere else.
+	moved := map[string]any{"name": "Corp", "issuer": "https://other.example", "clientId": "minzo", "enabled": false}
+	e.do(req{method: "PUT", path: path, cookie: c, csrf: true, body: moved}).want(http.StatusBadRequest)
+	if p, _ := store.GetOIDCProvider(ctx, e.pool, e.id); p.Issuer != e.idp.URL {
+		t.Fatalf("issuer changed to %q", p.Issuer)
+	}
+	moved["clientSecret"] = "new-secret"
+	e.do(req{method: "PUT", path: path, cookie: c, csrf: true, body: moved}).want(http.StatusOK)
+	e.do(req{method: "PUT", path: path, cookie: c, csrf: true, body: map[string]any{"name": "Corp", "issuer": e.idp.URL, "clientId": "minzo",
+		"clientSecret": "s3cret:&", "enabled": true, "allowPrivate": true}}).want(http.StatusOK)
 	for _, bad := range []map[string]any{
 		{"name": "x", "issuer": "http://idp.example", "clientId": "c", "clientSecret": "s"},
 		{"name": "x", "issuer": "https://idp.example", "clientId": "c", "clientSecret": "s", "scopes": "profile"},
@@ -851,6 +861,14 @@ func TestOAuth2NamespaceFollowsUserinfo(t *testing.T) {
 	}}).want(http.StatusOK)
 	if p, _ := store.GetOIDCProvider(ctx, e.pool, e.id); p.Issuer != store.OAuth2Issuer(moved, "id") {
 		t.Fatalf("the namespace did not follow the userinfo URL: %q", p.Issuer)
+	}
+	// The userinfo URL never sees the secret, the token URL does: moving it needs the secret again.
+	if r := e.do(req{method: "PUT", path: "/api/auth/providers/" + itoa(e.id), cookie: c, csrf: true, body: map[string]any{
+		"kind": "oauth2", "name": "Portal", "clientId": "minzo", "enabled": false, "allowPrivate": true, "scopes": "profile email",
+		"authUrl": e.idp.AuthEndpoint(), "tokenUrl": e.idp.TokenEndpoint() + "?v=2", "userinfoUrl": moved,
+		"subClaim": "id", "emailClaim": "mail",
+	}}).want(http.StatusBadRequest); !strings.Contains(r.Body.String(), "client secret again") {
+		t.Fatal(r.Body.String())
 	}
 
 	// The same subject from the new address is a different person, not the one already linked.
