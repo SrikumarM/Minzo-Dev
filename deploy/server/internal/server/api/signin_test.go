@@ -239,6 +239,10 @@ func TestSignInMethodGuards(t *testing.T) {
 	e.edit(viewer, id, on).want(http.StatusForbidden)
 	e.edit(editor, id, on).want(http.StatusForbidden)
 	e.edit(editor, id, map[string]any{"displayName": "Lee"}).want(http.StatusOK)
+	// A new email can hand the account to an SSO identity that links by email, so it is held the same.
+	e.edit(editor, id, map[string]any{"email": "lee2@corp.example"}).want(http.StatusForbidden)
+	e.do(req{method: "PATCH", path: "/api/users/" + itoa(id), bearer: e.token(e.admin), body: map[string]any{"email": "lee2@corp.example"}}).want(http.StatusForbidden)
+	e.edit(helpdesk, id, map[string]any{"email": "lee2@corp.example"}).want(http.StatusOK)
 	e.edit(helpdesk, e.admin.ID, map[string]any{"ssoLogin": true, "email": "hel@corp.example"}).want(http.StatusForbidden)
 	e.do(req{method: "PATCH", path: "/api/users/" + itoa(id), bearer: e.token(e.admin), body: on}).want(http.StatusForbidden)
 	if es := e.audits("access.denied"); es[len(es)-1].Data["reason"] != "session_only" {

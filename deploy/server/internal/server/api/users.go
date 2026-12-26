@@ -376,18 +376,18 @@ func (s *Server) updateUser(c *call) error {
 			sso, edits["ssoLogin"] = *b.SSOLogin, *b.SSOLogin
 		}
 		signIn := local != u.LocalLogin || sso != u.SSOLogin
-		if signIn {
-			// A new way into the account is a password reset in all but name, so it takes that route's
-			// permission and a signed-in session too.
+		if signIn || emailChanged {
+			// A new way into the account, or a new email an SSO provider may link by, is a password
+			// reset in all but name, so it takes that route's permission and a signed-in session too.
 			if c.caller.Via != auth.ViaSession {
-				return forbidden("session_only", "changing how a user signs in needs a signed-in browser session, not an API token")
+				return forbidden("session_only", "changing a user's email or how they sign in needs a signed-in browser session, not an API token")
 			}
 			if err := allowed(c, rbac.UsersResetPassword, "", u.ID == c.p.User.ID); err != nil {
 				return err
 			}
-			if !local && !sso {
-				return errNoSignIn
-			}
+		}
+		if signIn && !local && !sso {
+			return errNoSignIn
 		}
 		if emailChanged || signIn {
 			// Changing an account's email can hand the account to someone else: a provider with

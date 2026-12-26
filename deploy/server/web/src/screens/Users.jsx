@@ -362,7 +362,7 @@ function UserDialog({ user, roles, session, lastLocalAdmin, onClose }) {
         <input maxLength={100} value={f.displayName} onChange={set('displayName')} />
       </Field>
       <Field label="Email">
-        <input type="email" maxLength={254} value={f.email} onChange={set('email')} />
+        <input type="email" maxLength={254} value={f.email} onChange={set('email')} disabled={!maySignIn} />
       </Field>
       <h3 className="mt-2 mb-2 text-base font-bold">Sign-in</h3>
       {ready && (
@@ -397,7 +397,7 @@ function UserDialog({ user, roles, session, lastLocalAdmin, onClose }) {
             </p>
           )}
           {user?.id === session.me.id && (session.me.sessionVia === 'oidc' ? !sso : !local) && <p className={WARN}>You are signed in this way now, so saving signs you out.</p>}
-          {!maySignIn && <p className="mb-3.5 text-sm text-ink-2">Changing how someone signs in needs the permission to reset passwords.</p>}
+          {!maySignIn && <p className="mb-3.5 text-sm text-ink-2">Changing someone's email or how they sign in needs the permission to reset passwords.</p>}
         </>
       )}
       <h3 className="mt-2 text-base font-bold">Roles</h3>

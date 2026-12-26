@@ -111,7 +111,10 @@ func TestUpdateUserRoles(t *testing.T) {
 	if after := len(e.audits("")); after != before {
 		t.Fatalf("a no-op change wrote %d rows", after-before)
 	}
-	r = patch(map[string]any{"displayName": "R. Lee", "email": "rm.lee@example.internal"}).want(http.StatusOK)
+	// A new email needs a browser session, as a password reset does.
+	patch(map[string]any{"email": "rm.lee@example.internal"}).want(http.StatusForbidden)
+	r = e.do(req{method: "PATCH", path: "/api/users/" + itoa(u.ID), cookie: e.session(admin), csrf: true,
+		body: map[string]any{"displayName": "R. Lee", "email": "rm.lee@example.internal"}}).want(http.StatusOK)
 	if r.json()["displayName"] != "R. Lee" || len(e.audits("user.update")) != 1 {
 		t.Fatalf("update %s", r.Body.String())
 	}
