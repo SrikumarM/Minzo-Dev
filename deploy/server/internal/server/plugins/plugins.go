@@ -37,9 +37,7 @@ func (e *Invalid) Error() string { return e.Err.Error() }
 
 // Import checks the bundle zip data, stores it under tasks/ in objs and records it with an audit
 // row by actor (0 for the CLI). A refused bundle returns *Invalid; ErrExists, store.ErrPluginName
-// and ErrNoStore as documented.
-//
-// shortcut: an imported version is never removed or hidden, add a remove command and route when admins ask (TD-218)
+// and ErrNoStore as documented. DELETE /api/tasks/{id} and its versions route take an import back.
 func Import(ctx context.Context, pool *pgxpool.Pool, objs objects.Store, cat *tasks.Catalog, data []byte, actor int64) (*tasks.Plugin, error) {
 	p, err := cat.ReadBundle(data)
 	if err != nil {

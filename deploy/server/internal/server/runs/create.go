@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -344,11 +345,14 @@ func nextBuildNumber(ctx context.Context, tx pgx.Tx, id int64, name Name) (strin
 // run then requests the cancel of its pull request's older unfinished runs (KTD17). A manual run
 // also writes its run.queue audit row. Last, the status of the run's commit is recomputed (KTD15).
 // ErrConflict: p's trigger event already made a run of the pipeline on that branch; tx is then
-// aborted.
+// aborted. store.ErrPluginTaskGone: a plugin task version p pins was deleted after the compile.
 func Create(ctx context.Context, tx pgx.Tx, p *Prepared) (store.Run, error) {
 	id := p.Pipeline.ID
 	number, err := nextBuildNumber(ctx, tx, id, p.name)
 	if err != nil {
+		return store.Run{}, err
+	}
+	if err := store.LockPluginTasks(ctx, tx, pluginPins(p.Plan)); err != nil {
 		return store.Run{}, err
 	}
 	r := store.NewRun{PipelineID: id, BuildNumber: number, Name: displayName(number, p.subject), Reason: p.Reason,
@@ -389,6 +393,34 @@ func Create(ctx context.Context, tx pgx.Tx, p *Prepared) (store.Run, error) {
 		}
 	}
 	return run, recompute(ctx, tx, p.publicURL, run)
+}
+
+// pluginPins returns each plugin task version the task steps of p pin, in its jobs and deployment
+// hooks, once; nil for a nil p.
+func pluginPins(p *plan.Plan) []store.PluginTaskPin {
+	if p == nil {
+		return nil
+	}
+	var out []store.PluginTaskPin
+	add := func(steps []*plan.Step) {
+		for _, s := range steps {
+			pin := store.PluginTaskPin{ID: s.TaskID, Name: s.Task, Version: s.Version}
+			if s.TaskID != "" && !slices.Contains(out, pin) {
+				out = append(out, pin)
+			}
+		}
+	}
+	for _, st := range p.Stages {
+		for _, j := range st.Jobs {
+			add(j.Steps)
+			if d := j.Deployment; d != nil {
+				for _, h := range d.Hooks {
+					add(h.Steps)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // cancelPullRuns requests the cancel of pipeline's unfinished runs of pull request number, those

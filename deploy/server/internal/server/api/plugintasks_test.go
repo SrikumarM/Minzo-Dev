@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -19,6 +20,12 @@ import (
 // pluginBundle is the example plugin's bundle zip at version, as POST /api/tasks/import takes it.
 func pluginBundle(t *testing.T, version string) form {
 	t.Helper()
+	return pluginBundleEdit(t, version, "", "")
+}
+
+// pluginBundleEdit is pluginBundle with old replaced by new in task.yaml.
+func pluginBundleEdit(t *testing.T, version, old, new string) form {
+	t.Helper()
 	data, err := tasks.ZipFolder("../../../examples/plugins/webhook-notify")
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +38,9 @@ func pluginBundle(t *testing.T, version string) form {
 		body, _ := io.ReadAll(r)
 		if f.Name == "task.yaml" {
 			body = bytes.Replace(body, []byte("version: 1.0.0"), []byte("version: "+version), 1)
+			if old != "" {
+				body = bytes.Replace(body, []byte(old), []byte(new), 1)
+			}
 		}
 		w, _ := zw.Create(f.Name)
 		w.Write(body)
@@ -112,6 +122,103 @@ func TestImportTask(t *testing.T) {
 	if got := e.do(req{method: "GET", path: path, bearer: e.token(admin)}); got.Code != http.StatusUnauthorized {
 		t.Errorf("a user token on the agent route: %d", got.Code)
 	}
+}
+
+// TestDeleteTask covers DELETE /api/tasks/{id}/versions/{version} and DELETE /api/tasks/{id}: the
+// permission of their own, a browser session only, a built-in task refused, a run that has not
+// finished holding its version, the next version of the major listed after a delete, the name
+// freed by deleting every version, and the same version imported again with other content.
+func TestDeleteTask(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	e.s.opts.Tasks, e.s.opts.Objects = catalog(t), objectstest.S3(t)
+	admin := e.user("del.admin", global("admin"))
+	e.role("importer", map[string]string{"tasks.view": "all", "tasks.import": "all"})
+	importer := e.user("del.importer", global("importer"))
+	as := func(u store.User, method, path string, body any) resp {
+		return e.do(req{method: method, path: path, cookie: e.session(u), csrf: true, body: body})
+	}
+	for _, v := range []string{"1.0.0", "1.2.0", "2.0.0"} {
+		as(admin, "POST", "/api/tasks/import", pluginBundle(t, v)).want(http.StatusCreated)
+	}
+	const id = "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11"
+	one, all := "/api/tasks/"+id+"/versions/1.2.0", "/api/tasks/"+id
+	listed := func() []string {
+		var out []string
+		for _, it := range e.do(req{method: "GET", path: "/api/tasks", cookie: e.session(admin)}).want(http.StatusOK).json()["items"].([]any) {
+			if m := it.(map[string]any); m["plugin"] == true {
+				out = append(out, fmt.Sprint(m["id"], " ", m["version"], " ", m["versions"]))
+			}
+		}
+		return out
+	}
+	if got := strings.Join(listed(), ", "); got != id+" 1.2.0 [1.2.0 1.0.0], "+id+" 2.0.0 [2.0.0]" {
+		t.Errorf("listed %s", got)
+	}
+
+	if got := as(importer, "DELETE", one, nil); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "tasks.delete") {
+		t.Errorf("without tasks.delete: %d %s", got.Code, got.Body.String())
+	}
+	if got := e.do(req{method: "DELETE", path: one, bearer: e.token(admin)}); got.Code != http.StatusForbidden || got.code() != "session_only" {
+		t.Errorf("with an API token: %d %s", got.Code, got.Body.String())
+	}
+	builtIn := e.s.opts.Tasks.List()[0].Name
+	if got := as(admin, "DELETE", "/api/tasks/"+builtIn, nil); got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "built-in") {
+		t.Errorf("a built-in task: %d %s", got.Code, got.Body.String())
+	}
+	for _, p := range []string{"/api/tasks/" + id + "/versions/1.5.0", "/api/tasks/" + id + "/versions/x", "/api/tasks/00000000-0000-4000-8000-000000000000"} {
+		if got := as(admin, "DELETE", p, nil); got.Code != http.StatusNotFound {
+			t.Errorf("DELETE %s: %d", p, got.Code)
+		}
+	}
+
+	// A run that has not finished and pins 1.2.0 holds it, and the whole task.
+	app, err := store.PipelineByName(ctx, e.pool, "platform", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := createRun(t, e.pool, app.ID, nil, true)
+	e.pool.Exec(ctx, "UPDATE runs SET plan = $2 WHERE id = $1", run.ID, map[string]any{"stages": []any{map[string]any{"jobs": []any{
+		map[string]any{"steps": []any{map[string]any{"task": "WebhookNotify", "version": "1.2.0", "taskId": id}}}}}}})
+	for _, p := range []string{one, all} {
+		if got := as(admin, "DELETE", p, nil); got.Code != http.StatusConflict || got.code() != "in_use" || !strings.Contains(got.message(), fmt.Sprintf("run #%d of pipeline app", run.Number)) {
+			t.Errorf("DELETE %s while a run pins 1.2.0: %d %s", p, got.Code, got.Body.String())
+		}
+	}
+	e.pool.Exec(ctx, "UPDATE runs SET status = 'completed', result = 'Canceled', finished_at = now() WHERE id = $1", run.ID)
+
+	as(admin, "DELETE", one, nil).want(http.StatusNoContent)
+	if got := strings.Join(listed(), ", "); got != id+" 1.0.0 [1.0.0], "+id+" 2.0.0 [2.0.0]" {
+		t.Errorf("after deleting 1.2.0, listed %s; want 1.0.0 to run for @1", got)
+	}
+	if a := e.audits("task.delete"); len(a) != 1 || a[0].Data["name"] != "WebhookNotify" || fmt.Sprint(a[0].Data["versions"]) != "[1.2.0]" {
+		t.Errorf("audit %+v", a)
+	}
+	// The same version again, with other content: a new sha256, which the job message pins.
+	if got := as(admin, "POST", "/api/tasks/import", pluginBundleEdit(t, "1.2.0", "Webhook notify", "Webhook notice")); got.Code != http.StatusCreated || got.json()["friendlyName"] != "Webhook notice" {
+		t.Errorf("import 1.2.0 again: %d %s", got.Code, got.Body.String())
+	}
+	var sums []string
+	for _, a := range e.audits("task.import") {
+		if a.Data["version"] == "1.2.0" {
+			sums = append(sums, fmt.Sprint(a.Data["sha256"]))
+		}
+	}
+	if len(sums) != 2 || sums[0] == sums[1] {
+		t.Errorf("sha256 of the two imports of 1.2.0: %v, want two that differ", sums)
+	}
+
+	as(admin, "DELETE", all, nil).want(http.StatusNoContent)
+	if got := listed(); len(got) != 0 {
+		t.Errorf("after deleting every version, listed %v", got)
+	}
+	if n := e.count("SELECT count(*) FROM plugin_task_names"); n != 0 {
+		t.Errorf("%d names left", n)
+	}
+	if n := e.count("SELECT count(*) FROM object_deletions WHERE object_key LIKE 'tasks/%' AND due_at <= now()"); n != 4 {
+		t.Errorf("%d bundles queued for the sweep, want 4", n)
+	}
+	as(admin, "DELETE", all, nil).want(http.StatusNotFound)
+	as(admin, "POST", "/api/tasks/import", pluginBundle(t, "1.0.0")).want(http.StatusCreated)
 }
 
 // TestImportTaskNoStore: a server whose object store cannot hold bundles answers 503 unavailable.

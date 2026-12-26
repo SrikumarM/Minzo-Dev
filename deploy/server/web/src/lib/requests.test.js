@@ -9,6 +9,7 @@ test('titleOf says what the request does, from its kind and its first event', ()
   assert.equal(titleOf(req('user.create', 'bob', ['user.create'], ['role.assign'])), 'Add user bob');
   assert.equal(titleOf(req('user.roles', 'bob', ['role.revoke'])), 'Change the roles of user bob');
   assert.equal(titleOf(req('project.delete', 'web', ['project.delete'])), 'Delete project web');
+  assert.equal(titleOf(req('task.delete', 'WebhookNotify', ['task.delete'])), 'Delete task WebhookNotify');
   assert.equal(titleOf(req('connection.save', 'git', ['connection.create'])), 'Add connection git');
   assert.equal(titleOf(req('connection.save', 'git', ['connection.update'])), 'Change connection git');
   assert.equal(titleOf(req('regtoken.delete', 'fleet', ['regtoken.revoke'])), 'Revoke registration token fleet');

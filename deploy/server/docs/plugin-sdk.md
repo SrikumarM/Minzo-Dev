@@ -305,7 +305,17 @@ The bundle rules:
 - A version is imported once. Importing the same id and version again is refused (`409 exists`; the CLI exits 1), whatever the content: a bundle never changes. Raise the version instead.
 - An id keeps its name: another id under a name taken in any case, or the same id under a new name, is refused.
 
-The task then appears on the Tasks screen of the web UI and in `GET /api/tasks`. An imported task cannot be removed yet (TD-218).
+The task then appears on the Tasks screen of the web UI and in `GET /api/tasks`.
+
+## Deleting a bundle
+
+A holder of `tasks.delete` deletes one imported version, or a task with every version, from the Tasks screen or with `DELETE /api/tasks/{id}/versions/{version}` and `DELETE /api/tasks/{id}` ([api/rest.md](api/rest.md#delete-apitasksidversionsversion)), from a signed-in browser session. There is no CLI command.
+
+- The server refuses (`409 in_use`) while a run that has not finished uses the version, and names that run. Wait for it or cancel it.
+- After a version goes, new compiles of `Name@major` pin the next highest version of that major. With none left, pipelines that use `Name@major` fail to compile.
+- A rerun of a finished run keeps its plan, so its jobs that run a deleted version fail. Delete only versions nothing needs again.
+- The bundle is deleted from the object store by the deletion sweep. The same version can then be imported again, also with other content: the job message pins the new sha256, and the agent downloads the bundle again instead of using its cached zip.
+- Deleting every version frees the name for any id.
 
 ## Agent cache
 

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Tasks screen under Agents (ADR 0029): the imported plugin tasks only, empty at first; importing
-// a bundle zip lists it, the Guide home no longer lists plugin tasks, and a caller without
-// tasks.view sees no Tasks item.
+// a bundle zip lists it, deleting one version brings the one before back, deleting every version
+// empties the list, the Guide home no longer lists plugin tasks, and a caller without tasks.view
+// sees no Tasks item.
 import { crc32 } from 'node:zlib';
 import { test, expect, as, shot } from '../setup.mjs';
 
@@ -124,6 +125,28 @@ test.describe('as admin', () => {
     await page.goto('/tasks');
     await expect(page).toHaveURL('/agents/tasks');
     await expect(row).toBeVisible();
+
+    // A newer version runs for WebhookNotify@1; deleting only it brings 1.0.0 back.
+    await page.getByRole('button', { name: 'Import task' }).click();
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'webhook-notify-1.1.0.zip', mimeType: 'application/zip', buffer: zip({ 'task.yaml': MANIFEST.replace('version: 1.0.0', 'version: 1.1.0'), 'index.js': SCRIPT }) });
+    await dialog.getByRole('button', { name: 'Import task' }).click();
+    await expect(row).toContainText('1.1.0');
+    await row.getByRole('button', { name: 'Delete WebhookNotify@1' }).click();
+    const del = page.getByRole('dialog', { name: 'Delete WebhookNotify@1?' });
+    await expect(del.getByRole('radio', { name: /^Only version 1\.1\.0/ })).toBeChecked();
+    await expect(del).toContainText('WebhookNotify@1 then runs version 1.0.0.');
+    await shot(page, 'tasks-delete');
+    await del.getByRole('button', { name: 'Delete version' }).click();
+    await expect(del).toHaveCount(0);
+    await expect(row.getByRole('cell', { name: '1.0.0', exact: true })).toBeVisible();
+
+    // Every version: the list is empty again.
+    await row.getByRole('button', { name: 'Delete WebhookNotify@1' }).click();
+    await expect(del).toContainText('WebhookNotify@1 is then gone');
+    await del.getByRole('radio', { name: /^Every version of WebhookNotify/ }).check();
+    await del.getByRole('button', { name: 'Delete every version' }).click();
+    await expect(del).toHaveCount(0);
+    await expect(page.getByText('No task is imported yet. Import a bundle zip with task.yaml at its root.')).toBeVisible();
   });
 });
 

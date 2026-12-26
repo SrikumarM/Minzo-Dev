@@ -18,6 +18,7 @@ import (
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/objects"
 	"minzo.dev/minzo/internal/server/objects/objectstest"
+	"minzo.dev/minzo/internal/server/plugins"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
 )
@@ -63,6 +64,21 @@ type fixtures struct {
 }
 
 func (f *fixtures) next() string { f.n++; return fmt.Sprint(f.n) }
+
+// pluginID is the id of the example plugin task (examples/plugins/webhook-notify).
+const pluginID = "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11"
+
+// pluginTask imports a fresh version of the example plugin task and returns it.
+func (f *fixtures) pluginTask() string {
+	if _, ok := f.e.s.opts.Objects.(objects.Bytes); !ok {
+		f.e.s.opts.Tasks, f.e.s.opts.Objects = catalog(f.e.t), objectstest.S3(f.e.t)
+	}
+	v := "7.0." + f.next()
+	if _, err := plugins.Import(ctx, f.e.pool, f.e.s.opts.Objects, f.e.s.opts.Tasks, []byte(pluginBundle(f.e.t, v).data), 0); err != nil {
+		f.e.t.Fatal(err)
+	}
+	return v
+}
 
 // emptyProject creates a project with nothing in it and returns its id.
 func (f *fixtures) emptyProject() int64 {
@@ -369,6 +385,13 @@ func matrixRows() []matrixRow {
 				f.e.s.opts.Tasks, f.e.s.opts.Objects = catalog(f.e.t), objectstest.S3(f.e.t)
 			}
 			return "/api/tasks/import", pluginBundle(f.e.t, "1.0."+f.next())
+		}},
+		{"DELETE", "/api/tasks/{id}/versions/{version}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/tasks/" + pluginID + "/versions/" + f.pluginTask(), nil
+		}},
+		{"DELETE", "/api/tasks/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			f.pluginTask()
+			return "/api/tasks/" + pluginID, nil
 		}},
 		{"PATCH", "/api/agents/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			id, _ := f.agent()

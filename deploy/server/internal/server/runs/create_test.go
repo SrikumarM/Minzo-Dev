@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/server/compiler"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/gitprovider/gittest"
@@ -554,5 +556,39 @@ func TestPlanNamesInAnyCase(t *testing.T) {
 	_, p = f.create(Request{Pipeline: app, Reason: "Manual", SHA: head})
 	if p.Plan != nil || len(p.Diagnostics) != 1 || !strings.Contains(p.Diagnostics[0].Message, "environment 'Missing' does not exist") {
 		t.Errorf("plan %v, diagnostics %v", p.Plan != nil, p.Diagnostics)
+	}
+}
+
+// TestCreateDeletedPluginTask: a plugin task version deleted between the compile and the insert
+// fails the creation, and no run is stored.
+func TestCreateDeletedPluginTask(t *testing.T) {
+	f := newFixture(t)
+	head := f.host.Repo(t, "team/app").Commit("main", "add", map[string]string{"pipeline.yml": minimal})
+	pl := f.pipeline(f.conn, "app", "team/app.git")
+	p, err := f.c.Prepare(ctx, Request{Pipeline: pl, Reason: "Manual", SHA: head})
+	if err != nil || p.Plan == nil {
+		t.Fatalf("prepare: %v, %v", p, err)
+	}
+	s := p.Plan.Stages[0].Jobs[0].Steps[0]
+	s.Task, s.Version, s.TaskID = "WebhookNotify", "1.2.0", "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11"
+	err = store.InTx(ctx, f.pool, func(tx pgx.Tx) error { _, err := Create(ctx, tx, p); return err })
+	if !errors.Is(err, store.ErrPluginTaskGone) || !strings.Contains(err.Error(), "version 1.2.0 of task WebhookNotify") || len(f.runsOf(pl.ID)) != 0 {
+		t.Fatalf("create: %v; runs %s", err, summary(f.runsOf(pl.ID)))
+	}
+}
+
+// TestPluginPins reads each plugin task version a plan pins once, from job steps and deployment
+// hooks, and skips built-in task steps.
+func TestPluginPins(t *testing.T) {
+	a := &plan.Step{Task: "WebhookNotify", Version: "1.2.0", TaskID: "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11"}
+	b := &plan.Step{Task: "Other", Version: "2.0.0", TaskID: "11111111-8c0e-4b8a-9d38-5b8f0d1c2e11"}
+	p := &plan.Plan{Stages: []*plan.Stage{{Jobs: []*plan.Job{
+		{Steps: []*plan.Step{a, {Task: "Bash", Major: 3}, a}},
+		{Deployment: &plan.Deployment{Hooks: map[string]*plan.Hook{"deploy": {Steps: []*plan.Step{b, a}}}}},
+	}}}}
+	got := pluginPins(p)
+	want := []store.PluginTaskPin{{ID: a.TaskID, Name: "WebhookNotify", Version: "1.2.0"}, {ID: b.TaskID, Name: "Other", Version: "2.0.0"}}
+	if !slices.Equal(got, want) || pluginPins(nil) != nil {
+		t.Errorf("pins %v, want %v", got, want)
 	}
 }

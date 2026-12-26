@@ -140,6 +140,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `audit.verify` | Audit log | Verify the audit chain | Global | yes | All | All | All |  | All | All |
 | `tasks.view` | Tasks | View installed tasks | Global |  | All | All | All | All | All | All |
 | `tasks.import` | Tasks | Import task bundles | Global |  | All |  |  |  |  |  |
+| `tasks.delete` | Tasks | Delete imported tasks and their versions | Global |  | All |  |  |  |  |  |
 | `retention.view` | Retention | View retention policies, storage usage and the dry run | Project |  | All | All | All |  | All | All |
 | `retention.edit` | Retention | Change a project or pipeline retention policy | Project |  | All |  |  |  |  |  |
 | `retentiondefaults.view` | Retention defaults | View the global default retention policy | Global |  | All |  |  |  |  |  |
@@ -162,7 +163,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 Notes:
 
 - `dashboard.view` and `projects.view` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, and the sidebar's project list needs only a signed-in user.
-- `tasks.import` guards `POST /api/tasks/import` and the **Import task** button of the Tasks screen (`/agents/tasks`, which `tasks.view` shows), since plugin tasks were built after v1 (2026-10-29, ADR 0029). `minzo-server task import` runs on the server host and needs no role.
+- `tasks.import` guards `POST /api/tasks/import` and the **Import task** button of the Tasks screen (`/agents/tasks`, which `tasks.view` shows), since plugin tasks were built after v1 (2026-10-29, ADR 0029). `minzo-server task import` runs on the server host and needs no role. `tasks.delete` (since 2026-12-26, migration 0087) guards the two delete routes of a plugin task and the **Delete** button of each Tasks row; both routes are session only, and the migration grants it to every role that held `tasks.import`.
 - A Developer or User cannot approve a production release, even for pipelines they own. They can rerun the deploy stage of an earlier run (`runs.rerun`), but the environment's checks run again, so an approver still decides.
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
 - Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
@@ -236,7 +237,7 @@ Environments belong to a project, so their routes are judged in the environment'
   1. authentication: no valid session or token gives `401 unauthorized`. The user read also returns the role version, and a replica whose cached roles are older reloads them before judging the request
   2. the CSRF header, for a mutation authenticated by the session cookie ([CSRF header](#csrf-header))
   3. the one-time password: until the user replaces it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required`. This holds for sessions, not for API tokens. A session that began with single sign-on may set the password without the current one, and is no longer asked once the one-time password has expired
-  4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating or deleting a user, resetting a password, setting up, resetting or turning off two-step sign-in (your own or another user's), editing or rotating a registration token, uploading or deleting an agent version and choosing the default one, and logout. A stolen token therefore cannot mint a lasting credential
+  4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating or deleting a user, resetting a password, setting up, resetting or turning off two-step sign-in (your own or another user's), editing or rotating a registration token, uploading or deleting an agent version and choosing the default one, deleting an imported task or one of its versions, and logout. A stolen token therefore cannot mint a lasting credential
   5. `rbac.Require`: a missing permission gives `403 forbidden` naming it. A grant at Own scope passes this gate; the handler applies ownership
 
   A database error at any gate gives `500 internal`, never a pass.
@@ -298,6 +299,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/agent-versions/{name}`, `DELETE /api/agent-versions/{version}`, `DELETE /api/agent-versions/{version}/{name}`, `PUT /api/agent-versions/default` | `binaries.manage`; session only, so an API token cannot publish a binary the fleet will run (ADR 0058) |
 | `GET /api/tasks` | `tasks.view` |
 | `POST /api/tasks/import` | `tasks.import` |
+| `DELETE /api/tasks/{id}/versions/{version}`, `DELETE /api/tasks/{id}` | `tasks.delete`; session only |
 | `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |
 | `GET /api/environments…` | `environments.view`, in the environment's project |
 | `POST /api/environments` | `environments.create` |

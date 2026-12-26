@@ -251,6 +251,9 @@ func (s *Server) queueRun(c *call) error {
 	if errors.Is(err, store.ErrPipelineDisabled) {
 		return pipelineDisabled(p.Name)
 	}
+	if errors.Is(err, store.ErrPluginTaskGone) {
+		return refused(http.StatusConflict, "task_deleted", "%v", err)
+	}
 	if err != nil {
 		return err
 	}

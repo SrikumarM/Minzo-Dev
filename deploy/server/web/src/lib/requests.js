@@ -36,6 +36,7 @@ const GROUPS = [
       'pool.delete': 'Delete a pool',
       'agent.delete': 'Delete an agent',
       'agentversion.delete': 'Delete an agent version',
+      'task.delete': 'Delete an imported task or one of its versions',
       'regtoken.delete': 'Revoke or delete a registration token',
       'connection.delete': 'Delete a connection',
       'variablegroup.delete': 'Delete a variable group',

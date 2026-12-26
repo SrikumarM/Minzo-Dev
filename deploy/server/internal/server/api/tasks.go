@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/objects"
 	"minzo.dev/minzo/internal/server/plugins"
 	"minzo.dev/minzo/internal/server/store"
@@ -17,10 +18,11 @@ import (
 )
 
 // taskJSON is a task as GET /api/tasks lists it (R40, KTD15). Its inputs are in the Guide
-// (plan R53). A plugin task (ADR 0029) also has plugin, its version and what its task.yaml says
-// of it.
+// (plan R53). A plugin task (ADR 0029) also has its id, plugin, its version, every imported version
+// of its major (highest first) and what its task.yaml says of it.
 type taskJSON struct {
 	Name         string            `json:"name"`
+	ID           string            `json:"id,omitempty"`
 	Versions     []string          `json:"versions"`
 	BuiltIn      bool              `json:"builtIn"`
 	Plugin       bool              `json:"plugin,omitempty"`
@@ -43,12 +45,16 @@ func (s *Server) listTasks(c *call) error {
 	if err != nil {
 		return err
 	}
+	all, err := store.PluginTaskVersions(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
 	for _, row := range ps {
 		p, err := tasks.DecodePlugin(row.Manifest)
 		if err != nil {
 			return err
 		}
-		items = append(items, taskJSON{Name: row.Name, Versions: []string{row.Version}, Plugin: true, Version: row.Version,
+		items = append(items, taskJSON{Name: row.Name, ID: row.ID, Versions: all[row.ID+"@"+strconv.Itoa(row.Major)], Plugin: true, Version: row.Version,
 			FriendlyName: p.FriendlyName, Description: p.Description, Category: p.Category, Inputs: p.Task("").InputViews()})
 	}
 	writeJSON(c.w, http.StatusOK, list{Items: items})
@@ -84,8 +90,60 @@ func (s *Server) importTask(c *call) error {
 	case err != nil:
 		return err
 	}
-	writeJSON(c.w, http.StatusCreated, taskJSON{Name: p.Name, Versions: []string{p.Version}, Plugin: true, Version: p.Version,
+	writeJSON(c.w, http.StatusCreated, taskJSON{Name: p.Name, ID: p.ID, Versions: []string{p.Version}, Plugin: true, Version: p.Version,
 		FriendlyName: p.FriendlyName, Description: p.Description, Category: p.Category})
+	return nil
+}
+
+// deleteTaskVersion deletes one imported version of a plugin task; the next highest version of its
+// major then runs for <name>@<major>.
+func (s *Server) deleteTaskVersion(c *call) error {
+	version := c.r.PathValue("version")
+	if _, _, _, ok := tasks.SemVer(version); !ok {
+		return notFound("task version")
+	}
+	return s.deletePluginTask(c, version)
+}
+
+// deleteTask deletes every imported version of a plugin task and its name, which can then be
+// imported again under any id.
+func (s *Server) deleteTask(c *call) error { return s.deletePluginTask(c, "") }
+
+// deletePluginTask deletes version of the plugin task in the path, or every version when it is "".
+// The rows go in one transaction with the audit row, and the bundles are queued for the deletion
+// sweep in it, so a trial or a request that waits for approval removes nothing (ADR 0071).
+func (s *Server) deletePluginTask(c *call, version string) error {
+	id := strings.ToLower(c.r.PathValue("id"))
+	if !tasks.ValidPluginID(id) {
+		if s.opts.Tasks != nil && s.opts.Tasks.HasName(c.r.PathValue("id")) {
+			return badRequest("%s is a built-in task, which ships with the server and cannot be deleted", c.r.PathValue("id"))
+		}
+		return notFound("task")
+	}
+	var use store.PluginTaskUse
+	err := s.tx(c, func(tx pgx.Tx) error {
+		gone, u, err := store.DeletePluginTasks(c.ctx(), tx, id, version)
+		if use = u; err != nil {
+			return err
+		}
+		versions, sums := make([]string, len(gone)), make([]string, len(gone))
+		for i, p := range gone {
+			versions[i], sums[i] = p.Version, p.SHA256
+		}
+		return c.audit(tx, "task.delete", "task", id, map[string]any{"name": gone[0].Name, "versions": versions, "sha256": sums, "all": version == ""})
+	})
+	switch {
+	case errors.Is(err, store.ErrNotFound) && version != "":
+		return notFound("task version")
+	case errors.Is(err, store.ErrNotFound):
+		return notFound("task")
+	case errors.Is(err, store.ErrConflict):
+		return refused(http.StatusConflict, "in_use", "version %s is in use by run #%d of pipeline %s in project %s, which has not finished; "+
+			"wait for it to finish or cancel it, then delete again", use.Version, use.Number, use.Pipeline, use.Project)
+	case err != nil:
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 

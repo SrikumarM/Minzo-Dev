@@ -542,7 +542,7 @@ func TestMigrateAttempts(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != version+18 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076 and 0082 each bump it
+	if after != version+19 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076, 0082 and 0087 each bump it
 		t.Errorf("rbac_state version %d, was %d", after, version)
 	}
 }
@@ -648,7 +648,7 @@ func TestMigrateTokensMerge(t *testing.T) {
 	var audits int
 	pool.QueryRow(ctx, `SELECT (SELECT version FROM rbac_state),
 		(SELECT count(*) FROM audit_log WHERE action = 'robot.create' AND target_type = 'robot')`).Scan(&after, &audits)
-	if after != version+11 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076 and 0082 each bump it
+	if after != version+12 || audits != 1 { // 0035, 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076, 0082 and 0087 each bump it
 		t.Errorf("rbac_state version %d, was %d; %d robot.create rows kept", after, version, audits)
 	}
 }
@@ -676,7 +676,32 @@ func TestMigrateAgentVersionsGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+10 { // 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076 and 0082 each bump it
+	if after != before+11 { // 0037, 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076, 0082 and 0087 each bump it
+		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
+	}
+}
+
+// TestMigrateTasksDeleteGrant covers migration 0087: tasks.delete goes to every role that holds
+// tasks.import, at the same scope, so whoever could import a bundle can take a bad one back.
+func TestMigrateTasksDeleteGrant(t *testing.T) {
+	pool, _ := migratedBefore(t, "0087")
+	if _, err := pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('importer', 'Importer'), ('reader', 'Reader');
+		INSERT INTO role_grants VALUES ('importer', 'tasks.import', 'all'), ('reader', 'tasks.view', 'all')`); err != nil {
+		t.Fatal(err)
+	}
+	var before int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&before)
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, "SELECT role_id || ' ' || scope FROM role_grants WHERE permission = 'tasks.delete' ORDER BY role_id")
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || strings.Join(got, ", ") != "importer all" {
+		t.Errorf("tasks.delete grants %q, %v; want only importer all", got, err)
+	}
+	var after int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
+	if after != before+1 {
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -705,7 +730,7 @@ func TestMigrateEnvironmentsEditGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+9 { // 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076 and 0082 each bump it
+	if after != before+10 { // 0041, 0055, 0057, 0059, 0061, 0062, 0071, 0076, 0082 and 0087 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -734,7 +759,7 @@ func TestMigrateEnvironmentsDeleteGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+5 { // 0061, 0062, 0071, 0076 and 0082 run after 0060
+	if after != before+6 { // 0061, 0062, 0071, 0076, 0082 and 0087 run after 0060
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -761,8 +786,8 @@ func TestMigrateDropRunsRedeploy(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+4 {
-		t.Errorf("rbac_state version %d, was %d; want a bump by 0062, 0071, 0076 and 0082", after, before)
+	if after != before+5 {
+		t.Errorf("rbac_state version %d, was %d; want a bump by 0062, 0071, 0076, 0082 and 0087", after, before)
 	}
 }
 

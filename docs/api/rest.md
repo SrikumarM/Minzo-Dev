@@ -95,7 +95,7 @@ Every error has the same body:
 | 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, a run change its state does not allow ([Runs](#runs)), a revoked registration token that is edited or rotated |
 | 409 | `folder_not_empty` | A folder delete while a pipeline or a child folder record is below the path |
 | 409 | `locked` | A change to the built-in `admin` role, which holds every permission |
-| 409 | `in_use` | A role that a user holds, an environment approval check names or a group mapping gives is deleted, or a role's `assignable` no longer allows a place where a user holds it or a group mapping gives it; the message names each use. Also an agent version that agents report or have requested ([DELETE /api/agent-versions/{version}](#delete-apiagent-versionsversion)), a registration token that registered an agent still on the server ([Registration tokens](#registration-tokens)), and a backup destination a job uses ([Backups](#backups)) |
+| 409 | `in_use` | A role that a user holds, an environment approval check names or a group mapping gives is deleted, or a role's `assignable` no longer allows a place where a user holds it or a group mapping gives it; the message names each use. Also an agent version that agents report or have requested ([DELETE /api/agent-versions/{version}](#delete-apiagent-versionsversion)), an imported task version that a run which has not finished uses ([DELETE /api/tasks/{id}/versions/{version}](#delete-apitasksidversionsversion)), a registration token that registered an agent still on the server ([Registration tokens](#registration-tokens)), and a backup destination a job uses ([Backups](#backups)) |
 | 409 | `exists` | An agent version already holds the uploaded file ([POST /api/agent-versions/{name}](#post-apiagent-versionsname)), or a task bundle's id and version are imported already ([POST /api/tasks/import](#post-apitasksimport)) |
 | 409 | `last_admin` | The change would leave no enabled user with a global Admin assignment |
 | 409 | `own_account` | A caller who is no global Admin deletes their own account, the installation's first account disables or deletes itself, or a caller resets or resyncs their own second factor through the `/api/users` routes |
@@ -113,6 +113,7 @@ Every error has the same body:
 | 409 | `requester_gone`, `requester_permission`, `request_outdated` | The last approval of a change whose requester is disabled, deleted or no longer allowed to make it, or that would no longer do what the request says ([Approval requests](#approval-requests)) |
 | 409 | `downstream_active`, `run_finishing` | A run, pipeline or project force delete while a run elsewhere still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid), [DELETE /api/projects/{id}](#delete-apiprojectsid)) |
 | 409 | `pipeline_disabled` | A queue on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
+| 409 | `task_deleted` | A queue whose pipeline uses a plugin task version that was deleted while the run was being created ([DELETE /api/tasks/{id}/versions/{version}](#delete-apitasksidversionsversion)); queue it again |
 | 409 | `not_restorable`, `master_key_mismatch`, `not_viewable` | A backup that cannot be restored, or an audit log backup that cannot be loaded ([Backups](#backups)) |
 | 409 | `name_taken`, `seeded` | A branding with a name in use, or the delete of a built-in one ([Organization](#organization)) |
 | 409 | `local_off` | A password reset or change for a user without a local password ([/api/users](#apiusers)) |
@@ -877,7 +878,7 @@ Response `201 Created`:
 
 `number` counts the pipeline's runs from 1. `buildNumber` comes from the root `name` and `name` is the display name: the build number and, unless `appendCommitMessageToRunName` is `false`, the first line of the commit message ([../yaml-reference.md](../yaml-reference.md#run-name-format)). `requestedBy` is the queuing user's display name, else their username. Audited as `run.queue`.
 
-Errors: `404 not_found` (no such pipeline in project `{p}`), `409 pipeline_disabled` (the pipeline is [disabled](#post-apiprojectsppipelinesiddisable)), `422 unprocessable` (a tag or SHA as `branch`; with `diagnostics`: a compile error, a branch the repository does not have, a missing pipeline file, an unknown parameter or a value not in `values`), `502 bad_gateway` (the fetch from the git host failed: the host is unreachable or refused the connection's token). No run is created on an error.
+Errors: `404 not_found` (no such pipeline in project `{p}`), `409 pipeline_disabled` (the pipeline is [disabled](#post-apiprojectsppipelinesiddisable)), `409 task_deleted` (a plugin task version the pipeline uses was deleted between the compile and the insert of the run; queue it again), `422 unprocessable` (a tag or SHA as `branch`; with `diagnostics`: a compile error, a branch the repository does not have, a missing pipeline file, an unknown parameter or a value not in `values`), `502 bad_gateway` (the fetch from the git host failed: the host is unreachable or refused the connection's token). No run is created on an error.
 
 ### GET /api/projects/{p}/pipelines/{id}/parameters
 
@@ -2539,6 +2540,7 @@ Some changes wait until other people approve them ([ADR 0071](../adr/0071-approv
 | `run.delete` | `DELETE /api/runs/{id}` | no |
 | `agent.delete` | `DELETE /api/agents/{id}` | no |
 | `agentversion.delete` | `DELETE /api/agent-versions/{version}`, `DELETE /api/agent-versions/{version}/{name}` | no |
+| `task.delete` | `DELETE /api/tasks/{id}/versions/{version}`, `DELETE /api/tasks/{id}` | no |
 | `regtoken.delete` | `POST /api/regtokens/{id}/revoke`, `DELETE /api/regtokens/{id}` | no |
 | `connection.delete` | `DELETE /api/connections/{id}` | no |
 | `variablegroup.delete` | `DELETE /api/variable-groups/{id}` | no |
@@ -2938,7 +2940,7 @@ Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler 
     {"name": "PythonRun", "versions": ["1.0.0"], "builtIn": true,
      "inputs": [{"name": "script", "type": "multiLine", "required": true},
                 {"name": "pythonInterpreter", "type": "string", "default": "python"}]},
-    {"name": "WebhookNotify", "versions": ["1.2.0"], "builtIn": false, "plugin": true, "version": "1.2.0",
+    {"name": "WebhookNotify", "id": "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11", "versions": ["1.2.0", "1.0.0"], "builtIn": false, "plugin": true, "version": "1.2.0",
      "friendlyName": "Webhook notify", "description": "Post a JSON message to an incoming-webhook URL held in a generic connection.", "category": "Utility",
      "inputs": [{"name": "connection", "type": "connection", "required": true},
                 {"name": "method", "type": "pickList", "default": "POST", "options": ["POST", "PUT"]}]}
@@ -2950,7 +2952,8 @@ Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler 
 | Field | Meaning |
 |---|---|
 | `name` | The task name, used as `<name>@<major>` in YAML |
-| `versions` | The versions of the task. One per item |
+| `id` | A plugin task's id from its `task.yaml`, which the delete routes take; absent on a built-in task |
+| `versions` | The versions of the task: one for a built-in task; for a plugin task every imported version of the item's major, highest first, so the second one is what runs after the first is deleted |
 | `builtIn` | `true` for a task that ships with the server, `false` for a plugin task |
 | `plugin` | `true` for an imported plugin task; absent otherwise |
 | `version`, `friendlyName`, `description`, `category` | A plugin task's version and what its `task.yaml` says of it; absent on a built-in task |
@@ -2958,7 +2961,7 @@ Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler 
 
 The fuller input docs stay on a built-in task's page in the [Guide](#guide); a plugin task still has no Guide page (TD-220).
 
-Items have no `id`: a plugin task is named by its name, as in YAML, and an import is never undone (TD-218).
+A built-in task has no `id`: it is named by its name, as in YAML, and cannot be deleted.
 
 #### POST /api/tasks/import
 
@@ -2981,11 +2984,35 @@ Returns `201` with the task as [GET /api/tasks](#get-apitasks) lists it:
 | `400 bad_request` | Another `Content-Type`, or the body broke off |
 | `413 too_large` | The body is over 100 MiB |
 | `422 unprocessable` | The bundle breaks a rule: not a zip, over 500 MiB unzipped or 5,000 entries, an entry name that is not a plain relative path, a link, names that differ only in case, or a `task.yaml` that is missing or invalid. The message names the rule |
-| `409 exists` | That id and version are imported already. A bundle never changes; raise its version |
+| `409 exists` | That id and version are imported already. A bundle never changes; raise its version, or delete the version first ([DELETE /api/tasks/{id}/versions/{version}](#delete-apitasksidversionsversion)) |
 | `409 conflict` | Another task id has this name in any case, or this id was imported under another name |
 | `503 unavailable` | The server's object store cannot hold task bundles |
 
 The server holds the whole body in memory while it checks it (TD-217). The import is audited as `task.import`, with the task id, name, version, sha256 and size.
+
+#### DELETE /api/tasks/{id}/versions/{version}
+
+Permission: `tasks.delete`, global role (Admin, and every role that held `tasks.import` when migration 0087 ran), **session only** (since 2026-12-26). Deletes one imported version of the plugin task with id `{id}`. New compiles of `<name>@<major>` then pin the next highest imported version of that major, `versions[1]` in [GET /api/tasks](#get-apitasks); with none left, `<name>@<major>` no longer compiles. Deleting the last version of the task frees its name too. The bundle is queued for deletion from the object store in the same transaction, and the version can be imported again afterwards, also with other content: the job message pins the new sha256, and an agent that cached the old zip under the same version finds that it no longer matches and downloads it again.
+
+```bash
+curl -X DELETE -H "X-Requested-With: minzo" -b "$COOKIE" \
+  https://ci.example.com/api/tasks/7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11/versions/1.2.0
+```
+
+| Answer | When |
+|---|---|
+| `204` | Deleted |
+| `202` | The delete waits for approval: kind `task.delete` ([Approval requests](#approval-requests)) |
+| `400 bad_request` | `{id}` is the name of a built-in task, which ships with the server and cannot be deleted |
+| `403 forbidden` | Without `tasks.delete`, or with an API token (`session_only`) |
+| `404 not_found` | No imported task has this id, or it has no such version |
+| `409 in_use` | A run that has not finished uses the version: the run itself (queued or running, its plan pins the version) or one of its jobs that is queued or running. The message names the run, its pipeline and project; wait for it or cancel it |
+
+A rerun of a finished run that used a deleted version fails the jobs that run the task, because the bundle is gone. Audited as `task.delete`, with the task id, name, deleted `versions` and their `sha256`, and `all: false`.
+
+#### DELETE /api/tasks/{id}
+
+Permission: `tasks.delete`, global role, **session only** (since 2026-12-26). Deletes every imported version of the plugin task, of every major, and its name, so the name can be imported again, also under another id. The same rules and answers as [DELETE /api/tasks/{id}/versions/{version}](#delete-apitasksidversionsversion) apply: `409 in_use` while any version is used by a run that has not finished. Audited as `task.delete`, with `all: true`.
 
 ### /api/users
 
@@ -3775,7 +3802,7 @@ An action tool (`queue_run`, `cancel_run`, `rerun_stage`) writes an `mcp.tool` a
 ## Open items
 
 - `{p}` is the project name.
-- Settled after v1 (2026-10-29), with plugin tasks: `POST /api/tasks/import` takes the bundle zip as its body, and `GET /api/tasks` lists plugin tasks with `plugin`, `version`, `friendlyName`, `description` and `category` (ADR 0029).
+- Settled after v1 (2026-10-29), with plugin tasks: `POST /api/tasks/import` takes the bundle zip as its body, and `GET /api/tasks` lists plugin tasks with `plugin`, `version`, `friendlyName`, `description` and `category` (ADR 0029). Since 2026-12-26 a plugin item also has `id` and every version of its major in `versions`, and the two delete routes take an import back (resolves TD-218).
 - **TBD:** the identifier `ms-git-repos` itself (O2).
 - **TBD:** editing a pipeline's `statusName` and pipeline-settings variables after creation (TD-79). `PATCH /api/projects/{p}/pipelines/{id}` changes the `folder`, and `PATCH /api/projects/{p}/pipelines/{id}/settings` the name, YAML path and default branch.
 - Settled in M14b: permissions are catalogue ids, granted at All or Own, and `GET /api/permissions` lists them; `GET /api/me` carries `effective`; roles are created, edited and deleted through `/api/roles`, with the `locked`, `in_use` and `escalation` refusals and no clone route; user disable and enable have their own routes, and `PATCH /api/users/{id}` refuses `disabled`; `/api/regtokens` holds registration tokens, and the separate autoscaler kind it once kept apart merged into it in M1 (ADR 0056); create checks that each pool and environment exists; the audit chain routes and their shared body; the Guide routes and block trees; pipeline `folder`, the folder move and the Stages, Branches and Analytics routes; a create naming a connection the caller cannot see answers `404` instead of `422`; run `sourceMessage` (TD-77), the runs list stage strip (part of TD-76), artifact `stage`, and stage and job times and `dependsOn` in the timeline; the approval `runId` and `decidable` filters (part of TD-81); `GET /api/environments?project=` with `lastDeployment`, and `GET /api/environments/{id}/deployments` (TD-82); checks validation stays `422` for an unknown `approverRoles` role, not the `400` the plan's R30 named.

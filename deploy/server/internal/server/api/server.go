@@ -313,6 +313,8 @@ func (s *Server) table() []route {
 		critical("agentversion.delete", sessionOnly(r("DELETE", "/api/agent-versions/{version}/{name}", rbac.BinariesManage, s.deleteAgentVersionFile))),
 		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
 		r("POST", "/api/tasks/import", rbac.TasksImport, s.importTask),
+		critical("task.delete", sessionOnly(r("DELETE", "/api/tasks/{id}/versions/{version}", rbac.TasksDelete, s.deleteTaskVersion))),
+		critical("task.delete", sessionOnly(r("DELETE", "/api/tasks/{id}", rbac.TasksDelete, s.deleteTask))),
 		critical("agent.save", r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent)),
 		r("GET", "/api/agents/{id}/jobs", rbac.AgentsView, s.agentJobs),
 		r("GET", "/api/pools/{id}/jobs", rbac.AgentsView, s.poolJobs),
