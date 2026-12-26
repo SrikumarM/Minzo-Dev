@@ -209,7 +209,7 @@ func TestFetchBranchTreeReadsOnlyWhatItNeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Folders arrive; file contents do not.
-	missing, err := m.ms.runEnv(ctx, m.Path, "", []string{"GIT_NO_LAZY_FETCH=1"}, nil, "rev-list", "--objects", "--missing=print", "refs/heads/main")
+	missing, err := m.ms.runEnv(ctx, m.Path, Remote{}, []string{"GIT_NO_LAZY_FETCH=1"}, nil, "rev-list", "--objects", "--missing=print", "refs/heads/main")
 	if err != nil || strings.Count("\n"+string(missing), "\n?") != 2 {
 		t.Errorf("missing objects after the tree fetch = %q, %v; want both files", missing, err)
 	}
@@ -220,7 +220,7 @@ func TestFetchBranchTreeReadsOnlyWhatItNeeds(t *testing.T) {
 	if body, err := m.ReadFile(ctx, sha, "ci/a.yml"); err != nil || string(body) != "a: 1\n" {
 		t.Fatalf("ReadFile = %q, %v", body, err)
 	}
-	if missing, _ := m.ms.runEnv(ctx, m.Path, "", []string{"GIT_NO_LAZY_FETCH=1"}, nil, "rev-list", "--objects", "--missing=print", "refs/heads/main"); strings.Count("\n"+string(missing), "\n?") != 1 {
+	if missing, _ := m.ms.runEnv(ctx, m.Path, Remote{}, []string{"GIT_NO_LAZY_FETCH=1"}, nil, "rev-list", "--objects", "--missing=print", "refs/heads/main"); strings.Count("\n"+string(missing), "\n?") != 1 {
 		t.Errorf("after one read %q; want only big.bin missing", missing)
 	}
 }

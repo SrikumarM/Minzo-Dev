@@ -239,7 +239,7 @@ func (m *Mirror) FetchBranch(ctx context.Context, branch string) error {
 	if err := m.create(ctx); err != nil {
 		return err
 	}
-	_, err := m.ms.run(ctx, m.Path, m.remote.header, nil, "fetch", "--quiet", "--depth=1", "--end-of-options", m.remote.URL, "+"+ref+":"+ref)
+	_, err := m.ms.run(ctx, m.Path, m.remote, nil, "fetch", "--quiet", "--depth=1", "--end-of-options", m.remote.URL, "+"+ref+":"+ref)
 	return err
 }
 
@@ -266,7 +266,7 @@ func (m *Mirror) FetchBranchTree(ctx context.Context, branch string) error {
 		}
 	}
 	m.lazy = true
-	_, err := m.ms.run(ctx, m.Path, m.remote.header, nil, "fetch", "--quiet", "--depth=1", "--filter=blob:none", "--end-of-options", "origin", "+"+ref+":"+ref)
+	_, err := m.ms.run(ctx, m.Path, m.remote, nil, "fetch", "--quiet", "--depth=1", "--filter=blob:none", "--end-of-options", "origin", "+"+ref+":"+ref)
 	return err
 }
 
@@ -276,7 +276,7 @@ func (m *Mirror) Heads(ctx context.Context) (def string, branches []string, err 
 	if err := os.MkdirAll(m.ms.Dir, 0o750); err != nil {
 		return "", nil, err
 	}
-	out, err := m.ms.run(ctx, "", m.remote.header, nil, "ls-remote", "--symref", "--end-of-options", m.remote.URL, "HEAD", "refs/heads/*")
+	out, err := m.ms.run(ctx, "", m.remote, nil, "ls-remote", "--symref", "--end-of-options", m.remote.URL, "HEAD", "refs/heads/*")
 	if err != nil {
 		return "", nil, err
 	}

@@ -61,6 +61,8 @@ Git sends the connection's credentials in an `Authorization` header set through 
 | `ms-git-repos` | `{"token"}` | Basic with an empty user name and the token |
 | `generic-git` | `{"token"}`, `{"username", "password"}`, or nothing for a public repository | Bearer `<token>`, Basic, or none |
 
+The header goes only to the connection's own scheme, host and port. The server's git follows no redirect and speaks only `https`, so a host that answers with a redirect, for example for a repository that was renamed or moved, fails with git's redirect error: put the new address in the connection URL or the repository path. Like the server's other outbound requests, git does not connect to a host that is or resolves to a loopback, link-local (such as the cloud metadata address `169.254.169.254`), multicast or unspecified address; private addresses such as `10.x` are allowed. Git connects to the addresses the server checked, not to a second lookup. With `HTTPS_PROXY` set, the proxy reaches the host and nothing is checked on the server.
+
 ## 2. Trigger modes
 
 Each connection has a `triggerMode` ([api/rest.md](api/rest.md#apiconnections)).

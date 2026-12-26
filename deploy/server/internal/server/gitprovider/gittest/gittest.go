@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"minzo.dev/minzo/internal/safedial"
 )
 
 // Server is a git host on a local TLS port.
@@ -52,6 +54,9 @@ func New(t testing.TB, auth string) *Server {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not on PATH; run the tests through scripts/dev.sh")
 	}
+	// The server listens on loopback, which the server's outbound guard refuses; a test of the guard
+	// turns it back on itself.
+	safedial.SetForTest(true)
 	s := &Server{Root: t.TempDir()}
 	backend := &cgi.Handler{
 		Path: filepath.Join(strings.TrimSpace(git(t, "", nil, "--exec-path")), "git-http-backend"),

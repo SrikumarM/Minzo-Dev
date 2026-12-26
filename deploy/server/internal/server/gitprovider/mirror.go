@@ -10,6 +10,10 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +25,7 @@ import (
 	"time"
 
 	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/safedial"
 )
 
 // Mirrors holds one replica's bare mirrors, one per repository, at Dir/<repositoryId>.git (KTD7).
@@ -132,7 +137,7 @@ func (m *Mirror) LsRemote(ctx context.Context, ref string) (map[string]string, e
 	if err := os.MkdirAll(m.ms.Dir, 0o750); err != nil {
 		return nil, err
 	}
-	out, err := m.ms.run(ctx, "", m.remote.header, nil, args...)
+	out, err := m.ms.run(ctx, "", m.remote, nil, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +337,7 @@ func (m *Mirror) CommitFiles(ctx context.Context, branch, base string, files map
 	index := filepath.Join(m.Path, "ci-edit-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".index")
 	defer os.Remove(index)
 	ix := func(stdin io.Reader, args ...string) ([]byte, error) {
-		return m.ms.runEnv(ctx, m.Path, "", []string{"GIT_INDEX_FILE=" + index}, stdin, args...)
+		return m.ms.runEnv(ctx, m.Path, Remote{}, []string{"GIT_INDEX_FILE=" + index}, stdin, args...)
 	}
 	if _, err := ix(nil, "read-tree", "--end-of-options", base); err != nil {
 		return "", err
@@ -349,12 +354,12 @@ func (m *Mirror) CommitFiles(ctx context.Context, branch, base string, files map
 	}
 	who := []string{"GIT_AUTHOR_NAME=" + author.Name, "GIT_AUTHOR_EMAIL=" + author.Email,
 		"GIT_COMMITTER_NAME=" + author.Name, "GIT_COMMITTER_EMAIL=" + author.Email}
-	out, err := m.ms.runEnv(ctx, m.Path, "", who, strings.NewReader(message), "commit-tree", strings.TrimSpace(string(tree)), "-p", base, "-F", "-")
+	out, err := m.ms.runEnv(ctx, m.Path, Remote{}, who, strings.NewReader(message), "commit-tree", strings.TrimSpace(string(tree)), "-p", base, "-F", "-")
 	if err != nil {
 		return "", err
 	}
 	commit := strings.TrimSpace(string(out))
-	if _, err := m.ms.run(ctx, m.Path, m.remote.header, nil, "push", "--quiet", "--end-of-options", m.remote.URL, commit+":"+ref); err != nil {
+	if _, err := m.ms.run(ctx, m.Path, m.remote, nil, "push", "--quiet", "--end-of-options", m.remote.URL, commit+":"+ref); err != nil {
 		if s := err.Error(); strings.Contains(s, "non-fast-forward") || strings.Contains(s, "fetch first") {
 			return "", ErrMoved
 		}
@@ -427,10 +432,10 @@ func (m *Mirror) create(ctx context.Context) error {
 	if err := os.MkdirAll(m.ms.Dir, 0o750); err != nil {
 		return err
 	}
-	if _, err := m.ms.run(ctx, "", "", nil, "init", "--quiet", "--bare", "--", tmp); err != nil {
+	if _, err := m.ms.run(ctx, "", Remote{}, nil, "init", "--quiet", "--bare", "--", tmp); err != nil {
 		return err
 	}
-	if _, err := m.ms.run(ctx, tmp, "", nil, "config", "gc.auto", "0"); err != nil {
+	if _, err := m.ms.run(ctx, tmp, Remote{}, nil, "config", "gc.auto", "0"); err != nil {
 		return err
 	}
 	return os.Rename(tmp, m.Path)
@@ -442,30 +447,31 @@ func (m *Mirror) fetch(ctx context.Context, prune bool, refspecs ...string) erro
 	if prune {
 		args = append(args, "--prune")
 	}
-	_, err := m.ms.run(ctx, m.Path, m.remote.header, nil, append(append(args, "--end-of-options", m.remote.URL), refspecs...)...)
+	_, err := m.ms.run(ctx, m.Path, m.remote, nil, append(append(args, "--end-of-options", m.remote.URL), refspecs...)...)
 	return err
 }
 
 // git runs a local git command in the mirror. It carries no credential, except in a partial clone,
 // where a read may fetch a missing file from the host.
 func (m *Mirror) git(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
-	header := ""
+	var r Remote
 	if m.lazy {
-		header = m.remote.header
+		r = m.remote
 	}
-	return m.ms.run(ctx, m.Path, header, stdin, args...)
+	return m.ms.run(ctx, m.Path, r, stdin, args...)
 }
 
-// run runs git in repository gitDir ("" for none) and returns its stdout. Credentials reach git
-// only through the environment (KTD6): header goes in as http.extraHeader through
-// GIT_CONFIG_COUNT, never in an argument or a URL, and no host configuration, credential helper
-// or prompt takes part. The error carries git's stderr without URL user info.
-func (ms *Mirrors) run(ctx context.Context, gitDir, header string, stdin io.Reader, args ...string) ([]byte, error) {
-	return ms.runEnv(ctx, gitDir, header, nil, stdin, args...)
+// run runs git in repository gitDir ("" for none) and returns its stdout. r is the remote the
+// command talks to, or Remote{} for a local command. Credentials reach git only through the
+// environment (KTD6): r's header goes in as an extraHeader through GIT_CONFIG_COUNT, never in an
+// argument or a URL, and no host configuration, credential helper or prompt takes part. The error
+// carries git's stderr without URL user info.
+func (ms *Mirrors) run(ctx context.Context, gitDir string, r Remote, stdin io.Reader, args ...string) ([]byte, error) {
+	return ms.runEnv(ctx, gitDir, r, nil, stdin, args...)
 }
 
 // runEnv is run with extra environment variables, such as a commit's author.
-func (ms *Mirrors) runEnv(ctx context.Context, gitDir, header string, extra []string, stdin io.Reader, args ...string) ([]byte, error) {
+func (ms *Mirrors) runEnv(ctx context.Context, gitDir string, r Remote, extra []string, stdin io.Reader, args ...string) ([]byte, error) {
 	timeout := ms.Timeout
 	if timeout == 0 {
 		timeout = 10 * time.Minute
@@ -476,8 +482,12 @@ func (ms *Mirrors) runEnv(ctx context.Context, gitDir, header string, extra []st
 	if name == "" {
 		name = "git"
 	}
+	env, err := ms.env(ctx, r)
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = ms.env(header)
+	cmd.Env = env
 	cmd.Dir = ms.Dir
 	if gitDir != "" {
 		cmd.Dir = gitDir
@@ -502,16 +512,34 @@ func (ms *Mirrors) runEnv(ctx context.Context, gitDir, header string, extra []st
 }
 
 // env is the process environment without git's own variables, plus the fixed settings of KTD6.
-func (ms *Mirrors) env(header string) []string {
+// git follows no redirect and speaks only https, so a host cannot send it, or r's credential, to
+// another address. r's host must pass the server's outbound guard (safedial), and git is held to
+// the addresses that passed it.
+func (ms *Mirrors) env(ctx context.Context, r Remote) ([]string, error) {
 	var env []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "GIT_") && !strings.HasPrefix(kv, "SSH_ASKPASS=") {
 			env = append(env, kv)
 		}
 	}
-	config := [][2]string{{"credential.helper", ""}, {"protocol.version", "2"}}
-	if header != "" {
-		config = append(config, [2]string{"http.extraHeader", header})
+	config := [][2]string{{"credential.helper", ""}, {"protocol.version", "2"}, {"http.followRedirects", "false"},
+		{"protocol.allow", "never"}, {"protocol.https.allow", "always"}}
+	if r.URL != "" {
+		u, err := url.Parse(r.URL)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("invalid remote URL")
+		}
+		pin, err := pinHost(ctx, u)
+		if err != nil {
+			return nil, err
+		}
+		if pin != "" {
+			config = append(config, [2]string{"http.curloptResolve", pin})
+		}
+		if r.header != "" {
+			// Scoped to the remote's own origin, never a global header.
+			config = append(config, [2]string{"http." + u.Scheme + "://" + u.Host + "/.extraHeader", r.header})
+		}
 	}
 	if ms.CAFile != "" {
 		config = append(config, [2]string{"http.sslCAInfo", ms.CAFile})
@@ -521,7 +549,51 @@ func (ms *Mirrors) env(header string) []string {
 	for i, kv := range config {
 		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
 	}
-	return env
+	return env, nil
+}
+
+var lookupNetIP = net.DefaultResolver.LookupNetIP // a test answers for a name of its own
+
+// pinHost refuses u's host when none of its addresses passes safedial, the rule every other
+// outbound request of the server follows (private ranges pass, loopback and link-local do not). It
+// returns a curl resolve entry, host:port:addr[,addr], that holds git to the checked addresses, so
+// a second lookup by git cannot answer differently; "" when no pin is needed. Through a proxy the
+// proxy resolves the host, as for the server's guarded HTTP clients, so nothing is checked here.
+func pinHost(ctx context.Context, u *url.URL) (string, error) {
+	if p, err := http.ProxyFromEnvironment(&http.Request{URL: u}); err != nil || p != nil {
+		return "", err
+	}
+	host, port := u.Hostname(), u.Port()
+	if port == "" {
+		port = "443"
+	}
+	allowed := func(ip netip.Addr) bool {
+		return safedial.Control("tcp", net.JoinHostPort(ip.Unmap().String(), port), nil) == nil
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if !allowed(ip) {
+			return "", fmt.Errorf("the git host %s is an address the server does not connect to", host)
+		}
+		return "", nil
+	}
+	ips, err := lookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve the git host %s: %w", host, err)
+	}
+	var addrs []string
+	for _, ip := range ips {
+		if ip = ip.Unmap(); allowed(ip) {
+			if ip.Is6() {
+				addrs = append(addrs, "["+ip.String()+"]")
+			} else {
+				addrs = append(addrs, ip.String())
+			}
+		}
+	}
+	if len(addrs) == 0 {
+		return "", fmt.Errorf("the git host %s resolves only to addresses the server does not connect to", host)
+	}
+	return host + ":" + port + ":" + strings.Join(addrs, ","), nil
 }
 
 var urlUserInfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]*@`)
