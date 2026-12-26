@@ -848,7 +848,7 @@ Permission: `runs.queue`; at Own, only on a pipeline the caller created (else `4
 |---|---|
 | `branch` | Optional; the pipeline's default branch when absent. `main` or `refs/heads/main`. A tag or a commit SHA is `422` |
 | `parameters` | Optional. Values for the root `parameters`. A string is taken as it is; any other JSON value as its JSON text. They are checked against the parameter's type and `values` |
-| `variables` | Optional. Queue-time variables, name to string value. A name equal to a predefined variable, such as `Build.SourceBranch`, is dropped. They are stored with the run and never returned |
+| `variables` | Optional. Queue-time variables, name to string value. A name equal to a predefined variable, such as `Build.SourceBranch`, is dropped. A name the pipeline settings hold, in any letter case, needs `pipelines.edit` on the pipeline, else `403 forbidden` ([../variables.md](../variables.md#queue-time-and-pipeline-settings-variables)). They are stored with the run and never returned |
 
 Response `201 Created`:
 

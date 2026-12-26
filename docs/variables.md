@@ -502,6 +502,10 @@ YAML defines; use a runtime parameter for values that users must be able to chan
   in the YAML `variables` that apply to the job, or in a variable group they name. Any other name is
   dropped without a message when the job starts, also `System.Debug`. Because YAML and groups rank
   higher, a queue-time value in practice replaces only a pipeline-settings value.
+- Replacing a pipeline-settings value at queue time needs `pipelines.edit` on the pipeline, the
+  right that edits the pipeline itself: a script may paste such a value in through `$(name)`. A
+  queuer without it who names a settings variable, in any letter case, gets `403 forbidden` and no
+  run; other names are still allowed.
 - Neither kind is a compile-time variable: `${{ }}` and `name` do not see them.
 - A queue-time variable named like a predefined variable that the run sets at compile time, such
   as `Build.SourceBranch` (compared in any letter case), is dropped when the run is stored, so a
@@ -509,4 +513,5 @@ YAML defines; use a runtime parameter for values that users must be able to chan
   stored, and dropped when a job receives its variables, so the predefined value wins.
 - Queue-time variables are stored with the run and never returned by `GET /api/runs/{id}`.
 
-TBD: whether pipeline-settings variables must be flagged before they can be set at queue time.
+TBD: a per-variable flag that lets a queuer without `pipelines.edit` set a pipeline-settings
+variable at queue time.

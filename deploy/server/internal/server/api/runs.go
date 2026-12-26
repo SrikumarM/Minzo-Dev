@@ -221,6 +221,15 @@ func (s *Server) queueRun(c *call) error {
 	if _, ok := b.Variables[""]; ok {
 		return badRequest("a variable needs a name")
 	}
+	// A pipeline-settings value is pasted into job scripts through $(name), and only a user who may
+	// edit the pipeline sets it, so replacing it at queue time needs the same right.
+	for k := range b.Variables {
+		for name := range p.Variables {
+			if strings.EqualFold(k, name) && allowed(c, rbac.PipelinesEdit, p.Project, store.Owns(p.CreatedByUserID, c.p.User.ID)) != nil {
+				return forbidden("settings_variable", "variable %q is set in the pipeline settings; replacing it when queuing needs %s", k, rbac.PipelinesEdit)
+			}
+		}
+	}
 	// AS5: a string is its text; any other JSON value is its JSON.
 	params := map[string]string{}
 	for k, raw := range b.Parameters {

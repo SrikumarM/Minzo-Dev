@@ -100,6 +100,26 @@ func TestQueueRun(t *testing.T) {
 	}
 }
 
+// TestQueueSettingsVariable: replacing a pipeline-settings variable at queue time needs
+// pipelines.edit; a queuer without it may still set other names.
+func TestQueueSettingsVariable(t *testing.T) {
+	e := newGitEnv(t, "")
+	e.host.Repo(t, "team/app").Commit("main", "Add pipeline", map[string]string{"pipeline.yml": paramPipeline})
+	e.connection("repos", "generic-git", nil)
+	pl := e.call("POST", "/api/projects/platform/pipelines", map[string]any{"name": "app", "connection": "repos",
+		"repo": "team/app", "defaultBranch": "main", "yamlPath": "pipeline.yml",
+		"settings": map[string]any{"variables": map[string]string{"appTier": "web"}}}).want(http.StatusCreated).json()
+	queue := "/api/projects/platform/pipelines/" + itoa(int64(pl["id"].(float64))) + "/runs"
+	rm := e.token(e.user("rm", store.Assignment{Role: "viewer", Project: "platform"}, store.Assignment{Role: "release_manager", Project: "platform"}))
+
+	got := e.do(req{method: "POST", path: queue, bearer: rm, body: map[string]any{"variables": map[string]string{"APPTIER": "x"}}}).want(http.StatusForbidden)
+	if got.code() != "forbidden" || !strings.Contains(got.Body.String(), "pipelines.edit") {
+		t.Fatalf("body %s", got.Body.String())
+	}
+	e.do(req{method: "POST", path: queue, bearer: rm, body: map[string]any{"variables": map[string]string{"verbose": "true"}}}).want(http.StatusCreated)
+	e.call("POST", queue, map[string]any{"variables": map[string]string{"appTier": "api"}}).want(http.StatusCreated)
+}
+
 // TestGetRun covers R31: the run, its pinned resources, parameters and plan, to readers of its
 // project only.
 func TestGetRun(t *testing.T) {
