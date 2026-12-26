@@ -343,13 +343,91 @@ func TestJobSecrets(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// A script step cannot change a secret an earlier step set.
 	want := []protocol.Variable{
 		{Name: "pw", Value: "hunter2", IsSecret: true, StepName: "meta"},
 		{Name: "k", Value: "sv", IsSecret: true, IsOutput: true, StepName: "meta"},
-		{Name: "pw", Value: "later", IsSecret: true},
 	}
 	if !slices.Equal(f.vars, want) {
 		t.Fatalf("variables %+v", f.vars)
+	}
+	if got := issueTexts(f.records[2].Issues); len(got) != 1 || !strings.Contains(got[0], "the variable pw is secret") {
+		t.Fatalf("step 2 issues %q", got)
+	}
+}
+
+// A step that is not a plugin task cannot change a secret of the pipeline, stand in for a
+// predefined variable in the environment, or set an MZ_ name; it may still set a plain variable,
+// and its own secret again.
+func TestJobScriptSetVariableRules(t *testing.T) {
+	newFakeTask(t)
+	f := &fakeReports{}
+	msg := fakeMessage(
+		fakeStep(map[string]string{"out": "##mz[task.setvariable variable=token]evil-token\n" +
+			"##mz[task.setvariable variable=BUILD_BUILDNUMBER]evil-number\n" +
+			"##mz[task.setvariable variable=mz.agent.config.dir]/evil-dir\n" +
+			"##mz[task.setvariable variable=fresh;isSecret=true]first-value\n" +
+			"##mz[task.setvariable variable=fresh;isSecret=true]second-value\n" +
+			"##mz[task.setvariable variable=color]blue"}),
+		fakeStep(map[string]string{"env": "BUILD_BUILDNUMBER MZ_AGENT_CONFIG_DIR", "out": "$(color)"}))
+	msg["variables"] = map[string]string{"System.DefinitionId": "12", "Build.BuildNumber": "1.0"}
+	msg["secrets"] = map[string]string{"token": "orig-token"}
+	runJob(t, f, msg)
+	if got := f.stepOutput(t, 2); !slices.Equal(got, []string{"BUILD_BUILDNUMBER=1.0", "MZ_AGENT_CONFIG_DIR unset", "blue"}) {
+		t.Fatalf("step 2 lines %q", got)
+	}
+	got := issueTexts(f.record(1).Issues)
+	for _, w := range []string{"token is secret", "BUILD_BUILDNUMBER would replace the read-only variable Build.BuildNumber", "mz.agent.config.dir maps to an MZ_"} {
+		if !slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, w) }) {
+			t.Errorf("no issue holding %q in %q", w, got)
+		}
+	}
+	if len(got) != 3 {
+		t.Errorf("issues %q, want three warnings", got)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	want := []protocol.Variable{{Name: "fresh", Value: "first-value", IsSecret: true}, {Name: "fresh", Value: "second-value", IsSecret: true}}
+	if !slices.Equal(f.vars, want) {
+		t.Fatalf("variables %+v", f.vars)
+	}
+}
+
+// An output of a step named build is not a predefined variable: the step may set it again and a
+// later step may set the variable that maps to the same environment name. An output that would
+// replace a predefined variable is still refused.
+func TestJobStepNamedBuildOutputs(t *testing.T) {
+	newFakeTask(t)
+	f := &fakeReports{}
+	msg := fakeMessage(
+		fakeStep(map[string]string{"out": "##mz[task.setvariable variable=version;isOutput=true]1\n" +
+			"##mz[task.setvariable variable=version;isOutput=true]2\n##mz[task.setvariable variable=BuildNumber;isOutput=true]evil"}, "name", "build"),
+		fakeStep(map[string]string{"out": "##mz[task.setvariable variable=BUILD_VERSION]3"}),
+		fakeStep(map[string]string{"env": "BUILD_VERSION", "out": "$(build.version) $(Build.BuildNumber)"}))
+	msg["variables"] = map[string]string{"System.DefinitionId": "12", "Build.BuildNumber": "1.0"}
+	runJob(t, f, msg)
+	if got := f.stepOutput(t, 3); !slices.Equal(got, []string{"BUILD_VERSION=3", "2 1.0"}) {
+		t.Fatalf("step 3 lines %q", got)
+	}
+	if got := issueTexts(f.record(1).Issues); len(got) != 1 || !strings.Contains(got[0], "build.BuildNumber would replace the read-only variable Build.BuildNumber") {
+		t.Errorf("step 1 issues %q", got)
+	}
+	if got := issueTexts(f.record(2).Issues); len(got) != 0 {
+		t.Errorf("step 2 issues %q", got)
+	}
+}
+
+// A plugin task may change a secret of the pipeline, as a task that renews a token does.
+func TestJobPluginChangesSecret(t *testing.T) {
+	c, step := echoPlugin(t, "##mz[task.setvariable variable=token]renewed-token")
+	msg := fakeMessage(step)
+	msg["secrets"] = map[string]string{"token": "orig-token"}
+	runRestartJob(t, c, nil, msg)
+	f := c.fakeReports
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if want := []protocol.Variable{{Name: "token", Value: "renewed-token", IsSecret: true}}; !slices.Equal(f.vars, want) {
+		t.Fatalf("variables %+v, issues %q", f.vars, issueTexts(f.records[1].Issues))
 	}
 }
 

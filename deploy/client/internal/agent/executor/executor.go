@@ -108,6 +108,7 @@ type job struct {
 	procs    jobProcs
 	vars     variables
 	readOnly map[string]bool   // lower-cased names task.setvariable refuses
+	stepOut  map[string]bool   // lower-cased <step>.<name> of the outputs steps set, not predefined even as build.x
 	paths    []string          // task.prependpath folders in the order set
 	env      map[string]string // environment variables a task set for later steps, names as written (feedauth.go)
 	endsMu   sync.Mutex
@@ -148,7 +149,7 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 			Issues: []protocol.Issue{{Type: protocol.IssueError, Message: "the job message could not be read: " + err.Error()}}}, true
 	}
 	defer context.AfterFunc(ctx, ctl.Kill)()
-	j := &job{cfg: cfg, ctl: ctl, msg: msg, vars: variables{}, readOnly: map[string]bool{},
+	j := &job{cfg: cfg, ctl: ctl, msg: msg, vars: variables{}, readOnly: map[string]bool{}, stepOut: map[string]bool{},
 		outputs: map[string]output{}, worst: protocol.Succeeded, started: time.Now()}
 	j.m = mask.New(append(slices.Collect(maps.Values(msg.Secrets)), msg.JobToken, cfg.Secret)...)
 	for _, c := range msg.Connections {
@@ -557,6 +558,7 @@ func (j *job) apply(s *stepRun) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	name := s.step.Name
+	mine := map[string]bool{} // names this step set, so it may set its own secret again
 	for _, v := range s.fx.vars {
 		key := v.name
 		if v.output && name == "" {
@@ -567,9 +569,15 @@ func (j *job) apply(s *stepRun) {
 			key = name + "." + v.name
 		}
 		lk := strings.ToLower(key)
-		if !v.internal && (j.readOnly[lk] || !v.output && predefinedVariable(key)) {
-			s.warnLocked(fmt.Sprintf("the variable %s is read-only and was not set", key))
-			continue
+		if !v.internal {
+			if why := j.refuseSet(key, v.output, !s.isPlugin(), mine[lk]); why != "" {
+				s.warnLocked(fmt.Sprintf("the variable %s %s and was not set", key, why))
+				continue
+			}
+		}
+		mine[lk] = true
+		if v.output {
+			j.stepOut[lk] = true
 		}
 		secret := j.vars.set(key, v.value, v.secret)
 		if v.readOnly {
@@ -596,6 +604,32 @@ func (j *job) apply(s *stepRun) {
 	if s.fx.restart != nil {
 		j.ctl.setRestart(*s.fx.restart)
 	}
+}
+
+// refuseSet says why a step's task.setvariable may not set key, "" when it may. No step may set
+// a read-only or predefined name, or a name that maps to the same environment variable as one,
+// such as BUILD_SOURCESDIRECTORY. A step that is not a plugin task (script, or a tool that relays
+// text it did not write) also may not change a secret that the pipeline or an earlier step set
+// (again: this step set it already), nor set a name that maps to MZ_, which is the agent's.
+func (j *job) refuseSet(key string, output, script, again bool) string {
+	lk := strings.ToLower(key)
+	if j.readOnly[lk] || !output && predefinedVariable(key) {
+		return "is read-only"
+	}
+	n := envName(key)
+	for k, v := range j.vars {
+		if (j.readOnly[k] || predefinedVariable(v.name) && !j.stepOut[k]) && envName(v.name) == n {
+			return "would replace the read-only variable " + v.name + " in the environment"
+		}
+	}
+	switch {
+	case !script:
+	case !again && j.vars[lk] != nil && j.vars[lk].secret:
+		return "is secret, and only a plugin task can change a secret"
+	case strings.HasPrefix(n, "MZ_"):
+		return "maps to an MZ_ environment variable, which is the agent's,"
+	}
+	return ""
 }
 
 // stepRun is one running step, as its handler sees it; see taskRunner.
@@ -788,9 +822,13 @@ func (s *stepRun) onLine(line string, cut bool) {
 
 // restartLocked records a task.restart for after the job, or fails the step when the line is
 // malformed or the agent cannot restart its machine; a bad restart never passes as a warning.
+// Only a plugin task may restart: a script or a tool may print text it did not write, such as a
+// file from a pull request, and that text must not restart the machine.
 func (s *stepRun) restartLocked(c logCmd) {
 	err := errNoRestart
 	switch {
+	case !s.isPlugin():
+		err = errors.New("only a plugin task step can restart the machine, such as LinuxReboot or WinReboot; a script step cannot")
 	case c.Kind == logCmdMalformed:
 		err = errors.New(c.Reason)
 	case s.ctr != nil:

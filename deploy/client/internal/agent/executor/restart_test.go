@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func TestParseRestart(t *testing.T) {
 
 // runRestartJob runs msg with canRestart as the agent's check and returns the job's request and
 // its control.
-func runRestartJob(t *testing.T, f *fakeReports, canRestart func() error, msg map[string]any) (protocol.CompleteRequest, *Control) {
+func runRestartJob(t *testing.T, c ReportClient, canRestart func() error, msg map[string]any) (protocol.CompleteRequest, *Control) {
 	t.Helper()
 	saved := reportTimes
 	reportTimes = reportTiming{batchWait: 10 * time.Millisecond, backoffMin: time.Millisecond, backoffMax: 10 * time.Millisecond}
@@ -49,7 +50,7 @@ func runRestartJob(t *testing.T, f *fakeReports, canRestart func() error, msg ma
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := Config{Client: f, Work: t.TempDir(), Secret: "agent-secret", CanRestart: canRestart}
+	cfg := Config{Client: c, Work: t.TempDir(), Secret: "agent-secret", CanRestart: canRestart}
 	ctl := NewControl(time.Hour, 5*time.Minute)
 	req, ok := Run(context.Background(), cfg, ctl, raw)
 	if !ok {
@@ -58,14 +59,26 @@ func runRestartJob(t *testing.T, f *fakeReports, canRestart func() error, msg ma
 	return req, ctl
 }
 
+// echoPlugin is a client with the bundle of a plugin task that prints its input out, and a
+// step of that task printing out.
+func echoPlugin(t *testing.T, out string) (*bundleReports, map[string]any) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script target")
+	}
+	data := pluginZip(t, zipEntry{name: "run.sh", body: "#!/bin/sh\nprintf '%s\\n' \"$INPUT_OUT\"\n"})
+	return &bundleReports{fakeReports: &fakeReports{}, zip: data}, pluginStep(data, process("run.sh"), map[string]string{"out": out})
+}
+
 // A task.restart is recorded on the control for after the job, its message masked, and the job
 // goes on; the step that asked passes.
 func TestJobRestartRecorded(t *testing.T) {
 	newFakeTask(t)
-	f := &fakeReports{}
-	msg := fakeMessage(fakeStep(map[string]string{"out": "##mz[task.restart delay=3;postDelay=7]bye hunter2"}), fakeStep(nil))
+	c, step := echoPlugin(t, "##mz[task.restart delay=3;postDelay=7]bye hunter2")
+	f := c.fakeReports
+	msg := fakeMessage(step, fakeStep(nil))
 	msg["secrets"] = map[string]string{"pw": "hunter2"}
-	req, ctl := runRestartJob(t, f, func() error { return nil }, msg)
+	req, ctl := runRestartJob(t, c, func() error { return nil }, msg)
 	wantResults(t, f, protocol.Succeeded, protocol.Succeeded)
 	r, ok := ctl.Restart()
 	if !ok || r.Delay != 3*time.Second || r.PostDelay != 7*time.Second || r.Message != "bye ***" {
@@ -94,10 +107,9 @@ func TestJobRestartRefused(t *testing.T) {
 		{"not a number", "##mz[task.restart delay=soon]", func() error { return nil }, "delay must be"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			newFakeTask(t)
-			f := &fakeReports{}
-			out := tc.out + "\n##mz[task.complete result=Succeeded]"
-			_, ctl := runRestartJob(t, f, tc.canRestart, fakeMessage(fakeStep(map[string]string{"out": out})))
+			c, step := echoPlugin(t, tc.out+"\n##mz[task.complete result=Succeeded]")
+			f := c.fakeReports
+			_, ctl := runRestartJob(t, c, tc.canRestart, fakeMessage(step))
 			wantResults(t, f, protocol.Failed)
 			if got := issueTexts(f.record(1).Issues); len(got) != 1 || !strings.HasPrefix(got[0], "error: task.restart") || !strings.Contains(got[0], tc.want) {
 				t.Fatalf("issues %q, want one holding %q", got, tc.want)
@@ -106,5 +118,21 @@ func TestJobRestartRefused(t *testing.T) {
 				t.Fatalf("restart %+v recorded", r)
 			}
 		})
+	}
+}
+
+// A step that is not a plugin task, such as a script that prints a file from a pull request,
+// cannot restart the machine, even on an agent that can: the step fails and nothing is recorded.
+func TestJobRestartOnlyFromPlugin(t *testing.T) {
+	newFakeTask(t)
+	f := &fakeReports{}
+	out := "##mz[task.restart delay=3]from a file\n##mz[task.complete result=Succeeded]"
+	_, ctl := runRestartJob(t, f, func() error { return nil }, fakeMessage(fakeStep(map[string]string{"out": out})))
+	wantResults(t, f, protocol.Failed)
+	if got := issueTexts(f.record(1).Issues); len(got) != 1 || !strings.Contains(got[0], "only a plugin task step can restart the machine") {
+		t.Fatalf("issues %q", got)
+	}
+	if r, ok := ctl.Restart(); ok {
+		t.Fatalf("restart %+v recorded", r)
 	}
 }

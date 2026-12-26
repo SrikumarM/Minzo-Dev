@@ -3,12 +3,17 @@
 package agent
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -34,8 +39,21 @@ type restartCall struct {
 }
 
 func newRestartLoop(t *testing.T, f *fakeServer, restart func(l *restartLoop) error) *restartLoop {
+	if runtime.GOOS == "windows" {
+		t.Skip("the restart task's handler is a shell script")
+	}
 	l := &restartLoop{Loop: newLoop(startFake(t, f), &warnings{})}
-	cfg := executor.Config{Client: l.Client, Work: t.TempDir(), Secret: "mzs_test", CanRestart: func() error { return nil }}
+	// Only a plugin task may restart the machine: its bundle goes in the task cache, so the job
+	// needs no download.
+	work := t.TempDir()
+	cache := filepath.Join(work, "_tasks", "Reboot_"+restartTaskID)
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, "1.0.0.zip"), restartZip, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := executor.Config{Client: l.Client, Work: work, Secret: "mzs_test", CanRestart: func() error { return nil }}
 	l.Runner = func(ctx context.Context, ctl *executor.Control, raw json.RawMessage) (protocol.CompleteRequest, bool) {
 		return executor.Run(ctx, cfg, ctl, raw)
 	}
@@ -74,7 +92,27 @@ func (l *restartLoop) slept(d time.Duration) bool {
 	return false
 }
 
-var restartStep = commandLine("echo '##mz[task.restart delay=3;postDelay=7]bye'")
+const restartTaskID = "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e12"
+
+// restartZip is the bundle of plugin task Reboot 1.0.0, whose handler asks for a restart.
+var restartZip = func() []byte {
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	h := &zip.FileHeader{Name: "run.sh", Method: zip.Deflate}
+	h.SetMode(0o755)
+	w, _ := zw.CreateHeader(h)
+	w.Write([]byte("#!/bin/sh\necho '##mz[task.restart delay=3;postDelay=7]bye'\n"))
+	zw.Close()
+	return b.Bytes()
+}()
+
+var restartStep = func() map[string]any {
+	sum := sha256.Sum256(restartZip)
+	return map[string]any{"kind": "task", "condition": "succeeded()", "displayName": "Reboot", "inputs": map[string]string{},
+		"task": protocol.StepTask{Name: "Reboot", Version: "1.0.0", Handler: "process", ID: restartTaskID, SHA256: hex.EncodeToString(sum[:]),
+			MinimumAgentVersion: "1.0.0", Execution: map[string]protocol.TaskHandler{"process": {Target: "run.sh",
+				Platforms: []string{"linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64"}}}}}
+}()
 
 // The machine restarts only after the job's result is sent, after the delay, with the marker
 // written; a failed restart call removes the marker and the agent takes jobs again.

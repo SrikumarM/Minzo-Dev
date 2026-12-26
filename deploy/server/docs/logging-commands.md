@@ -156,7 +156,16 @@ Sets a variable for the following steps of the job. The message is the value.
 
 The agent refuses, with a warning on the step, a variable the YAML marked `readonly: true`, one an
 earlier step set with `isReadOnly=true`, and every predefined name (`Agent.`, `Build.`, `System.`
-other than `System.Debug`, `Pipeline.`, `Environment.`, `Strategy.`, `resources.`).
+other than `System.Debug`, `Pipeline.`, `Environment.`, `Strategy.`, `resources.`). It also
+refuses a name that maps to the same environment variable as one of these, such as
+`BUILD_SOURCESDIRECTORY` for `Build.SourcesDirectory`
+([variables.md](variables.md#environment-variable-mapping)).
+
+A step that is not a plugin task, such as a script or a built-in task that prints a tool's
+output, is refused two more things. It cannot change a secret variable that the pipeline or an
+earlier step set; it may set its own new secret, and set it again in the same step. And it cannot
+set a name that maps to an `MZ_` environment variable, which is the agent's. A plugin task may do
+both, for example to renew a token.
 
 ```bash
 echo "##mz[task.setvariable variable=packageName]MyApp.zip"
@@ -295,6 +304,13 @@ system event log. An empty message reads `Restart requested by the pipeline`. Si
 |---|---|---|---|
 | `delay` | number | `0` | Seconds, `0` to `3600`, that the agent waits after the job's result is sent before it restarts the machine. |
 | `postDelay` | number | `0` | Seconds, `0` to `3600`, that the agent waits after it starts again before it takes a job. |
+
+Only a plugin task step may restart the machine, such as `LinuxReboot`, `WinReboot`, or
+`WinUpdates` with `reboot: true`. A script step, or a built-in task, that prints `task.restart`
+fails with `task.restart: only a plugin task step can restart the machine`, and nothing is
+restarted. A script may print text it did not write, such as a file from a pull request, and that
+text must not restart the machine. To restart from your own code, write a plugin task
+([plugin-sdk.md](plugin-sdk.md)) whose handler prints the command:
 
 ```bash
 echo "##mz[task.restart delay=30;postDelay=60]Kernel update"
@@ -606,6 +622,14 @@ The viewer also offers the task's resolved inputs for each step (`inputs` on the
 - **Order on the agent.** Output is read line by line, parsed for commands, masked, then sent to
   the server in batches.
 - **Commands stay in the log.** A command line is logged like any other line, masked.
+- **Text you print is read too.** The agent reads every line a step prints, also text the step only
+  passes on, such as a commit message, a web response or a file from a pull request. A line in that
+  text can set a variable, add a folder to `PATH`, or set the step's result. Do not print text you
+  do not trust at the start of a line: add a prefix that is not a space, for example
+  `sed 's/^/| /' notes.txt`, because spaces before `##mz[` are allowed. In a step that is not a
+  plugin task, such text can never restart the machine, change a secret or a read-only variable,
+  or set an `MZ_` name
+  ([task.setvariable](#tasksetvariable), [task.restart](#taskrestart)).
 - **Unsupported commands.** `task.uploadfile`, `task.addattachment`, `task.uploadsummary`,
   `artifact.upload`, `build.updatebuildnumber`, `build.addbuildtag` and `build.uploadlog` are
   ignored. The step gets the warning `the logging command <name> is not supported yet, so it was

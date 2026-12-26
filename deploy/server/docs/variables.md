@@ -443,7 +443,11 @@ a warning.
 `task.setvariable` refuses, with a warning, a variable the YAML marked `readonly: true`, one an
 earlier step set with `isReadOnly=true`, and every predefined name: those that start with
 `Agent.`, `Build.`, `System.` (except `System.Debug`), `Pipeline.`, `Environment.`, `Strategy.`
-or `resources.`. Variables set by a step take effect when the step ends, from its last attempt.
+or `resources.`. It also refuses a name that maps to the same environment variable as one of
+these (such as `BUILD_SOURCESDIRECTORY`). A step that is not a plugin task cannot change a secret
+that the pipeline or an earlier step set, nor set a name that maps to `MZ_`
+([logging-commands.md](logging-commands.md#tasksetvariable)). Variables set by a step take effect
+when the step ends, from its last attempt.
 
 ## Variable groups
 
