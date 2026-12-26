@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -116,7 +117,10 @@ func (w *Worker) Wake() {
 
 // once claims one event and handles it under a renewed lease. It reports whether there was one. A
 // failed event is tried again later, waiting longer after each attempt: a check until the host
-// answers, any other kind until maxAttempts, after which it is kept with its error.
+// answers, any other kind until maxAttempts, after which it is kept with its error. The claim counts
+// the attempt before the work, so an event whose handling stops the server, which no attempt then
+// records, is given up once its attempts pass maxAttempts; a check counts only such attempts past
+// its sixth (store.RetryEvent).
 func (w *Worker) once(ctx context.Context) (bool, error) {
 	e, err := store.ClaimEvent(ctx, w.db, w.o.Lease)
 	if errors.Is(err, store.ErrNotFound) {
@@ -125,8 +129,12 @@ func (w *Worker) once(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if e.Attempts > maxAttempts {
+		w.log.Error("trigger event given up: its last attempts did not finish", "id", e.ID, "kind", e.Kind, "attempts", e.Attempts)
+		return true, store.CompleteEvent(ctx, w.db, e.ID, fmt.Sprintf("given up after %d attempts that did not finish", e.Attempts))
+	}
 	stop := w.renew(ctx, e.ID)
-	err = w.handle(ctx, e)
+	err = w.safeHandle(ctx, e)
 	stop()
 	switch {
 	case err == nil:
@@ -162,6 +170,18 @@ func (w *Worker) renew(ctx context.Context, id int64) (stop func()) {
 		}
 	}()
 	return func() { cancel(); <-done }
+}
+
+// safeHandle is handle with a panic turned into the event's error, so one event cannot stop the
+// server.
+func (w *Worker) safeHandle(ctx context.Context, e store.TriggerEvent) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			w.log.Error("trigger event handler panicked", "id", e.ID, "kind", e.Kind, "panic", p, "stack", string(debug.Stack()))
+			err = fmt.Errorf("the handler panicked: %v", p)
+		}
+	}()
+	return w.handle(ctx, e)
 }
 
 // handle does the work of event e (KTD10).

@@ -76,10 +76,14 @@ func CompleteEvent(ctx context.Context, db DB, id int64, msg string) error {
 		last_error = nullif($2, '') WHERE id = $1`, id, msg))
 }
 
-// RetryEvent releases event id with error msg; no worker claims it again before after.
+// RetryEvent releases event id with error msg; no worker claims it again before after. A check
+// retries until its host answers, so its attempts stay at 6 or below here (the wait is at its
+// longest by then): only claims that never reach this, such as those that stop the server, count
+// past that toward the worker's limit.
 func RetryEvent(ctx context.Context, db DB, id int64, after time.Duration, msg string) error {
 	return affected(db.Exec(ctx, `UPDATE trigger_events SET claimed_until = now() + make_interval(secs => $2),
-		last_error = $3 WHERE id = $1 AND processed_at IS NULL`, id, after.Seconds(), msg))
+		last_error = $3, attempts = CASE WHEN kind = 'check' THEN least(attempts, 6) ELSE attempts END
+		WHERE id = $1 AND processed_at IS NULL`, id, after.Seconds(), msg))
 }
 
 // RecordDelivery records webhook delivery id of connection conn and reports whether it is new: an
