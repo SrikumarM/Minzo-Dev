@@ -341,8 +341,8 @@ schedules:
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `cron` | string | required | Five fields (minute, hour, day of month, month, day of week), always UTC. See the rules below. |
-| `displayName` | string | — | Label shown in the UI. |
+| `cron` | string | required | Five fields (minute, hour, day of month, month, day of week), always UTC. At most 256 bytes. See the rules below. |
+| `displayName` | string | — | Label shown in the UI. At most 256 bytes. |
 | `branches.include` / `branches.exclude` | list | the default branch | Branches the schedule runs on, with the [trigger](#trigger) matching rules. One run per matching branch. |
 | `batch` | boolean | `false` | `true` skips a firing on a branch while this schedule's previous run on that branch is unfinished. |
 | `always` | boolean | `false` | `false` skips a firing on a branch when the branch head is the commit of this schedule's last run on that branch. `true` runs every time. |
@@ -353,6 +353,7 @@ Cron rules:
 - The ranges are minute 0–59, hour 0–23, day of month 1–31, month 1–12 and day of week 0–7, where both 0 and 7 are Sunday. Names such as `MON` or `JAN` are not accepted.
 - When neither the day of month nor the day of week starts with `*`, a day matching either fires the schedule, as in Vixie cron: `0 0 1 * 1` fires on the 1st and on every Monday.
 - An invalid cron is reported in the pipeline's `rulesError` ([api/rest.md](api/rest.md#get-apiprojectsppipelines)). That schedule never fires; the other schedules still do.
+- A pipeline has at most 100 schedules. More, or a `cron` or `displayName` over 256 bytes, is an error: the pipeline keeps its previous rules and shows the error in `rulesError`, and a run of that file fails to compile.
 
 How schedules fire:
 

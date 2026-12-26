@@ -3,6 +3,8 @@
 package schema
 
 import (
+	"cmp"
+
 	"minzo.dev/minzo/internal/pipeline/diag"
 	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/pipeline/ytree"
@@ -60,12 +62,30 @@ type PipelineTrigger struct {
 	Tags                   []string
 }
 
+// Limits on the trigger rules, which the server stores per pipeline and reads again for every event.
+// YAML aliases can repeat one long text many times, so the text is counted as the aliases make it.
+const (
+	MaxTriggerText  = 1 << 20 // bytes of keys and values under trigger, pr, schedules and resources
+	MaxSchedules    = 100
+	MaxScheduleText = 256 // bytes of a schedule's cron, and of its displayName
+)
+
 // ReadTriggers reads the trigger rules of a root file as written, before expansion, so the
-// server can read them even from a pipeline that fails to compile.
+// server can read them even from a pipeline that fails to compile. Rules over MaxTriggerText are
+// an error, and none are read.
 func ReadTriggers(root *ytree.Node, l *diag.List) Triggers {
 	b := &builder{l: l, raw: true}
 	if root.Kind != ytree.Map {
 		return b.trig
+	}
+	left := MaxTriggerText
+	for _, k := range []string{"trigger", "pr", "schedules", "resources"} {
+		if v := root.Get(k); v != nil {
+			if left = textLeft(v, left); left < 0 {
+				b.errorf(v.Pos, "the trigger rules (trigger, pr, schedules and resources) hold more than %d bytes of text", MaxTriggerText)
+				return b.trig
+			}
+		}
 	}
 	f := map[string]*ytree.Node{}
 	for _, k := range []string{"trigger", "pr", "schedules"} {
@@ -81,6 +101,25 @@ func ReadTriggers(root *ytree.Node, l *diag.List) Triggers {
 	return b.trig
 }
 
+// textLeft is left less the text of n's keys and scalars, or a negative number as soon as that
+// passes left.
+func textLeft(n *ytree.Node, left int) int {
+	left -= len(n.Value)
+	for _, p := range n.Pairs {
+		if left < 0 {
+			return left
+		}
+		left = textLeft(p.Value, left-len(p.Key.Value))
+	}
+	for _, item := range n.Items {
+		if left < 0 {
+			return left
+		}
+		left = textLeft(item, left)
+	}
+	return left
+}
+
 func (b *builder) triggers(f map[string]*ytree.Node) {
 	if v := f["trigger"]; v != nil {
 		b.trig.Trigger = b.trigger(v, "trigger")
@@ -93,10 +132,18 @@ func (b *builder) triggers(f map[string]*ytree.Node) {
 			b.errorf(v.Pos, "schedules must be a list")
 			return
 		}
+		if len(v.Items) > MaxSchedules {
+			b.errorf(v.Pos, "a pipeline has at most %d schedules, not %d", MaxSchedules, len(v.Items))
+			return
+		}
 		for _, item := range v.Items {
 			sf := b.fields(item, "schedule", scheduleKeys, "a schedule")
 			if sf["cron"] == nil {
 				b.errorf(item.Pos, "a schedule needs 'cron'")
+				continue
+			}
+			if long := cmp.Or(longText(sf["cron"]), longText(sf["displayName"])); long != nil {
+				b.errorf(long.Pos, "a schedule's cron and displayName are at most %d bytes each", MaxScheduleText)
 				continue
 			}
 			s := Schedule{Cron: b.text(sf["cron"], "cron"), DisplayName: b.textOr(sf["displayName"], ""),
@@ -107,6 +154,14 @@ func (b *builder) triggers(f map[string]*ytree.Node) {
 			b.trig.Schedules = append(b.trig.Schedules, s)
 		}
 	}
+}
+
+// longText is n when it is a text over MaxScheduleText bytes, else nil.
+func longText(n *ytree.Node) *ytree.Node {
+	if n != nil && len(n.Value) > MaxScheduleText {
+		return n
+	}
+	return nil
 }
 
 // trigger reads `none`, a list of branch patterns, or the full mapping form.
