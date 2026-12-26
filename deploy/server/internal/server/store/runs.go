@@ -6,11 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/pipeline/diag"
 )
 
 // NewRun is a run to create. The JSON fields are stored as JSON; nil stores {} for Resources,
@@ -132,8 +136,16 @@ const BuildIDMark = "\uE000"
 // it, writing its id in place of BuildIDMark. Its source_message is what follows the build number in its name, as migration 0011 took it
 // for earlier runs (plan R66). ErrNotFound: no such pipeline. ErrPipelineDisabled: the pipeline is
 // disabled; every way a run starts ends here, so this is the one gate. ErrConflict: r's trigger
-// event already made a run of the pipeline on that branch; the transaction is then aborted.
+// event already made a run of the pipeline on that branch; the transaction is then aborted. A Plan
+// with more than MaxPlanText of text is not stored: the run is created failed, with a diagnostic.
 func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
+	if r.Plan != nil && textOver(r.Plan, MaxPlanText) {
+		// Encoding such a plan could take all the server's memory: the run fails instead, and says why.
+		ds, _ := r.Diagnostics.([]diag.Diagnostic)
+		r.Plan, r.Result = nil, "Failed"
+		r.Diagnostics = append(slices.Clone(ds), diag.Diagnostic{Severity: diag.Error, Pos: diag.Pos{Line: 1, Col: 1},
+			Message: fmt.Sprintf("the run's plan holds more than %d MB of text, such as a long pool name that every job repeats", MaxPlanText>>20)})
+	}
 	var id int64
 	err := tx.QueryRow(ctx, `WITH n AS (UPDATE pipelines SET run_counter = run_counter + 1 WHERE id = $1 AND enabled RETURNING run_counter)
 		INSERT INTO runs (pipeline_id, number, build_number, name, status, result, finished_at, reason, source_branch,
@@ -164,6 +176,48 @@ func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
 		}
 	}
 	return RunByID(ctx, tx, id)
+}
+
+// MaxPlanText is the most text a run's plan may hold. The compile counts its text once, but the plan
+// repeats what jobs inherit, such as the pool, in every job.
+const MaxPlanText = 32 << 20
+
+// textOver reports whether the strings, bytes and elements reachable from v add up to more than
+// limit. It stops counting there, so measuring a plan that would encode to gigabytes costs little.
+func textOver(v any, limit int) bool {
+	left := limit
+	var walk func(reflect.Value)
+	walk = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.String:
+			left -= v.Len()
+		case reflect.Pointer, reflect.Interface:
+			if !v.IsNil() {
+				walk(v.Elem())
+			}
+		case reflect.Struct:
+			for i := 0; i < v.NumField() && left >= 0; i++ {
+				walk(v.Field(i))
+			}
+		case reflect.Slice, reflect.Array:
+			if v.Type().Elem().Kind() == reflect.Uint8 {
+				left -= v.Len()
+				return
+			}
+			for i := 0; i < v.Len() && left >= 0; i++ {
+				left--
+				walk(v.Index(i))
+			}
+		case reflect.Map:
+			for it := v.MapRange(); left >= 0 && it.Next(); {
+				left--
+				walk(it.Key())
+				walk(it.Value())
+			}
+		}
+	}
+	walk(reflect.ValueOf(v))
+	return left < 0
 }
 
 // RunByID returns run id.
