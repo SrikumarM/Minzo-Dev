@@ -186,6 +186,12 @@ func cmpInt(a, b int) int { return cmpFloat(float64(a), float64(b)) }
 
 // equal is eq: b converts to a's type; a failed conversion is not equal.
 func equal(a, b Value) bool {
+	if a.kind == KindString {
+		// Fold keeps the length, so text of another length is never equal. Checking it first
+		// keeps in() and containsValue() from folding one long text once per element.
+		bs, ok := ToString(b)
+		return ok && len(bs) == len(a.s) && Fold(a.s) == Fold(bs)
+	}
 	c, ok := compare(a, b)
 	return ok && c == 0
 }

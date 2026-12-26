@@ -38,6 +38,7 @@ type condition struct {
 	canceled  bool
 	counter   expr.CounterProvider // nil: counter() is not available, as in a condition
 	redeploy  bool                 // a status function may name a stage or job the rewrite removed (R27)
+	built     int                  // text the evaluations so far read, built and returned
 }
 
 // stageCondition is what the condition of plan stage ps sees.
@@ -142,13 +143,28 @@ func (c *condition) eval(text string) (bool, error) {
 	return expr.Truthy(v), err
 }
 
-// value evaluates runtime expression text.
+// value evaluates runtime expression text. Every evaluation of one condition, such as all the $[ ]
+// values of one job instance, shares one text budget, and a string result spends it too, so many
+// values cannot each build or copy up to the limit.
 func (c *condition) value(text string) (expr.Value, error) {
 	n, err := expr.Parse(text)
 	if err != nil {
 		return expr.Value{}, err
 	}
-	return expr.Eval(n, &expr.Env{Mode: expr.Runtime, Names: c.names, Status: c, Counter: c.counter})
+	env := &expr.Env{Mode: expr.Runtime, Names: c.names, Status: c, Counter: c.counter, MaxText: max(1, expr.DefaultMaxText-c.built)}
+	v, err := expr.Eval(n, env)
+	spent := env.Built
+	if s, ok := expr.ToString(v); ok && err == nil {
+		spent = max(spent, len(s)) // a function's result is in Built; a plain reference builds nothing but is kept
+	}
+	c.built += spent
+	switch {
+	case err != nil:
+		return expr.Value{}, err
+	case c.built > expr.DefaultMaxText:
+		return expr.Value{}, fmt.Errorf("the expression results pass the expanded text limit of %d MB", expr.DefaultMaxText>>20)
+	}
+	return v, nil
 }
 
 // conditionError is the issue text of a condition that could not be evaluated.

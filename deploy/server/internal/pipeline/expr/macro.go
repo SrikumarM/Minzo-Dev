@@ -8,6 +8,11 @@ import "strings"
 // know, and text that is not a name such as shell substitution $(date -u +%FT%TZ), stays as
 // written. $$( is the escape for a literal $( and loses one $. The agent and the server run
 // this; the compiler never does, so an escaped $$( reaches the Plan unchanged.
+//
+// A result that would pass DefaultMaxText returns s as written, with no macro expanded, so a short
+// text that names a long value many times cannot fill the memory. Unexpanded text names no real
+// pool or connection and is not a number; other inputs, such as an HTTP body, go out as written.
+// shortcut: the caller cannot tell this case apart, return an error when the callers can fail the job with it.
 func ExpandMacros(s string, lookup func(name string) (string, bool)) string {
 	if !strings.Contains(s, "$(") {
 		return s
@@ -27,6 +32,9 @@ func ExpandMacros(s string, lookup func(name string) (string, bool)) string {
 			}
 			if j > i+2 && j < len(s) && s[j] == ')' {
 				if v, ok := lookup(s[i+2 : j]); ok {
+					if b.Len()+len(v) > DefaultMaxText {
+						return s
+					}
 					b.WriteString(v)
 					i = j + 1
 					continue

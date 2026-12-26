@@ -103,7 +103,11 @@ func (ev *evaluator) eval(n Node) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		return member(t, String(n.Key)), nil
+		k := String(n.Key)
+		if err := ev.spendFiltered(n.At, t, k); err != nil {
+			return Value{}, err
+		}
+		return member(t, k), nil
 	case *Index:
 		t, err := ev.eval(n.Target)
 		if err != nil {
@@ -113,20 +117,32 @@ func (ev *evaluator) eval(n Node) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
+		// A computed key is folded for the lookup, and it can be as long as any value.
+		if err := ev.spend(n.At, len(k.s), "'[ ]'"); err != nil {
+			return Value{}, err
+		}
+		if err := ev.spendFiltered(n.At, t, k); err != nil {
+			return Value{}, err
+		}
 		return member(t, k), nil
 	case *Wildcard:
 		t, err := ev.eval(n.Target)
 		if err != nil {
 			return Value{}, err
 		}
+		// The filter shares the elements instead of copying them: nothing changes an array, or
+		// calls Set on an object, while an evaluation runs.
 		var elems []Value
 		switch t.kind {
 		case KindArray:
-			elems = append(elems, t.a...)
+			elems = t.a
 		case KindObject:
-			elems = append(elems, t.o.vals...)
+			elems = t.o.vals
 		default:
 			return Undefined(), nil
+		}
+		if err := ev.spend(n.At, len(elems), "'.*'"); err != nil {
+			return Value{}, err
 		}
 		return Value{kind: KindArray, a: elems, filtered: true}, nil
 	case *Call:
@@ -177,16 +193,35 @@ func (ev *evaluator) call(c *Call) (Value, error) {
 	}
 	// Reading spends the budget as building does, so an expression evaluated many times over a
 	// long value cannot scan text for free.
-	n := size(args, ev.maxText)
-	if n > ev.maxText {
-		return Value{}, errorf(c.At, "%s() would read more than the %d characters left under the expanded text limit", c.Name, ev.maxText)
+	if err := ev.spend(c.At, size(args, ev.maxText), c.Name+"()"); err != nil {
+		return Value{}, err
 	}
-	ev.maxText -= n
 	v, err := fn.eager(ev, c, args)
 	if err == nil && v.kind == KindString {
 		ev.maxText = max(0, ev.maxText-len(v.s)) // every built string spends the budget
 	}
 	return v, err
+}
+
+// spend takes n from the text budget. When less is left it fails and empties the budget, so a
+// caller that carries the budget on, such as an each loop, cannot retry the same work for free.
+func (ev *evaluator) spend(at, n int, what string) error {
+	if n > ev.maxText {
+		left := ev.maxText
+		ev.maxText = 0
+		return errorf(at, "%s would read more than the %d characters left under the expanded text limit", what, left)
+	}
+	ev.maxText -= n
+	return nil
+}
+
+// spendFiltered charges a property read on a filtered array, which reads the key of every
+// element: one per element plus the key's length.
+func (ev *evaluator) spendFiltered(at int, t, k Value) error {
+	if t.kind != KindArray || !t.filtered {
+		return nil
+	}
+	return ev.spend(at, len(t.a)*(1+len(k.s)), "property access after '.*'")
 }
 
 // size measures the text in vs: one per value plus the length of every string and key. It

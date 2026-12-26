@@ -1696,12 +1696,24 @@ Functions and value rules for these directives are in [expressions.md](expressio
 | Expanded tree | 100,000 nodes after expansion |
 | Expanded text | 20 MB of scalar text across the expanded tree |
 | Expansion steps | 1,000,000 `each` iterations and `${{ }}` evaluations |
+| Trigger rules | 1 MB of text across `trigger`, `pr`, `schedules` and `resources`, counting text an alias repeats each time |
+| Run name | 1,024 bytes for the `name` format and for the build number |
+| Plan size | 32 MB of text in a run's plan, counting what every job repeats, such as its pool. A larger run is created failed. |
 
 Exceeding a limit is a compile error, and the compile stops there. The expanded text is counted
 as aliases, substitutions and expression results are produced. Functions spend a second 20 MB
 budget on all the text they read and build in one compile, intermediate strings included. A
 function such as `replace` or `format` that would build a string over what is left fails before
-it builds it.
+it builds it. The `.*` filter spends one for each element it visits, a property read after it
+spends one plus the property name's length for each element, and a key in `[ ]` that is computed
+spends its length. An `each` over a computed value, such as `iif(...)`, spends one for each node
+of the copy it loops over. A function that passes the budget stops the compile, as any limit does.
+
+The same 20 MB budget applies when a job starts: all the `$[ ]` values of one job share it, for
+what their functions read and build and for the text each value ends up with. A value that passes
+it fails the job. When the server expands `$(name)` macros, for example in a pool name, a
+connection input or a step of a `pool: server` job, a result that would pass 20 MB is left as
+written, with no macro expanded.
 
 ### YAML surface
 

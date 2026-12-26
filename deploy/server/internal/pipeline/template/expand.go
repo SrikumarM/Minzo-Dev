@@ -100,6 +100,7 @@ type expander struct {
 	steps    int
 	stop     bool // a limit was passed; nothing more is expanded
 	values   map[*ytree.Node]expr.Value
+	keys     map[*ytree.Node]map[string]int // folded key to 1 + pair index, for large mappings
 }
 
 // Expand expands in.Root and reports every problem to l.
@@ -628,6 +629,15 @@ func (e *expander) collection(d directive, at *ytree.Node, s *scope) []*ytree.No
 	}
 	if n == nil {
 		n = fromValue(v, at.Pos)
+		// A computed collection is a new copy of its tree, so its nodes spend the function budget:
+		// an outer loop cannot copy a large value once per iteration for free.
+		if e.built += treeSize(n); max(e.text, e.built) > MaxText && !e.stop {
+			e.l.Errorf(at.Pos, "the collection of '${{%s}}' passes the expanded text limit", d.expr)
+			e.stop = true
+		}
+		if e.stop {
+			return nil
+		}
 	}
 	switch {
 	case n.Kind == ytree.List:
@@ -712,8 +722,9 @@ func (e *expander) eval(src string, at *ytree.Node, s *scope) (expr.Value, *ytre
 		return expr.Value{}, nil, false
 	}
 	ast, err := expr.Parse(src)
+	spent := false
 	if err == nil {
-		if n := s.node(ast); n != nil {
+		if n := e.node(s, ast); n != nil {
 			return e.toValue(n), n, true
 		}
 		// Functions share one budget for everything they build in the compile, intermediate
@@ -725,6 +736,7 @@ func (e *expander) eval(src string, at *ytree.Node, s *scope) (expr.Value, *ytre
 		if err == nil {
 			return v, nil, true
 		}
+		spent = env.Built >= env.MaxText
 	}
 	var xe *expr.Error
 	if errors.As(err, &xe) {
@@ -732,6 +744,8 @@ func (e *expander) eval(src string, at *ytree.Node, s *scope) (expr.Value, *ytre
 	} else {
 		e.l.Errorf(at.Pos, "%v", err)
 	}
+	// A spent budget is a limit: the compile stops there instead of failing every later expression too.
+	e.stop = e.stop || spent
 	return expr.Value{}, nil, false
 }
 
@@ -864,6 +878,18 @@ func fromValue(v expr.Value, at diag.Pos) *ytree.Node {
 	return n
 }
 
+// treeSize counts the nodes of n.
+func treeSize(n *ytree.Node) int {
+	size := 1
+	for _, p := range n.Pairs {
+		size += treeSize(p.Key) + treeSize(p.Value)
+	}
+	for _, it := range n.Items {
+		size += treeSize(it)
+	}
+	return size
+}
+
 // toValue turns nodes into an expression value, by tag. Results are cached; nodes never
 // change once built.
 func (e *expander) toValue(n *ytree.Node) expr.Value {
@@ -951,7 +977,7 @@ func (s *scope) setVar(name string, v *ytree.Node) {
 
 // node resolves an expression that only names a value to the node it names: a parameter, a
 // loop variable, or a property or index of one.
-func (s *scope) node(n expr.Node) *ytree.Node {
+func (e *expander) node(s *scope, n expr.Node) *ytree.Node {
 	switch n := n.(type) {
 	case *expr.Name:
 		if v, ok := s.locals[expr.Fold(n.Name)]; ok {
@@ -961,23 +987,48 @@ func (s *scope) node(n expr.Node) *ytree.Node {
 			return s.params
 		}
 	case *expr.Member:
-		return child(s.node(n.Target), expr.String(n.Key))
+		return e.child(e.node(s, n.Target), expr.String(n.Key))
 	case *expr.Index:
 		if lit, ok := n.Index.(*expr.Literal); ok {
-			return child(s.node(n.Target), lit.Value)
+			return e.child(e.node(s, n.Target), lit.Value)
 		}
 	}
 	return nil
 }
 
-func child(t *ytree.Node, key expr.Value) *ytree.Node {
+// indexedPairs is the size from which a mapping's keys are indexed once, so that a lookup in a
+// large mapping does not scan every key each time. Smaller ones, such as the key and value
+// mapping each iteration of an each over a mapping makes, are scanned and not kept.
+const indexedPairs = 16
+
+func (e *expander) child(t *ytree.Node, key expr.Value) *ytree.Node {
 	switch {
 	case t == nil:
 	case t.Kind == ytree.Map && key.Kind() == expr.KindString:
-		for _, p := range t.Pairs {
-			if expr.Fold(p.Key.Value) == expr.Fold(key.StringValue()) {
-				return p.Value
+		k := expr.Fold(key.StringValue())
+		if len(t.Pairs) < indexedPairs {
+			for _, p := range t.Pairs {
+				if len(p.Key.Value) == len(k) && expr.Fold(p.Key.Value) == k {
+					return p.Value
+				}
 			}
+			return nil
+		}
+		idx, ok := e.keys[t]
+		if !ok {
+			idx = make(map[string]int, len(t.Pairs))
+			for i, p := range t.Pairs {
+				if f := expr.Fold(p.Key.Value); idx[f] == 0 {
+					idx[f] = i + 1 // the first key wins, as the scan does; 0 is none
+				}
+			}
+			if e.keys == nil {
+				e.keys = map[*ytree.Node]map[string]int{}
+			}
+			e.keys[t] = idx
+		}
+		if i := idx[k]; i > 0 {
+			return t.Pairs[i-1].Value
 		}
 	case t.Kind == ytree.List && key.Kind() == expr.KindNumber:
 		if i := int(key.NumberValue()); float64(i) == key.NumberValue() && i >= 0 && i < len(t.Items) {

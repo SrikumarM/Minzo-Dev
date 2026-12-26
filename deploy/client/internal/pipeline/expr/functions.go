@@ -161,7 +161,9 @@ func textMap(f func(string) string) func(*evaluator, *Call, []Value) (Value, err
 // checkText fails when a function is about to build a string longer than the text budget left.
 func (ev *evaluator) checkText(c *Call, n int) error {
 	if n > ev.maxText {
-		return errorf(c.At, "%s() would build %d characters, more than the %d left under the expanded text limit", c.Name, n, ev.maxText)
+		err := errorf(c.At, "%s() would build %d characters, more than the %d left under the expanded text limit", c.Name, n, ev.maxText)
+		ev.maxText = 0 // as spend does
+		return err
 	}
 	return nil
 }
@@ -174,8 +176,25 @@ func fnContainsValue(_ *evaluator, _ *Call, a []Value) (Value, error) {
 	case KindObject:
 		elems = a[0].o.vals
 	}
+	// Each element converts a[1] to its own type: convert it once, not a long text once per
+	// number or version element.
+	num, isNum := ToNumber(a[1])
+	ver, isVer := ToVersion(a[1])
 	for _, e := range elems {
-		if equal(e, a[1]) {
+		b := a[1]
+		switch e.kind {
+		case KindNumber:
+			if !isNum {
+				continue
+			}
+			b = Number(num)
+		case KindVersion:
+			if !isVer {
+				continue
+			}
+			b = Version(ver)
+		}
+		if equal(e, b) {
 			return Bool(true), nil
 		}
 	}
@@ -339,7 +358,9 @@ func fnCoalesce(_ *evaluator, _ *Call, a []Value) (Value, error) {
 func fnConvertToJSON(ev *evaluator, c *Call, a []Value) (Value, error) {
 	var b bytes.Buffer
 	if !writeJSON(&b, a[0], ev.maxText) {
-		return Value{}, errorf(c.At, "%s() would build more than the %d characters left under the expanded text limit", c.Name, ev.maxText)
+		err := errorf(c.At, "%s() would build more than the %d characters left under the expanded text limit", c.Name, ev.maxText)
+		ev.maxText = 0 // as spend does
+		return Value{}, err
 	}
 	return String(b.String()), nil
 }
