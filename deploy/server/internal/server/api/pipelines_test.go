@@ -609,3 +609,16 @@ func historyMatrixRows() []matrixRow {
 		{"GET", "/api/projects/{p}/pipelines/{id}/branches", "yyyynnyh", read("/branches")},
 	}
 }
+
+// TestCheckYAMLPath: the wizard commits to this path, so only a clean path to a YAML file passes.
+func TestCheckYAMLPath(t *testing.T) {
+	for file, ok := range map[string]bool{
+		"pipeline.yml": true, "ci/Build.YAML": true, ".minzo/deploy.yaml": true,
+		"": false, "../x.yml": false, "/abs.yml": false, "a/../b.yml": false,
+		"go.mod": false, ".git/config": false, "scripts/run.sh": false, "pipeline.yml.sh": false, "yml": false,
+	} {
+		if err := checkYAMLPath(file); (err == nil) != ok {
+			t.Errorf("checkYAMLPath(%q) = %v, want ok %v", file, err, ok)
+		}
+	}
+}

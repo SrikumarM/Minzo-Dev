@@ -456,6 +456,10 @@ func checkYAMLPath(file string) error {
 		len(file) > 255 || strings.ContainsAny(file, "\n\r\x00") {
 		return badRequest("yamlPath must be a clean path inside the repository")
 	}
+	// The wizard commits to this path, so it may only ever name a pipeline file.
+	if ext := strings.ToLower(path.Ext(file)); ext != ".yml" && ext != ".yaml" {
+		return badRequest("yamlPath must name a .yml or .yaml file")
+	}
 	return nil
 }
 
@@ -491,8 +495,10 @@ func (s *Server) editPipeline(c *call) error {
 		if n := utf8.RuneCountInString(name); n < 1 || n > 100 {
 			return badRequest("name must be 1 to 100 characters")
 		}
-		if err := checkYAMLPath(yamlPath); err != nil {
-			return err
+		if yamlPath != p.YAMLPath {
+			if err := checkYAMLPath(yamlPath); err != nil {
+				return err
+			}
 		}
 		if gitprovider.CheckRef("refs/heads/"+branch) != nil {
 			return badRequest("defaultBranch must be a branch name")

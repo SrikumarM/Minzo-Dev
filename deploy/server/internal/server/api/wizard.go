@@ -791,13 +791,7 @@ func validCheckTarget(branch, file string) error {
 	if gitprovider.CheckRef("refs/heads/"+branch) != nil {
 		return badRequest("branch must be a branch name")
 	}
-	if err := checkYAMLPath(file); err != nil {
-		return err
-	}
-	if ext := strings.ToLower(path.Ext(file)); ext != ".yml" && ext != ".yaml" {
-		return badRequest("yamlPath must name a .yml or .yaml file")
-	}
-	return nil
+	return checkYAMLPath(file)
 }
 
 // checkBranchFile fetches branch of the remote into a throwaway mirror and answers the check of
