@@ -263,7 +263,7 @@ func (s *Server) queueRun(c *call) error {
 		return pipelineDisabled(p.Name)
 	}
 	if errors.Is(err, store.ErrPluginTaskGone) {
-		return refused(http.StatusConflict, "task_deleted", "%v", err)
+		return refused(http.StatusConflict, "task_deleted", "%v while the run was being created; queue the run again", err)
 	}
 	if err != nil {
 		return err

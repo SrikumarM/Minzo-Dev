@@ -293,3 +293,42 @@ func TestRerunRefusedWhenInputsAreGone(t *testing.T) {
 	}
 	refused(again, "Deploy")
 }
+
+// TestRerunRefusedWhenTaskDeleted: a completed run's plugin task version may be deleted, and a
+// rerun of a stage that runs it is then refused with task_deleted, while a stage that does not still
+// reruns; a reopened run holds its versions against a delete.
+func TestRerunRefusedWhenTaskDeleted(t *testing.T) {
+	pool := storetest.New(t)
+	putPluginTask(t, pool, "WebhookNotify", 1, 0, 0)
+	putPluginTask(t, pool, "WebhookNotify", 1, 2, 0)
+	pinning := func(version string) func(*store.NewRun) {
+		return func(r *store.NewRun) {
+			p := attemptPlan()
+			p.Stages[1].Jobs[0].Steps = []*plan.Step{{Task: "WebhookNotify", Major: 1, Version: version, TaskID: taskID}}
+			r.Plan = p
+		}
+	}
+	held := completedRun(t, pool, pinning("1.2.0"), "Succeeded", "Failed", "Failed")
+	if _, err := rerun(pool, held.ID, "Deploy", "stage"); err != nil {
+		t.Fatalf("rerun with the version imported: %v", err)
+	}
+	if _, _, err := deletePluginTasks(pool, "1.2.0"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("delete of a version a reopened run pins: %v", err)
+	}
+
+	lost := completedRun(t, pool, pinning("1.0.0"), "Succeeded", "Failed", "Failed")
+	if _, _, err := deletePluginTasks(pool, "1.0.0"); err != nil {
+		t.Fatalf("delete of a version only a completed run pins: %v", err)
+	}
+	_, err := rerun(pool, lost.ID, "Deploy", "stage")
+	var re *store.RerunError
+	if !errors.As(err, &re) || re.Code != "task_deleted" || !strings.Contains(re.Msg, "version 1.0.0 of task WebhookNotify") {
+		t.Fatalf("rerun of Deploy: %v", err)
+	}
+	if n, _ := store.RunAttempt(ctx, pool, lost.ID); n != 1 {
+		t.Fatalf("a refused rerun moved the run to attempt %d", n)
+	}
+	if _, err := rerun(pool, lost.ID, "Build", "stage"); err != nil {
+		t.Fatalf("Build runs no deleted task: %v", err)
+	}
+}

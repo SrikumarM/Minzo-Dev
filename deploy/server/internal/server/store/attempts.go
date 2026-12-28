@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -187,6 +188,13 @@ func RerunStage(ctx context.Context, tx pgx.Tx, id int64, name, mode string) (Re
 		return res, refuseRerun("inputs_gone", msg)
 	}
 	redo := redoSet(p, stages, name)
+	// Locked as a new run locks them, so a task delete waits for this rerun and then sees the
+	// reopened run, or this rerun sees the delete.
+	if err := LockPluginTasks(ctx, tx, PluginPins(p, redo)); errors.Is(err, ErrPluginTaskGone) {
+		return res, refuseRerun("task_deleted", err.Error()+" after the run, so stage '"+name+"' cannot be rerun. Run the pipeline again.")
+	} else if err != nil {
+		return res, err
+	}
 	ids := map[string]int64{}    // the new stage row ids by name
 	old := map[string]RunStage{} // the superseded rows by name
 	for _, s := range stages {

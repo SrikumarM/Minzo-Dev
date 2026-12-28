@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/pipeline/plan"
 )
 
 // PluginTask is one imported version of a plugin task (ADR 0029). Manifest is its task.yaml as
@@ -110,6 +112,37 @@ var ErrPluginTaskGone = errors.New("a plugin task the run pins is no longer impo
 // PluginTaskPin is a plugin task version a new run's plan pins.
 type PluginTaskPin struct{ ID, Name, Version string }
 
+// PluginPins returns each plugin task version the task steps of p pin, in its jobs and deployment
+// hooks, once; only the stages in only when it is not nil; nil for a nil p.
+func PluginPins(p *plan.Plan, only map[string]bool) []PluginTaskPin {
+	if p == nil {
+		return nil
+	}
+	var out []PluginTaskPin
+	add := func(steps []*plan.Step) {
+		for _, s := range steps {
+			pin := PluginTaskPin{ID: s.TaskID, Name: s.Task, Version: s.Version}
+			if s.TaskID != "" && !slices.Contains(out, pin) {
+				out = append(out, pin)
+			}
+		}
+	}
+	for _, st := range p.Stages {
+		if only != nil && !only[st.Name] {
+			continue
+		}
+		for _, j := range st.Jobs {
+			add(j.Steps)
+			if d := j.Deployment; d != nil {
+				for _, h := range d.Hooks {
+					add(h.Steps)
+				}
+			}
+		}
+	}
+	return out
+}
+
 // LockPluginTasks key-share locks the name rows of the plugin tasks pins names, in the transaction
 // that inserts the run, so DeletePluginTasks of one waits for the run and then sees it. A version
 // deleted before the lock returns ErrPluginTaskGone, naming it.
@@ -135,7 +168,7 @@ func LockPluginTasks(ctx context.Context, tx pgx.Tx, pins []PluginTaskPin) error
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: version %s of task %s was deleted while the run was being created; queue the run again",
+	return fmt.Errorf("%w: version %s of task %s was deleted",
 		ErrPluginTaskGone, pins[i-1].Version, pins[i-1].Name)
 }
 

@@ -578,17 +578,20 @@ func TestCreateDeletedPluginTask(t *testing.T) {
 }
 
 // TestPluginPins reads each plugin task version a plan pins once, from job steps and deployment
-// hooks, and skips built-in task steps.
+// hooks, skips built-in task steps, and with only reads those stages alone.
 func TestPluginPins(t *testing.T) {
 	a := &plan.Step{Task: "WebhookNotify", Version: "1.2.0", TaskID: "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11"}
 	b := &plan.Step{Task: "Other", Version: "2.0.0", TaskID: "11111111-8c0e-4b8a-9d38-5b8f0d1c2e11"}
-	p := &plan.Plan{Stages: []*plan.Stage{{Jobs: []*plan.Job{
+	p := &plan.Plan{Stages: []*plan.Stage{{Name: "Build", Jobs: []*plan.Job{
 		{Steps: []*plan.Step{a, {Task: "Bash", Major: 3}, a}},
 		{Deployment: &plan.Deployment{Hooks: map[string]*plan.Hook{"deploy": {Steps: []*plan.Step{b, a}}}}},
-	}}}}
-	got := pluginPins(p)
+	}}, {Name: "Deploy", Jobs: []*plan.Job{{Steps: []*plan.Step{b}}}}}}
+	got := store.PluginPins(p, nil)
 	want := []store.PluginTaskPin{{ID: a.TaskID, Name: "WebhookNotify", Version: "1.2.0"}, {ID: b.TaskID, Name: "Other", Version: "2.0.0"}}
-	if !slices.Equal(got, want) || pluginPins(nil) != nil {
+	if !slices.Equal(got, want) || store.PluginPins(nil, nil) != nil {
 		t.Errorf("pins %v, want %v", got, want)
+	}
+	if got := store.PluginPins(p, map[string]bool{"Deploy": true}); !slices.Equal(got, want[1:]) {
+		t.Errorf("Deploy pins %v, want %v", got, want[1:])
 	}
 }

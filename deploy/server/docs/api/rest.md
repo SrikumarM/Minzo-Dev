@@ -100,7 +100,7 @@ Every error has the same body:
 | 409 | `last_admin` | The change would leave no enabled user with a global Admin assignment |
 | 409 | `own_account` | A caller who is no global Admin deletes their own account, the installation's first account disables or deletes itself, or a caller resets or resyncs their own second factor through the `/api/users` routes |
 | 409 | `mfa_required`, `sso_account` | A second factor turned off while it is required, or set up on an account without a password ([GET /api/me/mfa](#get-apimemfa)) |
-| 409 | `run_not_finished`, `stage_not_rerunnable`, `no_failed_jobs`, `fork_not_authorized`, `rerun_in_progress`, `plan_unavailable`, `inputs_gone` | A rerun that breaks a rule ([POST /api/runs/{id}/stages/{name}/rerun](#post-apirunsidstagesnamererun)) |
+| 409 | `run_not_finished`, `stage_not_rerunnable`, `no_failed_jobs`, `fork_not_authorized`, `rerun_in_progress`, `plan_unavailable`, `inputs_gone`, `task_deleted` | A rerun that breaks a rule ([POST /api/runs/{id}/stages/{name}/rerun](#post-apirunsidstagesnamererun)) |
 | 409 | `too_many_pins` | A run is retained while its pipeline holds 100 pins ([POST /api/runs/{id}/leases](#post-apirunsidleases)) |
 | 409 | `too_many_favourites` | A pipeline is starred while the caller stars 200 ([favourite](#put-and-delete-apiprojectsppipelinesidfavourite)) |
 | 409 | `busy` | An audit chain verify is already running in this server process ([POST /api/audit/verify](#post-apiauditverify)) |
@@ -1508,6 +1508,7 @@ Audited as `run.rerun`, with the project, pipeline, run number, stage, mode, new
 | `stage_not_rerunnable` | The stage did not run to a result that can be rerun. `Succeeded`, `SucceededWithIssues`, `Failed` and `Canceled` can; a `Skipped` or unfinished stage cannot |
 | `no_failed_jobs` | `mode` is `failed`, and the stage has no `Failed` or `Canceled` job instance |
 | `inputs_gone` | A stage the rerun reads from, one it does not re-attempt, has a dispatch whose logs and variables retention purged, or an artifact retention pruned. The message names the stages. The timeline shows the same reason as `rerunBlocked`, so the UI disables the buttons (TD-118) |
+| `task_deleted` | A stage the rerun re-attempts runs a plugin task version that was [deleted](#delete-apitasksidversionsversion) after the run finished. The message names the version; run the pipeline again, which uses the version imported now. The Rerun buttons stay enabled: the refusal comes on the click |
 
 An unknown stage is `404 not_found`. The check of `inputs_gone` is per stage, not per artifact or variable the rerun reads, and a purge that lands after it still fails the step that reads it (TD-118).
 
